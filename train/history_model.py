@@ -40,6 +40,7 @@ from torch import Tensor, nn
 from train.ckpt import load_checkpoint, save_checkpoint
 from train.public_history import TOKEN_DIM, TOKEN_SCHEMA_VERSION, PublicStream, public_token
 from train.model import mlp, select_actions
+from train.history_activation import activation_module, check_slope
 from train.history_response import RESPONSE_CLASSES
 from train.history_aux import (HIDDEN_SEATS, NEXT_LOGITS, NUM_CARDS, canonical_aux_heads,
                                parse_aux_heads)
@@ -99,8 +100,16 @@ class HistoryPolicyConfig:
     private_hidden: int = 0
     private_layers: int = 2
     trunk_hidden: int = 0
+    # Slope of every hidden unit on negative inputs: 0 is ReLU, > 0 leaky ReLU
+    # (``train.history_activation``). Recorded only when non-zero.
+    negative_slope: float = 0.0
+    # LayerNorm between each Linear and its activation in the action scorer
+    # (``fusion``) and the critic tower, the two plain stacks whose inputs grew
+    # without bound (plateau-diagnostics-2026-11-27). Recorded only when on.
+    hidden_norm: bool = False
 
     def __post_init__(self) -> None:
+        check_slope(self.negative_slope)
         object.__setattr__(self, "aux_heads", canonical_aux_heads(self.aux_heads))
         if "next" in self.aux_head_names and self.window:
             raise ValueError("the next-token head needs the full-history encoder (window 0)")
@@ -176,6 +185,10 @@ def config_record(config: HistoryPolicyConfig) -> dict[str, Any]:
         del record["private_obs_mode"]
     if (config.private_hidden, config.private_layers, config.trunk_hidden) == (0, 2, 0):
         del record["private_hidden"], record["private_layers"], record["trunk_hidden"]
+    if not record["negative_slope"]:
+        del record["negative_slope"]
+    if not record["hidden_norm"]:
+        del record["hidden_norm"]
     return record
 
 
@@ -387,17 +400,22 @@ class HistoryActor(nn.Module):
         self.round_embedding = nn.Embedding(config.max_rounds, width)
         self.phase_embedding = nn.Embedding(4, width)
         self.bos = nn.Parameter(torch.zeros(1, 1, width))
+        slope = config.negative_slope
+        # A module instance only for slope > 0, so slope 0 keeps PyTorch's default F.relu.
         layer = nn.TransformerEncoderLayer(width, config.heads, width * 4, dropout=0.0,
-                                           batch_first=True, norm_first=True)
+                                           batch_first=True, norm_first=True,
+                                           **({"activation": activation_module(slope)}
+                                              if slope else {}))
         self.stream = nn.TransformerEncoder(layer, config.layers, enable_nested_tensor=False)
         self.stream_norm = nn.LayerNorm(width)
         self.private = mlp(config.obs_dim, state_width,
-                           config.private_layers if config.private_hidden else 2)
+                           config.private_layers if config.private_hidden else 2, slope)
         if config.private_hidden:
             self.query_proj = nn.Linear(state_width, width)
             self.trunk_norm = nn.LayerNorm(state_width + width)
             self.trunk = nn.Sequential(nn.Linear(state_width + width, config.trunk_hidden),
-                                       nn.ReLU(), nn.Linear(config.trunk_hidden, state_width))
+                                       activation_module(slope),
+                                       nn.Linear(config.trunk_hidden, state_width))
             self.state_norm = nn.LayerNorm(state_width)
             nn.init.zeros_(self.trunk[-1].weight)
             nn.init.zeros_(self.trunk[-1].bias)
@@ -409,11 +427,12 @@ class HistoryActor(nn.Module):
         else:
             self.q_proj = self.kv_proj = self.out_proj = None
         self.attention_norm = nn.LayerNorm(width)
-        self.feed_forward = nn.Sequential(nn.Linear(width, width * 4), nn.ReLU(),
+        self.feed_forward = nn.Sequential(nn.Linear(width, width * 4), activation_module(slope),
                                           nn.Linear(width * 4, width))
         self.output_norm = nn.LayerNorm(width)
-        self.action_tower = mlp(config.act_dim, config.action_width, 2)
-        self.fusion = nn.Sequential(mlp(fused_width, config.fusion_width, 2),
+        self.action_tower = mlp(config.act_dim, config.action_width, 2, slope)
+        self.fusion = nn.Sequential(mlp(fused_width, config.fusion_width, 2, slope,
+                                        norm=config.hidden_norm),
                                     nn.Linear(config.fusion_width, 1))
         if config.private_hidden:
             with torch.no_grad():
@@ -425,7 +444,7 @@ class HistoryActor(nn.Module):
             # initial policy identical; only C receives nonzero bridge inputs.
             with torch.random.fork_rng(devices=[]):
                 self.response_head = nn.Sequential(
-                    mlp(fused_width, width, 2),
+                    mlp(fused_width, width, 2, slope),
                     nn.Linear(width, RESPONSE_CLASSES))
                 self.response_bridge = nn.Linear(RESPONSE_CLASSES,
                                                  fused_width, bias=False)
@@ -455,12 +474,12 @@ class HistoryActor(nn.Module):
             with torch.random.fork_rng(devices=[]):
                 torch.manual_seed(0x4175)
                 if "next" in heads:
-                    self.next_head = nn.Sequential(mlp(width, width, 1), nn.Linear(width, NEXT_LOGITS))
+                    self.next_head = nn.Sequential(mlp(width, width, 1, slope), nn.Linear(width, NEXT_LOGITS))
                 if "belief" in heads:
-                    self.belief_head = nn.Sequential(mlp(state_width, width, 1),
+                    self.belief_head = nn.Sequential(mlp(state_width, width, 1, slope),
                                                      nn.Linear(width, NUM_CARDS * HIDDEN_SEATS))
                 if "outcome" in heads:
-                    self.outcome_head = nn.Sequential(mlp(state_width, width, 1), nn.Linear(width, 1))
+                    self.outcome_head = nn.Sequential(mlp(state_width, width, 1, slope), nn.Linear(width, 1))
         if config.private_decoder_layers > 0:
             with torch.random.fork_rng(devices=[]):
                 self.private_decoder = PrivateCrossDecoder(
@@ -469,6 +488,7 @@ class HistoryActor(nn.Module):
                     config.private_decoder_layers,
                     config.max_rounds,
                     config.private_query_slots,
+                    negative_slope=slope,
                 )
         else:
             self.private_decoder = None
@@ -1018,7 +1038,8 @@ class HistoryCritic(nn.Module):
     def __init__(self, config: HistoryPolicyConfig = HistoryPolicyConfig()) -> None:
         super().__init__()
         self.config = config
-        self.tower = mlp(config.obs_dim + HIDDEN_DIM, config.critic_width, config.critic_layers)
+        self.tower = mlp(config.obs_dim + HIDDEN_DIM, config.critic_width, config.critic_layers,
+                         config.negative_slope, norm=config.hidden_norm)
         self.head = nn.Linear(config.critic_width, 1)
 
     def forward(self, obs: Tensor, hidden: Tensor) -> Tensor:
@@ -1082,6 +1103,21 @@ def load_history_checkpoint(path: str | Path, device: str | torch.device = "cpu"
     actor.load_state_dict(payload["model"])
     critic.load_state_dict(payload["critic"])
     return actor.to(device), critic.to(device), payload
+
+
+def with_negative_slope(actor: HistoryActor, critic: HistoryCritic, negative_slope: float
+                        ) -> tuple[HistoryActor, HistoryCritic]:
+    """The same weights with every hidden unit at ``negative_slope``.
+
+    The slope adds no parameter, so both state dicts load unchanged; only the
+    function differs (``train.history_activation``). Used when a run resumes
+    with a different slope than it was saved with."""
+    config = replace(actor.config, negative_slope=negative_slope)
+    new_actor, new_critic = HistoryActor(config), HistoryCritic(config)
+    new_actor.load_state_dict(actor.state_dict())
+    new_critic.load_state_dict(critic.state_dict())
+    device = next(actor.parameters()).device
+    return new_actor.to(device), new_critic.to(device)
 
 
 def extend_actor(base: HistoryActor, config: HistoryPolicyConfig) -> HistoryActor:

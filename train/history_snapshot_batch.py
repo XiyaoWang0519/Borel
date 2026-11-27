@@ -54,6 +54,7 @@ from train.history_decoder import (
     infer_decision_rounds,
     mask_public_obs,
 )
+from train.history_activation import activate, module_slope
 from train.history_model import HistoryActor, segment_log_softmax
 
 # Per-slot tensor names and the order of the uploaded layout fields.
@@ -62,14 +63,23 @@ LAYOUT_FIELDS = ("obs", "seat", "prefix", "cand", "row_pad", "seat_pad", "stream
                  "uniform_last")
 
 
-def _mlp_linears(module: nn.Module, layers: int) -> tuple[nn.Linear, ...]:
-    """The Linear layers of ``train.model.mlp`` (Linear, ReLU pairs), checked."""
+def _mlp_linears(module: nn.Module, layers: int, slope: float,
+                 norm: bool = False) -> tuple[nn.Linear, ...]:
+    """The Linear layers of ``train.model.mlp`` (Linear, [LayerNorm,] activation), checked.
+    Every activation must apply ``slope`` (0 is ReLU), the one the merged head uses."""
     children = list(module.children()) if isinstance(module, nn.Sequential) else []
-    if (len(children) != 2 * layers
-            or not all(isinstance(c, nn.Linear) for c in children[0::2])
-            or not all(type(c) is nn.ReLU for c in children[1::2])):
+    step = 3 if norm else 2
+    if (len(children) != step * layers
+            or not all(isinstance(c, nn.Linear) for c in children[0::step])
+            or (norm and not all(type(c) is nn.LayerNorm for c in children[1::step]))
+            or not all(module_slope(c) == slope for c in children[step - 1::step])):
         raise ValueError("merged snapshot inference requires the standard history actor head")
-    return tuple(children[0::2])
+    return tuple(children[0::step])
+
+
+def _scorer_norms(actor: HistoryActor) -> tuple[nn.LayerNorm, ...]:
+    """The scorer's hidden LayerNorms (``hidden_norm``), empty without them."""
+    return tuple(actor.fusion[0].children())[1::3] if actor.config.hidden_norm else ()
 
 
 def head_parameters(actor: HistoryActor) -> tuple[Tensor, ...]:
@@ -77,8 +87,10 @@ def head_parameters(actor: HistoryActor) -> tuple[Tensor, ...]:
     cfg = actor.config
     private_params = tuple(actor.private.parameters())
     a0, a1 = actor.action_tower[0], actor.action_tower[2]
-    u0, u1, u2 = actor.fusion[0][0], actor.fusion[0][2], actor.fusion[1]
+    u0, u1 = tuple(actor.fusion[0].children())[0::3 if cfg.hidden_norm else 2]
+    u2 = actor.fusion[1]
     f0, f1 = actor.feed_forward[0], actor.feed_forward[2]
+    scorer_norms = tuple(p for n in _scorer_norms(actor) for p in (n.weight, n.bias))
     if cfg.private_decoder_layers == 0 and cfg.private_obs_mode == "full":
         return (*private_params, actor.seat.weight,
                 actor.q_proj.weight, actor.q_proj.bias, actor.kv_proj.weight, actor.kv_proj.bias,
@@ -87,7 +99,7 @@ def head_parameters(actor: HistoryActor) -> tuple[Tensor, ...]:
                 f0.weight, f0.bias, f1.weight, f1.bias,
                 actor.output_norm.weight, actor.output_norm.bias,
                 a0.weight, a0.bias, a1.weight, a1.bias,
-                u0.weight, u0.bias, u1.weight, u1.bias, u2.weight, u2.bias)
+                u0.weight, u0.bias, u1.weight, u1.bias, u2.weight, u2.bias, *scorer_norms)
     params: list[Tensor] = [*private_params, actor.seat.weight]
     if cfg.private_hidden:
         for module in (actor.query_proj, actor.trunk_norm, actor.trunk, actor.state_norm):
@@ -123,7 +135,7 @@ def head_parameters(actor: HistoryActor) -> tuple[Tensor, ...]:
         f0.weight, f0.bias, f1.weight, f1.bias,
         actor.output_norm.weight, actor.output_norm.bias,
         a0.weight, a0.bias, a1.weight, a1.bias,
-        u0.weight, u0.bias, u1.weight, u1.bias, u2.weight, u2.bias,
+        u0.weight, u0.bias, u1.weight, u1.bias, u2.weight, u2.bias, *scorer_norms,
     ))
     if cfg.private_obs_mode != "full":
         params.append(actor.obs_mask_prob)
@@ -182,9 +194,11 @@ def _validate_decoder(actor: HistoryActor, eps: float) -> None:
                 raise ValueError("merged snapshot inference requires biased decoder linears")
         ffn_children = list(layer.ffn.children()) if isinstance(layer.ffn, nn.Sequential) else []
         if (len(ffn_children) != 3 or not isinstance(ffn_children[0], nn.Linear)
-                or ffn_children[0].bias is None or type(ffn_children[1]) is not nn.ReLU
+                or ffn_children[0].bias is None
+                or module_slope(ffn_children[1]) != actor.config.negative_slope
+                or layer.negative_slope != actor.config.negative_slope
                 or not isinstance(ffn_children[2], nn.Linear) or ffn_children[2].bias is None):
-            raise ValueError("merged snapshot inference requires standard ReLU decoder FFN")
+            raise ValueError("merged snapshot inference requires the standard decoder FFN")
 
 
 def validate_actor(actor: HistoryActor) -> None:
@@ -206,18 +220,22 @@ def validate_actor(actor: HistoryActor) -> None:
         if (actor.obs_mask_prob is None or actor.obs_mask_prob.dtype != torch.float32
                 or actor.obs_mask_prob.numel() != 1):
             raise ValueError("non-full obs mode requires scalar float32 obs_mask_prob buffer")
-    _mlp_linears(actor.private, config.private_layers if config.private_hidden else 2)
-    _mlp_linears(actor.action_tower, 2)
-    _mlp_linears(actor.fusion[0], 2)
+    slope = config.negative_slope
+    _mlp_linears(actor.private, config.private_layers if config.private_hidden else 2, slope)
+    _mlp_linears(actor.action_tower, 2, slope)
+    _mlp_linears(actor.fusion[0], 2, slope, config.hidden_norm)
     feed = list(actor.feed_forward.children())
-    if (len(feed) != 3 or not isinstance(feed[0], nn.Linear) or type(feed[1]) is not nn.ReLU
+    if (len(feed) != 3 or not isinstance(feed[0], nn.Linear) or module_slope(feed[1]) != slope
             or not isinstance(feed[2], nn.Linear) or not isinstance(actor.fusion[1], nn.Linear)):
         raise ValueError("merged snapshot inference requires the standard history actor head")
-    norms = [(actor.attention_norm, config.width), (actor.output_norm, config.width)]
+    norms = [(actor.attention_norm, config.width), (actor.output_norm, config.width),
+             *((n, config.fusion_width) for n in _scorer_norms(actor))]
+    if any(n.eps != actor.attention_norm.eps for n in _scorer_norms(actor)):
+        raise ValueError("stacked snapshot weights need one layer norm epsilon")
     if config.private_hidden:
         width, state_width = config.width, config.state_width
         trunk = list(actor.trunk.children())
-        if len(trunk) != 3 or type(trunk[1]) is not nn.ReLU or any(
+        if len(trunk) != 3 or module_slope(trunk[1]) != slope or any(
             not isinstance(layer, nn.Linear) or layer.bias is None
             or (layer.in_features, layer.out_features) != dims
             for layer, dims in ((actor.query_proj, (state_width, width)),
@@ -247,9 +265,10 @@ def _head_values(actor: HistoryActor) -> dict[str, Tensor]:
     cfg = actor.config
     width, heads = cfg.width, cfg.heads
     depth = width // heads
-    private = _mlp_linears(actor.private, cfg.private_layers if cfg.private_hidden else 2)
-    a0, a1 = _mlp_linears(actor.action_tower, 2)
-    u0, u1 = _mlp_linears(actor.fusion[0], 2)
+    slope = cfg.negative_slope
+    private = _mlp_linears(actor.private, cfg.private_layers if cfg.private_hidden else 2, slope)
+    a0, a1 = _mlp_linears(actor.action_tower, 2, slope)
+    u0, u1 = _mlp_linears(actor.fusion[0], 2, slope, cfg.hidden_norm)
     u2 = actor.fusion[1]
     f0, f1 = actor.feed_forward[0], actor.feed_forward[2]
     linear = lambda layer, name: {f"{name}_w": layer.weight.t(), f"{name}_b": layer.bias[None]}
@@ -262,6 +281,8 @@ def _head_values(actor: HistoryActor) -> dict[str, Tensor]:
         **linear(a0, "a0"), **linear(a1, "a1"),
         **linear(u0, "u0"), **linear(u1, "u1"), **linear(u2, "u2"),
     }
+    for index, layer in enumerate(_scorer_norms(actor)):
+        values.update(norm(layer, f"un{index}"))
     for index, layer in enumerate(private):
         values.update(linear(layer, f"p{index}"))
     if cfg.private_hidden:
@@ -331,7 +352,8 @@ def validate_encoder(actor: HistoryActor) -> None:
     norms = [actor.stream_norm] + [n for layer in actor.stream.layers
                                    for n in (layer.norm1, layer.norm2)]
     if (actor.stream.norm is not None
-            or any(layer.activation is not F.relu for layer in actor.stream.layers)
+            or any(module_slope(layer.activation) != actor.config.negative_slope
+                   for layer in actor.stream.layers)
             or any(not n.elementwise_affine or n.bias is None or n.normalized_shape != (width,)
                    or n.eps != actor.stream_norm.eps for n in norms)
             or any(t.dtype != torch.float32 for t in encoder_parameters(actor))):
@@ -744,7 +766,7 @@ def _merged_decode_states(
 
         z = z + _linear(attended, tensors, f"d{idx}_o", S)
         ffn_in = _norm(z, tensors, f"d{idx}_fln", S, heads.eps)
-        ffn_hidden = torch.relu(_linear(ffn_in, tensors, f"d{idx}_f0", S))
+        ffn_hidden = activate(_linear(ffn_in, tensors, f"d{idx}_f0", S), cfg.negative_slope)
         z = z + _linear(ffn_hidden, tensors, f"d{idx}_f1", S)
 
     if k_slots == 1:
@@ -785,19 +807,20 @@ def merged_log_probs(
     else:
         obs_in = fields["obs"].float()
     private = _pad(obs_in, fields["row_pad"], S * M).view(S, M, -1)
+    slope = cfg.negative_slope
     for index in range(cfg.private_layers if cfg.private_hidden else 2):
-        private = torch.relu(_linear(private, tensors, f"p{index}", S))
+        private = activate(_linear(private, tensors, f"p{index}", S), slope)
     query = _linear(private, tensors, "pq", S) if cfg.private_hidden else private
     query = query + tensors["seat"][:S].reshape(S * 4, width)[fields["seat_pad"]].view(S, M, width)
     if cfg.private_decoder_layers > 0:
         base_state = _merged_decode_states(
             heads, layout, fields, memory, query, pos_seat, pos_round, group_slots, compact_kv
         )
-        hidden = _linear(torch.relu(_linear(base_state, tensors, "f0", S)), tensors, "f1", S)
+        hidden = _linear(activate(_linear(base_state, tensors, "f0", S), slope), tensors, "f1", S)
         state = _norm(base_state + hidden, tensors, "n2", S, heads.eps)
         if cfg.private_hidden:
             combined = _norm(torch.cat((private, state), dim=-1), tensors, "tn", S, heads.eps)
-            hidden = torch.relu(_linear(combined, tensors, "t0", S))
+            hidden = activate(_linear(combined, tensors, "t0", S), slope)
             state = _norm(private + _linear(hidden, tensors, "t1", S), tensors, "sn", S, heads.eps)
     else:
         q = _linear(query, tensors, "q", S).view(S, M, heads_n, depth).transpose(1, 2)
@@ -814,17 +837,20 @@ def merged_log_probs(
         attended = attended.transpose(1, 2).reshape(S, M, width) + tensors["v_b"][:S]
         attended = _linear(attended, tensors, "o", S)
         state = _norm(query + attended, tensors, "n1", S, heads.eps)
-        hidden = _linear(torch.relu(_linear(state, tensors, "f0", S)), tensors, "f1", S)
+        hidden = _linear(activate(_linear(state, tensors, "f0", S), slope), tensors, "f1", S)
         state = _norm(state + hidden, tensors, "n2", S, heads.eps)
     # Candidates, [S, Cm, features].
     actions = _pad(fields["cand"].float(), fields["cand_pad"], S * Cm).view(S, Cm, -1)
-    actions = torch.relu(_linear(actions, tensors, "a0", S))
-    actions = torch.relu(_linear(actions, tensors, "a1", S))
+    actions = activate(_linear(actions, tensors, "a0", S), slope)
+    actions = activate(_linear(actions, tensors, "a1", S), slope)
     state_width = cfg.state_width
     states = state.reshape(S * M, state_width)[fields["cand_state_pad"]].view(S, Cm, state_width)
     fused = torch.cat((states, actions), dim=-1)
-    fused = torch.relu(_linear(fused, tensors, "u0", S))
-    fused = torch.relu(_linear(fused, tensors, "u1", S))
+    for index in range(2):
+        fused = _linear(fused, tensors, f"u{index}", S)
+        if cfg.hidden_norm:
+            fused = _norm(fused, tensors, f"un{index}", S, heads.eps)
+        fused = activate(fused, slope)
     logits = _linear(fused, tensors, "u2", S).reshape(S * Cm)[fields["cand_pad"]]
     return segment_log_softmax(logits, fields["cand_row"], rows)
 

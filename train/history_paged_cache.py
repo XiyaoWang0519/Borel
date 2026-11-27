@@ -51,6 +51,7 @@ import torch
 from torch import Tensor
 from torch.nn import functional as F
 
+from train.history_activation import activate
 from train.history_attention import finish
 from train.history_decoder import compute_stream_pos_arrays
 from train.history_inference import BatchedHistoryCache, bucket
@@ -601,7 +602,8 @@ def _merged_append(cache: PagedHistoryCache, entries: list[PagedEntry], counts: 
             0, pad_d, attended.transpose(1, 2).reshape(batch, width, W))
         state = state + _linear(flat(attended), tensors, f"e{index}_o", S).view(R, width, W)
         hidden = _norm(flat(state), tensors, f"e{index}_n2", S, eps)
-        hidden = _linear(torch.relu(_linear(hidden, tensors, f"e{index}_l1", S)), tensors,
+        hidden = _linear(activate(_linear(hidden, tensors, f"e{index}_l1", S),
+                                  cfg.negative_slope), tensors,
                          f"e{index}_l2", S)
         state = state + hidden.view(R, width, W)
     state = _norm(flat(state), tensors, "e_out", S, eps).view(R, width, W)

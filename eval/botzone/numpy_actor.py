@@ -54,6 +54,9 @@ class NumpyHistoryActor(object):
         if int(config.get("private_hidden", 0)) > 0:
             raise ValueError("private_hidden > 0 is not supported by the Botzone NumPy actor")
         self.w = {k: np.asarray(v, dtype=np.float32) for k, v in weights.items()}
+        if float(config.get("negative_slope", 0.0)) or config.get("hidden_norm"):
+            raise ValueError("the NumPy actor implements ReLU hidden units only (negative_slope 0) "
+                             "and no hidden_norm")
         self.config = dict(config)
         self.width = int(config["width"])
         self.heads = int(config["heads"])

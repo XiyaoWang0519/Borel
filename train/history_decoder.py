@@ -20,6 +20,7 @@ import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
+from train.history_activation import activate, activation_module, check_slope
 from train.history_attention import private_sdpa
 
 PRIVATE_OBS_MODES = ("full", "private_only", "card_counter")
@@ -267,8 +268,10 @@ def _scatter_slots(
 class PrivateDecoderLayer(nn.Module):
     """Pre-LN cross-attention with relative seat/round/step bias + Pre-LN ReLU FFN."""
 
-    def __init__(self, width: int, heads: int, max_rounds: int) -> None:
+    def __init__(self, width: int, heads: int, max_rounds: int,
+                 negative_slope: float = 0.0) -> None:
         super().__init__()
+        self.negative_slope = check_slope(negative_slope)
         self.width = width
         self.heads = heads
         self.depth = width // heads
@@ -285,7 +288,7 @@ class PrivateDecoderLayer(nn.Module):
         self.ffn_ln = nn.LayerNorm(width)
         self.ffn = nn.Sequential(
             nn.Linear(width, width * 4),
-            nn.ReLU(),
+            activation_module(self.negative_slope),
             nn.Linear(width * 4, width),
         )
 
@@ -326,7 +329,7 @@ class PrivateDecoderLayer(nn.Module):
         """Apply attention residual projection and Pre-LN ReLU FFN residual."""
         z = z + project(self.out_proj, attended)
         hidden = self.ffn_ln(z)
-        ffn_hidden = F.relu(project(self.ffn[0], hidden))
+        ffn_hidden = activate(project(self.ffn[0], hidden), self.negative_slope)
         return z + project(self.ffn[2], ffn_hidden)
 
 
@@ -340,6 +343,7 @@ class PrivateCrossDecoder(nn.Module):
         layers: int,
         max_rounds: int = 16,
         query_slots: int = 1,
+        negative_slope: float = 0.0,
     ) -> None:
         super().__init__()
         if width <= 0 or heads <= 0 or width % heads != 0:
@@ -362,7 +366,8 @@ class PrivateCrossDecoder(nn.Module):
             self.slot_embeddings = None
             self.slot_proj = None
         self.layers = nn.ModuleList(
-            [PrivateDecoderLayer(width, heads, max_rounds) for _ in range(layers)]
+            [PrivateDecoderLayer(width, heads, max_rounds, negative_slope)
+             for _ in range(layers)]
         )
 
     def reset_for_migration(

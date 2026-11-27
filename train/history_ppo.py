@@ -52,7 +52,7 @@ from train.ckpt import restore_rng, rng_state
 from train.history_config import (REWARD_SEMANTICS, RESUME_OVERRIDES, HistoryPPOConfig,
                                   build_parser, config_from_args, optional_bool,
                                   parse_arm_schedule, parse_resume_overrides)
-from train.history_model import (extend_actor, STAGE, TOKEN_SCHEMA_VERSION,
+from train.history_model import (extend_actor, with_negative_slope, STAGE, TOKEN_SCHEMA_VERSION,
                                  HistoryActor, HistoryCritic, HistoryPolicyConfig,
                                  checkpoint_payload, config_record, count_parameters,
                                  fresh_player, load_history_checkpoint, save_history_checkpoint)
@@ -193,6 +193,9 @@ class HistoryTrainer:
             config = HistoryPPOConfig.from_payload(payload["config"], updates=config.updates,
                                                    **overrides)
             self.lineage = str(payload["lineage"])
+            if actor.config.negative_slope != config.negative_slope:
+                # Same weights, different hidden-unit slope (recorded in config_changes).
+                actor, critic = with_negative_slope(actor, critic, config.negative_slope)
             if actor.config != config.policy_config():
                 # Only auxiliary heads may be added on resume (extend_actor checks).
                 actor = extend_actor(actor, config.policy_config())

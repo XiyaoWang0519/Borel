@@ -190,6 +190,10 @@ class HistoryPPOConfig:
     private_hidden: int = 0
     private_layers: int = 2
     trunk_hidden: int = 0
+    # Slope of hidden units on negative inputs (0: ReLU). See train.history_activation.
+    negative_slope: float = 0.0
+    # LayerNorm before each activation of the action scorer and the critic tower.
+    hidden_norm: bool = False
     action_width: int = 128
     fusion_width: int = 128
     critic_width: int = 256
@@ -337,6 +341,8 @@ class HistoryPPOConfig:
                                    private_hidden=self.private_hidden,
                                    private_layers=self.private_layers,
                                    trunk_hidden=self.trunk_hidden,
+                                   negative_slope=self.negative_slope,
+                                   hidden_norm=self.hidden_norm,
                                    action_width=self.action_width,
                                    fusion_width=self.fusion_width,
                                    critic_width=self.critic_width,
@@ -401,7 +407,10 @@ RESUME_OVERRIDES = frozenset({"num_envs", "num_threads", "minibatch_matches", "t
                               "aux_heads", "aux_coef", "aux_warmup_updates",
                               "obs_mask_warmup_updates",
                               "rollout_private_graphs",
-                              "lr_final", "lr_decay_start", "lr_decay_updates"})
+                              "lr_final", "lr_decay_start", "lr_decay_updates",
+                              # Changes the function and the dynamics (no parameter is added):
+                              # every hidden unit switches from ReLU to the given leaky slope.
+                              "negative_slope"})
 
 
 def parse_resume_overrides(items: list[str] | None) -> dict[str, Any]:
@@ -473,6 +482,13 @@ def build_parser() -> argparse.ArgumentParser:
                         help="private MLP depth when --private-hidden is positive")
     parser.add_argument("--trunk-hidden", type=int, default=0,
                         help="hidden width of the residual decision trunk")
+    parser.add_argument("--negative-slope", type=float, default=0.0,
+                        help="slope of hidden units on negative inputs (0: ReLU; e.g. 0.01 "
+                             "keeps a gradient on units that would otherwise switch off)")
+    parser.add_argument("--hidden-norm", action="store_true",
+                        help="LayerNorm before each activation of the action scorer and the "
+                             "critic tower (new parameters: only for a run from random "
+                             "initialization)")
     parser.add_argument("--action-width", type=int, default=128)
     parser.add_argument("--fusion-width", type=int, default=128)
     parser.add_argument("--critic-width", type=int, default=256)
