@@ -424,7 +424,7 @@ def batched_search(actor, requests: list[SearchRequest], sampler: str = 'fast',
             state = actor.fuse(reading, attended)
             nrows = torch.repeat_interleave(torch.arange(len(multi), device=device),
                                             torch.as_tensor(counts[multi], device=device))
-            logits = actor.candidate_logits(state, c, off_t, rows=nrows)
+            logits = actor.candidate_logits(state, c, off_t, rows=nrows, obs=obs)
             opp = (seats[multi] % 2) != team[br]
             tilt = np.where(opp, zrow[br] * brow[br], 0.0)
             if np.any(tilt != 0):

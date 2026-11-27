@@ -616,7 +616,8 @@ def _queue_ours(requests: list[_Request]):
                                 obs=obs, seat=seat, cand=cand, offsets=offsets_t,
                                 one_decision_per_stream=True, round_index=round_index)
         state = actor.decision_states(encoded, inputs)
-        logits = actor.candidate_logits(state, inputs.cand, inputs.offsets, rows=inputs.rows)
+        logits = actor.candidate_logits(state, inputs.cand, inputs.offsets, rows=inputs.rows,
+                                        obs=inputs.obs)
     return logits, offsets
 
 

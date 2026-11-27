@@ -57,6 +57,9 @@ class NumpyHistoryActor(object):
         if float(config.get("negative_slope", 0.0)) or config.get("hidden_norm"):
             raise ValueError("the NumPy actor implements ReLU hidden units only (negative_slope 0) "
                              "and no hidden_norm")
+        if any(config.get(name) for name in ("candidate_afterstate", "candidate_context")):
+            raise ValueError("the NumPy actor does not implement candidate_afterstate or "
+                             "candidate_context")
         self.config = dict(config)
         self.width = int(config["width"])
         self.heads = int(config["heads"])

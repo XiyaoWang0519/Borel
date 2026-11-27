@@ -41,6 +41,8 @@ from train.ckpt import load_checkpoint, save_checkpoint
 from train.public_history import TOKEN_DIM, TOKEN_SCHEMA_VERSION, PublicStream, public_token
 from train.model import mlp, select_actions
 from train.history_activation import activation_module, check_slope
+from train.history_candidates import (AFTERSTATE_DIM, SEAT_FEATURES, afterstate_features,
+                                      candidate_context)
 from train.history_response import RESPONSE_CLASSES
 from train.history_aux import (HIDDEN_SEATS, NEXT_LOGITS, NUM_CARDS, canonical_aux_heads,
                                parse_aux_heads)
@@ -107,6 +109,16 @@ class HistoryPolicyConfig:
     # (``fusion``) and the critic tower, the two plain stacks whose inputs grew
     # without bound (plateau-diagnostics-2026-11-27). Recorded only when on.
     hidden_norm: bool = False
+    # Candidate scorer and critic inputs (``train.history_candidates``). Each adds
+    # parameters (random initialization only) and is recorded only when on.
+    # candidate_afterstate: the action tower also reads the hand a candidate leaves.
+    # candidate_context: the scorer also reads the element-wise maximum of the
+    #   decision's action-tower outputs.
+    # critic_seat_identity: the critic also reads which other seats are frozen
+    #   snapshots and their age. Never an actor input.
+    candidate_afterstate: bool = False
+    candidate_context: bool = False
+    critic_seat_identity: bool = False
 
     def __post_init__(self) -> None:
         check_slope(self.negative_slope)
@@ -161,6 +173,20 @@ class HistoryPolicyConfig:
     def state_width(self) -> int:
         return self.private_hidden or self.width
 
+    @property
+    def action_inputs(self) -> int:
+        """Input width of the action tower."""
+        return self.act_dim + (AFTERSTATE_DIM if self.candidate_afterstate else 0)
+
+    @property
+    def fused_width(self) -> int:
+        """Input width of the scorer: decision state, candidate, optional context."""
+        return self.state_width + self.action_width * (2 if self.candidate_context else 1)
+
+    @property
+    def critic_inputs(self) -> int:
+        return self.obs_dim + HIDDEN_DIM + (SEAT_FEATURES if self.critic_seat_identity else 0)
+
 
 def config_record(config: HistoryPolicyConfig) -> dict[str, Any]:
     """``asdict(config)`` without ``style_input`` when it is off, without
@@ -189,6 +215,9 @@ def config_record(config: HistoryPolicyConfig) -> dict[str, Any]:
         del record["negative_slope"]
     if not record["hidden_norm"]:
         del record["hidden_norm"]
+    for name in ("candidate_afterstate", "candidate_context", "critic_seat_identity"):
+        if not record[name]:
+            del record[name]
     return record
 
 
@@ -395,7 +424,7 @@ class HistoryActor(nn.Module):
         self.batched_match_attention = False
         width = config.width
         state_width = config.state_width
-        fused_width = state_width + config.action_width
+        fused_width = config.fused_width
         self.public = nn.Linear(TOKEN_DIM, width)
         self.round_embedding = nn.Embedding(config.max_rounds, width)
         self.phase_embedding = nn.Embedding(4, width)
@@ -430,7 +459,7 @@ class HistoryActor(nn.Module):
         self.feed_forward = nn.Sequential(nn.Linear(width, width * 4), activation_module(slope),
                                           nn.Linear(width * 4, width))
         self.output_norm = nn.LayerNorm(width)
-        self.action_tower = mlp(config.act_dim, config.action_width, 2, slope)
+        self.action_tower = mlp(config.action_inputs, config.action_width, 2, slope)
         self.fusion = nn.Sequential(mlp(fused_width, config.fusion_width, 2, slope,
                                         norm=config.hidden_norm),
                                     nn.Linear(config.fusion_width, 1))
@@ -877,11 +906,25 @@ class HistoryActor(nn.Module):
             rows.append(group.rows)
         return torch.zeros_like(query).index_copy(0, torch.cat(rows), torch.cat(parts))
 
+    def candidate_features(self, cand: Tensor, rows: Tensor, obs: Tensor | None) -> Tensor:
+        """Action-tower input of every candidate: the candidate itself and, with
+        ``candidate_afterstate``, the hand it leaves (needs the decisions' ``obs``)."""
+        features = cand.float()
+        if not self.config.candidate_afterstate:
+            return features
+        if obs is None:
+            raise ValueError("candidate_afterstate scores a candidate with the hand it leaves: "
+                             "pass the decisions' observations (obs=inputs.obs)")
+        return torch.cat((features, afterstate_features(obs, cand, rows)), dim=-1)
+
     def candidate_outputs(self, state: Tensor, cand: Tensor, offsets: Tensor,
                           *, predict: bool = False, rows: Tensor | None = None,
-                          response_rows: Tensor | None = None
+                          response_rows: Tensor | None = None, obs: Tensor | None = None
                           ) -> tuple[Tensor, Tensor | None]:
         """Policy logits and optional response logits for every legal candidate.
+
+        ``obs`` (one row per decision, aligned with ``state``) is required by an
+        actor with ``candidate_afterstate`` and ignored otherwise.
 
         Prediction uses the observer state plus that candidate, without a
         future event or a target-seat label. The explicit bridge reads detached
@@ -894,7 +937,12 @@ class HistoryActor(nn.Module):
             counts = offsets[1:] - offsets[:-1]
             rows = torch.repeat_interleave(torch.arange(len(state), device=state.device), counts,
                                            output_size=len(cand))
-        fused = torch.cat((state[rows], self.action_tower(cand.float())), dim=-1)
+        actions = self.action_tower(self.candidate_features(cand, rows, obs))
+        if self.config.candidate_context:
+            context = candidate_context(actions, rows, len(state))
+            fused = torch.cat((state[rows], actions, context[rows]), dim=-1)
+        else:
+            fused = torch.cat((state[rows], actions), dim=-1)
         response = None
         mode = self.config.response_mode
         if response_rows is not None and mode != "auxiliary":
@@ -912,16 +960,17 @@ class HistoryActor(nn.Module):
         return self.fusion(fused).squeeze(-1), response
 
     def candidate_logits(self, state: Tensor, cand: Tensor, offsets: Tensor,
-                         *, rows: Tensor | None = None) -> Tensor:
+                         *, rows: Tensor | None = None, obs: Tensor | None = None) -> Tensor:
         """One logit per concrete candidate of the full canonical set, [sum_k]."""
-        return self.candidate_outputs(state, cand, offsets, rows=rows)[0]
+        return self.candidate_outputs(state, cand, offsets, rows=rows, obs=obs)[0]
 
     def candidate_log_probs(self, inputs: DecisionInputs, encoded: Tensor | None = None
                             ) -> Tensor:
         """Log-probability of every candidate, ``[sum_k]``, softmax within each decision."""
         state = self.decision_states(encoded, inputs)
         rows = inputs.rows
-        logits = self.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows)
+        logits = self.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows,
+                                       obs=inputs.obs)
         return segment_log_softmax(logits, rows, inputs.decisions)
 
     def forward(self, inputs: DecisionInputs) -> Tensor:
@@ -945,7 +994,8 @@ class HistoryActor(nn.Module):
             # order for greedy evaluation and still return the selected logp.
             rows = inputs.rows
             state = self.decision_states(encoded, inputs)
-            logits = self.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows)
+            logits = self.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows,
+                                           obs=inputs.obs)
             choice = select_actions(logits, inputs.offsets)
             log_probs = segment_log_softmax(logits, rows, inputs.decisions)
             return choice, log_probs[inputs.offsets[:-1] + choice]
@@ -1038,13 +1088,19 @@ class HistoryCritic(nn.Module):
     def __init__(self, config: HistoryPolicyConfig = HistoryPolicyConfig()) -> None:
         super().__init__()
         self.config = config
-        self.tower = mlp(config.obs_dim + HIDDEN_DIM, config.critic_width, config.critic_layers,
+        self.tower = mlp(config.critic_inputs, config.critic_width, config.critic_layers,
                          config.negative_slope, norm=config.hidden_norm)
         self.head = nn.Linear(config.critic_width, 1)
 
-    def forward(self, obs: Tensor, hidden: Tensor) -> Tensor:
-        state = torch.cat((obs.float(), hidden.float().reshape(len(obs), -1)), dim=-1)
-        return self.head(self.tower(state)).squeeze(-1)
+    def forward(self, obs: Tensor, hidden: Tensor, seats: Tensor | None = None) -> Tensor:
+        """``seats`` (``train.history_candidates.seat_features``) is read only with
+        ``critic_seat_identity``; omitted, every other seat counts as the current
+        weights, which is what evaluation of one model in all seats means."""
+        parts = [obs.float(), hidden.float().reshape(len(obs), -1)]
+        if self.config.critic_seat_identity:
+            parts.append(obs.new_zeros((len(obs), SEAT_FEATURES), dtype=torch.float32)
+                         if seats is None else seats.float().reshape(len(obs), SEAT_FEATURES))
+        return self.head(self.tower(torch.cat(parts, dim=-1))).squeeze(-1)
 
 
 # ---- checkpoints -------------------------------------------------------------

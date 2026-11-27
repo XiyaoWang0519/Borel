@@ -361,7 +361,8 @@ class PrivateDecisionGraphs:
     def log_probs(self, inputs: DecisionInputs, encoded: Tensor) -> Tensor:
         state = self.forward(inputs, encoded, copy_outputs=False)
         rows = inputs.rows
-        logits = self.actor.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows)
+        logits = self.actor.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows,
+                                             obs=inputs.obs)
         return segment_log_softmax(logits, rows, inputs.decisions)
 
     def _refresh(self):

@@ -427,6 +427,9 @@ class HistoryTrainer:
                                 seat_policy=self.population.assignment,
                                 resolve_policy=self.resolve_rollout_policy,
                                 assignment_log=self.population_event,
+                                identity_update=(self.identity_update
+                                                 if self.critic.config.critic_seat_identity
+                                                 else None),
                                 kv_cache=config.rollout_kv_cache,
                                 private_graphs=config.rollout_private_graphs,
                                 private_graph_budget_mb=config.rollout_graph_budget_mb,
@@ -679,6 +682,18 @@ class HistoryTrainer:
             return self.collector.collect(self.config.steps_per_update,
                                           version=self.progress["updates"])
 
+    def identity_update(self, identity: int) -> int:
+        """The update a resident snapshot was taken at (critic seat input)."""
+        return int(self.population.metadata[int(identity)]["update"])
+
+    def critic_seats(self, rows: np.ndarray | slice) -> np.ndarray | None:
+        """Per-row critic seat input, or ``None`` without ``critic_seat_identity``."""
+        if not self.critic.config.critic_seat_identity:
+            return None
+        data = self.buffer.compact()
+        return self.collector.seat_features(data["env"][rows], data["match"][rows],
+                                            data["seat"][rows], data["version"][rows])
+
     @torch.no_grad()
     def refresh_values(self, chunk: int = 4096) -> np.ndarray:
         """Current critic value of every stored row (completed or not)."""
@@ -688,7 +703,10 @@ class HistoryTrainer:
         for begin in range(0, n, chunk):
             obs = torch.as_tensor(data["obs"][begin:begin + chunk], device=self.device)
             hidden = torch.as_tensor(data["hidden"][begin:begin + chunk], device=self.device)
-            values[begin:begin + chunk] = self.critic(obs, hidden).float().cpu().numpy()
+            seats = self.critic_seats(slice(begin, begin + chunk))
+            if seats is not None:
+                seats = torch.as_tensor(seats, device=self.device)
+            values[begin:begin + chunk] = self.critic(obs, hidden, seats).float().cpu().numpy()
         return values
 
     def recompute_log_probs(self, rows: np.ndarray, streams=None
@@ -726,6 +744,9 @@ class HistoryTrainer:
         if "outcome" in self.actor.aux_head_names:
             extra["outcome_target"] = round_outcomes(self.buffer, rows)
         extra.update(self.habit_extra(rows))
+        seats = self.critic_seats(rows)
+        if seats is not None:
+            extra["critic_seats"] = seats
         # Actor inputs, stored row data and response targets: one packed upload.
         batch = self.buffer.training_batch(rows, self.store, self.device, extra=extra or None,
                                            length_groups=cfg.learner_length_groups,
@@ -745,7 +766,8 @@ class HistoryTrainer:
             chosen_only = cfg.learner_chosen_response
             logits, response = self.actor.candidate_outputs(
                 state, inputs.cand, inputs.offsets, predict=predict,
-                response_rows=chosen if (predict and chosen_only) else None, rows=inputs.rows)
+                response_rows=chosen if (predict and chosen_only) else None, rows=inputs.rows,
+                obs=inputs.obs)
             all_log_probs = segment_log_softmax(logits, inputs.rows, inputs.decisions)
             if predict:
                 targets = row["response_target"]
@@ -783,7 +805,8 @@ class HistoryTrainer:
             policy_total = policy_total + cfg.response_coef * response_stats["response_loss"]
         if aux_stats:
             policy_total = policy_total + aux_stats["aux_coefficient"] * aux_stats["aux_loss"]
-        value_loss = F.mse_loss(self.critic(inputs.obs, row["hidden"]), returns)
+        value_loss = F.mse_loss(self.critic(inputs.obs, row["hidden"], row.get("critic_seats")),
+                                returns)
         with torch.no_grad():
             approx_kl = ((ratio - 1) - log_ratio).mean()
             clip_fraction = ((ratio - 1).abs() > cfg.clip).float().mean()
@@ -1197,6 +1220,9 @@ class HistoryTrainer:
         line.update(stats)
         if obs_mask_prob is not None:
             line["obs_mask_prob"] = obs_mask_prob
+        if self.critic.config.critic_seat_identity:
+            # Rows whose match the collector no longer knew (read as all-learner); expected 0.
+            line["critic_seat_lookup_misses"] = self.collector.seat_lookup_misses
         self.extend_metrics(line)
         with self.metrics_path.open("a") as stream:
             stream.write(json.dumps(line) + "\n")

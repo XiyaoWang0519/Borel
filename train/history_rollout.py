@@ -700,6 +700,7 @@ class HistoryCollector:
                  record_choices: bool = False,
                  resolve_policy: Callable[[int], HistoryActor] | None = None,
                  assignment_log: Callable[[dict], None] | None = None,
+                 identity_update: Callable[[int], int] | None = None,
                  kv_cache: bool = False, profile: bool = False,
                  temperature: float = 1.0, epsilon: float = 0.0,
                  reuse_cache_lengths: bool = True, private_graphs: bool = False,
@@ -723,6 +724,12 @@ class HistoryCollector:
         self.seat_policy = seat_policy
         self.resolve_policy = resolve_policy
         self.assignment_log = assignment_log
+        # Critic seat input (critic_seat_identity): per match, the update each seat's
+        # frozen snapshot was taken at, -1 for the learner. Kept for the two previous
+        # matches of an environment as well, whose rows can still await the learner.
+        self.identity_update = identity_update
+        self.seat_updates: dict[tuple[int, int], np.ndarray] = {}
+        self.seat_lookup_misses = 0
         if kv_cache and actor.config.window:
             raise ValueError("rollout KV cache requires full history")
         if private_graphs and (not kv_cache or self.device.type != "cuda"):
@@ -966,7 +973,30 @@ class HistoryCollector:
             stale = [k for k in self.assignments if k[0] == key[0] and k[1] < key[1]]
             for k in stale:
                 del self.assignments[k]
+            if self.identity_update is not None:
+                self.seat_updates[key] = np.asarray(
+                    [-1 if identity == LEARNER else int(self.identity_update(identity))
+                     for identity in seats.tolist()], np.int64)
+                older = sorted(k for k in self.seat_updates if k[0] == key[0] and k[1] < key[1])
+                for k in older[:-2]:
+                    del self.seat_updates[k]
         return seats
+
+    def seat_features(self, env: np.ndarray, match: np.ndarray, seat: np.ndarray,
+                      version: np.ndarray) -> np.ndarray:
+        """The critic's seat input (``train.history_candidates.seat_features``) of
+        stored rows. A match this collector no longer knows reads as all-learner
+        and is counted in ``seat_lookup_misses``."""
+        from train.history_candidates import seat_features
+        learner = np.full(NUM_SEATS, -1, np.int64)
+        updates = np.empty((len(seat), NUM_SEATS), np.int64)
+        for i, key in enumerate(zip(np.asarray(env).tolist(), np.asarray(match).tolist())):
+            found = self.seat_updates.get(key)
+            if found is None:
+                self.seat_lookup_misses += 1
+                found = learner
+            updates[i] = found
+        return seat_features(seat, version, updates)
 
     @torch.no_grad()
     def _encode_streams(self, group: _PolicyBatch, actor: HistoryActor,

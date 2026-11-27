@@ -963,14 +963,16 @@ def _check_rollout_speed_flags(tmp_path, device, **trunk):
            *["--" + key.replace("_", "-") for key in flags]]
     parsed = config_from_args(build_parser().parse_args(cli))
     assert all(getattr(parsed, key) for key in flags)
-    config = HistoryPPOConfig(**trunk, width=32, heads=2, layers=1, private_decoder_layers=3,
-                              private_query_slots=4, private_obs_mode="card_counter",
-                              rollout_kv_cache=True, rollout_paged_cache=True, rollout_page_span=True,
-                              batch_snapshot_policies=True, batch_snapshot_encoder=True,
-                              rollout_batched_attention=True, rollout_wide_projection=True,
-                              rollout_prefill_learner_cache=True, num_envs=4, steps_per_update=96,
-                              epochs=1, minibatch_matches=2, snapshot_updates=1,
-                              snapshot_probability=1.0, seed=17)
+    # ``trunk`` may override any of these (for example the observation mode).
+    config = HistoryPPOConfig(**{**dict(
+        width=32, heads=2, layers=1, private_decoder_layers=3,
+        private_query_slots=4, private_obs_mode="card_counter",
+        rollout_kv_cache=True, rollout_paged_cache=True, rollout_page_span=True,
+        batch_snapshot_policies=True, batch_snapshot_encoder=True,
+        rollout_batched_attention=True, rollout_wide_projection=True,
+        rollout_prefill_learner_cache=True, num_envs=4, steps_per_update=96,
+        epochs=1, minibatch_matches=2, snapshot_updates=1,
+        snapshot_probability=1.0, seed=17), **trunk})
     trainer = HistoryTrainer(config, tmp_path / "origin", device=device)
     trainer._snapshot_population()
     ckpt = trainer.save()

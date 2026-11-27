@@ -24,7 +24,7 @@ _STYLE_AXES = ("pass", "bomb", "lead_single")
 _HABIT_VIEWS = ("full", "round", "oracle")
 _PRIVATE_QK_NORMS = ("none", "query", "qk")
 _PRIVATE_FUSIONS = ("sum", "split")
-_PRIVATE_OBS_MODES = ("full", "private_only", "card_counter")
+_PRIVATE_OBS_MODES = ("full", "private_only", "card_counter", "card_counter_tribute")
 _ARCHIVE_FILTERS = ("thin", "strength_behavior", "nearest_pair")
 _DEFAULT_BEHAVIOR_PROBE_ROWS = 128
 _DEFAULT_BEHAVIOR_PROBE_SEED = 20261117
@@ -194,6 +194,11 @@ class HistoryPPOConfig:
     negative_slope: float = 0.0
     # LayerNorm before each activation of the action scorer and the critic tower.
     hidden_norm: bool = False
+    # Candidate scoring inputs and the critic's seat input (train.history_candidates);
+    # each adds parameters, so only for a run from random initialization.
+    candidate_afterstate: bool = False
+    candidate_context: bool = False
+    critic_seat_identity: bool = False
     action_width: int = 128
     fusion_width: int = 128
     critic_width: int = 256
@@ -343,6 +348,9 @@ class HistoryPPOConfig:
                                    trunk_hidden=self.trunk_hidden,
                                    negative_slope=self.negative_slope,
                                    hidden_norm=self.hidden_norm,
+                                   candidate_afterstate=self.candidate_afterstate,
+                                   candidate_context=self.candidate_context,
+                                   critic_seat_identity=self.critic_seat_identity,
                                    action_width=self.action_width,
                                    fusion_width=self.fusion_width,
                                    critic_width=self.critic_width,
@@ -489,12 +497,23 @@ def build_parser() -> argparse.ArgumentParser:
                         help="LayerNorm before each activation of the action scorer and the "
                              "critic tower (new parameters: only for a run from random "
                              "initialization)")
+    parser.add_argument("--candidate-afterstate", action="store_true",
+                        help="score every candidate with the hand it would leave behind "
+                             "(new parameters: only for a run from random initialization)")
+    parser.add_argument("--candidate-context", action="store_true",
+                        help="give every candidate the element-wise maximum of its decision's "
+                             "candidate features (new parameters: random initialization only)")
+    parser.add_argument("--critic-seat-identity", action="store_true",
+                        help="tell the critic which other seats are frozen snapshots and how "
+                             "old they are (new parameters: random initialization only)")
     parser.add_argument("--action-width", type=int, default=128)
     parser.add_argument("--fusion-width", type=int, default=128)
     parser.add_argument("--critic-width", type=int, default=256)
     parser.add_argument("--critic-layers", type=int, default=3)
     parser.add_argument("--private-obs-mode", choices=_PRIVATE_OBS_MODES, default="full",
-                        help="actor observation mode: 'full' (legacy), 'private_only', or 'card_counter'")
+                        help="actor observation mode: 'full' (legacy), 'private_only', "
+                             "'card_counter', or 'card_counter_tribute' (card_counter plus the "
+                             "public tribute exchanges and known tribute holdings)")
     parser.add_argument("--obs-mask-warmup-updates", type=int, default=0,
                         help="linearly ramp actor obs_mask_prob to 1.0 over this many updates")
     parser.add_argument("--init-checkpoint", default="",

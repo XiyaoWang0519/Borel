@@ -55,6 +55,7 @@ from train.history_decoder import (
     mask_public_obs,
 )
 from train.history_activation import activate, module_slope
+from train.history_candidates import afterstate_features, candidate_context
 from train.history_model import HistoryActor, segment_log_softmax
 
 # Per-slot tensor names and the order of the uploaded layout fields.
@@ -840,12 +841,24 @@ def merged_log_probs(
         hidden = _linear(activate(_linear(state, tensors, "f0", S), slope), tensors, "f1", S)
         state = _norm(state + hidden, tensors, "n2", S, heads.eps)
     # Candidates, [S, Cm, features].
-    actions = _pad(fields["cand"].float(), fields["cand_pad"], S * Cm).view(S, Cm, -1)
+    actions = fields["cand"].float()
+    if cfg.candidate_afterstate:
+        # The same exact-integer features as HistoryActor.candidate_features.
+        actions = torch.cat((actions, afterstate_features(fields["obs"], fields["cand"],
+                                                          fields["cand_row"])), dim=-1)
+    actions = _pad(actions, fields["cand_pad"], S * Cm).view(S, Cm, -1)
     actions = activate(_linear(actions, tensors, "a0", S), slope)
     actions = activate(_linear(actions, tensors, "a1", S), slope)
     state_width = cfg.state_width
     states = state.reshape(S * M, state_width)[fields["cand_state_pad"]].view(S, Cm, state_width)
-    fused = torch.cat((states, actions), dim=-1)
+    if cfg.candidate_context:
+        # Per decision, over its own candidates only (padding is never read).
+        flat = actions.reshape(S * Cm, -1)[fields["cand_pad"]]
+        context = candidate_context(flat, fields["cand_row"], rows)[fields["cand_row"]]
+        context = _pad(context, fields["cand_pad"], S * Cm).view(S, Cm, -1)
+        fused = torch.cat((states, actions, context), dim=-1)
+    else:
+        fused = torch.cat((states, actions), dim=-1)
     for index in range(2):
         fused = _linear(fused, tensors, f"u{index}", S)
         if cfg.hidden_norm:

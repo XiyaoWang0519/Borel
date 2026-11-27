@@ -195,6 +195,29 @@ the other arms. `--private-fusion sum|split`
 output under its own `reader_norm`, replacing the `query` arm (the two are
 mutually exclusive); it carries the same resume and guard restrictions.
 
+Dead-unit fix, candidate scorer inputs, critic seat input and the tribute-keeping
+observation mode (November 27, 2026;
+[diagnosis](reports/plateau-diagnostics-2026-11-27.md),
+[run plan](reports/from-scratch-run-2026-11-27.md)). All are off by default; with
+them off the model is unchanged. `--negative-slope S` makes every hidden unit a
+leaky ReLU (no new parameter; a resume may set it with `--resume-set
+negative_slope=S`). The others add parameters or change the actor input and are
+therefore only for a run from random initialization: `--hidden-norm` (LayerNorm
+before each activation of the action scorer and the critic tower);
+`--candidate-afterstate` (the action tower also reads the hand a candidate leaves,
+243 features computed from the acting seat's own hand and the candidate,
+`train.history_candidates`); `--candidate-context` (the scorer also reads the
+element-wise maximum of the decision's action-tower outputs);
+`--critic-seat-identity` (the critic also reads, for the three other seats, whether
+a frozen snapshot plays there and its age; never an actor input; evaluation passes
+nothing and reads zeros); `--private-obs-mode card_counter_tribute` (`card_counter`
+plus `obs[1439:1849]`, the round's public tribute exchanges and known tribute
+holdings). Callers of `HistoryActor.candidate_logits` / `candidate_outputs` must
+pass `obs=inputs.obs` for an afterstate actor; the call raises otherwise. The
+merged snapshot head implements all of them; `eval.botzone.numpy_actor` refuses
+them. Launch gate on the target GPU: `tests/test_history_negative_slope.py -k cuda`
+and `tests/test_history_candidate_features.py -k cuda`.
+
 Multi-layer sequence decoder, card-counter observation masking and `nearest_pair`
 population archive (November 17, 2026;
 [report](reports/sequence-decoder-nearest-pair-2026-11-17.md)).
@@ -202,7 +225,7 @@ population archive (November 17, 2026;
 replaces the single-layer private cross-attention with an `L`-layer Pre-LN
 per-head QK-normalized cross-decoder with `K` query slots and query-conditioned
 relative `(seat, round, step)` attention biases. `--private-obs-mode`
-(`full|card_counter|private_only`, default `full`) controls actor observation
+(`full|card_counter|card_counter_tribute|private_only`, default `full`) controls actor observation
 masking via `--obs-mask-warmup-updates`. As of November 18, `card_counter` retains
 545 dimensions, including hand, level/role, remaining-card counter and the
 current trick (`obs[805:968]`). It masks 1,304 dimensions in the played-card,

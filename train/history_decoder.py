@@ -23,9 +23,15 @@ from torch.nn import functional as F
 from train.history_activation import activate, activation_module, check_slope
 from train.history_attention import private_sdpa
 
-PRIVATE_OBS_MODES = ("full", "private_only", "card_counter")
+PRIVATE_OBS_MODES = ("full", "private_only", "card_counter", "card_counter_tribute")
 PRIVATE_OBS_KEEP_SLICES = ((0, 108), (748, 790), (793, 805), (1430, 1439))
 CARD_COUNTER_OBS_KEEP_SLICES = ((0, 216), (648, 968), (1430, 1439))
+# card_counter plus this round's public tribute exchanges and the tribute cards
+# publicly known to still be in a seat's hand (kObsTribute, kObsKnownHoldings).
+CARD_COUNTER_TRIBUTE_OBS_KEEP_SLICES = ((0, 216), (648, 968), (1430, 1849))
+OBS_KEEP_SLICES = {"private_only": PRIVATE_OBS_KEEP_SLICES,
+                   "card_counter": CARD_COUNTER_OBS_KEEP_SLICES,
+                   "card_counter_tribute": CARD_COUNTER_TRIBUTE_OBS_KEEP_SLICES}
 REL_SEAT_BUCKETS = 5
 REL_STEP_EXACT = 32
 REL_STEP_BUCKETS = 39
@@ -44,7 +50,7 @@ def private_obs_keep_mask(
         raise ValueError(f"private_obs_mode must be one of {PRIVATE_OBS_MODES}, got {mode!r}")
     if mode == "full":
         return torch.ones((1, obs_dim), device=device, dtype=dtype)
-    slices = PRIVATE_OBS_KEEP_SLICES if mode == "private_only" else CARD_COUNTER_OBS_KEEP_SLICES
+    slices = OBS_KEEP_SLICES[mode]
     mask = torch.zeros((1, obs_dim), device=device, dtype=dtype)
     for start, end in slices:
         lo = max(0, min(start, obs_dim))

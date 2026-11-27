@@ -73,7 +73,7 @@ def _compute_ranks(match_index: torch.Tensor, batches: int) -> tuple[torch.Tenso
 
 
 def test_constants_and_keep_slices_match_encoder_header() -> None:
-    assert PRIVATE_OBS_MODES == ("full", "private_only", "card_counter")
+    assert PRIVATE_OBS_MODES == ("full", "private_only", "card_counter", "card_counter_tribute")
     assert REL_SEAT_BUCKETS == 5
     assert REL_STEP_EXACT == 32
     assert REL_STEP_BUCKETS == 39
@@ -96,6 +96,11 @@ def test_constants_and_keep_slices_match_encoder_header() -> None:
         (consts["kObsPhase"], consts["kObsTribute"]),
     )
     assert CARD_COUNTER_OBS_KEEP_SLICES == expected_card_counter_slices
+    # card_counter plus the tribute and known-holdings blocks, up to the end of the observation.
+    from train.history_decoder import CARD_COUNTER_TRIBUTE_OBS_KEEP_SLICES
+    assert CARD_COUNTER_TRIBUTE_OBS_KEEP_SLICES == (
+        *expected_card_counter_slices[:2], (consts["kObsPhase"], consts["kObsDim"]))
+    assert consts["kObsTribute"] < consts["kObsKnownHoldings"] < consts["kObsDim"]
     assert consts["kObsDim"] == 1849
 
     # Verify non-overlapping, ordered, exact kept/masked counts.
