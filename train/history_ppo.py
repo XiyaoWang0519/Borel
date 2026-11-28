@@ -60,8 +60,9 @@ from train.history_rollout import (CollectStats, HistoryCollector, MatchEventSto
                                    SequenceRolloutBuffer, _PhaseTimer)
 from train.history_population import (HistoryPopulation, behavior_fingerprint,
                                       build_behavior_probe, decision_inputs_on_device)
-from train.history_response import RESPONSE_SCHEMA, opponent_response_labels
-from train.history_aux import (belief_loss, next_token_loss, outcome_loss,
+from train.history_response import (LEAD_SCHEMA, RESPONSE_SCHEMA, next_leader_labels,
+                                    opponent_response_labels)
+from train.history_aux import (belief_loss, lead_loss, next_token_loss, outcome_loss,
                                round_outcomes)
 from train.history_transfers import runtime_settings
 from train.public_history import TOKEN_DIM
@@ -100,6 +101,14 @@ def load_extended_optimizers(trainer: "HistoryTrainer", payload: dict[str, Any],
                 name == "critic" and len(known) != count):
             raise ValueError("saved optimizer state does not fit the extended actor")
         saved["param_groups"][0]["params"] = list(range(count))
+        # The moments are kept by position, so a parameter registered before an
+        # existing one would hand its neighbours the wrong moments: refuse.
+        params = optimizer.param_groups[0]["params"]
+        for index, entry in saved.get("state", {}).items():
+            for key in ("exp_avg", "exp_avg_sq"):
+                if key in entry and tuple(entry[key].shape) != tuple(params[index].shape):
+                    raise ValueError("saved optimizer state does not line up with the extended "
+                                     f"{name} (parameter {index}): new parameters must come last")
         lr = optimizer.param_groups[0]["lr"]
         optimizer.load_state_dict(saved)
         if keep_lr:
@@ -159,7 +168,8 @@ class HistoryTrainer:
                  "behaviour_weight_mean", "behaviour_weight_cap_fraction",
                  "aux_loss", "aux_coefficient", "next_loss", "next_type_accuracy",
                  "next_seat_accuracy", "next_cards_exact", "belief_loss", "belief_baseline",
-                 "outcome_loss", "outcome_baseline")
+                 "outcome_loss", "outcome_baseline",
+                 "lead_loss", "lead_accuracy", "lead_baseline")
     # (mean, std) of the whole data-parallel minibatch's advantages, else None
     advantage_moments: tuple[float, float] | None = None
     # Profile mode (``profile_learn``): synchronized wall time per learn phase.
@@ -595,8 +605,11 @@ class HistoryTrainer:
                 "warmup_updates": self.config.aux_warmup_updates,
                 "start_update": self.progress.get("aux_start_update"),
                 "targets": "next public token at every stream position; hidden-hand counts "
-                           "(critic storage); the acting team's round return",
-                "policy_input": "none: heads read the encoder/decision state only",
+                           "(critic storage); the acting team's round return; the seat "
+                           "that leads the next trick after the executed candidate",
+                "lead_schema": LEAD_SCHEMA,
+                "policy_input": "none: heads read the encoder/decision state only "
+                                "(lead: the executed candidate's scorer input)",
             },
             "candidates": "full canonical set in engine order; every candidate selectable",
             "seats": "match-pinned current/own-lineage snapshot seats; learner rows only",
@@ -743,6 +756,9 @@ class HistoryTrainer:
             self.buffer, self.store, rows, round_streams=cfg.habit_round)} if predict else {})
         if "outcome" in self.actor.aux_head_names:
             extra["outcome_target"] = round_outcomes(self.buffer, rows)
+        if "lead" in self.actor.aux_head_names:
+            extra["lead_target"] = next_leader_labels(self.buffer, self.store, rows,
+                                                      round_streams=cfg.habit_round)
         extra.update(self.habit_extra(rows))
         seats = self.critic_seats(rows)
         if seats is not None:
@@ -764,10 +780,12 @@ class HistoryTrainer:
             encoded_streams: list = []
             state = self.actor.decision_states(None, inputs, encoded_streams if heads else None)
             chosen_only = cfg.learner_chosen_response
+            lead_logits: list = []
             logits, response = self.actor.candidate_outputs(
                 state, inputs.cand, inputs.offsets, predict=predict,
                 response_rows=chosen if (predict and chosen_only) else None, rows=inputs.rows,
-                obs=inputs.obs)
+                obs=inputs.obs, lead_rows=chosen if "lead" in heads else None,
+                lead_out=lead_logits)
             all_log_probs = segment_log_softmax(logits, inputs.rows, inputs.decisions)
             if predict:
                 targets = row["response_target"]
@@ -777,7 +795,8 @@ class HistoryTrainer:
                                   "response_accuracy": (prediction.argmax(-1) == targets).float().mean(),
                                   "response_event_fraction": (targets != 0).float().mean()}
             if heads:
-                aux_stats = self.auxiliary_losses(state, inputs, row, encoded_streams)
+                aux_stats = self.auxiliary_losses(state, inputs, row, encoded_streams,
+                                                  lead_logits[0] if lead_logits else None)
         log_prob = all_log_probs[chosen]
         entropy = segment_entropy(all_log_probs, inputs.rows, inputs.decisions)
         old, behaviour = row["logp"], row["behaviour_logp"]
@@ -829,7 +848,8 @@ class HistoryTrainer:
         return cfg.aux_coef * min(1.0, since / cfg.aux_warmup_updates)
 
     def auxiliary_losses(self, state: torch.Tensor, inputs, row: dict[str, torch.Tensor],
-                         encoded_streams: list) -> dict[str, torch.Tensor]:
+                         encoded_streams: list, lead_logits: torch.Tensor | None = None
+                         ) -> dict[str, torch.Tensor]:
         """The configured heads' losses and diagnostics (train/history_aux.py);
         ``aux_loss`` is their sum and ``aux_coefficient`` this update's weight."""
         heads = self.actor.aux_head_names
@@ -874,6 +894,11 @@ class HistoryTrainer:
         if "outcome" in heads:
             stats.update(outcome_loss(self.actor.outcome_value(state), row["outcome_target"]))
             total = total + stats["outcome_loss"]
+        if "lead" in heads:
+            if lead_logits is None:
+                raise RuntimeError("the lead head needs the executed candidates' logits")
+            stats.update(lead_loss(lead_logits, row["lead_target"]))
+            total = total + stats["lead_loss"]
         stats["aux_loss"] = total
         stats["aux_coefficient"] = state.new_tensor(self.aux_coefficient())
         return stats

@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 # Same sets as train.history_aux.AUX_HEADS, train.history_habit,
 # train.history_model.PRIVATE_QK_NORMS / PRIVATE_FUSIONS, and
 # train.history_population.ARCHIVE_FILTERS / DEFAULT_BEHAVIOR_PROBE_*.
-_AUX_HEADS = ("next", "belief", "outcome")
+_AUX_HEADS = ("next", "belief", "outcome", "lead")
 _STYLE_AXES = ("pass", "bomb", "lead_single")
 _HABIT_VIEWS = ("full", "round", "oracle")
 _PRIVATE_QK_NORMS = ("none", "query", "qk")
@@ -62,7 +62,7 @@ class HistoryPPOConfig:
     response_mode: str = "none"
     response_coef: float = 0.1
     # Auxiliary heads on the shared encoder (train/history_aux.py): a subset of
-    # "next", "belief", "outcome". Their summed loss enters the actor loss with
+    # "next", "belief", "outcome", "lead". Their summed loss enters the actor loss with
     # weight aux_coef, ramped linearly over aux_warmup_updates updates from the
     # update the heads were inserted (0: full weight at once). A resume may add
     # heads to a trained lineage (``--resume-set aux_heads=...``): the policy is

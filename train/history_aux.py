@@ -1,6 +1,6 @@
 """Auxiliary prediction heads on the history actor's shared encoder (Oct 2026).
 
-Three supervised targets, all free labels of own-lineage self-play, none of
+Four supervised targets, all free labels of own-lineage self-play, none of
 which enters the actor's inputs or scoring path (``aux_heads`` in
 ``HistoryPolicyConfig``; a head's weights change nothing until its loss is on):
 
@@ -18,6 +18,14 @@ which enters the actor's inputs or scoring path (``aux_heads`` in
   constrained hidden-hand sampler for test-time search needs.
 * ``outcome``: the acting team's return of the current round, from the same
   final decision state (regression; the dense value-like signal DanLM's trunk gets).
+* ``lead`` (Nov 2026): for the executed candidate, which seat leads the next
+  trick of the round, or that the round ends first (5 classes,
+  ``train.history_response.next_leader_labels``). Unlike the other three it
+  reads the scorer's input (decision state, candidate and, when configured, the
+  candidate context) of the chosen candidate, because who keeps the lead depends
+  on the play. The response head (``response_mode``) predicts only the first
+  opposing seat's reply; this target runs to the end of the trick and counts
+  the partner.
 
 Information boundary: labels are only read by the losses below, which the
 learner computes from stored rows and public streams; ``HistoryActor`` never
@@ -33,7 +41,7 @@ from torch import Tensor
 
 from train.logs import TOKEN_DIM
 
-AUX_HEADS = ("next", "belief", "outcome")
+AUX_HEADS = ("next", "belief", "outcome", "lead")
 
 # Public token layout (train/logs.py public_token, cpp/include/gd/encoder.h).
 SEAT = slice(0, 4)
@@ -179,3 +187,19 @@ def round_outcomes(buffer, rows: np.ndarray) -> np.ndarray:
         raise ValueError("round outcomes require a completed round")
     rewards = np.fromiter((t.reward for t in records), np.float32, len(records))
     return rewards[traj]
+
+
+def lead_loss(logits: Tensor, targets: Tensor) -> dict[str, Tensor]:
+    """Cross-entropy of the next-trick-leader head over the executed candidates.
+
+    ``lead_baseline`` is the accuracy of always naming the minibatch's most
+    common class, the number ``lead_accuracy`` has to beat.
+    """
+    logits = logits.float()
+    if not len(targets):
+        zero = logits.new_zeros(())
+        return {"lead_loss": zero, "lead_accuracy": zero, "lead_baseline": zero}
+    counts = torch.bincount(targets, minlength=logits.shape[-1]).to(logits.dtype)
+    return {"lead_loss": F.cross_entropy(logits, targets),
+            "lead_accuracy": (logits.argmax(-1) == targets).to(logits.dtype).mean(),
+            "lead_baseline": counts.max() / counts.sum()}

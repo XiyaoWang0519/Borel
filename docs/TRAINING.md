@@ -218,6 +218,23 @@ merged snapshot head implements all of them; `eval.botzone.numpy_actor` refuses
 them. Launch gate on the target GPU: `tests/test_history_negative_slope.py -k cuda`
 and `tests/test_history_candidate_features.py -k cuda`.
 
+Next-trick-leader head (November 27, 2026; implemented and tested on CPU, not
+used by any run). `--aux-heads` accepts a fourth name, `lead`: for the executed
+candidate, predict which seat leads the next trick of the round (relative seat
+0 to 3), or that the round ends first. The label is read from later public
+events alone (`train.history_response.next_leader_labels`); on engine games the
+inferred trick openings equal the engine's leading flag at every decision
+(`tests/test_history_lead_head.py`). The head reads the scorer's input of the
+executed candidate, never enters the scoring path, and its loss joins the other
+auxiliary losses under `--aux-coef`. Logged as `lead_loss`, `lead_accuracy` and
+`lead_baseline` (accuracy of always naming the minibatch's most common class).
+It can be added to a trained run: `--resume-set aux_heads=next,belief,outcome,lead`
+keeps every existing weight and Adam moment, and the policy is unchanged at the
+moment of insertion. A resume keeps Adam moments by position, so the head is
+registered after every other parameter; the three earlier heads sit before the
+private decoder, and adding one of those to a decoder model is now refused
+instead of misaligning the moments. No strength evidence exists for this head.
+
 Multi-layer sequence decoder, card-counter observation masking and `nearest_pair`
 population archive (November 17, 2026;
 [report](reports/sequence-decoder-nearest-pair-2026-11-17.md)).

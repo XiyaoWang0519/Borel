@@ -43,7 +43,7 @@ from train.model import mlp, select_actions
 from train.history_activation import activation_module, check_slope
 from train.history_candidates import (AFTERSTATE_DIM, SEAT_FEATURES, afterstate_features,
                                       candidate_context)
-from train.history_response import RESPONSE_CLASSES
+from train.history_response import LEAD_CLASSES, RESPONSE_CLASSES
 from train.history_aux import (HIDDEN_SEATS, NEXT_LOGITS, NUM_CARDS, canonical_aux_heads,
                                parse_aux_heads)
 from train.history_attention import private_sdpa
@@ -79,8 +79,9 @@ class HistoryPolicyConfig:
     # embedding. Recorded in checkpoints only when on (``config_record``).
     style_input: bool = False
     # Auxiliary prediction heads on the shared encoder (train/history_aux.py):
-    # a comma-separated subset of "next", "belief", "outcome" in that order.
-    # They read the encoder/decision state and never enter the scoring path.
+    # a comma-separated subset of "next", "belief", "outcome", "lead" in that
+    # order. They read the encoder/decision state ("lead": the scorer's input
+    # of the executed candidate) and never enter the scoring path.
     # Recorded in checkpoints only when non-empty (``config_record``).
     aux_heads: str = ""
     # Private cross-attention logit bound (A/B arm, never the main lineage
@@ -525,6 +526,15 @@ class HistoryActor(nn.Module):
             self.register_buffer("obs_mask_prob", torch.tensor(1.0, dtype=torch.float32))
         else:
             self.obs_mask_prob = None
+        # Registered after every other parameter, the private decoder included:
+        # ``load_extended_optimizers`` keeps the saved Adam moments by position,
+        # so a head added on resume must come last. Its own RNG stream leaves
+        # every other parameter and the critic initialised as without it.
+        if "lead" in heads:
+            with torch.random.fork_rng(devices=[]):
+                torch.manual_seed(0x4C454144)
+                self.lead_head = nn.Sequential(mlp(fused_width, width, 2, slope),
+                                               nn.Linear(width, LEAD_CLASSES))
 
     # -- auxiliary heads --------------------------------------------------------
 
@@ -919,7 +929,8 @@ class HistoryActor(nn.Module):
 
     def candidate_outputs(self, state: Tensor, cand: Tensor, offsets: Tensor,
                           *, predict: bool = False, rows: Tensor | None = None,
-                          response_rows: Tensor | None = None, obs: Tensor | None = None
+                          response_rows: Tensor | None = None, obs: Tensor | None = None,
+                          lead_rows: Tensor | None = None, lead_out: list | None = None
                           ) -> tuple[Tensor, Tensor | None]:
         """Policy logits and optional response logits for every legal candidate.
 
@@ -932,6 +943,9 @@ class HistoryActor(nn.Module):
         itself is supervised by actual public outcomes in both B and C.
         ``response_rows`` (auxiliary only) predicts just those candidates: the
         head is row-wise, so this is the same values as indexing afterwards.
+        ``lead_rows`` with ``lead_out`` (an actor with the ``lead`` head) appends
+        that head's logits for those candidates to ``lead_out``; the logits and
+        the response output are the same with or without it.
         """
         if rows is None:
             counts = offsets[1:] - offsets[:-1]
@@ -943,6 +957,10 @@ class HistoryActor(nn.Module):
             fused = torch.cat((state[rows], actions, context[rows]), dim=-1)
         else:
             fused = torch.cat((state[rows], actions), dim=-1)
+        if lead_rows is not None:
+            if lead_out is None or "lead" not in self.aux_head_names:
+                raise ValueError("lead_rows needs the lead head and a lead_out list")
+            lead_out.append(self.lead_head(fused[lead_rows]))
         response = None
         mode = self.config.response_mode
         if response_rows is not None and mode != "auxiliary":
