@@ -108,13 +108,8 @@ def window_ranks(kind: str, window: int) -> List[int]:
 
 # ---- claims --------------------------------------------------------------------
 
-def reading_ranks(kind: str, key: int, faces: Sequence[int], level: int) -> Optional[List[int]]:
-    """The declared natural rank of every card of a gd reading, or None.
-
-    None means Botzone cannot express the reading: a full house whose triple
-    is the level rank with the two wild cards as its pair (T-FH-04), which a
-    claim can only spell as a five-card bomb.
-    """
+def reading_ranks(kind: str, key: int, faces: Sequence[int], level: int, pair_power: int = -1) -> Optional[List[int]]:
+    """The declared ranks of a gd reading in Botzone's claim format."""
     n = len(faces)
     if kind in ("Single", "Pair", "Triple", "Bomb"):
         return [rank_of_power(key, level)] * n
@@ -130,17 +125,17 @@ def reading_ranks(kind: str, key: int, faces: Sequence[int], level: int) -> Opti
         others = {rank_of(f) for f in faces if not is_wild(f, level) and rank_of(f) != triple}
         if len(others) > 1:
             return None
-        if others:
+        if pair_power >= 0:
+            pair = rank_of_power(pair_power, level)
+        elif others:
             pair = others.pop()
         else:
-            pair = level        # three naturals plus both wild cards as themselves
-        if pair == triple:
-            return None
+            pair = level if triple != level else (0 if level != 0 else 1)
         return [triple] * 3 + [pair] * 2
     return None
 
 
-def claim_faces(kind: str, key: int, faces: Sequence[int], level: int) -> Optional[List[int]]:
+def claim_faces(kind: str, key: int, faces: Sequence[int], level: int, pair_power: int = -1) -> Optional[List[int]]:
     """Declared card faces aligned with ``faces`` (wilds substituted), or None.
 
     Natural cards declare themselves. A wild card declares itself when its
@@ -150,7 +145,7 @@ def claim_faces(kind: str, key: int, faces: Sequence[int], level: int) -> Option
     """
     if kind == "Pass":
         return []
-    ranks = reading_ranks(kind, key, faces, level)
+    ranks = reading_ranks(kind, key, faces, level, pair_power)
     if ranks is None:
         return None
     need = {}
@@ -174,7 +169,7 @@ def claim_faces(kind: str, key: int, faces: Sequence[int], level: int) -> Option
     for i, face in enumerate(faces):
         if not is_wild(face, level):
             continue
-        if need.get(level, 0) and flush_suit in (-1, HEARTS):
+        if kind != "Straight" and need.get(level, 0) and flush_suit in (-1, HEARTS):
             need[level] -= 1
             out[i] = face
     missing = [rank for rank, count in sorted(need.items()) for _ in range(count)]
@@ -208,6 +203,12 @@ def claim_matches(kind: str, key: int, faces: Sequence[int], level: int,
     if ranks is None:
         return False
     declared, suits = parse_claim(claim)
+    if kind == "FullHouse" and sum(is_wild(f, level) for f in faces) == 2:
+        triple = rank_of_power(key, level)
+        if all(is_wild(f, level) or rank_of(f) == triple for f in faces):
+            pair = [r for r in declared if r != triple]
+            return (declared.count(triple) == 3 and len(pair) == 2
+                    and pair[0] == pair[1] and pair[0] < 13)
     if sorted(ranks) != declared:
         return False
     if len(claim) == 5 and kind in ("Straight", "StraightFlush"):
@@ -236,10 +237,11 @@ def physical_claim(faces: Sequence[int], declared: Sequence[int], used: Sequence
             options += [(face // 4) * 4 + s for s in range(4) if s != face % 4]
         free = [face_to_bz(option, copy) for option in options for copy in (0, 1)
                 if face_to_bz(option, copy) not in taken]
-        if not free:
-            raise ValueError("no free card id for a declared face")
-        taken.add(free[0])
-        out.append(free[0])
+        # A nine- or ten-card bomb exhausts both decks of this rank.
+        # Claims are face declarations; only the played physical ids must be unique.
+        chosen = free[0] if free else face_to_bz(face)
+        taken.add(chosen)
+        out.append(chosen)
     return out
 
 

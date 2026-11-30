@@ -1,7 +1,7 @@
 """Local Botzone GuanDan judge: our engine referees, bots speak the Botzone protocol.
 
 The referee deals 108 physical cards, runs the tribute phases and the play in
-``gd`` (``house`` rules, ``auto_pass`` off) and talks to each seat exactly the
+``gd`` (``botzone`` rules, ``auto_pass`` off) and talks to each seat exactly the
 way the Botzone judge does, as far as the wiki and the platform's match logs
 show it: requests per stage, tribute payers asked last-finisher first,
 back-tribute receivers first-finisher first, the play history as the last
@@ -40,10 +40,12 @@ import gd
 import numpy as np
 
 from eval.botzone.bot import KEEP_RUNNING, Bot, answer, find_weights
-from eval.botzone.mirror import partner, prev_order, routing
+from eval.botzone import pyengine as pe
+from eval.botzone.mirror import (Rebuilt, TokenStream, apply_and_record, decision_arrays,
+                                partner, prev_order, routing)
+from eval.botzone.platform_state import PlatformState, response_for, returnable
 from eval.botzone.protocol import (LEVEL_NAMES, RoundLog, card_to_gd, claim_faces,
-                                   claim_matches, physical_claim)
-from eval.history_policy import apply_and_observe
+                                   physical_claim)
 
 PLAY = int(gd.Phase.Play)
 
@@ -191,11 +193,9 @@ class Referee:
         self.seats = seats
         self.rng = rng
         self.reference = reference
-        rules = gd.RuleConfig.house()
+        rules = gd.RuleConfig.botzone()
         self.engine = gd.Engine(rules, gd.ActionConfig.full())
-        self.canon = gd.Engine(rules, gd.ActionConfig())
         self.engine.auto_pass = False
-        self.canon.auto_pass = False
         for index, seat in enumerate(seats):
             if isinstance(seat, GreedySeat):
                 seat.referee, seat.seat = self, index
@@ -216,9 +216,13 @@ class Referee:
                      resist=self.resist)
         return g
 
-    def _apply(self, action) -> None:
-        listeners = (self.reference,) if self.reference is not None else ()
-        apply_and_observe(self.engine, self.state, action, listeners)
+    def _apply(self, action, used):
+        if self.reference is not None:
+            observed = pe.Action(pe.TYPE_BY_NAME[action.type], action.key, action.bomb_size,
+                                 action.wilds, action.fh_pair_rank, pe.counts_of(action.cards))
+            observed.physical = tuple(sorted(used, key=lambda c: (card_to_gd(c), c)))
+            apply_and_record(self.built.state, observed, self.built.stream)
+        self.engine.apply(self.state, action)
 
     def _take(self, seat: int, cards: list[int]) -> None:
         hand = self.hands[seat]
@@ -240,14 +244,16 @@ class Referee:
         if stage == "deal":
             return []
         if stage in ("tribute", "return"):
-            choices = (gd.tribute_choices if stage == "tribute" else gd.back_tribute_choices)(
-                [card_to_gd(c) for c in self.hands[seat]], self.level)
-            face = min(choices) if stage == "return" else max(choices)
-            return [next(c for c in self.hands[seat] if card_to_gd(c) == face)]
+            if stage == "return":
+                legal = [c for c in self.dealt[seat] if returnable(c, self.level)]
+                return [min(legal, key=card_to_gd)] if legal else []
+            choices = pe.generate_tribute(pe.counts_of([card_to_gd(c) for c in self.dealt[seat]]), self.level)
+            face = max(a.cards[0] for a in choices)
+            return [next(c for c in self.dealt[seat] if card_to_gd(c) == face)]
         if int(self.state.to_move) != seat:
             raise RuntimeError(f"greedy seat {seat} asked while seat {self.state.to_move} moves")
-        actions = self.canon.legal_actions(self.state)
-        action = actions[self.canon.greedy(self.state)]
+        actions = self.engine.legal_actions(self.state)
+        action = actions[self.engine.greedy(self.state)]
         if action.is_pass:
             return [[], []]
         faces = list(action.cards)
@@ -256,7 +262,7 @@ class Referee:
             card = next(c for c in pool if card_to_gd(c) == face)
             pool.remove(card)
             used.append(card)
-        declared = claim_faces(action.type, int(action.key), faces, self.level)
+        declared = claim_faces(action.type, int(action.key), faces, self.level, action.fh_pair_rank)
         if declared is None:
             raise RuntimeError(f"greedy chose an inexpressible reading {action}")
         return [used, physical_claim(faces, declared, used)]
@@ -268,6 +274,7 @@ class Referee:
         deck = list(range(108))
         rng.shuffle(deck)
         self.hands = [sorted(deck[27 * s:27 * (s + 1)]) for s in range(4)]
+        self.dealt = [set(h) for h in self.hands]
         self.level = rng.randrange(13)
         self.tribute, self.first, self.last = 0, -1, -1
         if kind != "none":
@@ -286,7 +293,11 @@ class Referee:
         for seat in self.seats:
             seat.start()
         if self.reference is not None:
-            self.reference.start_match()
+            # Independent full-deal side of the parity check. The reference
+            # actor only receives public events and the acting seat's cards.
+            actual = PlatformState([[card_to_gd(c) for c in h] for h in self.dealt],
+                                   self.level, 0, prev_order(log), self.dealt)
+            self.built = Rebuilt(actual, TokenStream())
         for s in range(4):
             response = self.seats[s].turn({"stage": "deal", "deliver": list(self.hands[s]),
                                            "your_id": s, "global": self._global(False)})
@@ -307,14 +318,13 @@ class Referee:
         for p in payers:                                   # Botzone order: last first
             response = self.seats[p].turn({"stage": "tribute", "global": self._global(True)})
             card = int(response[0])
-            if card not in self.hands[p] or card_to_gd(card) not in gd.tribute_choices(
-                    [card_to_gd(c) for c in self.hands[p]], self.level):
-                raise IllegalResponse(p, f"tribute {card} is not the largest card")
+            if card not in self.dealt[p]:
+                raise IllegalResponse(p, "tribute card is not in the original deal")
             given[p] = card
             self.tribute_cards[p] = card
         while int(self.state.phase) == 1:                  # gd order
             p = int(self.state.to_move)
-            self._apply(self._card_action(p, given[p]))
+            self._apply(self._card_action(p, given[p]), [given[p]])
         for p, card in given.items():
             self.hands[p].remove(card)
         # gd routes the cards (house rules, tie: TributeTie::Downstream);
@@ -333,15 +343,16 @@ class Referee:
         returned: dict[int, int] = {}
         for r in receivers:                                # Botzone order: first first
             response = self.seats[r].turn({"stage": "return", "global": self._global(True)})
+            if not response:
+                raise IllegalResponse(r, "empty return")
             card = int(response[0])
-            if card not in self.hands[r] or card_to_gd(card) not in gd.back_tribute_choices(
-                    [card_to_gd(c) for c in self.hands[r]], self.level):
+            if card not in self.dealt[r] or not returnable(card, self.level):
                 raise IllegalResponse(r, f"return {card} is not allowed")
             returned[r] = card
             self.return_cards[r] = card
         while int(self.state.phase) == 2:
             r = int(self.state.to_move)
-            self._apply(self._card_action(r, returned[r]))
+            self._apply(self._card_action(r, returned[r]), [returned[r]])
         for r, card in returned.items():
             self.hands[r].remove(card)
             self.hands[received[r]].append(card)
@@ -368,20 +379,22 @@ class Referee:
                        "pass_on": pass_on, "global": self._global(True)}
             reference_action = None
             if self.reference is not None and isinstance(self.seats[seat], (InProcessSeat, ProcessSeat)):
-                actions = self.canon.legal_actions(self.state)
+                assert self.built.state.to_move == seat
+                actions = self.built.state.legal_actions()
                 if len(actions) > 1:
-                    reference_action = actions[self.reference.select(
-                        self.canon, self.state, actions, random.Random(0))]
+                    obs, cand = decision_arrays(self.built, actions)
+                    inputs = self.reference.batch_inputs([self.built.stream], np.array([0]),
+                        np.array([seat]), obs[None], cand, np.array([0, len(cand)]))
+                    choice = int(self.reference.act(inputs)[0])
+                    reference_action = response_for(actions[choice], self.level)
             response = self.seats[seat].turn(request)
             action = self._match(seat, response)
             if reference_action is not None:
-                same = (action.type == reference_action.type
-                        and int(action.key) == int(reference_action.key)
-                        and sorted(action.cards) == sorted(reference_action.cards))
+                same = response == reference_action
                 self.agree["same" if same else "different"] += 1
             if not action.is_pass:
                 self._take(seat, response[0])
-            self._apply(action)
+            self._apply(action, response[0])
             decisions += 1
             history.append((seat, response))
             if action.is_pass:
@@ -410,14 +423,26 @@ class Referee:
             raise IllegalResponse(seat, "pass while leading")
         if len(action_cards) != len(claim):
             raise IllegalResponse(seat, "claim and action differ in length")
+        if len(set(action_cards)) != len(action_cards):
+            raise IllegalResponse(seat, "repeated physical card ID")
         for card in action_cards:
             if card not in self.hands[seat]:
                 raise IllegalResponse(seat, f"card {card} is not in hand")
         faces = sorted(card_to_gd(c) for c in action_cards)
+        if any(type(card) is not int or not 0 <= card < 108 for card in claim):
+            raise IllegalResponse(seat, "invalid declared card ID")
+        declared = [card_to_gd(c) for c in claim]
+        natural = Counter(f for f in faces if f != pe.wild_id(self.level))
+        if natural - Counter(declared) or any(f >= 52 for f in Counter(declared) - natural):
+            raise IllegalResponse(seat, "claim changes a natural face or creates a joker")
+        try:
+            read = pe.classify(declared, faces, self.level)
+        except ValueError as exc:
+            raise IllegalResponse(seat, "invalid declared combination") from exc
         for action in actions:
-            if (not action.is_pass and sorted(action.cards) == faces
-                    and claim_matches(action.type, int(action.key), list(action.cards),
-                                      self.level, claim)):
+            if (action.type == read.type_name and action.key == read.key
+                    and action.bomb_size == read.bomb_size
+                    and sorted(action.cards) == faces):
                 return action
         raise IllegalResponse(seat, f"no legal reading for {response!r}")
 

@@ -295,3 +295,34 @@ def test_lr_decay_is_linear_absolute_and_set_on_resume(tmp_path):
     assert resumed.critic_optimizer.param_groups[0]["lr"] == pytest.approx(3e-4 * (1 - 0.9 * 0.25))
     with pytest.raises(ValueError):
         small_config(lr_decay_updates=4, lr_final=1e-3)
+
+
+def test_wild_usage_cli_manifest_and_resume_override_rebinds_probe(tmp_path):
+    run_min = tmp_path / "run_min"
+    cfg = small_config(
+        updates=2,
+        wild_usage="minimal",
+        snapshot_updates=1,
+        population_archive_every=1,
+        population_archive_filter="nearest_pair",
+        population_behavior_probe_rows=8,
+        population_behavior_probe_seed=42,
+    )
+    trainer = HistoryTrainer(cfg, run_min)
+    trainer.run()
+    manifest = json.loads((run_min / "manifest.json").read_text())
+    assert manifest["wild_usage"] == "minimal"
+    assert manifest["config"]["wild_usage"] == "minimal"
+    assert trainer.population.behavior_probe_meta["wild_usage"] == "minimal"
+
+    overrides = history_ppo.parse_resume_overrides(["wild-usage=all"])
+    resumed = HistoryTrainer(small_config(updates=3), tmp_path / "run_all",
+                             resume=run_min / "latest.pt", resume_overrides=overrides)
+    assert resumed.config.wild_usage == "all"
+    assert resumed.config_changes[-1]["changes"]["wild_usage"] == ["minimal", "all"]
+    # Switching wild_usage drops the minimal-mode probe and rebuilds under all.
+    assert resumed.population.behavior_probe is None
+    resumed.run()
+    assert resumed.population.behavior_probe_meta["wild_usage"] == "all"
+    resumed_manifest = json.loads((tmp_path / "run_all" / "manifest.json").read_text())
+    assert resumed_manifest["wild_usage"] == "all"

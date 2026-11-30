@@ -16,7 +16,7 @@ import json
 from pathlib import Path
 import zipfile
 
-MODULES = ("protocol.py", "pyengine.py", "mirror.py", "numpy_actor.py", "bot.py", "search.py")
+MODULES = ("protocol.py", "pyengine.py", "platform_state.py", "numpy_actor.py", "mirror.py", "search.py", "bot.py")
 MAIN = '''import sys
 from gzbot.bot import main
 
@@ -61,8 +61,9 @@ def pack_single(out: str | Path, weights_name: str, search: bool = False) -> dic
         'package.__path__ = []',
         'sys.modules["gzbot"] = package',
     ]
-    for name in ("protocol", "pyengine", "numpy_actor", "mirror", "search", "bot"):
-        payload = base64.b64encode(zlib.compress((here / (name + ".py")).read_bytes(), 9)).decode()
+    for filename in MODULES:
+        name = Path(filename).stem
+        payload = base64.b64encode(zlib.compress((here / filename).read_bytes(), 9)).decode()
         lines.extend([
             'module = types.ModuleType("gzbot.%s")' % name,
             'module.__file__ = __file__',

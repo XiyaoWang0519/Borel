@@ -21,12 +21,11 @@ struct Reading {
 
 // Every (type, key) reading of a card multiset at the given round level.
 // Mirrors gd_reference.interpret. An empty multiset reads as Pass.
-// Readings that differ only in the full house pair rank collapse to one entry
-// per (type, key) here; movegen keeps the pair rank for the abstract id.
+// House groups full houses by their triple power. Botzone returns each declared pair power.
 std::vector<Reading> interpret(const Hand& cards, int level,
                                const RuleConfig& rules = RuleConfig::house());
 
-// Canonical mode's per-type reduction: the highest key per type.
+// Optional strongest-only reduction: the highest key per type.
 std::vector<Reading> best_readings(const Hand& cards, int level,
                                    const RuleConfig& rules = RuleConfig::house());
 

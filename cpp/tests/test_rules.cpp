@@ -7,6 +7,7 @@
 
 #include "gd/action.h"
 #include "gd/cards.h"
+#include "gd/movegen.h"
 #include "gd/rules.h"
 #include "test_util.h"
 
@@ -64,12 +65,40 @@ TEST("T-ORD-02") {
 
 TEST("T-ORD-03") {
   const int L = rank_index('7');
-  const Reading h7 = only("H7", L);
+  // A lone wild card is declared at any power 0 to 12 (RULES.md 4, wild rule 2).
+  const auto h7 = interpret(Hand::from_string("H7"), L);
+  CHECK_EQ((int)h7.size(), 13);
+  for (int p = 0; p < (int)h7.size(); ++p)
+    CHECK(h7[p].type == Type::Single && h7[p].key == p);
   const Reading s7 = only("S7", L);
-  CHECK_EQ((int)h7.key, 12);
-  CHECK_EQ((int)h7.key, (int)s7.key);
-  CHECK(!beats_reading(h7.type, h7.key, h7.bomb_size, s7.type, s7.key, s7.bomb_size));
-  CHECK(!beats_reading(s7.type, s7.key, s7.bomb_size, h7.type, h7.key, h7.bomb_size));
+  CHECK_EQ((int)s7.key, 12);
+  CHECK(!beats_reading(Type::Single, 12, 0, s7.type, s7.key, s7.bomb_size));
+  // The simulator profile keeps the level-rank reading only.
+  const auto ogd = interpret(Hand::from_string("H7"), L, RuleConfig::ogd());
+  CHECK(ogd.size() == 1 && ogd[0].type == Type::Single && ogd[0].key == 12);
+}
+
+TEST("T-ORD-06") {
+  // H7 declared as a single 5 (power 3) can be overtaken by S8 (power 5);
+  // declared at the level rank it cannot.
+  const int L = rank_index('7');
+  Action low;
+  low.type = Type::Single;
+  low.key = 3;
+  low.wilds = 1;
+  low.cards = Hand::from_string("H7");
+  Action high = low;
+  high.key = 12;
+  std::vector<Action> lead, over_low, over_high;
+  generate_moves(Hand::from_string("H7 S8"), L, Action{}, ActionConfig{}, RuleConfig::house(), lead);
+  int wild_singles = 0;
+  for (const Action& a : lead)
+    if (a.type == Type::Single && a.cards == low.cards) ++wild_singles;
+  CHECK_EQ(wild_singles, 13);
+  generate_moves(Hand::from_string("S8"), L, low, ActionConfig{}, RuleConfig::house(), over_low);
+  CHECK_EQ((int)over_low.size(), 2);        // pass and S8
+  generate_moves(Hand::from_string("S8"), L, high, ActionConfig{}, RuleConfig::house(), over_high);
+  CHECK_EQ((int)over_high.size(), 1);       // pass only
 }
 
 TEST("T-ORD-04") {
@@ -112,7 +141,9 @@ TEST("T-PAIR-04") {
 TEST("T-PAIR-05") {
   const int L = rank_index('7');
   const auto r = interpret(Hand::from_string("H7 H7"), L);
-  CHECK(r.size() == 1 && r[0].type == Type::Pair && r[0].key == 12);
+  CHECK_EQ((int)r.size(), 13);
+  for (int p = 0; p < (int)r.size(); ++p)
+    CHECK(r[p].type == Type::Pair && r[p].key == p);
 }
 
 TEST("T-PAIR-06") {
@@ -394,6 +425,90 @@ TEST("T-MIS-01") {
   CHECK(!beats_reading(Type::Pair, 5, 0, Type::Single, 3, 0));
   CHECK(!beats_reading(Type::Tube, 5, 0, Type::Plate, 3, 0));
   CHECK(!beats_reading(Type::Straight, 5, 0, Type::FullHouse, 3, 0));
+}
+
+TEST("T-LEG-03 canonical default keeps non-minimal wild straight flush preserving bomb") {
+  const int L = rank_index('5');
+  const Hand hand = Hand::from_string("DA D2 D3 D4 D5 C4 C4 S4 H5");
+  const Hand nat_sf = Hand::from_string("DA D2 D3 D4 D5");
+  const Hand wild_sf = Hand::from_string("DA D2 D3 H5 D5");
+
+  const ActionConfig canon_all{};
+  CHECK(!canon_all.prune_dominated_readings);
+  CHECK(!canon_all.suit_dedup);
+  CHECK(canon_all.wild_usage == WildUsage::All);
+
+  std::vector<Action> all_moves;
+  generate_moves(hand, L, Action{}, canon_all, RuleConfig::house(), all_moves);
+  bool has_nat = false, has_wild = false;
+  for (const Action& a : all_moves) {
+    if (a.type == Type::StraightFlush && a.key == 0 && a.cards == nat_sf) has_nat = true;
+    if (a.type == Type::StraightFlush && a.key == 0 && a.cards == wild_sf) has_wild = true;
+  }
+  CHECK(has_nat);
+  CHECK(has_wild);
+
+  ActionConfig canon_min{};
+  canon_min.wild_usage = WildUsage::Minimal;
+  std::vector<Action> min_moves;
+  generate_moves(hand, L, Action{}, canon_min, RuleConfig::house(), min_moves);
+  bool min_has_nat = false, min_has_wild = false;
+  for (const Action& a : min_moves) {
+    if (a.type == Type::StraightFlush && a.key == 0 && a.cards == nat_sf) min_has_nat = true;
+    if (a.type == Type::StraightFlush && a.key == 0 && a.cards == wild_sf) min_has_wild = true;
+  }
+  CHECK(min_has_nat);
+  CHECK(!min_has_wild);
+}
+
+TEST("T-LEG-04 explicit suit reduction keeps non-minimal wild pair") {
+  const int L = rank_index('7');
+  const Hand hand = Hand::from_string("S3 D3 H7 SB");
+  Action top;
+  top.type = Type::Pair;
+  top.key = 0;  // pair of 2s
+
+  std::vector<Action> all_moves;
+  ActionConfig suited;
+  suited.suit_dedup = true;
+  generate_moves(hand, L, top, suited, RuleConfig::house(), all_moves);
+  CHECK_EQ(all_moves.size(), (size_t)3);
+  bool has_pass = false, has_nat = false, has_s3_h7 = false, has_d3_h7 = false;
+  for (const Action& a : all_moves) {
+    if (a.is_pass()) has_pass = true;
+    else if (a.type == Type::Pair && a.key == 1 && a.cards == Hand::from_string("S3 D3")) has_nat = true;
+    else if (a.type == Type::Pair && a.key == 1 && a.cards == Hand::from_string("S3 H7")) has_s3_h7 = true;
+    else if (a.type == Type::Pair && a.key == 1 && a.cards == Hand::from_string("D3 H7")) has_d3_h7 = true;
+  }
+  CHECK(has_pass && has_nat && has_s3_h7 && !has_d3_h7);
+
+  ActionConfig canon_min{};
+  canon_min.wild_usage = WildUsage::Minimal;
+  std::vector<Action> min_moves;
+  generate_moves(hand, L, top, canon_min, RuleConfig::house(), min_moves);
+  CHECK_EQ(min_moves.size(), (size_t)2);
+  bool min_has_nat = false, min_has_wild = false;
+  for (const Action& a : min_moves) {
+    if (a.type == Type::Pair && a.cards == Hand::from_string("S3 D3")) min_has_nat = true;
+    if (a.type == Type::Pair && a.wilds > 0) min_has_wild = true;
+  }
+  CHECK(min_has_nat && !min_has_wild);
+}
+
+TEST("two-wild full house drops duplicates with deterministic fh_pair_rank") {
+  const int L = rank_index('5');
+  const Hand hand = Hand::from_string("S3 D3 C3 H5 H5");
+  std::vector<Action> moves;
+  generate_moves(hand, L, Action{}, ActionConfig{}, RuleConfig::house(), moves);
+  int fh_count = 0;
+  for (const Action& a : moves) {
+    if (a.type == Type::FullHouse && a.cards == hand) {
+      ++fh_count;
+      CHECK_EQ(int(a.key), 1);
+      CHECK_EQ(int(a.fh_pair_rank), 0);
+    }
+  }
+  CHECK_EQ(fh_count, 1);
 }
 
 // ---- Round bookkeeping ------------------------------------------------------------

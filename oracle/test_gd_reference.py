@@ -19,7 +19,10 @@ def test_ord_singles():
     assert interpret(cards("SB"), L7) == {(SINGLE, 13)}               # T-ORD-02
     assert interpret(cards("HR"), L7) == {(SINGLE, 14)}
     assert beats((SINGLE, 13), (SINGLE, P("7", L7)))
-    assert interpret(cards("H7"), L7) == interpret(cards("S7"), L7)   # T-ORD-03
+    assert interpret(cards("H7"), L7) == {(SINGLE, p) for p in range(13)}   # T-ORD-03
+    assert interpret(cards("S7"), L7) == {(SINGLE, 12)}
+    assert beats((SINGLE, P("8", L7)), (SINGLE, P("5", L7)))          # T-ORD-06
+    assert not beats((SINGLE, P("8", L7)), (SINGLE, 12))
     assert not beats((SINGLE, 12), (SINGLE, 12))
     assert P("8", L7) == 5 and P("6", L7) == 4                        # T-ORD-04
     assert P("A", LA) == 12 and P("K", LA) == 11                      # T-ORD-05
@@ -33,7 +36,7 @@ def test_pairs():
     assert interpret(cards("SB HR"), L7) == set()                     # T-PAIR-03
     assert interpret(cards("SB SB"), L7) == {(PAIR, 13)}              # T-PAIR-04
     assert interpret(cards("HR HR"), L7) == {(PAIR, 14)}
-    assert interpret(cards("H7 H7"), L7) == {(PAIR, 12)}              # T-PAIR-05
+    assert interpret(cards("H7 H7"), L7) == {(PAIR, p) for p in range(13)}   # T-PAIR-05
     assert interpret(cards("H7 S7"), L7) == {(PAIR, 12)}              # T-PAIR-06
     assert interpret(cards("S3 D4"), L7) == set()
 
@@ -127,7 +130,8 @@ def test_legal_actions_small_hand():
     lead = g.legal_actions(hand, L7, None)                             # T-LEG-02
     assert all(a[0] != PASS for a in lead)
     kinds = {(a[0], a[1]) for a in lead}
-    assert kinds == {(SINGLE, 1), (SINGLE, 12), (SINGLE, 13), (PAIR, 1), (TRIPLE, 1)}
+    # The lone wild card is a single of every power 0 to 12 (wild rule 2).
+    assert kinds == ({(SINGLE, p) for p in range(14)} | {(PAIR, 1), (TRIPLE, 1)})
 
 
 def test_round_bookkeeping():

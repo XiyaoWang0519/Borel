@@ -22,7 +22,7 @@ ARCH = dict(width=32, layers=1, heads=4, response_mode="auxiliary")
 def base_checkpoint(tmp_path_factory):
     """A small trained-architecture checkpoint used as both pack base and init."""
     path = tmp_path_factory.mktemp("base") / "base.pt"
-    trainer = HistoryTrainer(HistoryPPOConfig(**ARCH, num_envs=4, steps_per_update=60, seed=5,
+    trainer = HistoryTrainer(HistoryPPOConfig(**ARCH, num_envs=4, steps_per_update=128, seed=5,
                                               updates=1, epochs=1, minibatch_matches=2),
                              path.parent / "run")
     trainer.update()

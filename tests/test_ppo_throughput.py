@@ -32,7 +32,7 @@ def init_checkpoint(path, learned_tribute: bool = False):
 def config(init, **overrides) -> PPOConfig:
     base = dict(init_checkpoint=str(init), critic_init="", critic_width=16, critic_layers=1,
                 opponent="frozen", num_envs=8, num_threads=2, torch_threads=1,
-                rollout_steps=60, epochs=2, minibatch_size=96, top_k=4, temperature=0.5,
+                rollout_steps=128, epochs=2, minibatch_size=96, top_k=4, temperature=0.5,
                 max_updates=100, max_seconds=600, checkpoint_seconds=60, snapshot_updates=100,
                 tensorboard=False)
     base.update(overrides)

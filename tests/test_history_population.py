@@ -164,7 +164,7 @@ def test_old_population_state_loads_without_archive_fields():
 
 def test_trainer_passes_archive_settings(tmp_path):
     trainer = HistoryTrainer(HistoryPPOConfig(width=32, layers=1, heads=4, num_envs=4,
-                                              steps_per_update=16, seed=3, updates=4, epochs=1,
+                                              steps_per_update=96, seed=3, updates=4, epochs=1,
                                               minibatch_matches=2, snapshot_updates=1,
                                               population_archive_every=2,
                                               population_archive_size=3), tmp_path)

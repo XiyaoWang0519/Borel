@@ -493,7 +493,7 @@ def test_trainer_with_merged_snapshots_trains_identically(tmp_path):
     # A resume restarts the environments, so every new match draws snapshot
     # seats at once. Tier 2 in general; on this seed no snapshot choice flips,
     # so metrics, weights and the sampler state match the per-identity trainer.
-    base = dict(width=16, layers=1, heads=4, num_envs=4, steps_per_update=30, epochs=1,
+    base = dict(width=16, layers=1, heads=4, num_envs=4, steps_per_update=96, epochs=1,
                 minibatch_matches=1, snapshot_updates=1, seed=5, causal_sdpa=True,
                 rollout_kv_cache=True, snapshot_probability=1.0)
     start = HistoryTrainer(HistoryPPOConfig(**base), tmp_path / "start")

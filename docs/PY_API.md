@@ -32,10 +32,15 @@ gd.back_tribute_choices(hand, level) -> set[int]
 
 ```python
 gd.RuleConfig()          # fields mirror cpp/include/gd/config.h; .house() / .ogd()
-gd.ActionConfig()        # .full() classmethod
+gd.RuleConfig.botzone()  # platform tribute, return and lead rules
+# rules.pure_wild_declarations: a lone wild card (or both as a pair) may be declared at any rank.
+# True in house and botzone, False in ogd; set False to reproduce house before 2026-11-29.
+gd.WildUsage             # .Minimal, .All
+gd.ActionConfig()        # .prune_dominated_readings (default False), .suit_dedup (default False), .wild_usage (default All); .full() classmethod
 gd.Action                # .type (str) .key .bomb_size .wilds .cards (list[int]) .abstract_id
 gd.DealSpec              # .hands (4 lists) .level .team_levels .fails .owner .leader .prev_order
 gd.Engine(rules, actions)
+gd.MatchState.observation(seat, rules=gd.RuleConfig.house())  # pass custom rules when applicable
 gd.MatchState            # .levels .fails .owner .round_index .winner .phase .to_move .hands .hash()
 gd.VecEnv(num_envs, num_threads=1, seed=0, rules=gd.RuleConfig.house(),
           actions=gd.ActionConfig(), encode=True,

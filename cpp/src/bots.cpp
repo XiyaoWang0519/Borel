@@ -242,7 +242,7 @@ int tribute_bot(const MatchState& m, const std::vector<Action>& cands, uint64_t&
   const int self = m.round.to_move;
   const Hand& hand = m.round.hands[self];
   const HandView view = make_view(hand, m.round.level);
-  const auto sf_mask = sf_relevant_mask(view);
+  const auto sf_mask = sf_relevant_mask(view, m.round.level);
 
   if (cands[0].type == Type::Tribute) {
     // Among tied top cards, give one whose suit is not straight-flush relevant.

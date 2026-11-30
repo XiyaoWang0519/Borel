@@ -160,13 +160,18 @@ class LockstepRound:
     def __init__(self, deal: gd.DealSpec, seat_kind: tuple[str, str, str, str],
                  our_policy, danlm: DanLMSeats | None, rng: random.Random, *,
                  rules: gd.RuleConfig | None = None, diff: bool = False,
-                 round_id: str = "") -> None:
+                 round_id: str = "", wild_usage: str = "all") -> None:
+        if wild_usage not in ("all", "minimal"):
+            raise ValueError("wild_usage must be 'all' or 'minimal'")
         self.cards, self.game, self.tribute, _ = import_danzero()
         self.deal, self.seat_kind, self.rng = deal, seat_kind, rng
         self.our_policy, self.danlm, self.diff, self.round_id = our_policy, danlm, diff, round_id
         rules = rules or gd.RuleConfig.house()
+        canon_cfg = gd.ActionConfig()
+        canon_cfg.wild_usage = (gd.WildUsage.Minimal if wild_usage == "minimal"
+                                else gd.WildUsage.All)
         self.engine_full = gd.Engine(rules, gd.ActionConfig.full())
-        self.engine_canon = gd.Engine(rules, gd.ActionConfig())
+        self.engine_canon = gd.Engine(rules, canon_cfg)
         # Forced passes stay explicit so both engines ask the same seat.
         self.engine_full.auto_pass = False
         self.engine_canon.auto_pass = False
@@ -543,12 +548,14 @@ def _init_worker(checkpoint: str | None, danlm_spec: str, torch_threads: int) ->
 def _run_rounds(job: dict) -> list[dict]:
     """Play the rounds of one job; returns JSON-ready records."""
     danlm, policy = _WORKER["danlm"], _WORKER["policy"]
+    wild_usage = job.get("wild_usage", "all")
     out = []
     for item in job["rounds"]:
         deal = deal_from_json(item["deal"])
         rng = random.Random(item["seed"])
         record = LockstepRound(deal, tuple(item["seats"]), policy, danlm, rng,
-                               diff=job["diff"], round_id=item["id"]).play()
+                               diff=job["diff"], round_id=item["id"],
+                               wild_usage=wild_usage).play()
         out.append({"id": item["id"], "status": record.status, "seats": list(record.seats),
                     "finish_order": record.finish_order, "rewards": record.rewards,
                     "our_order": record.our_order, "our_returns": record.our_returns,
@@ -560,8 +567,10 @@ def _run_rounds(job: dict) -> list[dict]:
 
 
 def run_jobs(rounds: list[dict], *, checkpoint: str | None, danlm_spec: str, workers: int,
-             diff: bool, torch_threads: int = 1, chunk: int = 8) -> list[dict]:
-    jobs = [{"rounds": rounds[i:i + chunk], "diff": diff} for i in range(0, len(rounds), chunk)]
+             diff: bool, torch_threads: int = 1, chunk: int = 8,
+             wild_usage: str = "all") -> list[dict]:
+    jobs = [{"rounds": rounds[i:i + chunk], "diff": diff, "wild_usage": wild_usage}
+            for i in range(0, len(rounds), chunk)]
     if workers <= 1:
         _init_worker(checkpoint, danlm_spec, torch_threads)
         return [r for job in jobs for r in _run_rounds(job)]
@@ -606,7 +615,10 @@ def run_diff(rounds: int, seed: int, danlm_spec: str, workers: int, tribute_frac
 
 
 def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, workers: int,
-                  tribute_fraction: float, bootstrap_samples: int = 2000) -> dict:
+                  tribute_fraction: float, bootstrap_samples: int = 2000, *,
+                  wild_usage: str = "all") -> dict:
+    if wild_usage not in ("all", "minimal"):
+        raise ValueError("wild_usage must be 'all' or 'minimal'")
     deal_specs = generate_deals(deals, seed, tribute_fraction)
     items = []
     team_a = "danlm_a" if checkpoint.startswith("danlm:") else "ours"
@@ -617,7 +629,8 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
         items.append({"id": f"deal-{i}/b", "deal": payload, "seed": seed + i,
                       "seats": ["danlm", team_a, "danlm", team_a]})
     started = time.monotonic()
-    records = run_jobs(items, checkpoint=checkpoint, danlm_spec=danlm_spec, workers=workers, diff=False)
+    records = run_jobs(items, checkpoint=checkpoint, danlm_spec=danlm_spec, workers=workers,
+                       diff=False, wild_usage=wild_usage)
     elapsed = time.monotonic() - started
     scores = score_duplicate(records, len(deal_specs), seed, bootstrap_samples)
     if checkpoint.startswith("danlm:"):
@@ -633,6 +646,7 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
                "checkpoint_sha256": sha256(path) if path.is_file() else None,
                "danlm": danlm_spec, "deals": deals, "seed": seed,
                "tribute_fraction": tribute_fraction,
+               "wild_usage": wild_usage,
                "deal_set_sha256": deal_set_sha256(deal_specs),
                "source_sha256": source_identity()["source_sha256"],
                "elapsed_seconds": elapsed, **scores,
@@ -714,13 +728,15 @@ def main(argv: list[str] | None = None) -> None:
         "--checkpoint", required=True,
         help="our load_policy spec for team A, or danlm:<spec> for a DanLM-side agent")
     sub.choices["duplicate"].add_argument("--deals", type=int, default=400)
+    sub.choices["duplicate"].add_argument("--wild-usage", choices=("all", "minimal"), default="all",
+                                          help="canonical wild-card enumeration for our seats")
     args = parser.parse_args(argv)
     if args.mode == "diff":
         report = run_diff(args.rounds, args.seed, args.danlm, args.workers, args.tribute_fraction)
         output = args.output or "docs/reports/stage-c-danlm-diff.json"
     else:
         report = run_duplicate(args.checkpoint, args.deals, args.seed, args.danlm, args.workers,
-                               args.tribute_fraction)
+                               args.tribute_fraction, wild_usage=args.wild_usage)
         output = args.output or "docs/reports/stage-c-danlm-duplicate.json"
     report["danlm_root"] = str(danlm_root())
     output = Path(output)

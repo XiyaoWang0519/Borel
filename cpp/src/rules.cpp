@@ -46,6 +46,12 @@ std::vector<Reading> interpret(const Hand& cards, int level, const RuleConfig& r
   const int w = view.wilds;
   const int n_nat = n - w;
 
+  if (rules.pure_wild_declarations && n_nat == 0 && (n == 1 || n == 2)) {
+    for (int p = 0; p < kNumRanks; ++p)
+      out.push_back(Reading{n == 1 ? Type::Single : Type::Pair, static_cast<int8_t>(p), 0, -1});
+    return out;
+  }
+
   // ---- Single / Pair / Triple / Bomb: all nats share one rank ------------
   if (n == 1) {
     SameRank sr = same_rank(view, n_nat, level);

@@ -138,12 +138,31 @@ def test_bomb_threshold_moves_bomb_timing():
 
 
 def test_follow_aggression_moves_following_rank():
-    ranks = []
-    for value in (0.0, 0.25, 0.5, 0.75, 1.0):
-        styles = neutral_styles()
-        styles[:, :, gd.STYLE_FOLLOW_AGGRESSION] = value
-        ranks.append(run_styled(styles, seed=202)["mean_follow_rank"])
-    assert_monotone("mean rank of following plays", ranks, increasing=True)
+    # Compare the same following decisions. Playing out each style separately
+    # changes the opponents' leads and the distribution of ranks available.
+    env = gd.VecEnv(16, num_threads=2, seed=202, encode=False)
+    env.reset()
+    styles = neutral_styles(16)
+    improved = 0
+    for _ in range(100):
+        batch = env.pending()
+        before = np.asarray(batch.greedy_choice, dtype=np.int32).copy()
+        choices = []
+        for value in (0.0, 0.25, 0.5, 0.75, 1.0):
+            styles[:, :, gd.STYLE_FOLLOW_AGGRESSION] = value
+            env.set_styles(styles)
+            choices.append(batch.styled_choice.copy())
+        for row in range(batch.rows):
+            actions = env.row_actions(row)
+            if not actions[0].is_pass:
+                continue
+            plays = [actions[choice[row]] for choice in choices]
+            ranks = [play_rank(a) for a in plays if not a.is_pass]
+            if len(ranks) > 1:
+                assert all(a <= b for a, b in zip(ranks, ranks[1:]))
+                improved += ranks[-1] > ranks[0]
+        env.step(before)
+    assert improved > 0
 
 
 def test_lead_high_bias_moves_lead_rank():

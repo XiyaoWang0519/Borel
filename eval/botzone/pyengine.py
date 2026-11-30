@@ -17,7 +17,7 @@ line, under the ``house`` rule profile with ``auto_pass`` off:
 deals and whole rounds. Hands are lists of 54 counts (gd card faces).
 Python 3.6 compatible, NumPy only.
 """
-from typing import List, Optional, Sequence, Tuple
+from typing import Collection, List, Optional, Sequence, Set, Tuple
 
 import numpy as np
 
@@ -118,7 +118,7 @@ def bits(counts: Sequence[int]) -> Tuple[int, int]:
 # ---- actions ---------------------------------------------------------------------
 
 class Action(object):
-    __slots__ = ("type", "key", "bomb_size", "wilds", "fh_pair", "counts", "_bits")
+    __slots__ = ("type", "key", "bomb_size", "wilds", "fh_pair", "counts", "_bits", "physical")
 
     def __init__(self, kind: int = PASS, key: int = 0, bomb_size: int = 0, wilds: int = 0,
                  fh_pair: int = -1, counts: Optional[Sequence[int]] = None) -> None:
@@ -129,6 +129,7 @@ class Action(object):
         self.fh_pair = fh_pair
         self.counts = tuple(counts) if counts is not None else (0,) * NUM_IDS
         self._bits = None
+        self.physical = ()
 
     @property
     def is_pass(self) -> bool:
@@ -209,10 +210,12 @@ class HandView(object):
         self.size = sum(counts)
 
 
-def sf_relevant_mask(v: HandView) -> List[int]:
+def sf_relevant_mask(v: HandView, level: int) -> List[int]:
     out = []
     for s in range(4):
         nat = v.suit_rank_mask[s]
+        if s == HEARTS:
+            nat &= ~(1 << level)
         acc = 0
         for win in STRAIGHT_MASKS:
             if 5 - popcount(nat & win) <= v.wilds:
@@ -235,19 +238,21 @@ class _RankCands(object):
 
 class _Gen(object):
     def __init__(self, counts: Sequence[int], level: int, top: Action, canonical: bool,
-                 full_house_joker_pair: bool = True) -> None:
+                 full_house_joker_pair: bool = True, minimal_wild: bool = False,
+                 known_faces: Collection[int] = ()) -> None:
         self.v = v = HandView(counts, level)
         self.level = level
         self.wid = wild_id(level)
+        self.known_faces = known_faces
         self.dedup = canonical
-        self.minimal = canonical
+        self.minimal = minimal_wild
         self.fh_joker_pair = full_house_joker_pair
         self.top = top
         self.leading = top.type == PASS
         self.out = []        # type: List[Action]
         self.nat_mask = list(v.suit_rank_mask)
         self.nat_mask[HEARTS] &= ~(1 << level)
-        self.sf_mask = sf_relevant_mask(v)
+        self.sf_mask = sf_relevant_mask(v, level)
         self.any_suit = [self._candidates_raw(r, -1) for r in range(15)]
         most = 0
         self.present = 0
@@ -281,7 +286,7 @@ class _Gen(object):
                 continue
             c.total += n
             relevant = (self.sf_mask[s] >> rank) & 1
-            if not self.dedup or relevant:
+            if not self.dedup or relevant or card in self.known_faces:
                 c.keep.append((card, n))
             else:
                 c.pool.append((card, n))
@@ -366,8 +371,6 @@ class _Gen(object):
 
     def add(self, kind: int, key: int, bomb_size: int, fh_pair: int, cards: List[int],
             wilds: int) -> None:
-        if sum(cards) == wilds and key != 12:
-            return
         self.out.append(Action(kind, key, bomb_size, wilds, fh_pair, cards))
 
     def run(self) -> None:
@@ -474,13 +477,14 @@ class _Gen(object):
 
 
 def generate_moves(counts: Sequence[int], level: int, top: Action = PASS_ACTION,
-                   canonical: bool = True) -> List[Action]:
+                   canonical: bool = False, minimal_wild: bool = False,
+                   known_faces: Collection[int] = ()) -> List[Action]:
     """gd's ``generate_moves`` (house rules), in gd's output order."""
-    gen = _Gen(counts, level, top, canonical)
+    gen = _Gen(counts, level, top, canonical, minimal_wild=minimal_wild, known_faces=known_faces)
     gen.run()
     body = gen.out
-    # drop_duplicates: sort by (cards, type, key, bomb size), keep the first.
-    body.sort(key=lambda a: (a.bits(), a.type, a.key, a.bomb_size))
+    # drop_duplicates: sort by (cards, type, key, bomb size, fh_pair), keep the first.
+    body.sort(key=lambda a: (a.bits(), a.type, a.key, a.bomb_size, a.fh_pair))
     unique = []
     for a in body:
         if unique:
@@ -489,20 +493,6 @@ def generate_moves(counts: Sequence[int], level: int, top: Action = PASS_ACTION,
                     and b.bomb_size == a.bomb_size):
                 continue
         unique.append(a)
-    if canonical and len(unique) >= 2:
-        def order(a: Action):
-            if is_bomb_class(a.type):
-                s = strength(a.type, a.key, a.bomb_size)
-                return (a.bits(), a.type, -s[0], -s[1])
-            return (a.bits(), a.type, 0, -a.key)
-        unique.sort(key=order)
-        pruned = [unique[0]]
-        for a in unique[1:]:
-            p = pruned[-1]
-            if p.counts == a.counts and p.type == a.type:
-                continue
-            pruned.append(a)
-        unique = pruned
     return ([] if top.type == PASS else [PASS_ACTION]) + unique
 
 
@@ -571,6 +561,7 @@ class State(object):
         self.has_acted = [False] * 4
         self.tribute_moves = []           # type: List[TributeMove]
         self.anti_tribute = False
+        self.held_red_joker = [False] * 4   # shown at an anti-tribute
         self.tribute_payers = [-1, -1]
         self.tribute_receivers = [-1, -1]
         self.tribute_cards = [-1, -1]
@@ -593,6 +584,7 @@ class State(object):
 
     def _open_tribute(self) -> None:
         banker, follower, third, dweller = self.prev_order
+        self.held_red_joker = [hand[RJ] > 0 for hand in self.hands]
         if partner(banker) == follower:
             if self.hands[third][RJ] + self.hands[dweller][RJ] >= 2:
                 self._start_play(banker, anti=True)
@@ -614,14 +606,35 @@ class State(object):
         self.first_leader = self.to_move = leader
         self.phase = PHASE_PLAY
 
-    def legal_actions(self, canonical: bool = True) -> List[Action]:
+    def known_tribute_faces(self, seat: int) -> Set[int]:
+        known = {}
+        for t in self.tribute_moves:
+            if t.payer == seat:
+                known[t.card] = max(0, known.get(t.card, 0) - 1)
+            if t.receiver == seat:
+                known[t.card] = known.get(t.card, 0) + 1
+        shown = self.shown_red_jokers(seat)
+        if shown:
+            known[RJ] = known.get(RJ, 0) + shown
+        return {face for face, count in known.items() if count > self.played[seat][face]}
+
+    def shown_red_jokers(self, seat: int) -> int:
+        """Red jokers the seat showed at an anti-tribute: one holder showed
+        both, two holders one each (RULES.md 10)."""
+        if not (self.anti_tribute and self.held_red_joker[seat]):
+            return 0
+        return 2 if sum(self.held_red_joker) == 1 else 1
+
+    def legal_actions(self, canonical: bool = False, minimal_wild: bool = False) -> List[Action]:
         hand = self.hands[self.to_move]
         if self.phase == PHASE_TRIBUTE:
             return generate_tribute(hand, self.level)
         if self.phase == PHASE_BACK_TRIBUTE:
             return generate_back_tribute(hand, self.level)
         if self.phase == PHASE_PLAY:
-            return generate_moves(hand, self.level, self.top, canonical)
+            return generate_moves(hand, self.level, self.top, canonical,
+                                  minimal_wild=minimal_wild,
+                                  known_faces=self.known_tribute_faces(self.to_move))
         return []
 
     def _take(self, seat: int, counts: Sequence[int]) -> None:
@@ -798,7 +811,7 @@ def encode_action(a: Action, state: State, seat: int) -> np.ndarray:
     c = a.cards[0]
     hand = state.hands[seat]
     v = HandView(hand, state.level)
-    sf = sf_relevant_mask(v)
+    sf = sf_relevant_mask(v, state.level)
     rank, suit = rank_of(c), suit_of(c)
     copies = hand[c]
     rc = v.card_count[c] if rank >= 13 else v.rank_count[rank]
@@ -821,6 +834,8 @@ def _wild_flags(v: HandView, level: int, dst: np.ndarray, off: int) -> None:
         dst[off + i] = 1.0
 
     if w > 0:
+        if w == 2:
+            put(0)
         for r in range(13):
             if 1 <= rc[r] < 2 and rc[r] + w >= 2:
                 put(0)
@@ -835,8 +850,8 @@ def _wild_flags(v: HandView, level: int, dst: np.ndarray, off: int) -> None:
         for a in range(13):
             if dst[off + 2]:
                 break
-            for b in range(13):
-                if a == b:
+            for b in range(15):
+                if a == b or (b >= 13 and rc[b] < 2):
                     continue
                 need = max(0, 3 - rc[a]) + max(0, 2 - rc[b])
                 if 1 <= need <= w and rc[a] + rc[b] > 0:
@@ -914,7 +929,8 @@ def encode_observation(state: State, seat: int) -> np.ndarray:
             continue
         off = OBS_LAST_ACTION + (rel - 1) * ACT_DIM
         dst[off:off + ACT_DIM] = encode_action(state.last_action[s], state, s)
-        dst[off + ACT_TRIBUTE_FLAGS:off + ACT_DIM] = 0.0
+        if state.last_action[s].type in (TRIBUTE, BACK_TRIBUTE):
+            dst[off + ACT_TRIBUTE_FLAGS:off + ACT_DIM] = 0.0
     phase_index = {PHASE_PLAY: 0, PHASE_TRIBUTE: 1, PHASE_BACK_TRIBUTE: 2}.get(state.phase, -1)
     _one_hot(dst, OBS_PHASE, phase_index, 3)
     role = 4
@@ -932,19 +948,12 @@ def encode_observation(state: State, seat: int) -> np.ndarray:
         _one_hot(dst, off, t.card, 54)
         _one_hot(dst, off + 54, (t.payer - seat) % 4, 4)
         _one_hot(dst, off + 58, (t.receiver - seat) % 4, 4)
-    if not state.tribute_moves:
+    if not state.tribute_moves and not state.anti_tribute:
         return dst
     for rel in range(1, 4):
         s = (seat + rel) % 4
-        known = [0] * NUM_IDS
-        for t in state.tribute_moves:
-            if t.payer == s:
-                known[t.card] = max(0, known[t.card] - 1)
-            if t.receiver == s:
-                known[t.card] += 1
-        for t in state.tribute_moves:
-            if known[t.card] > state.played[s][t.card]:
-                dst[OBS_KNOWN + (rel - 1) * 54 + t.card] = 1.0
+        for face in state.known_tribute_faces(s):
+            dst[OBS_KNOWN + (rel - 1) * 54 + face] = 1.0
     return dst
 
 
@@ -956,7 +965,7 @@ def tribute_choice(state: State, cands: Sequence[Action]) -> int:
         return 0
     me = state.to_move
     v = HandView(state.hands[me], state.level)
-    sf = sf_relevant_mask(v)
+    sf = sf_relevant_mask(v, state.level)
     if cands[0].type == TRIBUTE:
         best, best_sf = 0, True
         for i, a in enumerate(cands):

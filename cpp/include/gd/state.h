@@ -62,6 +62,9 @@ struct RoundState {
   int8_t tribute_step = 0;           // index into the pending list
   int8_t first_leader = -1;
 
+  // Faces the seat is still publicly known to hold: tribute transfers and the
+  // red jokers shown at an anti-tribute.
+  uint64_t known_tribute_faces(int seat) const;
   bool active(int seat) const { return finish_pos[seat] < 0; }
   int num_active() const {
     return (active(0) ? 1 : 0) + (active(1) ? 1 : 0) + (active(2) ? 1 : 0) + (active(3) ? 1 : 0);

@@ -322,7 +322,7 @@ def test_trainer_split_update_resume_and_no_resume_change(tmp_path):
 def legacy_checkpoint(tmp_path_factory):
     """A tiny trained "sum" checkpoint: habit-init compatible, with Adam state."""
     path = tmp_path_factory.mktemp("legacy") / "src.pt"
-    trainer = HistoryTrainer(HistoryPPOConfig(**ARCH, num_envs=4, steps_per_update=60, seed=5,
+    trainer = HistoryTrainer(HistoryPPOConfig(**ARCH, num_envs=4, steps_per_update=128, seed=5,
                                               updates=1, epochs=1, minibatch_matches=2),
                              path.parent / "run")
     trainer.update()
@@ -383,7 +383,7 @@ def test_fusion_migration_end_to_end(legacy_checkpoint, tmp_path):
     torch.testing.assert_close(cli_actor.reader_norm.weight,
                                0.5 * cli_actor.attention_norm.weight)
     # habit_init_player accepts the converted checkpoint under the split arm
-    habit = HistoryPPOConfig(**ARCH, num_envs=4, steps_per_update=60, seed=7, updates=1,
+    habit = HistoryPPOConfig(**ARCH, num_envs=4, steps_per_update=128, seed=7, updates=1,
                              epochs=1, minibatch_matches=2, snapshot_updates=0,
                              habit_pack=str(legacy_checkpoint), habit_init=str(out),
                              habit_view="full", habit_axis="pass", habit_strength=4.0,

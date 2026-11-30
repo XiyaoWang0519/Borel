@@ -225,3 +225,238 @@ def test_forced_fallback_full_game(level, mode, judge_source, monkeypatch):
         responses[seat].append(response)
         log.extend([{"output": out}, {seat_text: {"response": response}}])
     pytest.fail("fallback game failed to terminate")
+
+
+class _ReadingActor:
+    """Give a specific encoded row the highest logit at the normal bot entry."""
+    config = {}
+
+    def __init__(self, kind, key, cards):
+        self.kind, self.key, self.cards = kind, key, cards
+        self.scored = False
+
+    def logits(self, tokens, rounds, phases, obs, seat, cand):
+        import numpy as np
+        from eval.botzone import pyengine as pe
+
+        counts = pe.counts_of(self.cards)
+        encoded = np.r_[np.asarray(counts) > 0, np.asarray(counts) > 1]
+        target = ((cand[:, :108] == encoded).all(axis=1)
+                  & (cand[:, pe.ACT_TYPE + pe.TYPE_BY_NAME[self.kind]] == 1)
+                  & (cand[:, pe.ACT_KEY + self.key] == 1))
+        # The two decks are identical and a wild pair has no rank of its own:
+        # one play is one row, and the inputs are the ones training produces.
+        assert target.sum() == 1
+        assert set(np.unique(obs)) <= {0.0, 1.0} and set(np.unique(cand)) <= {0.0, 1.0}
+        assert not cand[target, pe.ACT_TRIBUTE_FLAGS:].any()
+        if self.kind != "Bomb":
+            assert not cand[target, pe.ACT_BOMB_SIZE:pe.ACT_BOMB_SIZE + 7].any()
+        self.scored = True
+        return target.astype(np.float32)
+
+
+@pytest.mark.parametrize("kind,key,hand", [
+    ("FullHouse", 3, "S5 D5 S9 D9 H7"),
+    ("FullHouse", 6, "S5 D5 S9 D9 H7"),
+    ("FullHouse", 12, "S7 C7 D7 H7 H7"),
+    ("Straight", 2, "H3 H4 H5 H6 H7"),
+    ("StraightFlush", 2, "H3 H4 H5 H6 H7"),
+    ("Bomb", 6, "S9 S9 C9 C9 D9 D9 H9 H9 H7"),
+    ("Bomb", 6, "S9 S9 C9 C9 D9 D9 H9 H9 H7 H7"),
+])
+def test_selected_reading_under_original_judge(judge_source, kind, key, hand):
+    import gd
+    from eval.botzone import pyengine as pe
+    from eval.botzone.protocol import card_to_gd, face_to_bz
+
+    faces = gd.cards(hand)
+    used = [face_to_bz(f, faces[:i].count(f)) for i, f in enumerate(faces)]
+    rest = sorted(set(range(108)) - set(used))
+    random.Random(431).shuffle(rest)
+    # Keep every natural of the tested ranks in the target. Otherwise suit
+    # dedup can legitimately choose another physical representative.
+    ranks = {f // 4 for f in faces}
+    rest.sort(key=lambda c: card_to_gd(c) // 4 in ranks)
+    deck = used + rest
+    init = dict(tribute=0, level=["7", "7"], allocation=[deck[i:i+27] for i in range(0, 108, 27)])
+    log, requests = [], []
+    while True:
+        msg = run_judge(judge_source, dict(initdata=init, log=log))
+        init = msg.get("initdata", init)
+        seat, req = next(iter(msg["content"].items()))
+        if seat == "0":
+            requests.append(req)
+        if req["stage"] == "play":
+            assert seat == "0"
+            break
+        log.extend([{"output": msg}, {seat: {"response": []}}])
+    bot = Bot(None)
+    bot.actor = _ReadingActor(kind, key, faces)
+    response = answer(bot, requests, [[]])["response"]
+    assert bot.actor.scored and not bot.notes, bot.notes
+    actual, claim = [[card_to_gd(c) for c in part] for part in response]
+    assert sorted(actual) == sorted(faces)
+    reading = pe.classify(claim, actual, 5)
+    assert (reading.type_name, reading.key) == (kind, key)
+    log.extend([{"output": msg}, {seat: {"response": response}}])
+    accepted = run_judge(judge_source, dict(initdata=init, log=log))
+    assert accepted["command"] == "request" and "1" in accepted["content"]
+
+
+@pytest.mark.parametrize("last,heart_tribute", [(2, False), (3, False), (3, True)])
+def test_single_tribute_normal_return_and_first_lead(judge_source, last, heart_tribute):
+    import gd
+    from eval.botzone.mirror import prev_order
+    from eval.botzone.protocol import card_to_gd, face_to_bz
+
+    # Only the four 3s can be returned. The house tribute heuristic would
+    # prefer the singleton 10 if the platform cap were ignored.
+    faces = gd.cards("S3 H3 C3 D3 ST") + [f for f in range(36, 52) for _ in range(2)][:22]
+    mine = [face_to_bz(f, faces[:i].count(f)) for i, f in enumerate(faces)]
+    rest = sorted(set(range(108)) - set(mine))
+    random.Random(105).shuffle(rest)
+    alloc = [mine, rest[:27], rest[27:54], rest[54:]]
+    if {53, 107} <= set(alloc[last]):
+        i = alloc[last].index(53)
+        alloc[last][i], alloc[1][0] = alloc[1][0], alloc[last][i]
+    if heart_tribute:
+        levels = [face_to_bz(f) for f in gd.cards("H7 S7")]
+        payer = levels + [c for c in rest if c not in levels and c % 54 < 52][:25]
+        others = [c for c in rest if c not in payer]
+        alloc = [mine, others[:27], others[27:], payer]
+    init = dict(allocation=alloc, level=["7", "7"], tribute=1, first=0, last=last)
+    requests, replies = [[] for _ in range(4)], [[] for _ in range(4)]
+    bot, log = Bot(None), []
+    for _ in range(8):
+        msg = run_judge(judge_source, dict(initdata=init, log=log))
+        init = msg.get("initdata", init)
+        seat, req = next(iter(msg["content"].items()))
+        s = int(seat)
+        requests[s].append(req)
+        response = answer(bot, requests[s], replies[s])["response"]
+        assert not bot.notes
+        if req["stage"] == "tribute" and heart_tribute:
+            response = [face_to_bz(gd.card_id("H7"))]  # a legal platform opponent
+        if req["stage"] == "return":
+            assert s == 0 and response[0] in mine and card_to_gd(response[0]) // 4 == 1
+        replies[s].append(response)
+        log.extend([{"output": msg}, {seat: {"response": response}}])
+        if req["stage"] == "play":
+            assert s == (last + 2) % 4 and bot.last_choice
+            if last == 2:
+                assert prev_order(RoundLog.from_turns(requests[s], replies[s][:-1])) == [0, -1, -1, 2]
+            assert run_judge(judge_source, dict(initdata=init, log=log))["command"] == "request"
+            return
+    pytest.fail("the judge did not start play")
+
+
+def test_platform_rows_are_one_per_play_and_reported_point(judge_source):
+    import gd
+    import numpy as np
+    from eval.botzone import mirror, pyengine as pe
+    from eval.botzone.protocol import face_to_bz, card_to_gd
+
+    wild = gd.card_id("H7")
+    roots = gd.cards("S5 D5 C5 H7 H7")
+    physical = [face_to_bz(c, roots[:i].count(c)) for i, c in enumerate(roots)]
+    deck = sorted(set(range(108)) - set(physical))
+    random.Random(8624).shuffle(deck)
+    deck = physical + deck
+    init = dict(seed=8624, tribute=0, level=["7", "7"],
+                allocation=[deck[i:i+27] for i in range(0,108,27)])
+    history, reqs = [], []
+    while True:
+        msg = run_judge(judge_source, dict(initdata=init, log=history))
+        init = msg.get("initdata", init)
+        seat, req = next(iter(msg["content"].items()))
+        if seat == "0":
+            reqs.append(req)
+        if req["stage"] == "play":
+            break
+        history.extend([{"output": msg}, {seat: {"response": []}}])
+    state = mirror.rebuild(RoundLog.from_turns(reqs, [[]])).state
+    actions = state.legal_actions()
+    # One row per play and reported point. Which of the two identical copies
+    # of the wild card is played, the suit written for it, and the rank spoken
+    # for a pair made of two wild cards are not separate choices.
+    singles = [a for a in actions if a.type == pe.SINGLE and a.cards == [wild]]
+    pairs = [a for a in actions if a.type == pe.PAIR and a.cards == [wild, wild]]
+    houses = [a for a in actions if a.type == pe.FULL_HOUSE and set(a.physical) == set(physical)]
+    assert len(actions) == len({pe.encode_action(a, state, 0).tobytes() for a in actions})
+    for group, count in ((singles, 13), (pairs, 13), (houses, 1)):
+        assert len(group) == count
+        for a in group:
+            bot = Bot(None)
+            bot.actor = _ReadingActor(a.type_name, a.key, a.cards)
+            response = answer(bot, reqs, [[]])["response"]
+            assert bot.actor.scored and not bot.notes and set(response[0]) == set(a.physical)
+            next_request = run_judge(judge_source, dict(initdata=init, log=history + [
+                {"output": msg}, {"0": {"response": response}}]))
+            assert "1" in next_request["content"]
+            read = pe.classify([card_to_gd(c) for c in response[1]], a.cards, 5)
+            assert (read.type, read.key) == (a.type, a.key)
+    next_deal = next(entry["output"]["content"]["1"] for entry in history[::2]
+                     if "1" in entry["output"]["content"])
+    branches = []
+    for suit in "SHCD":
+        declaration = [[physical[-1]], [face_to_bz(gd.card_id(suit + "5"))]]
+        ack = run_judge(judge_source, dict(initdata=init, log=history + [
+            {"output": msg}, {"0": {"response": declaration}}]))
+        log = RoundLog.from_turns([next_deal, ack["content"]["1"]], [[]])
+        built = mirror.rebuild(log)
+        obs, choices = mirror.decision_arrays(built, built.state.legal_actions())
+        branches.append((built.stream.tokens[-1].tobytes(), obs.tobytes(), choices.tobytes()))
+    assert len(set(branches)) == 1
+
+
+def test_original_judge_public_copy_is_one_choice_and_known_by_face(judge_source):
+    import gd
+    from eval.botzone import mirror, pyengine as pe
+    from eval.botzone.protocol import face_to_bz
+
+    old, received = 10, 64  # the two spade threes
+    lead = face_to_bz(gd.card_id("S2"))
+    required = [[received], [lead, 107], [], [old, 53]]
+    rest = sorted(set(range(108)) - {card for h in required for card in h})
+    random.Random(2911).shuffle(rest)
+    for hand in required:
+        n = 27 - len(hand)
+        hand.extend(rest[:n])
+        del rest[:n]
+    init = dict(seed=2911, allocation=required, level=["7", "7"], tribute=1, first=0, last=3)
+    history = []
+    reqs, replies = [[] for _ in range(4)], [[] for _ in range(4)]
+    for _ in range(9):
+        msg = run_judge(judge_source, dict(initdata=init, log=history))
+        init = msg.get("initdata", init)
+        who, request = next(iter(msg["content"].items()))
+        seat = int(who)
+        reqs[seat].append(request)
+        stage = request["stage"]
+        if stage == "play" and seat == 3:
+            break
+        response = {"deal": [], "tribute": [53], "return": [received],
+                    "play": [[lead], [lead]] if seat == 1 else [[], []]}[stage]
+        replies[seat].append(response)
+        history.extend([{"output": msg}, {who: {"response": response}}])
+    assert stage == "play" and seat == 3
+    # Seat 3 holds two spade threes, one of them received in public. Playing a
+    # spade three is one choice; our answer uses the copy others can place.
+    bot = Bot(None)
+    bot.actor = _ReadingActor("Single", 1, gd.cards("S3"))
+    response = answer(bot, reqs[3], replies[3])["response"]
+    assert response == [[received], [received]] and bot.actor.scored and not bot.notes
+    # The judge accepts either copy from seat 3. Seat 0 sees the same thing
+    # both times: a spade three was played, so one is no longer guaranteed.
+    views = []
+    for card in (old, received):
+        ack = run_judge(judge_source, dict(initdata=init, log=history + [
+            {"output": msg}, {"3": {"response": [[card], [card]]}}]))
+        log = RoundLog.from_turns(reqs[0] + [ack["content"]["0"]], replies[0])
+        built = mirror.rebuild(log)
+        obs = pe.encode_observation(built.state, 0)
+        assert obs[pe.OBS_KNOWN + 2 * 54 + gd.card_id("S3")] == 0
+        views.append((built.stream.tokens[-1].tobytes(),
+                      obs[pe.OBS_KNOWN:pe.OBS_KNOWN + 3 * 54].tobytes(),
+                      obs[pe.OBS_PLAYED:pe.OBS_PLAYED + 4 * 108].tobytes()))
+    assert views[0] == views[1]

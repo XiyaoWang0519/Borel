@@ -11,8 +11,7 @@ import time
 import numpy as np
 
 from . import pyengine as pe
-from .mirror import Rebuilt, TokenStream, apply_and_record, decision_arrays, rebuild
-from .protocol import claim_faces
+from .mirror import apply_and_record, rebuild
 from .numpy_actor import IncrementalStream
 
 
@@ -27,7 +26,6 @@ def rollout(actor, sample, prefix, action, seat, deadline):
     state = copy.deepcopy(sample)
     stream = prefix.fork()
     apply_and_record(state, action, stream)
-    built = Rebuilt(state, stream)
     while state.phase == pe.PHASE_PLAY:
         if time.perf_counter() >= deadline:
             return None
@@ -35,11 +33,9 @@ def rollout(actor, sample, prefix, action, seat, deadline):
         if len(actions) == 1:
             choice = 0
         else:
-            obs, cand = decision_arrays(built, actions)
-            logits = actor.candidate_logits(actor.decision_state(stream.encoded, obs, state.to_move), cand)
-            allowed = [a.is_pass or claim_faces(a.type_name, a.key, a.cards, state.level)
-                       is not None for a in actions]
-            choice = int(np.argmax(np.where(allowed, logits, -np.inf)))
+            obs = pe.encode_observation(state, state.to_move)
+            logits = actor.score_actions(actor.decision_state(stream.encoded, obs, state.to_move), actions, state)
+            choice = int(np.argmax(logits))
         apply_and_record(state, actions[choice], stream)
     if time.perf_counter() >= deadline:
         return None

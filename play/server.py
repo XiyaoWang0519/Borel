@@ -6,9 +6,7 @@ observation plus the shared public action stream (the evaluation setup of
 ``eval.history_policy``). Tribute and back-tribute of the model seats use the
 engine heuristic, as in training.
 
-The human's legal list comes from a second engine with suit de-duplication
-off, so any concrete card choice the player selects can be matched exactly;
-the model seats keep the canonical list they were trained on.
+Every seat uses the same complete list of house actions, including lower declarations.
 
 Usage:
     PYTHONPATH=python:oracle:. .work/external/danlm-venv/bin/python -m play.server \
@@ -73,14 +71,16 @@ def describe(action: gd.Action) -> str:
 
 def reading_label(action: gd.Action, level: int) -> str:
     """How a wild-card reading differs from another reading of the same cards."""
-    cards = play_order(action, level)
+    if action.type == "FullHouse":
+        rank = next(r for r in range(13) if gd.power(r, level) == action.key)
+        return f"三带二（三张 {RANKS[rank]}）"
     if action.type in SEQUENCES:
         # Window w starts at rank index w - 1; window 0 is the ace-low one.
         low = int(action.key) - 1
         span = {"Straight": 5, "StraightFlush": 5, "Tube": 3, "Plate": 2}[action.type]
         first = "A" if low < 0 else RANKS[low]
         return f"{describe(action)} {first}-{RANKS[low + span - 1]}"
-    return f"{describe(action)}（{len(cards)}张）"
+    return describe(action)
 
 
 class Game:
@@ -91,8 +91,7 @@ class Game:
         self.id = secrets.token_urlsafe(9)
         self.seed = seed
         self.rng = random.Random(seed)
-        self.engine = server.new_engine(canonical=True)
-        self.full = server.new_engine(canonical=False)
+        self.engine = server.new_engine()
         self.state = gd.MatchState()
         self.engine.new_match(self.state, seed)
         self.model = HistoryPolicy(server.actor, name="model", device="cpu")
@@ -120,11 +119,11 @@ class Game:
         pending = None
         if self.waiting_for_human():
             if phase == PLAY:
-                acts = self.full.legal_actions(st)
+                acts = self.engine.legal_actions(st)
                 pending = {"kind": "play", "can_pass": any(a.is_pass for a in acts),
                            "lead": bool(st.top_is_open)}
             else:
-                acts = self.full.legal_actions(st)
+                acts = self.engine.legal_actions(st)
                 pending = {"kind": "tribute" if phase == TRIBUTE else "back",
                            "choices": sorted({int(a.cards[0]) for a in acts})}
         return {
@@ -165,7 +164,7 @@ class Game:
             cards = play_order(action, level) if not action.is_pass else []
             event = {"kind": "play", "seat": seat, "pass": bool(action.is_pass),
                      "forced": forced, "cards": cards, "new_trick": new_trick,
-                     "type": None if action.is_pass else describe(action),
+                     "type": None if action.is_pass else reading_label(action, level),
                      "left": len(st.hand(seat))}
             self.trick[seat] = {"pass": bool(action.is_pass), "cards": cards,
                                 "type": event["type"]}
@@ -253,7 +252,7 @@ class Game:
             raise ValueError("你没有这些牌")
         out = []
         seen = set()
-        for action in self.full.legal_actions(self.state):
+        for action in self.engine.legal_actions(self.state):
             if action.is_pass or Counter(action.cards) != want:
                 continue
             key = (action.type, int(action.key), int(action.bomb_size))
@@ -268,7 +267,7 @@ class Game:
         st = self.state
         phase = int(st.phase)
         if phase == PLAY and not cards:
-            passes = [a for a in self.full.legal_actions(st) if a.is_pass]
+            passes = [a for a in self.engine.legal_actions(st) if a.is_pass]
             if not passes:
                 raise ValueError("你必须出牌")
             self.apply(passes[0])
@@ -277,7 +276,7 @@ class Game:
         if phase != PLAY:
             if len(cards) != 1:
                 raise ValueError("请选择一张牌")
-            match = [a for a in self.full.legal_actions(st) if int(a.cards[0]) == int(cards[0])]
+            match = [a for a in self.engine.legal_actions(st) if int(a.cards[0]) == int(cards[0])]
             if not match:
                 raise ValueError("这张牌不能用来进贡/还贡" if phase == TRIBUTE else "还贡只能还 10 以下的非级牌")
             self.apply(match[0])
@@ -289,17 +288,15 @@ class Game:
         if len(options) > 1 and reading is None:
             return {"ok": False, "choose": [{"index": i, "label": reading_label(a, st.level)}
                                             for i, a in enumerate(options)]}
+        if reading is not None and reading not in range(len(options)):
+            raise ValueError("请选择有效的报法")
         action = options[reading or 0]
         self.apply(action)
         self.advance()
         return {"ok": True}
 
     def hints(self) -> list[dict]:
-        """Every canonical legal play for the human seat with the model's probability.
-
-        This is the policy the model itself would sample from in this seat,
-        over the canonical list it was trained on; sorted most likely first.
-        """
+        """All legal plays for the human seat, sorted by model probability."""
         if not self.waiting_for_human() or int(self.state.phase) != PLAY:
             return []
         st = self.state
@@ -315,7 +312,7 @@ class Game:
         order = np.argsort(-prob, kind="stable")
         return [{"cards": play_order(acts[i], st.level) if not acts[i].is_pass else [],
                  "pass": bool(acts[i].is_pass),
-                 "type": "不出" if acts[i].is_pass else describe(acts[i]),
+                 "type": "不出" if acts[i].is_pass else reading_label(acts[i], st.level),
                  "prob": float(prob[i])} for i in order]
 
 
@@ -332,13 +329,8 @@ class PlayServer:
         self.games: dict[str, Game] = {}
 
     @staticmethod
-    def new_engine(canonical: bool) -> gd.Engine:
-        if canonical:
-            engine = gd.Engine(gd.RuleConfig.house())
-        else:
-            cfg = gd.ActionConfig()
-            cfg.suit_dedup = False
-            engine = gd.Engine(gd.RuleConfig.house(), cfg)
+    def new_engine() -> gd.Engine:
+        engine = gd.Engine(gd.RuleConfig.house(), gd.ActionConfig.full())
         engine.auto_pass = False
         return engine
 

@@ -44,40 +44,40 @@ For one rank `r` needing `k` cards, the candidate card ids are the suits of `r`
 that the hand holds, each with multiplicity 1 or 2, and the wild id is not among
 them. Let `take` be the number of natural cards used at `r`.
 
-* `wild_usage = minimal`: `take = min(k, avail[r])`, so wild cards only ever
-  fill a genuine shortfall. Straight flushes restrict the candidates to suit `s`
-  before this is applied.
-* `wild_usage = all`: `take` ranges over `min(k, avail[r])` down to
-  `max(0, k - remaining_wilds)`, which is what lets a player spend a wild card
-  to keep a natural one. Only reachable in full mode.
+* `wild_usage = all` (default): `take` ranges over `min(k, avail[r])` down to
+  `max(0, k - remaining_wilds)`, which lets a player spend a wild card to keep
+  a natural one (for example, to preserve a bomb, straight flush, or other hand
+  structure). Used in both canonical and full modes.
+* `wild_usage = minimal` (opt-in): `take = min(k, avail[r])`, so wild cards only
+  ever fill a genuine shortfall. Straight flushes restrict the candidates to suit
+  `s` before this is applied.
 
 Within a rank, enumerate every multiset of `take` cards from that rank's card
 ids. Across ranks, take the cross product. The wild cards fill what is left.
 
-## The three canonical reductions
+## Optional action reductions
 
 Each is behind its own flag in `ActionConfig` and each must be individually
-switchable, because M1 ablates them.
+switchable. Training uses Full and keeps every legal multiset of faces and every declared key.
 
-1. `prune_dominated_readings`: group the generated actions by card multiset and,
-   within one type, keep only the highest key. Keep every type: a player may have
-   a cooperative reason to declare the weaker type. For bomb-class types compare
-   `strength`, not the raw key.
-2. `suit_dedup`: two actions are equivalent when they share the abstract id, the
-   wild count and the sub-multiset of their SF-relevant cards. Keep the member
-   whose sorted card id vector is lexicographically smallest. A card of rank `r`
-   and suit `s` is SF-relevant when some straight window containing `r` could
-   still become a straight flush in suit `s` out of this hand's own cards plus
-   its wild cards.
-3. `wild_usage = minimal`: as above.
+1. `prune_dominated_readings` defaults to `false`. When enabled, keep the
+   strongest key for each type on a given multiset. For bomb-class types use
+   `strength`. A lower key can help a partner overtake the play.
+2. `suit_dedup` defaults to `false`. When enabled, partition an action's natural cards by
+   rank and retain the multiplicities of straight-flush-relevant faces and
+   publicly guaranteed tribute faces. Choose the lexicographically smallest
+   representative from other suits. A straight-flush window counts every
+   physical wild once. Stateful move generation derives the known faces from
+   public transfers and subsequent plays.
+3. `wild_usage` (default `all`, optional `minimal`): as above. Setting
+   `wild_usage = minimal` restricts wild cards to shortfalls for ablations or
+   legacy comparisons.
 
 ## Invariants the tests enforce
 
 * Full mode equals the oracle's `legal_actions` on hands of 12 cards or fewer,
   for random levels and random tops (`tests/test_movegen_crosscheck.py`).
-* Canonical mode is a subset of full mode, and every full-mode action is
-  represented either by its abstract id or by a stronger reading of the same
-  cards.
+* Default training and Full have identical concrete house actions.
 * Leading never emits pass; following always does.
 * Nothing allocates per call beyond growing the caller's output vector.
 

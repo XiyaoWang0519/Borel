@@ -12,7 +12,7 @@ NumPy only, Python 3.6 compatible.
 """
 import json
 import math
-from typing import Dict
+from typing import Dict, Sequence
 
 import numpy as np
 
@@ -149,6 +149,16 @@ class NumpyHistoryActor(object):
         actions = self._mlp(np.asarray(cand, dtype=np.float32), "action_tower", 2)
         fused = np.concatenate([np.repeat(state[None], len(actions), 0), actions], 1)
         return self._linear(self._mlp(fused, "fusion.0", 2), "fusion.1")[:, 0]
+
+    def score_actions(self, context: np.ndarray, actions: Sequence, state) -> np.ndarray:
+        """Score every independent candidate with bounded temporary matrices."""
+        from . import pyengine as pe
+        scores = np.empty(len(actions), dtype=np.float32)
+        for start in range(0, len(actions), 512):
+            chunk = actions[start:start + 512]
+            cand = np.stack([pe.encode_action(a, state, state.to_move) for a in chunk])
+            scores[start:start + len(chunk)] = self.candidate_logits(context, cand)
+        return scores
 
     def logits(self, tokens: np.ndarray, rounds: np.ndarray, phases: np.ndarray,
                obs: np.ndarray, seat: int, cand: np.ndarray) -> np.ndarray:

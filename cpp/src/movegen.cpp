@@ -46,6 +46,7 @@ struct Gen {
   const Action& top;
   bool leading;
   std::vector<Action>& out;
+  uint64_t known_faces;                           // publicly guaranteed in this hand
   size_t first = 0;                             // where our output starts
   std::array<uint16_t, kNumSuits> nat_mask{};   // natural cards, wild excluded
   std::array<uint16_t, kNumSuits> sf_mask{};
@@ -104,7 +105,7 @@ struct Gen {
       if (n == 0) continue;
       c.total += n;
       const bool relevant = (sf_mask[s] >> rank) & 1u;
-      if (!dedup || relevant) {
+      if (!dedup || relevant || ((known_faces >> id) & 1u)) {
         c.keep[c.n_keep] = id;
         c.keep_n[c.n_keep++] = static_cast<uint8_t>(n);
       } else {
@@ -203,10 +204,10 @@ struct Gen {
   }
 
   void add(Type t, int key, int bomb_size, int fh_pair, const Hand& cards, int wilds) {
-    // A combination made only of wild cards is read at the level rank, never at
-    // a rank the wild cards stand in for (RULES.md 4.3). Only singles and pairs
-    // can reach this, since no hand holds more than two wild cards.
-    if (cards.size() == wilds && key != 12) return;
+    // A single or pair made only of wild cards may be declared at any rank 2 to
+    // A (RULES.md 4, wild rule 2). Profiles without that rule read it at the
+    // level rank only. No hand holds more than two wild cards.
+    if (!rules.pure_wild_declarations && cards.size() == wilds && key != 12) return;
     Action a;
     a.type = t;
     a.key = static_cast<int8_t>(key);
@@ -385,9 +386,12 @@ void drop_duplicates(std::vector<Action>& out, size_t first) {
     if (a.cards.has2 != b.cards.has2) return a.cards.has2 < b.cards.has2;
     if (a.type != b.type) return a.type < b.type;
     if (a.key != b.key) return a.key < b.key;
-    return a.bomb_size < b.bomb_size;
+    if (a.bomb_size != b.bomb_size) return a.bomb_size < b.bomb_size;
+    return a.fh_pair_rank < b.fh_pair_rank;
   });
   out.erase(std::unique(out.begin() + first, out.end(),
+                        // Same cards, type and key are one action. A pair made of two wild
+                        // cards has no rank of its own, so its label is not a choice.
                         [](const Action& a, const Action& b) {
                           return a.cards == b.cards && a.type == b.type &&
                                  a.key == b.key && a.bomb_size == b.bomb_size;
@@ -397,11 +401,10 @@ void drop_duplicates(std::vector<Action>& out, size_t first) {
 
 }  // namespace
 
-std::array<uint16_t, kNumSuits> sf_relevant_mask(const HandView& v) {
+std::array<uint16_t, kNumSuits> sf_relevant_mask(const HandView& v, int level) {
   // A card of rank r and suit s is relevant when some straight window through r
   // can still be completed in suit s from this hand plus its wild cards.
-  // suit_rank_mask is exactly the per-suit rank mask of every held card id
-  // below 52 (the wild card included), which is what this loop used to build.
+  // A wild can fill only one missing slot, including its own rank.
   static const std::array<uint16_t, kNumStraightWindows> kWin = [] {
     std::array<uint16_t, kNumStraightWindows> m{};
     for (int w = 0; w < kNumStraightWindows; ++w) m[w] = straight_window_mask(w);
@@ -409,7 +412,8 @@ std::array<uint16_t, kNumSuits> sf_relevant_mask(const HandView& v) {
   }();
   std::array<uint16_t, kNumSuits> out{};
   for (int s = 0; s < kNumSuits; ++s) {
-    const uint16_t nat = v.suit_rank_mask[s];
+    uint16_t nat = v.suit_rank_mask[s];
+    if (s == kHearts) nat &= static_cast<uint16_t>(~(1u << level));
     uint16_t acc = 0;
     for (int w = 0; w < kNumStraightWindows; ++w) {
       const int missing = 5 - std::popcount(static_cast<unsigned>(nat & kWin[w]));
@@ -422,16 +426,16 @@ std::array<uint16_t, kNumSuits> sf_relevant_mask(const HandView& v) {
 
 void generate_moves(const Hand& hand, int level, const Action& top,
                     const ActionConfig& acfg, const RuleConfig& rules,
-                    std::vector<Action>& out) {
+                    std::vector<Action>& out, uint64_t known_faces) {
   const size_t first = out.size();
   const bool leading = top.is_pass();
   if (!leading) out.push_back(Action{});        // pass
 
   const HandView v = make_view(hand, level);
-  Gen g{hand, v, level, wild_id(level), acfg, rules, top, leading, out, out.size()};
+  Gen g{hand, v, level, wild_id(level), acfg, rules, top, leading, out, known_faces, out.size()};
   g.nat_mask = v.suit_rank_mask;
   g.nat_mask[kHearts] &= static_cast<uint16_t>(~(1u << level));
-  g.sf_mask = sf_relevant_mask(v);
+  g.sf_mask = sf_relevant_mask(v, level);
   g.cache_candidates();
   g.run();
 
@@ -440,7 +444,7 @@ void generate_moves(const Hand& hand, int level, const Action& top,
   if (acfg.prune_dominated_readings) prune_dominated(out, body);
 }
 
-void generate_tribute(const Hand& hand, int level, const RuleConfig&,
+void generate_tribute(const Hand& hand, int level, const RuleConfig& rules,
                       std::vector<Action>& out) {
   const HandView v = make_view(hand, level);
   const CardId wid = wild_id(level);
@@ -451,7 +455,7 @@ void generate_tribute(const Hand& hand, int level, const RuleConfig&,
   }
   if (best < 0) return;
   for (int c = 0; c < kNumCardIds; ++c) {
-    if (!v.card_count[c] || static_cast<CardId>(c) == wid) continue;
+    if (!v.card_count[c] || (c == wid && !rules.allow_wild_level_tribute)) continue;
     if (power(rank_of(static_cast<CardId>(c)), level) != best) continue;
     Action a;
     a.type = Type::Tribute;
@@ -468,7 +472,7 @@ void generate_back_tribute(const Hand& hand, int level, const RuleConfig& rules,
   for (int c = 0; c < 52; ++c) {
     if (!v.card_count[c]) continue;
     const int rank = rank_of(static_cast<CardId>(c));
-    if (rank > 8) continue;                       // natural rank 2 to 10
+    if (rank > rules.back_tribute_max_rank) continue;
     if (rank == level && !rules.back_tribute_level_cards) continue;
     Action a;
     a.type = Type::BackTribute;

@@ -540,7 +540,8 @@ def _first_argmax_margin(values: np.ndarray, offsets: np.ndarray) -> tuple[np.nd
 
 
 def _worker_init(checkpoint: str, danlm_spec: str, device: str, slots: int,
-                 tie_danlm: float, tie_ours: float, torch_threads: int) -> None:
+                 tie_danlm: float, tie_ours: float, torch_threads: int,
+                 wild_usage: str = "all") -> None:
     import torch
 
     global PLAY
@@ -584,6 +585,7 @@ def _worker_init(checkpoint: str, danlm_spec: str, device: str, slots: int,
               danlm_dev=DanLMBatchedModel(base_model, device, 2 * slots, upload=upload),
               upload=upload, tie_danlm=tie_danlm, tie_ours=tie_ours,
               actor_dev=actor_dev, policy_dev=policy_dev, cache=cache, device=device,
+              wild_usage=wild_usage,
               play_cache={},
               stats=dict(danlm_calls=0, danlm_replayed=0, danlm_batches=0, ours_calls=0,
                          ours_replayed=0, ours_batches=0, step_seconds=0.0,
@@ -686,7 +688,8 @@ def _slot_thread(slot: int, items: list[dict], out: list) -> None:
             deal = arena.deal_from_json(item["deal"])
             rng = random.Random(item["seed"])
             rnd = arena.LockstepRound(deal, tuple(item["seats"]), _W["slot_policies"][slot],
-                                      _W["slot_danlm"][slot], rng, round_id=item["id"])
+                                      _W["slot_danlm"][slot], rng, round_id=item["id"],
+                                      wild_usage=_W["wild_usage"])
             # decode_play is a pure function of (level, row bytes): share decodes across rounds.
             rnd._play_cache = _W["play_cache"]
             out.append(_record(item, rnd.play()))
@@ -739,8 +742,11 @@ def _run_items(items: list[dict]) -> tuple[list[dict], dict]:
 def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, workers: int,
                   tribute_fraction: float, *, device: str = "mps", slots: int = 64,
                   tie_danlm: float = 1e-4, tie_ours: float = 1e-4, torch_threads: int = 1,
-                  bootstrap_samples: int = 2000, deal_offset: int = 0) -> dict:
+                  bootstrap_samples: int = 2000, deal_offset: int = 0,
+                  wild_usage: str = "all") -> dict:
     """``eval.danlm.arena.run_duplicate`` with batched device inference (same report)."""
+    if wild_usage not in ("all", "minimal"):
+        raise ValueError("wild_usage must be 'all' or 'minimal'")
     from eval.danlm import arena
     from eval.duplicate import deal_set_sha256
     from infra.history_artifacts import sha256, source_identity
@@ -755,7 +761,7 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
         items.append({"id": f"deal-{j}/b", "deal": payload, "seed": seed + i,
                       "seats": ["danlm", "ours", "danlm", "ours"]})
     started = time.monotonic()
-    args = (checkpoint, danlm_spec, device, slots, tie_danlm, tie_ours, torch_threads)
+    args = (checkpoint, danlm_spec, device, slots, tie_danlm, tie_ours, torch_threads, wild_usage)
     if workers <= 1:
         _worker_init(*args)
         records, stats = _run_items(items)
@@ -784,6 +790,7 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
                "checkpoint_sha256": sha256(path) if path.is_file() else None,
                "danlm": danlm_spec, "deals": deals, "seed": seed,
                "tribute_fraction": tribute_fraction,
+               "wild_usage": wild_usage,
                "deal_set_sha256": deal_set_sha256(deal_specs),
                "source_sha256": source_identity()["source_sha256"],
                "elapsed_seconds": elapsed, **scores,
@@ -827,6 +834,8 @@ def main(argv: list[str] | None = None) -> None:
                    help="relative top-two margin at or below which a decision (either "
                         "network) is replayed exactly on the CPU")
     p.add_argument("--torch-threads", type=int, default=1)
+    p.add_argument("--wild-usage", choices=("all", "minimal"), default="all",
+                   help="canonical wild-card enumeration for our seats")
     p.add_argument("--deal-offset", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--output", default=None)
     args = parser.parse_args(argv)
@@ -839,7 +848,8 @@ def main(argv: list[str] | None = None) -> None:
                            args.tribute_fraction, device=args.device, slots=args.slots,
                            tie_danlm=args.tie_tolerance, tie_ours=args.tie_tolerance,
                            torch_threads=args.torch_threads,
-                           deal_offset=args.deal_offset)
+                           deal_offset=args.deal_offset,
+                           wild_usage=args.wild_usage)
     report["danlm_root"] = str(arena.danlm_root())
     output = Path(args.output or "docs/reports/stage-c-danlm-duplicate.json")
     output.parent.mkdir(parents=True, exist_ok=True)

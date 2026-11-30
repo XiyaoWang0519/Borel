@@ -1,8 +1,6 @@
 import math
-from pathlib import Path
 import numpy as np
 import torch
-import pytest
 
 from bench.history_identification import decode_cards, logmean, replay, sample_initial, ResidualSampler
 
@@ -45,9 +43,18 @@ def test_conditional_residual_sampler_keeps_hypergeometric_multiplicity():
     np.testing.assert_allclose(counts/2000,[1/6,4/6,1/6],atol=.035)
 
 
-def test_reconstructed_public_round_matches_private_audit_without_receiving_it():
-    folder=Path('.work/history-identification-smoke2-2026-11-15/histories/z00-r000')
-    if not (folder/'public.pt').exists():pytest.skip('local frozen smoke artifact absent')
+def test_reconstructed_public_round_matches_private_audit_without_receiving_it(tmp_path, monkeypatch):
+    # The public likelihood assumes the deterministic tribute policy and
+    # legal support used at collection. Collect both sides with today's engine.
+    from bench import history_identification as identification
+    from train.history_model import HistoryPolicyConfig, fresh_player
+
+    cfg = HistoryPolicyConfig(width=16, layers=1, heads=2, action_width=16, fusion_width=16)
+    actor, _ = fresh_player(cfg, seed=11)
+    opponent, _ = fresh_player(cfg, seed=12)
+    monkeypatch.setattr(identification, "PLAYERS", (actor.eval(), {1: opponent.eval()}, None))
+    identification.collect_one((str(tmp_path), 0, 0, 4))
+    folder = tmp_path / "histories" / "z00-r000"
     public=torch.load(folder/'public.pt',weights_only=False)
     audit=torch.load(folder/'audit-private.pt',weights_only=False)
     rng=np.random.default_rng(991);checked=0

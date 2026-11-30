@@ -42,6 +42,13 @@ struct RuleConfig {
   bool back_tribute_fallback = true;
   // O3
   bool full_house_joker_pair = true;
+  // RULES.md 4, wild rule 2: a lone wild card, or the two wild cards as a pair,
+  // may be declared at any rank 2 to A (house since 2026-11-29, and Botzone).
+  bool pure_wild_declarations = true;
+  bool allow_wild_level_tribute = false; // when another natural level makes level the tribute
+  bool single_tribute_partner_leads = false;
+  bool return_from_original_hand = false;
+  int back_tribute_max_rank = 8;         // natural ten in house
   // O4
   bool pass_a_requires_owner = true;
   // A failed attempt is counted when the owner wins the round with Banker and
@@ -63,12 +70,26 @@ struct RuleConfig {
 
   static RuleConfig house() { return RuleConfig{}; }
 
+  // Platform tribute, return and lead rules. Deck IDs are answer bookkeeping in
+  // the adapter, never actions or model inputs.
+  static RuleConfig botzone() {
+    RuleConfig c;
+    c.pure_wild_declarations = true;
+    c.allow_wild_level_tribute = true;
+    c.single_tribute_partner_leads = true;
+    c.return_from_original_hand = true;
+    c.back_tribute_max_rank = 7;  // natural nine, level ranks still excluded
+    c.back_tribute_fallback = false;
+    return c;
+  }
+
   // Evidence: docs/ogd_profile_findings.md. Items still open at M0 are marked
   // there; they are settled by the replay diff, not guessed at here.
   static RuleConfig ogd() {
     RuleConfig c;
     c.tribute_pairing = TributePairing::SeatGeometry;
     c.tribute_tie = TributeTie::LastFinisher;
+    c.pure_wild_declarations = false;  // the simulator reads a lone wild at the level rank
     c.back_tribute_fallback = false;
     c.a_fail_on_loss = false;
     c.a_fail_limit = 4;
@@ -79,12 +100,12 @@ struct RuleConfig {
 };
 
 // The three canonical-mode reductions of docs/RULES.md 11.2, each behind its
-// own flag.
+// own flag. The default keeps every distinct house action.
 struct ActionConfig {
-  ActionMode mode = ActionMode::Canonical;
-  bool prune_dominated_readings = true;
-  bool suit_dedup = true;
-  WildUsage wild_usage = WildUsage::Minimal;
+  ActionMode mode = ActionMode::Full;
+  bool prune_dominated_readings = false;
+  bool suit_dedup = false;
+  WildUsage wild_usage = WildUsage::All;
 
   static ActionConfig full() {
     ActionConfig c;

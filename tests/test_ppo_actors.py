@@ -38,7 +38,7 @@ def config(init, **overrides) -> PPOConfig:
 @pytest.fixture
 def actor_trainer(tmp_path):
     init = init_checkpoint(tmp_path / "init.pt")
-    trainer = PPOTrainer(config(init, num_envs=8, actor_processes=2, rollout_steps=80,
+    trainer = PPOTrainer(config(init, num_envs=8, actor_processes=2, rollout_steps=160,
                                 policy_lr=1e-3, num_threads=1), tmp_path / "run")
     yield trainer
     trainer.close()
@@ -49,7 +49,7 @@ def test_actor_updates_have_no_policy_lag(actor_trainer):
     assert len(trainer.buffers) == 2 and trainer.env is None
     records = [trainer.update() for _ in range(3)]
     assert all(r["update_samples"] > 0 for r in records)
-    assert trainer.progress["decisions"] == 3 * 80 * 8
+    assert trainer.progress["decisions"] == len(records) * trainer.config.rollout_steps * trainer.config.num_envs
     assert records[0]["first_ratio_max_deviation"] < 1e-5
     for record in records:
         assert np.isfinite(record["policy_loss"]) and np.isfinite(record["value_loss"])

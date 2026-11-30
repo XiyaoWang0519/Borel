@@ -425,8 +425,9 @@ async function doHint() {
   try { plays = (await loadHints()).filter((h) => !h.pass); } catch (e) { toast(e.message); return; }
   if (!plays.length) { toast("没有能大过的牌，只能不出"); return; }
   S.hintIdx = (S.hintIdx + 1) % plays.length;
-  selectIds(plays[S.hintIdx].cards);
-  if (S.hintIdx === 0) toast("提示按 AI 推荐顺序排列，再点一次换下一种", 1600);
+  const hint = plays[S.hintIdx];
+  selectIds(hint.cards);
+  toast(hint.type + (S.hintIdx === 0 ? "，再点提示换下一种" : ""), 1600);
 }
 
 // ---------- AI probability panel ----------

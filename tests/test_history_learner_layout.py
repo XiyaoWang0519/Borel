@@ -210,7 +210,7 @@ def test_config_resume_and_manifest(tmp_path):
     assert parse_resume_overrides(["learner_chosen_response=true"]) == {
         "learner_chosen_response": True}
     t = HistoryTrainer(HistoryPPOConfig(width=32, layers=1, heads=4, num_envs=4,
-                                        steps_per_update=60, seed=2, minibatch_matches=2,
+                                        steps_per_update=128, seed=2, minibatch_matches=2,
                                         response_mode="auxiliary", learner_chosen_response=True,
                                         learner_batched_attention=True),
                        tmp_path)

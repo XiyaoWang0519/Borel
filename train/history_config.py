@@ -25,6 +25,7 @@ _HABIT_VIEWS = ("full", "round", "oracle")
 _PRIVATE_QK_NORMS = ("none", "query", "qk")
 _PRIVATE_FUSIONS = ("sum", "split")
 _PRIVATE_OBS_MODES = ("full", "private_only", "card_counter", "card_counter_tribute")
+_WILD_USAGES = ("all", "minimal")
 _ARCHIVE_FILTERS = ("thin", "strength_behavior", "nearest_pair")
 _DEFAULT_BEHAVIOR_PROBE_ROWS = 128
 _DEFAULT_BEHAVIOR_PROBE_SEED = 20261117
@@ -87,6 +88,7 @@ class HistoryPPOConfig:
     num_threads: int = 1
     steps_per_update: int = 64
     seed: int = 0
+    wild_usage: str = "all"              # canonical ActionConfig.wild_usage: all | minimal
     causal_sdpa: bool = False           # opt-in until same-device CUDA A/B acceptance
     rollout_kv_cache: bool = False      # public-only, invalidated across learner updates
     rollout_batched_attention: bool = False  # opt-in; target-device bitwise acceptance required
@@ -229,6 +231,8 @@ class HistoryPPOConfig:
             raise ValueError("private_query_slots must be positive")
         if self.private_obs_mode not in _PRIVATE_OBS_MODES:
             raise ValueError(f"private_obs_mode must be one of {_PRIVATE_OBS_MODES}")
+        if self.wild_usage not in _WILD_USAGES:
+            raise ValueError(f"wild_usage must be one of {_WILD_USAGES}")
         if self.private_query_slots > 1 and self.private_decoder_layers < 1:
             raise ValueError("private_query_slots > 1 requires private_decoder_layers >= 1")
         if self.private_decoder_layers > 0 and (
@@ -358,6 +362,14 @@ class HistoryPPOConfig:
                                    style_input=bool(self.habit_pack)
                                    and self.habit_view == "oracle")
 
+    def action_config(self):
+        import gd
+
+        cfg = gd.ActionConfig.full()
+        cfg.wild_usage = (gd.WildUsage.Minimal if self.wild_usage == "minimal"
+                          else gd.WildUsage.All)
+        return cfg
+
     @property
     def habit_round(self) -> bool:
         return bool(self.habit_pack) and self.habit_view == "round"
@@ -417,8 +429,9 @@ RESUME_OVERRIDES = frozenset({"num_envs", "num_threads", "minibatch_matches", "t
                               "rollout_private_graphs",
                               "lr_final", "lr_decay_start", "lr_decay_updates",
                               # Changes the function and the dynamics (no parameter is added):
-                              # every hidden unit switches from ReLU to the given leaky slope.
-                              "negative_slope"})
+                              # every hidden unit switches from ReLU to the given leaky slope,
+                              # or canonical move generation switches wild-card enumeration.
+                              "negative_slope", "wild_usage"})
 
 
 def parse_resume_overrides(items: list[str] | None) -> dict[str, Any]:
@@ -458,6 +471,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--num-threads", type=int, default=1)
     parser.add_argument("--steps-per-update", type=int, default=64)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--wild-usage", choices=_WILD_USAGES, default="all",
+                        help="canonical wild-card enumeration: 'all' (default) allows "
+                             "substituting a wild card for an owned natural card; "
+                             "'minimal' restricts wild cards to genuine shortfalls")
     parser.add_argument("--width", type=int, default=64)
     parser.add_argument("--layers", type=int, default=2)
     parser.add_argument("--heads", type=int, default=4)

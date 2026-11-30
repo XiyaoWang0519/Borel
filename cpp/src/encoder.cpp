@@ -36,12 +36,14 @@ void one_hot(std::span<float> dst, int off, int index, int size) {
 }
 
 // The twelve wild-card flags documented in gd/encoder.h.
-void wild_flags(const HandView& v, int level, std::span<float> dst, int off) {
+void wild_flags(const HandView& v, int level, const RuleConfig& rules,
+                std::span<float> dst, int off) {
   const int w = v.wilds;
   const auto& rc = v.rank_count;
   auto set = [&](int i) { dst[off + i] = 1.0f; };
 
   if (w > 0) {
+    if (w == 2) set(0);  // the two wild cards form a level pair
     for (int r = 0; r < 13; ++r) {
       if (rc[r] >= 1 && rc[r] < 2 && rc[r] + w >= 2) set(0);
       if (rc[r] >= 1 && rc[r] < 3 && rc[r] + w >= 3) set(1);
@@ -51,8 +53,8 @@ void wild_flags(const HandView& v, int level, std::span<float> dst, int off) {
     }
     // Full house: a triple and a pair of different ranks, short by at most w.
     for (int a = 0; a < 13 && !dst[off + 2]; ++a) {
-      for (int b = 0; b < 13; ++b) {
-        if (a == b) continue;
+      for (int b = 0; b < (rules.full_house_joker_pair ? kNumPowers : 13); ++b) {
+        if (a == b || (b >= kRankBJ && rc[b] < 2)) continue;
         const int need = std::max(0, 3 - rc[a]) + std::max(0, 2 - rc[b]);
         if (need >= 1 && need <= w && rc[a] + rc[b] > 0) { set(2); break; }
       }
@@ -92,7 +94,7 @@ void wild_flags(const HandView& v, int level, std::span<float> dst, int off) {
 }  // namespace
 
 void encode_action(const Action& a, const RoundState& r, int seat,
-                   std::span<float> dst) {
+                   std::span<float> dst, const RuleConfig&) {
   std::fill(dst.begin(), dst.end(), 0.0f);
   put_cards(a.cards, dst, kActCards1);
   one_hot(dst, kActType, static_cast<int>(a.type), static_cast<int>(Type::kNumTypes));
@@ -105,7 +107,7 @@ void encode_action(const Action& a, const RoundState& r, int seat,
   const CardId c = static_cast<CardId>(std::countr_zero(a.cards.has1));
   const Hand& hand = r.hands[seat];
   const HandView v = make_view(hand, r.level);
-  const auto sf = sf_relevant_mask(v);
+  const auto sf = sf_relevant_mask(v, r.level);
   const int rank = rank_of(c);
   const int suit = suit_of(c);
   const int copies = hand.count(c);
@@ -121,7 +123,8 @@ void encode_action(const Action& a, const RoundState& r, int seat,
   f[7] = rank == 8 ? 1.0f : 0.0f;                   // a natural ten
 }
 
-void encode_observation(const MatchState& m, int seat, std::span<float> dst) {
+void encode_observation(const MatchState& m, int seat, std::span<float> dst,
+                        const RuleConfig& rules) {
   std::fill(dst.begin(), dst.end(), 0.0f);
   const RoundState& r = m.round;
   const Hand& own = r.hands[seat];
@@ -162,11 +165,11 @@ void encode_observation(const MatchState& m, int seat, std::span<float> dst) {
   int wild_unseen = 2 - own.count(wild_id(level));
   for (int s = 0; s < 4; ++s) wild_unseen -= r.played[s].count(wild_id(level));
   one_hot(dst, kObsWildUnseen, std::clamp(wild_unseen, 0, 2), 3);
-  wild_flags(v, level, dst, kObsWildFlags);
+  wild_flags(v, level, rules, dst, kObsWildFlags);
 
   if (!r.top.is_pass()) {
     encode_action(r.top, r, seat,
-                  dst.subspan(kObsTrickTop, kActDim));
+                  dst.subspan(kObsTrickTop, kActDim), rules);
     const int rel = r.holder >= 0 ? rel_of(seat, r.holder) : 0;
     one_hot(dst, kObsTrickHolder, rel, 4);
   } else {
@@ -178,7 +181,7 @@ void encode_observation(const MatchState& m, int seat, std::span<float> dst) {
     const int s = seat_at(seat, rel);
     if (!r.has_acted[s]) continue;
     encode_action(r.last_action[s], r, s,
-                  dst.subspan(kObsLastAction + (rel - 1) * kActDim, kActDim));
+                  dst.subspan(kObsLastAction + (rel - 1) * kActDim, kActDim), rules);
     // A public action carries no private tribute structure from another hand.
     const int off = kObsLastAction + (rel - 1) * kActDim;
     std::fill(dst.begin() + off + kActTributeFlags, dst.begin() + off + kActDim, 0.0f);
@@ -208,25 +211,12 @@ void encode_observation(const MatchState& m, int seat, std::span<float> dst) {
     one_hot(dst, off + 58, rel_of(seat, t.receiver), 4);
   }
 
-  // Public transfers establish a lower bound on each holding. Returning an
-  // incoming card removes that guarantee, even if an unobserved second copy
-  // actually remains. Process transfers in order: an outgoing unknown copy
-  // must not cancel a copy received later. All tribute precedes public plays.
-  // Only ids that appear in a transfer can have known > 0, so only those are
-  // checked (no tribute this round: nothing to do).
-  if (r.num_tribute_moves == 0) return;
+  if (r.num_tribute_moves == 0 && !r.anti_tribute) return;
   for (int rel = 1; rel <= 3; ++rel) {
-    const int s = seat_at(seat, rel);
-    std::array<int, kNumCardIds> known{};
-    for (int i = 0; i < r.num_tribute_moves; ++i) {
-      const TributeMove& t = r.tribute_moves[i];
-      if (t.payer == s) known[t.card] = std::max(0, known[t.card] - 1);
-      if (t.receiver == s) ++known[t.card];
-    }
-    for (int i = 0; i < r.num_tribute_moves; ++i) {
-      const CardId c = r.tribute_moves[i].card;
-      if (known[c] > r.played[s].count(c))
-        dst[kObsKnownHoldings + (rel - 1) * 54 + c] = 1.0f;
+    uint64_t known = r.known_tribute_faces(seat_at(seat, rel));
+    while (known) {
+      dst[kObsKnownHoldings + (rel - 1) * 54 + std::countr_zero(known)] = 1.0f;
+      known &= known - 1;
     }
   }
 }

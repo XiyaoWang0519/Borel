@@ -26,12 +26,14 @@ as passes.
 Python 3.6 compatible, NumPy only.
 """
 from collections import Counter
+import copy
 import random
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
 from . import pyengine as pe
+from .platform_state import PlatformState, assign_ids, initial_ids
 from .protocol import BIG_JOKER, Move, RoundLog, card_to_gd, power, rank_of
 
 TOKEN_DIM = 4 + 154 + 28
@@ -53,11 +55,16 @@ class TokenStream(object):
         token = np.zeros(TOKEN_DIM, dtype=np.uint8)
         token[int(event.seat)] = 1
         token[4:158] = event.encoded_action
-        token[4 + 146:4 + 154] = 0        # tribute structure is private
+        if int(event.phase) in (pe.PHASE_TRIBUTE, pe.PHASE_BACK_TRIBUTE):
+            token[4 + 146:4 + 154] = 0    # tribute structure is private
         token[158 + int(event.cards_left)] = 1
         self.tokens.append(token)
         self.rounds.append(int(event.round_index))
         self.phases.append(int(event.phase))
+
+    @property
+    def prefix(self) -> int:
+        return len(self.tokens)
 
     def arrays(self) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
         tokens = (np.stack(self.tokens) if self.tokens
@@ -79,7 +86,8 @@ def apply_and_record(state: pe.State, action: pe.Action, stream) -> None:
     seat, phase and round before the action, the actor's count after it."""
     seat, phase = state.to_move, state.phase
     encoded = pe.encode_action(action, state, seat)
-    encoded[pe.ACT_TRIBUTE_FLAGS:] = 0.0
+    if phase in (pe.PHASE_TRIBUTE, pe.PHASE_BACK_TRIBUTE):
+        encoded[pe.ACT_TRIBUTE_FLAGS:] = 0.0
     state.apply(action)
     stream.append(_Event(seat, phase, state.round_index, encoded, sum(state.hands[seat])))
 
@@ -101,12 +109,15 @@ def prev_order(log: RoundLog) -> Optional[List[int]]:
 
     Botzone tells only the first and last finisher. With a double tribute
     the first's partner was second and the last's partner third; with a
-    single tribute the first's partner was third.
+    single tribute the last pays the first. If they are partners the middle
+    order is unreported. Leave those roles unknown in the public observation.
     """
     if log.tribute <= 0:
         return None
     first, last = log.first, log.last
-    if first < 0 or last < 0 or (first - last) % 2 == 0:
+    if log.tribute == 1 and first in range(4) and last == partner(first):
+        return [first, -1, -1, last]
+    if first not in range(4) or last not in range(4) or (first - last) % 2 == 0:
         raise MirrorError("tribute %d needs first and last on opposite teams, got first=%d "
                           "last=%d" % (log.tribute, first, last))
     if log.tribute >= 2:
@@ -147,28 +158,16 @@ def _faces(cards) -> Counter:
     return Counter(card_to_gd(c) for c in cards)
 
 
-def fill_hands(log: RoundLog, rng: random.Random) -> List[List[int]]:
+def fill_hands(log: RoundLog, rng: random.Random, owners=None) -> List[List[int]]:
     """Four hands of gd faces consistent with the log (ours is the real one)."""
     me, level = log.me, log.level
     mine = _faces(log.deliver)
     if sum(mine.values()) != 27:
         raise MirrorError("deal of %d cards" % sum(mine.values()))
     tribute_faces = {s: card_to_gd(c) for s, c in log.tribute_cards.items()}
-    return_faces = {s: card_to_gd(c) for s, c in log.return_cards.items()}
-    route = routing(log, tribute_faces) if not log.resist else {}
-    out_of = {s: Counter() for s in range(4)}
-    into = {s: Counter() for s in range(4)}
-    for move in log.moves:
-        out_of[move.seat].update(_faces(move.action))
-    for payer, face in tribute_faces.items():
-        out_of[payer][face] += 1
-        if payer in route:
-            into[route[payer]][face] += 1
-    for payer, receiver in route.items():
-        if receiver in return_faces:
-            out_of[receiver][return_faces[receiver]] += 1
-            into[payer][return_faces[receiver]] += 1
-    hold = {s: Counter({f: n - into[s][f] for f, n in out_of[s].items() if n > into[s][f]})
+    if owners is None:
+        owners = initial_ids(log)
+    hold = {s: _faces(c for c, owner in owners.items() if owner == s)
             for s in range(4) if s != me}
     pool = Counter({f: 2 for f in range(54)})
     pool.subtract(mine)
@@ -189,6 +188,16 @@ def fill_hands(log: RoundLog, rng: random.Random) -> List[List[int]]:
         pool[face] -= 1
         hold[seat][face] += 1
         need[seat] -= 1
+
+    # The original judge accepts a heart level as tribute when the payer
+    # also held a natural level and no joker. Its announced face is public.
+    level_faces = [level * 4 + suit for suit in range(4) if suit != pe.HEARTS]
+    for s in others:
+        if tribute_faces.get(s) == pe.wild_id(level) and not any(hold[s][f] for f in level_faces):
+            available = [f for f in level_faces if pool[f] > 0]
+            if not available or need[s] <= 0:
+                raise MirrorError("announced heart-level tribute needs another level card")
+            take(s, rng.choice(available))
 
     # Big jokers first: the anti-tribute is a fact about the payers' hands.
     payer_others = [s for s in payers if s != me]
@@ -235,18 +244,6 @@ def fill_hands(log: RoundLog, rng: random.Random) -> List[List[int]]:
     return hands
 
 
-def make_state(log: RoundLog, hands: Sequence[Sequence[int]]) -> pe.State:
-    leader = log.leader_hint if log.leader_hint >= 0 else 0
-    return pe.State(hands, log.level, [log.level, log.level], leader, prev_order(log))
-
-
-def _card_action(state: pe.State, face: int) -> Optional[pe.Action]:
-    for action in state.legal_actions():
-        if action.cards == [face]:
-            return action
-    return None
-
-
 def _move_action(move: Move, level: int) -> pe.Action:
     try:
         return pe.classify([card_to_gd(c) for c in move.claim],
@@ -260,6 +257,8 @@ def _playable(state: pe.State, action: pe.Action) -> bool:
     top = state.top
     if action.is_pass:
         return not top.is_pass
+    if not state.ids[state.to_move].issuperset(action.physical):
+        return False
     hand = state.hands[state.to_move]
     if any(hand[c] < n for c, n in enumerate(action.counts)):
         return False
@@ -316,7 +315,11 @@ class _ImpliedPasses(object):
 
 def rebuild(log: RoundLog, seed: int = 0, stream_factory=None) -> Rebuilt:
     """Replay the round up to our pending decision (``state.to_move == log.me``)."""
-    state = make_state(log, fill_hands(log, random.Random(seed)))
+    owners = initial_ids(log)
+    rng = random.Random(seed)
+    hands = fill_hands(log, rng, owners)
+    state = PlatformState(hands, log.level, max(0, log.leader_hint),
+                          prev_order(log), assign_ids(hands, owners, rng))
     stream = (stream_factory or TokenStream)()
     built = Rebuilt(state, stream)
     me, level = log.me, log.level
@@ -344,11 +347,20 @@ def rebuild(log: RoundLog, seed: int = 0, stream_factory=None) -> Rebuilt:
                 action = state.legal_actions()[0]
                 built.stand_ins += 1
             else:
-                action = _card_action(state, known)
+                payments = log.tribute_cards if phase == pe.PHASE_TRIBUTE else log.return_cards
+                paid = payments[seat]
+                action = next((copy.copy(a) for a in state.iter_actions()
+                               if a.cards == [card_to_gd(paid)]
+                               and paid in state.original[seat]), None)
+                if action is not None:
+                    action.physical = (paid,)
                 if action is None:
                     raise MirrorError("%s %d of seat %d is not legal" % (
                         "tribute" if phase == pe.PHASE_TRIBUTE else "return", known, seat))
             apply_and_record(state, action, stream)
+            if state.phase == pe.PHASE_PLAY and log.leader_hint >= 0:
+                # The platform announces the actual leader in its first play window.
+                state.first_leader = state.to_move = log.leader_hint
             built.events += 1
             continue
         if phase != pe.PHASE_PLAY:
@@ -362,6 +374,8 @@ def rebuild(log: RoundLog, seed: int = 0, stream_factory=None) -> Rebuilt:
             return built
         move = moves[position]
         action = _move_action(move, level)
+        if not action.is_pass:
+            action.physical = tuple(sorted(move.action, key=lambda c: (card_to_gd(c), c)))
         following = not state.top.is_pass
         if following and implied.allowed(position, seat):
             playable = move.seat == seat and _playable(state, action)

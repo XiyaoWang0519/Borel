@@ -84,6 +84,7 @@ class HistoryDDPTrainer(HistoryTrainer):
             self.population.rng = np.random.default_rng(config.seed + 17 + offset)
             self.env = gd.VecEnv(num_envs=config.num_envs, num_threads=config.num_threads,
                                  seed=config.seed + 1000 * updates + RANK_ENV_STRIDE * self.rank,
+                                 actions=config.action_config(),
                                  log_public_actions=True, log_env_limit=config.num_envs)
             self.store.__init__()
             self.buffer.__init__()

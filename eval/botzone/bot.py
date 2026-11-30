@@ -3,8 +3,7 @@
 One turn: rebuild the round from every request so far (``mirror``), then
 answer. Tribute and back-tribute use the engine's tribute heuristic on our
 own hand, exactly as every evaluation of the history player does; plays are
-the greedy argmax of the NumPy actor (``numpy_actor``) over the canonical
-candidates Botzone can express. ``--search`` adds deadline-bounded root
+the NumPy actor's highest-scoring legal Botzone declaration and physical cards. ``--search`` adds deadline-bounded root
 search using the same actor for rollouts. A failure anywhere falls back to a safe legal
 answer and says so in ``debug``.
 
@@ -37,8 +36,8 @@ from typing import List, Optional
 import numpy as np
 
 from . import pyengine as pe
-from .protocol import (RoundLog, card_to_gd, claim_faces, is_wild, physical_claim,
-                       power, rank_of)
+from .platform_state import response_for, returnable
+from .protocol import RoundLog, card_to_gd, is_wild, power, rank_of
 
 KEEP_RUNNING = ">>>BOTZONE_REQUEST_KEEP_RUNNING<<<"
 WEIGHTS_NAME = "gz_actor.npz"
@@ -67,6 +66,11 @@ def find_weights(explicit: Optional[str] = None):
     return None
 
 
+def returnable_cards(log: RoundLog) -> List[int]:
+    # Exchanges are simultaneous. The elevated rank sorts above the cap.
+    return [card for card in log.deliver if returnable(card, log.level)]
+
+
 class Bot(object):
     def __init__(self, weights, search_seconds=0.0) -> None:
         from .numpy_actor import NumpyHistoryActor
@@ -84,6 +88,9 @@ class Bot(object):
         self.last_choice = None
         if log.stage == "deal":
             return []
+        if log.stage == "return" and not log.resist and not returnable_cards(log):
+            self.notes.append("no_legal_return")
+            return []
         try:
             return self._respond(log)
         except Exception as error:   # the platform scores a crash as a loss
@@ -92,65 +99,48 @@ class Bot(object):
             return self._fallback(log)
 
     def _respond(self, log: RoundLog) -> object:
-        from .mirror import decision_arrays, own_hand, rebuild
+        from .mirror import rebuild
 
+        if log.resist and log.stage in ("tribute", "return"):
+            return []
         built = rebuild(log)
         state = built.state
         if state.to_move != log.me:
             raise RuntimeError("replay has seat %d to move, not %d" % (state.to_move, log.me))
-        hand = own_hand(log, built)
-        self.notes.extend(built.notes)
-        actions = state.legal_actions()
         if log.stage in ("tribute", "return"):
-            action = actions[pe.tribute_choice(state, actions)]
-            return [self._physical(action.cards, hand)[0]]
+            actions = state.legal_actions()
+            return list(actions[pe.tribute_choice(state, actions)].physical)
         if log.stage != "play":
             return []
-        declared = []
-        for action in actions:
-            declared.append([] if action.is_pass else
-                            claim_faces(action.type_name, action.key, action.cards, log.level))
-        expressible = [d is not None for d in declared]
-        if not any(expressible):
-            raise RuntimeError("no candidate Botzone can express")
-        if self.actor is None or len(actions) == 1:
-            choice = expressible.index(True)
+        if self.actor is None:
+            action = next(state.iter_actions())
         else:
-            obs, cand = decision_arrays(built, actions)
-            tokens, rounds, phases = built.stream.arrays()
-            logits = self.actor.logits(tokens, rounds, phases, obs, log.me, cand)
-            masked = np.where(np.asarray(expressible), logits, -np.inf)
-            choice = int(np.argmax(masked))
-            if choice != int(np.argmax(logits)):
-                self.notes.append("inexpressible_top")
-            if self.search_seconds > 0:
-                from .search import select
-                try:
-                    choice, self.search_stats = select(
-                        self.actor, log, built, actions, masked, choice, self.deadline)
-                except Exception as error:
-                    self.notes.append("search_fallback: " + str(error)[:150])
-        action = actions[choice]
-        self.last_choice = {"type": action.type_name, "key": action.key, "cards": action.cards}
-        if action.is_pass:
-            return [[], []]
-        faces = action.cards
-        used = self._physical(faces, hand)
-        return [used, physical_claim(faces, declared[choice], used)]
-
-    @staticmethod
-    def _physical(faces: List[int], hand: List[int]) -> List[int]:
-        pool = list(hand)
-        out = []
-        for face in faces:
-            for card in pool:
-                if card_to_gd(card) == face:
-                    pool.remove(card)
-                    out.append(card)
-                    break
+            actions = state.legal_actions()
+            if len(actions) == 1:
+                action = actions[0]
             else:
-                raise RuntimeError("face %d is not in our physical hand" % face)
-        return out
+                from .mirror import decision_arrays
+                from .numpy_actor import NumpyHistoryActor
+                tokens, rounds, phases = built.stream.arrays()
+                if isinstance(self.actor, NumpyHistoryActor):
+                    encoded = self.actor.encode_stream(tokens, rounds, phases)
+                    obs = pe.encode_observation(state, log.me)
+                    context = self.actor.decision_state(encoded, obs, log.me)
+                    logits = self.actor.score_actions(context, actions, state)
+                else:
+                    obs, cand = decision_arrays(built, actions)
+                    logits = self.actor.logits(tokens, rounds, phases, obs, log.me, cand)
+                index = int(np.argmax(logits))
+                if self.search_seconds > 0:
+                    from .search import select
+                    try:
+                        index, self.search_stats = select(
+                            self.actor, log, built, actions, logits, index, self.deadline)
+                    except Exception as error:
+                        self.notes.append("search_fallback: " + str(error)[:150])
+                action = actions[index]
+        self.last_choice = {"type": action.type_name, "key": action.key, "cards": action.cards}
+        return response_for(action, state.level)
 
     def _fallback(self, log: RoundLog) -> object:
         """Answer from our cards and the pending request, without mirror or actor.
@@ -167,12 +157,7 @@ class Bot(object):
             card = max(eligible, key=lambda c: (power(rank_of(card_to_gd(c)), log.level), -c))
             return [card]
         if log.stage == "return":
-            # The supplied judge allows natural ranks <=9, except level 9
-            # where the cap is 8. Jokers and the elevated level are excluded.
-            cap = 6 if log.level == 7 else 7  # gd ranks: 2=0, 8=6, 9=7
-            eligible = [c for c in hand
-                        if rank_of(card_to_gd(c)) <= cap
-                        and rank_of(card_to_gd(c)) != log.level]
+            eligible = returnable_cards(log)
             return [min(eligible, key=lambda c: (rank_of(card_to_gd(c)), c))]
         if log.stage != "play":
             return []

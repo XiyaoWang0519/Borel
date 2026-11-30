@@ -34,14 +34,18 @@ def test_configuration_import_and_parsing_need_only_standard_library():
             parse_arm_schedule, parse_resume_overrides,
         )
         config = config_from_args(build_parser().parse_args([
-            '--output', 'kit', '--width', '32', '--rollout-kv-cache',
-            '--rollout-paged-cache', '--rollout-trim-cuda-cache', 'auto',
+            '--output', 'kit', '--width', '32', '--wild-usage', 'minimal',
+            '--rollout-kv-cache', '--rollout-paged-cache',
+            '--rollout-trim-cuda-cache', 'auto',
         ]))
         assert asdict(config)['width'] == 32
+        assert config.wild_usage == 'minimal'
         assert config.rollout_paged_cache and config.rollout_trim_cuda_cache is None
         assert parse_arm_schedule('2:off,1:on') == [(2, False), (1, True)]
-        assert parse_resume_overrides(['num-envs=4', 'rollout_trim_cuda_cache=false']) == {
-            'num_envs': 4, 'rollout_trim_cuda_cache': False,
+        assert parse_resume_overrides([
+            'num-envs=4', 'rollout_trim_cuda_cache=false', 'wild-usage=all',
+        ]) == {
+            'num_envs': 4, 'rollout_trim_cuda_cache': False, 'wild_usage': 'all',
         }
         assert REWARD_SEMANTICS['reward']
         try:
@@ -85,3 +89,13 @@ def test_parser_defaults_and_payload_filter_preserve_run_configuration():
 def test_resume_parser_preserves_change_boundary(item):
     with pytest.raises(ValueError):
         parse_resume_overrides([item])
+
+
+def test_wild_usage_config_validation_and_action_config():
+    import gd
+
+    assert HistoryPPOConfig().wild_usage == "all"
+    assert HistoryPPOConfig().action_config().wild_usage == gd.WildUsage.All
+    assert HistoryPPOConfig(wild_usage="minimal").action_config().wild_usage == gd.WildUsage.Minimal
+    with pytest.raises(ValueError, match="wild_usage"):
+        HistoryPPOConfig(wild_usage="none")

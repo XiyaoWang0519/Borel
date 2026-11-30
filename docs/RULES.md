@@ -84,8 +84,8 @@ Window index 0 is always the ace-low window.
 **Wild cards.** The two heart cards of rank `L` are wild.
 
 1. Inside a combination of two or more cards, a wild card may stand for any card of rank 2 to A in any suit. It may never stand for a joker.
-2. Played alone, a wild card is an ordinary level card: a single of power 12.
-3. A combination made only of wild cards is read at the level rank. Two wild cards are a pair of power 12.
+2. Played alone, a wild card is declared by the player as a single of any rank 2 to A, the level rank included: any power 0 to 12. The declared power is what the next player must beat. A player uses a low declaration to let the partner take the trick. Two wild cards played together are a pair, declared the same way. Decided November 29, 2026 (O12); before that date a lone wild card was a single of power 12 only and two wild cards a pair of power 12 only.
+3. No other combination can be made only of wild cards, because a hand holds at most two. The declared rank is the whole declaration: no suit is announced for a wild card.
 4. Wild substitution has no copy limit. Eight natural 9s plus both wild cards form a 10-card bomb of 9s.
 5. Using a heart level card as itself needs no special case. It is substitution where the target happens to be the same card.
 
@@ -210,6 +210,8 @@ All four cards involved are public information. Hands are back to 27 cards each 
 | Tribute and back-tribute cards with payer and receiver | |
 | Anti-tribute events, including which seats held the red jokers (the benchmark broadcasts `antiPos`) | |
 
+The observation carries the anti-tribute holders in its known-holdings block: a seat that showed a red joker is marked as holding it until it has played as many red jokers as it showed.
+
 **Card counts (decided, O7).** The house rule is the table rule: a player must declare once they hold ten cards or fewer, and counts above ten are not announced. This rule only governs what a human interface shows to a human player. It does not change what an agent may know. Every play is public and every hand starts the play phase at 27 cards, so a hand's size is always 27 minus the cards that seat has played. The agent's features therefore carry exact counts at all times, which is ordinary card counting and also matches the `publicInfo` field of the benchmark.
 
 ## 11. Action model
@@ -238,21 +240,17 @@ Note the full house row: the abstract id records the pair rank even though the k
 
 A concrete action is `(type, key, card multiset)` and the engine derives `wilds_used` from the cards.
 
-**Full mode.** Every distinct `(type, key, card multiset)` that is legal. Used for differential testing against OpenGuanDan and against the oracle. Expect up to the order of 10^4 actions on an opening hand.
+**Full mode (training and play default).** Enumerate every legal house `(type, key, card multiset)`. Two copies of one face are indistinguishable in house. This mode also supplies the OpenGuanDan and oracle comparisons. Expect up to the order of 10^4 actions on an opening hand.
 
-**Canonical mode.** Used for training and play. It applies three reductions, each behind its own flag:
+**Optional reductions.** Each has its own flag in `ActionConfig`.
 
-1. `prune_dominated_readings`: for one card multiset keep only the highest key per type. Readings of different types are all kept, because a player may have a cooperative reason to declare the weaker type (letting the partner overtake cheaply).
-2. `suit_dedup`: a card of rank `r` and suit `s` is SF-relevant if some straight window containing `r` could still become a straight flush in suit `s` using the hand's own cards plus the wild cards it holds. Two concrete actions are equivalent if they share the abstract action, use the same number of wild cards and contain the same SF-relevant cards. Keep the member with the lexicographically smallest id vector. This is lossless up to opponent belief effects, since suits influence nothing else.
-3. `wild_usage = minimal`: only enumerate plays that use the fewest wild cards possible for the chosen natural cards. The alternative value `all` exists for experiments. The one known cost of `minimal` is that the agent cannot spend a wild card to keep a natural SF-relevant card.
+1. `prune_dominated_readings` defaults to `false`. Every legal declaration for a retained multiset can be selected, including a lower key that a partner can overtake. The opt-in legacy setting keeps only the strongest key per type and multiset.
+2. `suit_dedup` defaults to `false`. When enabled, keep separate copies by face when a face can participate in a straight flush or when public tribute history still guarantees the actor holds it. For the remaining suits keep the lexicographically first representative for the same reading, natural ranks and wild count. Each wild fills at most one slot in a straight-flush window.
+3. `wild_usage` (default `all`, optional `minimal`): `all` enumerates every legal wild-card substitution, allowing a player to spend a wild card in place of an owned natural card (for example, to preserve a bomb, straight flush, or other hand structure). The alternative `minimal` restricts wild cards to genuine shortfalls and is retained behind `ActionConfig::wild_usage` for ablations and legacy comparisons. Before November 29, 2026, canonical mode defaulted to `minimal`.
 
-Canonical mode must always be a subset of full mode. The guarantee it gives, corrected in M0, is:
+Under the defaults, the training candidate set equals Full, including natural suits and weaker readings.
 
-1. Every type available in full mode is available in canonical mode.
-2. For every type, the best reading available in canonical mode is the best one available in full mode. No play is ever weakened.
-3. Whenever a full mode action has no counterpart in canonical mode, canonical mode holds a strictly stronger reading of the same type.
-
-The earlier wording, that every full mode action survives as the same abstract action or as a stronger reading of the same cards, is too strong and the engine cannot satisfy it. Reduction 1 keeps only the highest key per type for one multiset, and with a wild card in hand every multiset that reads as a low full house also reads as a higher one, so the low key disappears outright rather than surviving on some other multiset. What is lost is the ability to declare a deliberately weak play of a type the player can also play strongly. Reduction 1 already accepts that cost for keys; it keeps the different types precisely because the cooperative argument applies across types.
+Botzone numbers the two decks separately and asks for a rank for every substituted card. Neither is a separate action (decided November 29, 2026). The two copies of a face are the same card, so the adapter offers one candidate per play and fills in a card ID only when it writes the answer; when one of two held copies is played, it sends the copy other seats can already place in that hand. A full house whose pair is two wild cards is one candidate whatever rank is written for the pair, and a substituted card has one spelling when only the written suit changes. The suit of a substitution still distinguishes ordinary straights from straight flushes. The model's inputs on Botzone are the inputs training produces: faces and counts, never deck IDs. The native `RuleConfig::botzone()` describes the platform's tribute, return and lead rules.
 
 ## 12. Test vectors
 
@@ -264,7 +262,8 @@ All verified by `test_gd_reference.py`. `W` means a wild card in prose. Keys are
 |---|---|---|---|
 | T-ORD-01 | 7 | single `S7` over single `SA` | beats |
 | T-ORD-02 | 7 | `SB` over `S7`, `HR` over `SB` | both beat. Keys 13 and 14. |
-| T-ORD-03 | 7 | `H7` alone | single of power 12, equal to `S7`, so neither beats the other |
+| T-ORD-03 | 7 | `H7` alone | a single of every power 0 to 12. Declared at power 12 it equals `S7`, so neither beats the other |
+| T-ORD-06 | 7 | `H7` declared as a single 5 (power 3), then `S8` | `S8` (power 5) beats it. Over `H7` declared at power 12, `S8` does not |
 | T-ORD-04 | 7 | power of 8 and of 6 | 5 and 4 |
 | T-ORD-05 | A | power of A and of K | 12 and 11 |
 
@@ -276,7 +275,7 @@ All verified by `test_gd_reference.py`. `W` means a wild card in prose. Keys are
 | T-PAIR-02 | 7 | `H7 SB` | none, a wild card cannot be a joker |
 | T-PAIR-03 | 7 | `SB HR` | none |
 | T-PAIR-04 | 7 | `SB SB`, `HR HR` | pair 13, pair 14 |
-| T-PAIR-05 | 7 | `H7 H7` | pair 12 only |
+| T-PAIR-05 | 7 | `H7 H7` | a pair of every power 0 to 12, never a joker pair |
 | T-PAIR-06 | 7 | `H7 S7` | pair 12 |
 | T-TRI-01 | 7 | `H7 H7 S9` | triple, power 6 |
 | T-TRI-02 | 7 | `SB SB H7` | none |
@@ -287,8 +286,8 @@ All verified by `test_gd_reference.py`. `W` means a wild card in prose. Keys are
 |---|---|---|---|
 | T-FH-01 | 7 | `S5 D5 C5 SB SB` | full house, key 3 (joker pair allowed) |
 | T-FH-02 | 7 | `S5 D5 C5 SB H7` | none |
-| T-FH-03 | 7 | `S5 D5 H7 S9 D9` | full house key 3 and key 6. Canonical keeps key 6. |
-| T-FH-04 | 7 | `H7 H7 S9 D9 C9` | 5-bomb of 9s and full house key 6. Canonical keeps both. |
+| T-FH-03 | 7 | `S5 D5 H7 S9 D9` | full house key 3 and key 6. Optional strongest-only pruning keeps key 6. |
+| T-FH-04 | 7 | `H7 H7 S9 D9 C9` | 5-bomb of 9s and full house key 6. Optional strongest-only pruning keeps both. |
 | T-FH-05 | 7 | `S7 D7 C7 S2 D2` over `SA DA CA SK DK` | key 12 beats key 11 |
 
 ### Straights and straight flushes
@@ -300,10 +299,10 @@ All verified by `test_gd_reference.py`. `W` means a wild card in prose. Keys are
 | T-STR-03 | 7 | `ST DJ CQ SK HA` | straight 9 |
 | T-STR-04 | 7 | `S5 D6 S7 C8 D9` | straight 4, level card at its natural rank |
 | T-STR-05 | 7 | `SA S2 S3 S4 S5` | straight flush 0 |
-| T-STR-06 | 2 | `H2 S6 D7 C8 D9` | straight 4 and straight 5. Canonical keeps 5. |
+| T-STR-06 | 2 | `H2 S6 D7 C8 D9` | straight 4 and straight 5. Optional strongest-only pruning keeps 5. |
 | T-STR-07 | 2 | `S3 S4 S5 S6 S7 S8` | none, six cards |
 | T-STR-08 | 2 | `ST SJ SQ SK SB` | none, joker in a sequence |
-| T-STR-09 | 7 | `H7 S3 S4 S5 S6` | straight 1 and 2, straight flush 1 and 2. Canonical keeps straight 2 and straight flush 2. |
+| T-STR-09 | 7 | `H7 S3 S4 S5 S6` | straight 1 and 2, straight flush 1 and 2. Optional strongest-only pruning keeps straight 2 and straight flush 2. |
 | T-STR-10 | A | `HT HJ HQ HK HA` | `HA` is wild here: straight 8 and 9, straight flush 8 and 9 |
 
 ### Tubes and plates
@@ -314,7 +313,7 @@ All verified by `test_gd_reference.py`. `W` means a wild card in prose. Keys are
 | T-SEQ-02 | 7 | `SK DK SA DA S2 D2` | none |
 | T-SEQ-03 | 7 | `SA DA S2 D2 S3 D3` | tube 0 |
 | T-SEQ-04 | 7 | `SK DK CK SA DA CA`, `SA DA CA S2 D2 C2` | plate 12, plate 0 |
-| T-SEQ-05 | 7 | `H7 H7 S3 D3 S4 D4` | tube 1, tube 2 and plate 2. Canonical keeps tube 2 and plate 2. |
+| T-SEQ-05 | 7 | `H7 H7 S3 D3 S4 D4` | tube 1, tube 2 and plate 2. Optional strongest-only pruning keeps tube 2 and plate 2. |
 
 ### Bombs
 
@@ -335,7 +334,19 @@ All verified by `test_gd_reference.py`. `W` means a wild card in prose. Keys are
 |---|---|---|---|
 | T-MIS-01 | any | pair over single, tube over plate, straight over full house | never beats |
 | T-LEG-01 | 7 | hand `S3 D3 H7 SB`, top is a pair of 2s | pass, plus pair of 3s as `S3 D3`, `S3 H7` and `D3 H7` |
-| T-LEG-02 | 7 | same hand, leading | no pass. Readings available: singles 1, 12, 13, pair 1, triple 1. |
+| T-LEG-02 | 7 | same hand, leading | no pass. Readings available: singles 0 to 13 (the lone `H7` at every power 0 to 12, `S3`/`D3` at 1, `SB` at 13), pair 1, triple 1. |
+| T-LEG-03 | 5 | hand `DA D2 D3 D4 D5 C4 C4 S4 H5`, leading | canonical default (`wild_usage = all`) includes straight flush 0 as both `DA D2 D3 D4 D5` and `DA D2 D3 H5 D5` (replacing owned `D4` with wild `H5` to preserve the `4444` bomb); `wild_usage = minimal` omits `DA D2 D3 H5 D5`. |
+| T-LEG-04 | 7 | hand `S3 D3 H7 SB`, top is a pair of 2s | explicit suit ablation (`wild_usage = all`, `suit_dedup = true`) keeps pass, `S3 D3` (0 wilds) and `S3 H7` (1 wild, `D3 H7` collapsed into `S3 H7`); `wild_usage = minimal` keeps only pass and `S3 D3`. |
+| T-LEG-05 | 7 | `S5 D5 S9 D9 H7`, leading | default offers both full houses on the exact five cards, triple 5 and triple 9 |
+| T-LEG-06 | 7 | single 3 from `S3 D3` after publicly receiving D3 | both suits available while D3 is publicly known |
+| T-LEG-07 | 7 | `S4 S5 S6 S8 H5 H6 H7 H8` | S8 has straight-flush potential and H8 does not |
+| T-LEG-08 | 7 | `S9 D9 H7 SB SB` | the wild full-house observation flag is set when joker pairs are enabled |
+| T-LEG-09 | 7 | `S9 S9 D9 D9`, leading | default offers all three distinct natural pairs exactly once. The partner sees the two spades, two diamonds or one of each. |
+| T-LEG-10 | 7 | only `H7 H7` | the wild-pair flag is on and the pair is selectable at every power 0 to 12. |
+| T-PLAT-01 | 7 | Botzone `H7` or `H7 H7` | any natural single or pair point is declarable, including a lower point that lets the partner follow. House agrees since November 29, 2026 (O12). |
+| T-PLAT-02 | 7 | Botzone `S5 C5 D5 H7 H7` | one full house of fives, as in house, beside the five-card bomb of fives. The judge accepts any of the 12 off-rank pairs as the written pair; the adapter writes one. |
+| T-PLAT-03 | 7 | Botzone seat has physical spade threes 10 and 64, and publicly received 64 | playing a spade three is one candidate and the adapter sends 64. Whichever ID a seat plays, observers see a spade three played and no longer count one as guaranteed in that hand, as in T-OBS-04. |
+| T-PLAT-04 | 7 | Botzone payer has `S7 H7` and no joker | either level card can be offered. Return still requires an eligible original card. |
 
 ### Round bookkeeping and tribute
 
@@ -391,6 +402,7 @@ Items marked decided are house rules chosen by the owner. They are final for the
 | O6 | First leader in round 1 | Uniform random from the seed | Parity | `first_leader = random` |
 | O8 | Does the reference list dominated readings, such as the lower of two straights for the same cards? | Yes, it lists them all and prunes nothing. Our full mode is therefore the right side of the comparison and canonical mode is ours alone. Probed at M0. | Parity closed | none |
 | O9 | Exact strings for the ten, the jokers and the type names | Confirmed at M0: `T`, `SB`, `HR`, and the 13 type strings `Single, Pair, Trips, ThreePair, ThreeWithTwo, TwoTrips, Straight, StraightFlush, Bomb, FourKings, tribute, back, PASS`. The joker bomb is `FourKings`, which this table previously did not list. | Parity closed | `eval/ogd_adapter/normalize.py` |
+| O12 | A lone wild card, or both wild cards as a pair, declared below the level rank | Allowed at any rank 2 to A. It is how a player hands the trick to the partner with a wild card. The `ogd` profile keeps the level-rank reading, which is what the simulator lists. | Decided November 29, 2026 | `pure_wild_declarations = true` |
 | O11 | Does the simulator enumerate every wild card substitution? | No. A wild card keeps its own identity when that identity already fits, so the simulator lists fewer readings than we do. Characterized by probe and by trace replay, not emulated: our set is a strict superset, so no legal play is ever missing. | Parity closed, superset accepted | none |
 
 ### 13.1 What the OpenGuanDan simulator does (the `ogd` profile)
@@ -476,11 +488,20 @@ Two classes of difference remain, both in the legal set only:
 
 | Class | What DanLM does | Us | Frequency | Decision |
 |---|---|---|---|---|
-| Wild single or wild pair declared at another rank | A lone wild card (or two wilds) may be declared as a single (pair) of any natural rank 2 to A as well as the level rank; the declared rank is what the next player must beat | Section 4.2: a lone wild card is a single of the level power; two wilds are a pair of power 12 | About 40% of decisions list such a reading; DanLM chose one 0 times in 1,592 decisions, random players once in 6,821 | Not emulated. Dominated readings (a weaker declaration of the same card) of the kind canonical mode already drops. The adapter maps such a choice to our level-power reading and counts it (`their_choice_reading`); rounds with one are reported separately. Revisit only if a DanLM opponent is seen to use it on purpose. |
+| Wild single or wild pair declared at another rank | A lone wild card (or two wilds) may be declared as a single (pair) of any natural rank 2 to A as well as the level rank; the declared rank is what the next player must beat | Until November 29, 2026 a lone wild card was a single of the level power and two wilds a pair of power 12. The house rule now matches DanLM (O12) | About 40% of decisions list such a reading; DanLM chose one 0 times in 1,592 decisions, random players once in 6,821 | Not emulated. The adapter maps such a choice to our level-power reading and counts it (`their_choice_reading`); rounds with one are reported separately. Revisit only if a DanLM opponent is seen to use it on purpose. |
 | Full house with the level's own rank as the triple and wilds as the pair, such as `S7 S7 H7 H7 C7` at level 7 | Not listed; the cards are listed as a 5-bomb only | Section 5 and T-FH-04: both the bomb and the full house are readings | A few per thousand decisions | Same as O11: our set is a strict superset, no DanLM play is ever missing from ours. Not emulated. |
 
 Neither class affects which team wins under DanLM's referee, and every action
 DanLM chose in the measured rounds was legal in our engine.
+
+**November 29, 2026 correction.** The September comparison used DanLM's
+referee. The original Botzone judge also permits pure-wild point declarations,
+exposes full-house pair points and physical IDs, and uses different single
+tribute lead and return rules. Later the same day the owner decided that deck
+IDs and the written pair of a full house are not separate actions or model
+inputs, and that house also allows pure-wild point declarations. Section 11.2 and
+[the original-judge checks](reports/play-information-2026-11-29.md) document
+the platform contract.
 
 ## 14. Engine invariants for property tests
 
@@ -488,7 +509,7 @@ DanLM chose in the measured rounds was legal in our engine.
 2. When leading, the legal set is non-empty and has no pass. When following, it contains pass.
 3. Soundness: every generated action is accepted by the oracle's `interpret` and `beats`.
 4. Completeness: on random hands of 12 cards or fewer, the full mode legal set equals the oracle's `legal_actions`, for random levels and random tops.
-5. Canonical mode is a subset of full mode, offers every type that full mode offers, and for each type offers the same best reading (section 11.2).
+5. The default house candidates equal Full, including multiplicities by face. Explicit ablations may remove alternatives (section 11.2).
 6. Termination: every round of random play ends in fewer than 600 steps.
 7. The finishing order never repeats a seat and a finished seat never moves again.
 8. Determinism: the same seed and the same action sequence give the same state hash on every platform.

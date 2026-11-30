@@ -273,17 +273,44 @@ bool Engine::needs_decision(const MatchState& m) const {
   return p == Phase::Tribute || p == Phase::BackTribute || p == Phase::Play;
 }
 
+uint64_t RoundState::known_tribute_faces(int seat) const {
+  Hand known;
+  for (int i = 0; i < num_tribute_moves; ++i) {
+    const auto& t = tribute_moves[i];
+    // Removing an unknown face is a no-op. A later receipt is still public.
+    if (t.payer == seat) known.remove(t.card);
+    if (t.receiver == seat) known.add(t.card);
+  }
+  // An anti-tribute shows both red jokers (RULES.md 10): one holder has both,
+  // two holders have one each.
+  if (anti_tribute && held_red_joker[seat]) {
+    int holders = 0;
+    for (bool h : held_red_joker) holders += h ? 1 : 0;
+    known.add_n(kRJ, holders == 1 ? 2 : 1);
+  }
+  return (known.has1 & ~played[seat].has1) | (known.has2 & ~played[seat].has2);
+}
+
 void Engine::legal_actions(const MatchState& m, std::vector<Action>& out) const {
   const RoundState& r = m.round;
   switch (r.phase) {
     case Phase::Tribute:
       generate_tribute(r.hands[r.to_move], r.level, rules_, out);
       return;
-    case Phase::BackTribute:
-      generate_back_tribute(r.hands[r.to_move], r.level, rules_, out);
+    case Phase::BackTribute: {
+      Hand eligible = r.hands[r.to_move];
+      if (rules_.return_from_original_hand) {
+        for (int i = 0; i < r.num_tribute_moves; ++i) {
+          const auto& move = r.tribute_moves[i];
+          if (!move.back && move.receiver == r.to_move) eligible.remove(move.card);
+        }
+      }
+      generate_back_tribute(eligible, r.level, rules_, out);
       return;
+    }
     case Phase::Play:
-      generate_moves(r.hands[r.to_move], r.level, r.top, actions_, rules_, out);
+      generate_moves(r.hands[r.to_move], r.level, r.top, actions_, rules_, out,
+                     r.known_tribute_faces(r.to_move));
       return;
     default:
       return;
@@ -423,7 +450,7 @@ void Engine::apply_tribute(MatchState& m, const Action& a) const {
           seat == route.to_banker ? banker : follower);
     }
   } else {
-    leader = r.tribute_payers[0];
+    leader = rules_.single_tribute_partner_leads ? partner_of(r.tribute_payers[0]) : r.tribute_payers[0];
   }
   (void)payer;
 
@@ -471,8 +498,7 @@ void Engine::skip_forced(MatchState& m) const {
   for (int guard = 0; guard < 64; ++guard) {
     if (m.round.phase != Phase::Play) return;
     scratch.clear();
-    generate_moves(m.round.hands[m.round.to_move], m.round.level, m.round.top,
-                   actions_, rules_, scratch);
+    legal_actions(m, scratch);
     if (scratch.size() != 1 || !scratch[0].is_pass()) return;
     apply_play(m, scratch[0]);
   }

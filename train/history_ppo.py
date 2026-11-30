@@ -58,7 +58,7 @@ from train.history_model import (extend_actor, with_negative_slope, STAGE, TOKEN
                                  fresh_player, load_history_checkpoint, save_history_checkpoint)
 from train.history_rollout import (CollectStats, HistoryCollector, MatchEventStore,
                                    SequenceRolloutBuffer, _PhaseTimer)
-from train.history_population import (HistoryPopulation, behavior_fingerprint,
+from train.history_population import (HOUSE_ACTION_SET, HistoryPopulation, behavior_fingerprint,
                                       build_behavior_probe, decision_inputs_on_device)
 from train.history_response import (LEAD_SCHEMA, RESPONSE_SCHEMA, next_leader_labels,
                                     opponent_response_labels)
@@ -318,6 +318,7 @@ class HistoryTrainer:
                     current_update=0,
                     expected_probe_rows=config.population_behavior_probe_rows,
                     expected_probe_seed=config.population_behavior_probe_seed,
+                    expected_wild_usage=config.wild_usage,
                 )
                 self.population.prune({})
             if config.aux_heads:
@@ -366,6 +367,7 @@ class HistoryTrainer:
                         == config.population_behavior_probe_rows
                         and saved_config.population_behavior_probe_seed
                         == config.population_behavior_probe_seed
+                        and saved_config.wild_usage == config.wild_usage
                     )
                     if saved_schedule == self.population.config() and probe_unchanged:
                         self.population.load_state_dict(saved_pop)
@@ -376,6 +378,7 @@ class HistoryTrainer:
                             current_update=int(self.progress["updates"]),
                             expected_probe_rows=config.population_behavior_probe_rows,
                             expected_probe_seed=config.population_behavior_probe_seed,
+                            expected_wild_usage=config.wild_usage,
                         )
                         self.population.prune({})
                         self.population_event(dict(
@@ -404,6 +407,7 @@ class HistoryTrainer:
         self.session_first_update = int(self.progress["updates"])
         self.env = gd.VecEnv(num_envs=config.num_envs, num_threads=config.num_threads,
                              seed=config.seed + 1000 * self.progress["updates"],
+                             actions=config.action_config(),
                              log_public_actions=True, log_env_limit=config.num_envs)
         if config.habit_round:
             from train.history_habit import RoundEventStore
@@ -612,6 +616,8 @@ class HistoryTrainer:
                                 "(lead: the executed candidate's scorer input)",
             },
             "candidates": "full canonical set in engine order; every candidate selectable",
+            "wild_usage": self.config.wild_usage,
+            "action_set": HOUSE_ACTION_SET,
             "seats": "match-pinned current/own-lineage snapshot seats; learner rows only",
             "population": {"snapshot_updates": self.config.snapshot_updates,
                            "recent": self.config.population_recent,
@@ -1049,6 +1055,7 @@ class HistoryTrainer:
         if self.population.needs_probe_rebind(
             expected_decisions=cfg.population_behavior_probe_rows,
             expected_seed=cfg.population_behavior_probe_seed,
+            expected_wild_usage=cfg.wild_usage,
         ):
             existing = self.population.behavior_probe
             existing_meta = self.population.behavior_probe_meta
@@ -1061,7 +1068,12 @@ class HistoryTrainer:
                 or "seed" not in existing_meta
                 or int(existing_meta["seed"]) == int(cfg.population_behavior_probe_seed)
             )
-            if rows_ok and seed_ok:
+            wild_ok = (
+                existing_meta is None
+                or "wild_usage" not in existing_meta
+                or str(existing_meta["wild_usage"]) == str(cfg.wild_usage)
+            )
+            if rows_ok and seed_ok and wild_ok and (existing_meta or {}).get("action_set") == HOUSE_ACTION_SET:
                 frozen, meta = existing, existing_meta
             else:
                 frozen, meta = build_behavior_probe(
@@ -1069,6 +1081,7 @@ class HistoryTrainer:
                     rows=cfg.population_behavior_probe_rows,
                     seed=cfg.population_behavior_probe_seed,
                     device=self.device,
+                    wild_usage=cfg.wild_usage,
                 )
             probe = decision_inputs_on_device(frozen, self.device)
             if self.population.archive:

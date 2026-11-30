@@ -33,13 +33,14 @@ def test_audit_invariants_on_a_tiny_policy(tmp_path):
     policy = StageBPolicy.from_model(GuandanModel(SMALL), PolicyConfig(top_k=6))
     with torch.no_grad():
         next(policy.net.parameters()).add_(0.3)  # net diverges from the reference
+    coverage_ks = (2, 6, 12, np.iinfo(np.int32).max)
     report = audit(tmp_path / "none.pt", decisions=300, num_envs=8, threads=1,
-                   seed=11, policy=policy, coverage_ks=(2, 6, 12, 1000))
+                   seed=11, policy=policy, coverage_ks=coverage_ks)
     assert report["status"] == "complete" and report["play_decisions"] >= 300
     assert report["top_k"] == 6 and report["checkpoint_file_sha256"] is None
     # Coverage is monotone in k and total at a k above every candidate set.
     fractions = [report["coverage_of_full_argmax_at_top_k"][str(k)]["all"]["fraction"]
-                 for k in (2, 6, 12, 1000)]
+                 for k in coverage_ks]
     assert fractions == sorted(fractions) and fractions[-1] == 1.0
     # A divergent decision is exactly one whose full argmax is not covered at top_k.
     divergent = report["full_argmax_outside_pruned_set"]["all"]["fraction"]

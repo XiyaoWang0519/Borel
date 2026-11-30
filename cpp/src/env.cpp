@@ -179,7 +179,7 @@ struct VecEnv::Impl {
     event.phase = m.round.phase;
     event.action = action;
     event.forced = forced;
-    encode_action(action, m.round, event.seat, event.encoded_action);
+    encode_action(action, m.round, event.seat, event.encoded_action, cfg.rules);
     // Tribute candidate flags describe the actor's private hand and must not
     // enter a public history stream even when tribute events are requested.
     std::fill(event.encoded_action.begin() + kActTributeFlags,
@@ -331,11 +331,11 @@ DecisionBatch VecEnv::pending() {
               m.round.hands[(m.round.to_move + rel) % 4].count(static_cast<CardId>(card));
       if (!s.cfg.encode) continue;
       encode_observation(m, m.round.to_move,
-                         std::span<float>(s.obs.data() + size_t(r) * kObsDim, kObsDim));
+                         std::span<float>(s.obs.data() + size_t(r) * kObsDim, kObsDim), s.cfg.rules);
       const int base = s.offsets[r];
       for (size_t k = 0; k < s.cands[i].size(); ++k)
         encode_action(s.cands[i][k], m.round, m.round.to_move,
-                      std::span<float>(s.cand.data() + size_t(base + k) * kActDim, kActDim));
+                      std::span<float>(s.cand.data() + size_t(base + k) * kActDim, kActDim), s.cfg.rules);
     }
   });
 

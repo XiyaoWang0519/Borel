@@ -161,7 +161,7 @@ The Transformer-specific readiness checks must cover:
 
 1. Fresh actor/critic/heads and optimizer states; no old MLP checkpoint or
    replay loaded, including indirect reference and pool imports.
-2. Every engine-provided canonical candidate remains selectable. No MLP
+2. Every distinct house play is selectable from the default Full candidates. No MLP
    top-k, union-of-M1-candidates or reference-KL path survives in the learner.
 3. Public prefixes include all observed seats and passes in order. No future
    action, opponent hand/legal list, private tribute flag or engine-private
@@ -194,6 +194,23 @@ the other arms. `--private-fusion sum|split`
 `split` reuses `attention_norm` on the q_proj input and fuses the reader
 output under its own `reader_norm`, replacing the `query` arm (the two are
 mutually exclusive); it carries the same resume and guard restrictions.
+
+Full house action enumeration (November 29, 2026). Self-play and the archive
+behavior probe use `ActionConfig.full()` with `suit_dedup = false`,
+`prune_dominated_readings = false` and `wild_usage = all`. Every distinct
+multiset of faces and every legal declaration reaches the candidate scorer.
+Manifests and probes identify this contract as `full_face_multisets_v1`.
+On a new lineage, the archive rebuilds probes created under the older action set.
+The house rules identify the two copies of one face. Botzone tracks each actual
+card ID and preserves both full-house points. See the
+[entry-point and referee checks](reports/play-information-2026-11-29.md).
+`train.history_ppo` and
+`train.history_ddp` expose `--wild-usage all|minimal` (default `all`) and
+record `wild_usage` in checkpoint configs, manifests and behavior-probe
+metadata; `--resume-set wild_usage=all|minimal` switches the option on resume
+and rebuilds the archive behavior probe when changed. Changing
+`cpp/include/gd/config.h` changes `engine_digest`, so starting a new lineage
+from pre-change checkpoints uses `--init-checkpoint` rather than `--resume`.
 
 Dead-unit fix, candidate scorer inputs, critic seat input and the tribute-keeping
 observation mode (November 27, 2026;
@@ -345,7 +362,7 @@ These are required manifest contents, not a ready-to-use config schema:
 | Identity | Source revision plus dirty-source digest, engine digest, architecture, tensor/token schema, random seeds |
 | Initialization | Fresh actor/critic/heads; no teacher checkpoint, optimizer or old replay |
 | Observations | Full raw public match history, positions/seat/round/phase, private query fields, explicit reveal policy |
-| Actions | Canonical action config and complete support; all reductions declared |
+| Actions | Full house action set by default, with explicit ablation settings |
 | Learning | PPO/GAE/reward boundaries, optimizer and entropy schedule, auxiliary losses and their own-self-play provenance |
 | Population | Current/past Transformer identities, sampling schedule, match-stable assignments, snapshot participation counters |
 | Recurrence | Standard or looped, supported depths, training-depth distribution, stored per-action depth, gradient/truncation policy |

@@ -21,11 +21,11 @@ its own column, 还原 restores the automatic order, 同花顺 cycles through
 straight flushes in hand, 提示 cycles legal plays in the model's own
 preference order for the player's seat, and the AI 概率 panel (on by
 default) lists the model's own probability for each legal play from the
-player's seat (the canonical list, negligible ones summarized); tapping a
+player's seat (all house actions, negligible probabilities summarized); tapping a
 row selects those cards. When selected cards with a wild
 card have several readings, the player picks one. Keyboard: Enter plays,
 Space passes, H hints. `?fast` in the URL shortens animations for testing.
 
-The human seat matches selected cards against the engine's legal list with
-suit de-duplication off, so any concrete suit choice is accepted; model seats
-use the canonical list they were trained on. Forced passes are automatic.
+The human seat uses Full enumeration for the selected cards. The reading picker
+and AI panel name the triple in a full house and the window for a sequence.
+Model seats and the human seat use the same Full list. Different natural suits and lower or higher declarations of the same cards are selectable. Forced passes are automatic.

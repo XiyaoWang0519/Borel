@@ -220,6 +220,10 @@ def _interleave_stratum(
     return interleaved
 
 
+# v2: a lone wild card or the two wild cards as a pair may be declared at any rank.
+HOUSE_ACTION_SET = "full_face_multisets_v2"
+
+
 def build_behavior_probe(
     actor: HistoryActor,
     rows: int = DEFAULT_BEHAVIOR_PROBE_ROWS,
@@ -228,6 +232,7 @@ def build_behavior_probe(
     num_envs: int = 8,
     max_steps: int = 1024,
     device: str | torch.device = "cpu",
+    wild_usage: str = "all",
 ) -> tuple[DecisionInputs, dict[str, Any]]:
     """Build a deterministic, stratified self-play probe for behavior fingerprinting."""
     from train.history_rollout import HistoryCollector, MatchEventStore, SequenceRolloutBuffer
@@ -235,12 +240,18 @@ def build_behavior_probe(
     target_rows = int(rows)
     if target_rows < 1:
         raise ValueError("behavior probe requires at least 1 row")
+    if wild_usage not in ("all", "minimal"):
+        raise ValueError("wild_usage must be 'all' or 'minimal'")
     probe_device = torch.device(device)
     n_envs = max(2, min(int(num_envs), max(2, target_rows // 4)))
+    actions = gd.ActionConfig.full()
+    actions.wild_usage = (gd.WildUsage.Minimal if wild_usage == "minimal"
+                          else gd.WildUsage.All)
     env = gd.VecEnv(
         num_envs=n_envs,
         num_threads=1,
         seed=int(seed),
+        actions=actions,
         log_public_actions=True,
         log_env_limit=n_envs,
     )
@@ -337,6 +348,8 @@ def build_behavior_probe(
         "matches": int(len(frozen.streams.lengths)),
         "cross_round_decisions": cross_round_decisions,
         "non_forced_decisions": int((frozen.counts > 1).sum().item()),
+        "wild_usage": str(wild_usage),
+        "action_set": HOUSE_ACTION_SET,
     }
     return frozen, meta
 
@@ -585,10 +598,13 @@ class HistoryPopulation:
         self,
         expected_decisions: int | None = None,
         expected_seed: int | None = None,
+        expected_wild_usage: str | None = None,
     ) -> bool:
         if self.archive_filter == "thin":
             return False
         if self.behavior_probe is None:
+            return True
+        if expected_wild_usage is not None and (self.behavior_probe_meta or {}).get("action_set") != HOUSE_ACTION_SET:
             return True
         if expected_decisions is not None and int(self.behavior_probe.decisions) != int(expected_decisions):
             return True
@@ -597,6 +613,13 @@ class HistoryPopulation:
             and self.behavior_probe_meta is not None
             and "seed" in self.behavior_probe_meta
             and int(self.behavior_probe_meta["seed"]) != int(expected_seed)
+        ):
+            return True
+        if (
+            expected_wild_usage is not None
+            and self.behavior_probe_meta is not None
+            and "wild_usage" in self.behavior_probe_meta
+            and str(self.behavior_probe_meta["wild_usage"]) != str(expected_wild_usage)
         ):
             return True
         if any(i not in self.behaviors for i in self.archive):
@@ -783,6 +806,7 @@ class HistoryPopulation:
         current_update: int | None = None,
         expected_probe_rows: int | None = None,
         expected_probe_seed: int | None = None,
+        expected_wild_usage: str | None = None,
     ) -> None:
         """Load a checkpoint population under ``self.config()``, adapting archive and probe."""
         if state["lineage"] != self.lineage:
@@ -840,11 +864,19 @@ class HistoryPopulation:
             or "seed" not in raw_meta
             or int(raw_meta["seed"]) == int(expected_probe_seed)
         )
+        wild_ok = (
+            expected_wild_usage is None
+            or raw_meta is None
+            or "wild_usage" not in raw_meta
+            or str(raw_meta["wild_usage"]) == str(expected_wild_usage)
+        )
         can_preserve = (
             self.archive_filter != "thin"
             and probe is not None
             and rows_ok
             and seed_ok
+            and wild_ok
+            and (expected_wild_usage is None or (raw_meta or {}).get("action_set") == HOUSE_ACTION_SET)
             and all(i in raw_behaviors for i in adapted_archive)
             and (not adapted_archive or bd == int(probe.decisions))
         )

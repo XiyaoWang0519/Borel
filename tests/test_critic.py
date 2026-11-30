@@ -39,7 +39,8 @@ def dataset(tmp_path_factory):
     root = tmp_path_factory.mktemp("critic-fit")
     checkpoint = tiny_checkpoint(root / "frozen.pt")
     output = root / "data"
-    collector.collect_critic(checkpoint, output, rounds=40, num_envs=6, seed=517,
+    # Give the held-out loss check multiple independent rounds per deal mix.
+    collector.collect_critic(checkpoint, output, rounds=192, num_envs=6, seed=517,
                              max_seconds=120, shard_rounds=4,
                              split_fractions=(0.5, 0.25, 0.25))
     return {"root": root, "data": output, "checkpoint": checkpoint}

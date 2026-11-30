@@ -53,6 +53,8 @@ inline constexpr int kObsLastAction = 968;       // 3 x 154, LHO, partner, RHO
 inline constexpr int kObsPhase = 1430;           // 3, play, tribute, back-tribute
 inline constexpr int kObsRoles = 1433;           // 6, see below
 inline constexpr int kObsTribute = 1439;         // 4 x (54 + 8)
+// Faces each other seat is publicly known to hold: cards received in a tribute
+// exchange and red jokers shown at an anti-tribute, until they are played.
 inline constexpr int kObsKnownHoldings = 1687;   // 3 x 54
 inline constexpr int kObsDim = 1849;
 
@@ -73,10 +75,11 @@ inline constexpr int kObsDim = 1849;
 
 // Encodes one candidate action. `dst` must have kActDim entries.
 void encode_action(const Action& a, const RoundState& r, int seat,
-                   std::span<float> dst);
+                   std::span<float> dst, const RuleConfig& rules = RuleConfig::house());
 
 // Encodes the observation of `seat` in `r`. `dst` must have kObsDim entries.
 // `m` supplies the team levels, the previous finishing order and the phase.
-void encode_observation(const MatchState& m, int seat, std::span<float> dst);
+void encode_observation(const MatchState& m, int seat, std::span<float> dst,
+                        const RuleConfig& rules = RuleConfig::house());
 
 }  // namespace gd

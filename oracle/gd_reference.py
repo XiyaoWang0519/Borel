@@ -111,8 +111,13 @@ def interpret(cs: list[int], level: int) -> set[tuple]:
     wid = wild_id(level)
     naturals = [c for c in cs if c != wid]
     wilds = len(cs) - len(naturals)
-    if not naturals:                     # only wild cards: read at level rank
-        return _classify_plain(list(cs), level)
+    if not naturals:
+        # RULES.md 4, wild rule 2: a lone wild card or the two wild cards as a
+        # pair may be declared at any rank 2 to A, the level rank included.
+        out = set()
+        for rank in range(13):
+            out |= _classify_plain([rank * 4] * len(cs), level)
+        return out
     out: set[tuple] = set()
     for sub in product(range(52), repeat=wilds):
         out |= _classify_plain(naturals + list(sub), level)
@@ -144,7 +149,7 @@ def beats(cand: tuple, top: tuple | None) -> bool:
 
 
 def best_readings(cs: list[int], level: int) -> set[tuple]:
-    """Canonical mode: keep only the highest key per type."""
+    """Legacy strongest-only reduction, one key per type."""
     best: dict[str, tuple] = {}
     for kind, key in interpret(cs, level):
         skey = strength(kind, key) if kind in BOMB_CLASS else key
@@ -156,7 +161,8 @@ def best_readings(cs: list[int], level: int) -> set[tuple]:
 def legal_actions(hand: list[int], level: int, top: tuple | None,
                   canonical: bool = False) -> set[tuple]:
     """Brute force over every sub-multiset. Only for hands of about 14 cards
-    or fewer. Returns {(type, key, sorted card tuple)}."""
+    or fewer. Returns {(type, key, sorted card tuple)}. The legacy canonical
+    argument requests strongest-only readings; this oracle does not deduplicate suits."""
     out: set[tuple] = set()
     if top is not None:
         out.add((PASS, 0, ()))

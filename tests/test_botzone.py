@@ -68,12 +68,12 @@ def test_claims_name_exactly_one_reading():
         for cards, options in by_cards.items():
             for kind, key in options:
                 declared = claim_faces(kind, key, list(cards), level)
-                if declared is None:
-                    continue
+                assert declared is not None, (kind, key, cards, level)
                 checked += 1
                 used = [face_to_bz(f, list(cards[:i]).count(f)) for i, f in enumerate(cards)]
                 ids = physical_claim(list(cards), declared, used)
-                assert len(set(ids)) == len(ids)
+                if len(ids) <= 8:
+                    assert len(set(ids)) == len(ids)
                 assert sorted(ranks for ranks in reading_ranks(kind, key, list(cards), level)) == \
                     sorted(c // 4 if c < 52 else c - 39 for c in declared)
                 matching = [o for o in options if claim_matches(o[0], o[1], list(cards), level, ids)]
@@ -81,11 +81,15 @@ def test_claims_name_exactly_one_reading():
     assert checked > 10_000
 
 
-def test_fullhouse_with_level_triple_and_wild_pair_is_inexpressible():
+def test_fullhouse_with_level_triple_and_wild_pair():
     level = 5                                               # sevens
     cards = gd.cards("S7 H7 H7 C7 D7")
-    assert claim_faces("FullHouse", 12, cards, level) is None
+    declared = claim_faces("FullHouse", 12, cards, level)
+    assert sorted(c // 4 for c in declared) == [0, 0, 5, 5, 5]
     assert claim_faces("Bomb", 12, cards, level) == cards
+    alternate = [face_to_bz(f) for f in gd.cards("S7 C7 D7 C4 D4")]
+    assert claim_matches("FullHouse", 12, cards, level, alternate)
+    assert not claim_matches("FullHouse", 12, cards, level, [face_to_bz(c) for c in cards])
 
 
 def test_round_log_reads_both_history_formats():

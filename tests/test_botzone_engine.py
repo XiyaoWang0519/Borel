@@ -2,7 +2,7 @@
 
 Rounds are played in lockstep in both engines from random deals (with and
 without tribute, anti-tribute forced in some). At every step the legal
-actions (canonical, and full on a subset, in gd's order), every seat's
+actions (the full house set, in gd's order), every seat's
 observation, the encoding of every candidate and the tribute heuristic must
 agree exactly.
 """
@@ -67,7 +67,7 @@ def compare_step(engine, full, state, port, check_full):
         assert sorted(state.hand(seat)) == port.hand(seat)
         np.testing.assert_array_equal(np.asarray(state.observation(seat)),
                                       pe.encode_observation(port, seat), err_msg=f"seat {seat}")
-    ours = port.legal_actions(canonical=True)
+    ours = port.legal_actions()
     theirs = engine.legal_actions(state)
     assert [port_key(a) for a in ours] == [key_of(a) for a in theirs]
     seat = int(state.to_move)
@@ -110,7 +110,7 @@ def test_rounds_match_gd(kind):
 
 
 def test_move_generation_with_tops_and_wilds():
-    """Random hands with many wild cards against random tops, both modes."""
+    """Random hands with two wild cards against random tops in Full mode."""
     rng = random.Random(9)
     checked = 0
     for _ in range(int(os.environ.get("GZ_ENGINE_HANDS", "300"))):
@@ -124,23 +124,22 @@ def test_move_generation_with_tops_and_wilds():
         tops = [None] + [t for t in gd.legal_actions(top_hand, level, None, False)]
         top = rng.choice(tops)
         top = None if top is None else top[:2]
-        for canonical in (True, False):
-            if top is None:
-                port_top = pe.PASS_ACTION
-            else:
-                kind, key = top
-                bomb = key[0] if isinstance(key, tuple) else 0
-                key = key[1] if isinstance(key, tuple) else key
-                port_top = pe.Action(pe.TYPE_BY_NAME[kind], key, bomb)
-            ours = {(a.type_name, a.key, a.bomb_size, tuple(a.cards))
-                    for a in pe.generate_moves(pe.counts_of(hand), level, port_top, canonical)}
-            theirs = set()
-            for kind, key, cards in gd.legal_actions(hand, level, top, canonical):
-                bomb = key[0] if isinstance(key, tuple) else 0
-                key = key[1] if isinstance(key, tuple) else (key if key is not None else 0)
-                theirs.add((kind, key, bomb, tuple(sorted(cards))))
-            assert ours == theirs, (hand, level, top, canonical)
-            checked += len(ours)
+        if top is None:
+            port_top = pe.PASS_ACTION
+        else:
+            kind, key = top
+            bomb = key[0] if isinstance(key, tuple) else 0
+            key = key[1] if isinstance(key, tuple) else key
+            port_top = pe.Action(pe.TYPE_BY_NAME[kind], key, bomb)
+        ours = {(a.type_name, a.key, a.bomb_size, tuple(a.cards))
+                for a in pe.generate_moves(pe.counts_of(hand), level, port_top)}
+        theirs = set()
+        for kind, key, cards in gd.legal_actions(hand, level, top, False):
+            bomb = key[0] if isinstance(key, tuple) else 0
+            key = key[1] if isinstance(key, tuple) else (key if key is not None else 0)
+            theirs.add((kind, key, bomb, tuple(sorted(cards))))
+        assert ours == theirs, (hand, level, top)
+        checked += len(ours)
     assert checked > 10_000
 
 
@@ -153,8 +152,7 @@ def test_classify_reads_claims_like_gd():
         hand, level = sorted(deck[:27]), rng.randrange(13)
         for a in pe.generate_moves(pe.counts_of(hand), level, pe.PASS_ACTION, canonical=True):
             declared = claim_faces(a.type_name, a.key, a.cards, level)
-            if declared is None:
-                continue
+            assert declared is not None, (a, level)
             got = pe.classify(declared, a.cards, level)
             assert (got.type, got.key, got.bomb_size, got.wilds, got.counts) == \
                 (a.type, a.key, a.bomb_size, a.wilds, a.counts)

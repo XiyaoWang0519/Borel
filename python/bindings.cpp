@@ -165,8 +165,10 @@ PYBIND11_MODULE(_gd_core, m) {
   py::class_<RuleConfig>(m, "RuleConfig")
       .def(py::init<>())
       .def_static("house", &RuleConfig::house)
+      .def_static("botzone", &RuleConfig::botzone)
       .def_static("ogd", &RuleConfig::ogd)
       .def_readwrite("tribute_tie", &RuleConfig::tribute_tie)
+      .def_readwrite("pure_wild_declarations", &RuleConfig::pure_wild_declarations)
       .def_readwrite("back_tribute_level_cards", &RuleConfig::back_tribute_level_cards)
       .def_readwrite("back_tribute_fallback", &RuleConfig::back_tribute_fallback)
       .def_readwrite("full_house_joker_pair", &RuleConfig::full_house_joker_pair)
@@ -178,11 +180,16 @@ PYBIND11_MODULE(_gd_core, m) {
       .def_readwrite("tribute_between_partners", &RuleConfig::tribute_between_partners)
       .def_readwrite("fixed_first_leader", &RuleConfig::fixed_first_leader);
 
+  py::enum_<WildUsage>(m, "WildUsage")
+      .value("Minimal", WildUsage::Minimal)
+      .value("All", WildUsage::All);
+
   py::class_<ActionConfig>(m, "ActionConfig")
       .def(py::init<>())
       .def_static("full", &ActionConfig::full)
       .def_readwrite("prune_dominated_readings", &ActionConfig::prune_dominated_readings)
-      .def_readwrite("suit_dedup", &ActionConfig::suit_dedup);
+      .def_readwrite("suit_dedup", &ActionConfig::suit_dedup)
+      .def_readwrite("wild_usage", &ActionConfig::wild_usage);
 
   py::class_<Action>(m, "Action")
       .def(py::init<>())
@@ -190,6 +197,7 @@ PYBIND11_MODULE(_gd_core, m) {
       .def_readonly("key", &Action::key)
       .def_readonly("bomb_size", &Action::bomb_size)
       .def_readonly("wilds", &Action::wilds)
+      .def_readonly("fh_pair_rank", &Action::fh_pair_rank)
       .def_property_readonly("cards", [](const Action& a) {
         const auto v = a.cards.to_vector();
         return std::vector<int>(v.begin(), v.end());
@@ -329,12 +337,12 @@ PYBIND11_MODULE(_gd_core, m) {
         std::memcpy(&s, str.data(), sizeof(MatchState));
         return s;
       }, py::arg("blob"))
-      .def("observation", [](const MatchState& s, int seat) {
+      .def("observation", [](const MatchState& s, int seat, const RuleConfig& rules) {
         require_range(seat, 0, 3, "seat");
         py::array_t<float> out(kObsDim);
-        encode_observation(s, seat, std::span<float>(out.mutable_data(), kObsDim));
+        encode_observation(s, seat, std::span<float>(out.mutable_data(), kObsDim), rules);
         return out;
-      }, py::arg("seat"));
+      }, py::arg("seat"), py::arg("rules") = RuleConfig::house());
 
   py::class_<Engine>(m, "Engine")
       .def(py::init<RuleConfig, ActionConfig>(),
@@ -357,10 +365,10 @@ PYBIND11_MODULE(_gd_core, m) {
         e.end_round(s, r);
         return r;
       }, py::arg("state"))
-      .def("encode_action", [](const Engine&, const Action& a, const MatchState& s, int seat) {
+      .def("encode_action", [](const Engine& e, const Action& a, const MatchState& s, int seat) {
         require_range(seat, 0, 3, "seat");
         py::array_t<float> out(kActDim);
-        encode_action(a, s.round, seat, std::span<float>(out.mutable_data(), kActDim));
+        encode_action(a, s.round, seat, std::span<float>(out.mutable_data(), kActDim), e.rules());
         return out;
       }, py::arg("action"), py::arg("state"), py::arg("seat"))
       .def("greedy", [](const Engine& e, const MatchState& s, uint64_t seed) {

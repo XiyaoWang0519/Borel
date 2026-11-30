@@ -47,7 +47,7 @@ def test_ema_follows_the_recurrence_and_never_feeds_back(tmp_path):
 def test_ema_checkpoint_loads_as_a_policy_and_survives_resume(tmp_path):
     init = init_checkpoint(tmp_path / "init.pt")
     run = tmp_path / "run"
-    first = PPOTrainer(config(init, num_envs=4, rollout_steps=40, policy_lr=1e-3,
+    first = PPOTrainer(config(init, num_envs=4, rollout_steps=160, policy_lr=1e-3,
                               policy_ema=0.9, max_updates=2), run)
     first.run()
     assert (run / "latest-ema.pt").exists()
@@ -55,7 +55,7 @@ def test_ema_checkpoint_loads_as_a_policy_and_survives_resume(tmp_path):
     latest = load_policy(str(run / "latest.pt"))
     assert ema.checkpoint_id != latest.checkpoint_id
     saved = load_checkpoint(run / "latest.pt", "cpu")["policy_ema_model"]
-    resumed = PPOTrainer(config(init, num_envs=4, rollout_steps=40, policy_lr=1e-3,
+    resumed = PPOTrainer(config(init, num_envs=4, rollout_steps=160, policy_lr=1e-3,
                                 policy_ema=0.9, max_updates=3), run, resume=run / "latest.pt")
     for key, value in saved.items():
         assert torch.equal(resumed.policy_ema_state[key], value), key
