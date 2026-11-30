@@ -35,7 +35,8 @@ OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "$PY" -m pytest -q te
 
 Without `-DPython_EXECUTABLE`, a fresh configure picks the system's newest Python (Homebrew 3.14 here) and builds an extension the 3.12
 environment cannot import. `scripts/check.sh` passes the flag. It uses `$PY` if set, otherwise an active environment, `.venv`, or
-`.work/external/danlm-venv`, in that order, then runs the build, C++ tests, oracle, pytest, three fuzz runs and `scripts/check_docs.py`.
+`.work/external/danlm-venv`, in that order (a relative `PY` is taken from the caller's directory), then runs the build, C++ tests, oracle,
+pytest, three fuzz runs and `scripts/check_docs.py`.
 
 Sanitizers on macOS: `undefined` only (AddressSanitizer hangs here). Keep the Python extension out, or the instrumented module replaces
 the one in `python/gd/`:
@@ -48,9 +49,9 @@ UBSAN_OPTIONS=halt_on_error=1 ./build-ubsan/cpp/fuzz/gd_fuzz --rounds 100000 --t
 ```
 
 What CI covers (`.github/workflows/ci.yml`): a Linux CPU build, C++ tests, oracle, pytest, fuzzing, documentation checks, the legacy DMC
-smoke, address and undefined sanitizers. **CUDA and Triton paths are never exercised by CI or on the Mac** (about 400 tests skip); they
-run only in the gate tests on the cluster node (section 5). **Never run long training on the Mac**; tests and runs of a few updates are
-fine.
+smoke, address and undefined sanitizers. **CUDA and Triton paths are never exercised by CI or on the Mac** (about 400 tests skip for that
+reason); they run only in the gate tests on the cluster node (section 5). **Never run long training on the Mac**; tests and runs of a few
+updates are fine.
 
 ## 2. Entry points
 
@@ -61,13 +62,12 @@ Module maps: [train/README.md](../train/README.md), [eval/README.md](../eval/REA
 |---|---|
 | `python -m train.history_ddp`, `python -m train.history_ppo` | Train with several processes ("ranks", what the cluster runs); in one process |
 | `python -m train.checkpoint_average` | Average weights of several checkpoints, evaluation only |
-| `scripts/eval_danlm.sh` | Standard DanLM evaluation of one checkpoint (section 9) |
+| `scripts/eval_danlm.sh`, `scripts/make_slim.py` | Standard DanLM evaluation of one checkpoint (section 9); evaluation-only copy of a checkpoint (section 8) |
 | `python -m eval.danlm.batched_arena duplicate` | DanLM evaluation, batched on the Mac GPU; greedy Transformer only |
 | `python -m eval.danlm.arena duplicate` | Same protocol, one decision at a time on CPU; any policy spec |
 | `python -m eval.lineage_eval` | One of our checkpoints against another |
 | `python -m eval.paired` | Deal-by-deal difference of two result files |
 | `python -m eval.history_frozen` | A checkpoint against frozen old MLPs listed in a `--freeze` JSON |
-
 | `python -m eval.search`, `python -m eval.search_sweep` | Test-time search probes |
 | `python -m eval.botzone.export`, `python -m eval.botzone.pack`, `python -m eval.botzone.judge` | Botzone weights, upload package, local referee |
 | `python -m play.server`, `play/share.sh` | Play against a checkpoint in the browser |
@@ -240,7 +240,7 @@ It prints the queue, log tail, first and last four metric rows, medians over the
 
 | Metric | Healthy for this recipe (November 27 run) |
 |---|---|
-| `collect_seconds`, `learn_seconds` | About 2.5 + 5.4 in the first 31 updates; 2.9 + 5.7 around u7300. The full action set has more candidates, so expect slower; how much is not established |
+| `collect_seconds`, `learn_seconds` | Slice 1 (no `lead` head): 2.5 + 5.4 in the first 31 updates, 2.8 + 4.7 (7.5 s per update) once settled. Slice 2 (with `lead`): 2.9 + 5.7 (8.6 s) around u7300. The full action set has more candidates, so expect slower; how much is not established |
 | `entropy` | 1.56 → 1.07 in 31 updates, 0.54 at u600 and u4588, 0.49 near u7300. A collapse or a jump is a warning |
 | `explained_variance` | 0.5–0.6 within minutes, 0.63 near u1400, 0.70–0.71 from u4588 on |
 | `approx_kl`; `lead_accuracy` vs `lead_baseline` | 0.006–0.011 early, 0.004 near u7300; 0.65 vs 0.29 near u7300 (from slice 2) |
@@ -250,8 +250,9 @@ It prints the queue, log tail, first and last four metric rows, medians over the
 
 Values: [run record](reports/from-scratch-run-2026-11-27.md), sections 7, 8 and 11, and the [launch
 record](reports/full-actions-run-2026-11-29.md). Traps: `global_decisions_per_sec` counts collection time only (about 21,900), while
-whole-update speed is 65,536 / (`global_collect_seconds` + `global_learn_seconds`), about 7,600; the `seconds` median in `poll.sh` is
-always `None` because no such metric exists; after a recovery `metrics.jsonl` can hold an update twice, so keep the last row.
+whole-update speed is 65,536 / (`global_collect_seconds` + `global_learn_seconds`), about 7,600 near u7300 in slice 2; the `seconds`
+median in `poll.sh` is always `None` because no such metric exists; after a recovery `metrics.jsonl` can hold an update twice, so keep the
+last row.
 
 - Sync: the `sync … rc=0` lines in the `.out` file are authoritative. `.gz-sync-status` is written on the node and reaches home only
   with a successful sync, so from the login node its **age** is the signal. `.gz-sync-failed` never leaves the node.
@@ -291,9 +292,9 @@ always `None` because no such metric exists; after a recovery `metrics.jsonl` ca
   `config`, `progress`, `rng`, `population`, `run_identity`, `resume_count`, `source_changes`, `config_changes`, `schema_version`; only
   when used: `init_checkpoint`, `habit`, `habit_init`, `averaged_from`. Load for play with `eval.policies.load_policy(path)` (greedy);
   it also loads the old MLPs.
-- **Slim copy** (about 0.1 GB): the same file without `population`, for evaluation. Run
-  `"$PY" .work/large-vs-old-1300M-2026-11-23/make_slim.py FULL.pt SLIM.pt`; it verifies the acting weights. Keep the full file for
-  resuming.
+- **Slim copy** (about 0.1 GB): the same file without `population`, for evaluation. Run `"$PY" scripts/make_slim.py FULL.pt SLIM.pt`.
+  It refuses to replace an existing file, checks that the policy identity is unchanged and writes a `.slim.json` record beside the
+  copy. Keep the full file for resuming.
 - **Averaging** is evaluation-only; the trainer refuses to resume the result. Inputs must share lineage and architecture:
   `"$PY" -m train.checkpoint_average --output AVG.pt A.pt B.pt`.
 
@@ -315,17 +316,20 @@ main line only**, 75 files up to u99200 (October 17); its `archive.py` is hard-c
 
 ## 9. Evaluate
 
-**Standard measuring stick.** DanLM v1, duplicate deals (each deal twice with teams swapped), greedy play, heuristic tribute for our
-seats, seed `2026111001`, tribute fraction 0.5. Use 4,000 deals for a curve point and 20,000 for a full comparison; the 4,000 are the
-first of the 20,000. Needs the DanLM checkout and Python 3.12 on an Apple Silicon Mac.
+**Standard measuring stick.** DanLM v1, duplicate deals (each deal twice with teams swapped), greedy play, our tribute as the checkpoint's
+own marker says (the fixed rule for every model trained so far), seed `2026111001`, tribute fraction 0.5. Use 4,000 deals for a curve
+point and 20,000 for a full comparison; the 4,000 are the first of the 20,000. Needs the DanLM checkout and Python 3.12 on an Apple
+Silicon Mac.
 
 ```sh
 scripts/eval_danlm.sh CKPT.pt .work/<kit>/danlm-NAME.json                # 4,000 deals
 scripts/eval_danlm.sh CKPT.pt .work/<kit>/danlm-NAME.json --deals 20000
 ```
 
-The script refuses to overwrite a result. The raw command it runs, and the CPU reference that past curves used (both run here on 4 deals
-with identical results):
+The script refuses to overwrite a result, runs on the Mac GPU, and resolves relative paths (`PY` and `DANLM_ROOT` included) from where you
+call it. It prints a warning when the checkpoint's recorded engine differs from the engine evaluating it; every checkpoint from before
+the November 29 rule change triggers it (last part of this section). The raw command it runs, and the CPU reference that past curves
+used (both run here on 4 deals with identical results):
 
 ```sh
 export DANLM_ROOT="$PWD/.work/external/DanLM"
@@ -335,10 +339,11 @@ export DANLM_ROOT="$PWD/.work/external/DanLM"
   --seed 2026111001 --tribute-fraction 0.5 --workers 12 --output OUT.json
 ```
 
-Always pass `--output` and `--seed`: the arenas' default seed is a different deal set. Runtimes: CPU with 12 workers, 4–6 minutes for
-4,000 deals of the new recipe; for 20,000, 25 minutes (large) and 18 (old main). Batched was faster on the same 1,024 deals (92 s
-against 109 s large; 54 against 91 old main; `--workers 4 --slots 128`), and gave the same score on every one of 20,000 deals of
-u234993. Use a slim copy: every worker loads the file.
+`--output` is required, and an existing file is overwritten by these raw commands. Always pass `--seed`: the arenas' default seed is a
+different deal set. Neither raw command prints the engine warning. Runtimes: CPU with 12 workers, 4–6 minutes for 4,000 deals of the new
+recipe; for 20,000, 25 minutes (large) and 18 (old main). Batched was faster on the same 1,024 deals (92 s against 109 s large; 54 against
+91 old main; `--workers 4 --slots 128`), and gave the same score on every one of 20,000 deals of u234993. Use a slim copy: every worker
+loads the file.
 
 ### Head to head, and pairing
 
@@ -354,10 +359,12 @@ comparison). It does **not** compare `source_sha256` or `wild_usage`; check thos
 
 ### Search
 
-Pass a policy spec to the scalar arena: `--checkpoint search@time_ms=200:CKPT.pt` (keys are numeric `eval.search.SearchConfig` fields
-plus `selection` and `trigger`). The batched arena refuses it. `eval.search` compares a checkpoint with and without search against
-itself. Both started here on one deal. Wall-clock budgets make results depend on machine load. Past gain: about +0.3 levels on October
-checkpoints ([summary](reports/strength-summary-2026-10-04.md)); not measured on newer lines.
+Pass a policy spec to the scalar arena: `--checkpoint search@time_ms=200:CKPT.pt` (keys are `eval.search.SearchConfig` fields: numbers,
+`true`/`false`, or strings such as `sampler=belief`; a decimal point means float, otherwise int, and float fields also take `1e2`). The
+batched arena refuses it. `eval.search` compares a checkpoint with and without search against itself. Both started here on one deal.
+Wall-clock budgets make results depend on machine load. Past gain against DanLM, old main line: about +0.3 levels on the early
+checkpoints, shrinking to +0.083 [−0.006, +0.173] at m7 (4.8B decisions, October 12), which cannot be told from zero
+([summary](reports/strength-summary-2026-10-04.md)); not measured on newer lines.
 
 ### Statistics rules
 
@@ -381,16 +388,15 @@ therefore still needs that setup or new code. Background: [play-support review](
 
 ## 10. Other
 
-- **Botzone.** `eval.botzone.export` writes weights for **any** checkpoint without checking, but the NumPy player refuses to load wide
-  decision paths, sequence decoders, masked observations, leaky ReLU, hidden norms, afterstate and context inputs. Both the large and
-  new-recipe lines are refused; the old main line loads. Verified here with u7316 and m7 u73780. See
+- **Botzone.** `eval.botzone.export` and the NumPy player both call `validate_architecture` (`eval/botzone/numpy_actor.py`), which refuses
+  wide decision paths, sequence decoders, masked observations, leaky ReLU, hidden norms, afterstate and context inputs. Both the large
+  and new-recipe lines are refused; the old main line loads. Verified here with u7316 and m7 u73780. See
   [action-set-and-botzone](topics/action-set-and-botzone.md).
 - **Play server.** [play/README.md](../play/README.md). It binds `0.0.0.0` unless `--host` is given, and its default checkpoint is an
   October one; pass `--checkpoint`.
 - **Profiling.** `--profile-collection` and `--profile-learn` (also settable with `--resume-set`) log phase times;
   `GUANZERO_CPROFILE_DIR=DIR` writes one Python profile per rank. Never quote throughput from a profiled run. `bench.history_arms`
-  compares resume-settable options inside one run. The other `bench/` tools are described in the
-  [archive](archive/TRAINING_EVIDENCE.md#runtime-refactor-2026-10-18).
+  compares resume-settable options inside one run. All `bench/` tools and their commands: [bench/README.md](../bench/README.md).
 - **Changing the model.** Follow the [checklist in
   train/README.md](../train/README.md#checklist-adding-a-model-input-or-changing-the-actor): no private information in public inputs or
   caches, and every legal play stays selectable.

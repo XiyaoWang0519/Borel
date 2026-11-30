@@ -20,7 +20,7 @@ players, kept so old checkpoints load and CI runs.
 
 | File | Status | What it is |
 |---|---|---|
-| `__init__.py` | - | Package marker (its one-line docstring predates the Transformer) |
+| `__init__.py` | - | Package marker |
 | `history_ddp.py` | prod | `python -m train.history_ddp`: one trainer per rank, gradients averaged over ranks |
 | `history_ppo.py` | prod | `HistoryTrainer`: PPO update, checkpoint, resume; also a one-process CLI |
 | `history_config.py` | prod | `HistoryPPOConfig`, validation, CLI flags, `RESUME_OVERRIDES` |
@@ -71,14 +71,14 @@ floating-point summation order). Background: [docs/topics/speed.md](../docs/topi
 The Transformer training path still imports some of these, so "legacy" does not mean
 removable: `history_model.py` imports `mlp` and `select_actions` from `model.py` and the
 checkpoint reader/writer from `ckpt.py`; `history_ppo.py` imports the RNG helpers from
-`ckpt.py`; `history_aux.py` imports `TOKEN_DIM` through `logs.py`, which imports
-`buffer.py`. It imports none of `policy.py`, `dmc.py`, `styles.py` or the belief modules.
+`ckpt.py`. It imports none of `policy.py`, `dmc.py`, `logs.py`, `buffer.py`, `styles.py`
+or the belief modules.
 
 | File | What it is | Used by |
 |---|---|---|
 | `model.py` | MLP scoring towers (DMC and Stage B players) | `eval.policies`, `eval.batched`, history actor |
 | `ckpt.py` | Atomic checkpoint save/load and RNG state | **all** trainers and loaders |
-| `logs.py` | Round logs for offline probes | `dmc.py`, `history_aux.py` |
+| `logs.py` | Round logs for offline probes | `dmc.py`, tests |
 | `buffer.py` | Replay buffer of completed rounds | `dmc.py`, `logs.py` |
 | `policy.py` | Stage B policy: softmax over a set pruned by the frozen M1 MLP | `eval.policies`, `eval.batched` |
 | `dmc.py` | Stage A trainer (Deep Monte Carlo) | `scripts/preflight.sh` in CI, `eval.stage_b_baseline` |
@@ -101,9 +101,9 @@ An option can matter in three separate places. Check each one.
 
 | Contract | Where | Consequence |
 |---|---|---|
-| Fresh run | `HistoryPPOConfig` field and `build_parser` flag (`history_config.py:56`, `:464`); validation in `__post_init__` | Defines a new lineage |
-| Stored architecture | `HistoryPolicyConfig` (`history_model.py:61`), filled by `HistoryPPOConfig.policy_config` (`history_config.py:339`), saved as `model_config` through `config_record` (`history_model.py:192`) | Loading calls `HistoryPolicyConfig(**model_config)`: removing or renaming a saved field breaks old checkpoints; changing a default changes the meaning of checkpoints that omit it |
-| Resume | `RESUME_OVERRIDES` (`history_config.py:409`), used via `--resume-set KEY=VALUE` | The saved `config` replaces the command-line one; only `--updates` and these keys can change it. Absent saved keys take today's defaults, unknown ones are ignored (`from_payload`) |
+| Fresh run | `HistoryPPOConfig` field and `build_parser` flag (`history_config.py`); validation in `__post_init__` | Defines a new lineage |
+| Stored architecture | `HistoryPolicyConfig` (`history_model.py`), filled by `HistoryPPOConfig.policy_config`, saved as `model_config` through `config_record` (`history_model.py`) | Loading calls `HistoryPolicyConfig(**model_config)`: removing or renaming a saved field breaks old checkpoints; changing a default changes the meaning of checkpoints that omit it |
+| Resume | `RESUME_OVERRIDES` (`history_config.py`), used via `--resume-set KEY=VALUE` | The saved `config` replaces the command-line one; only `--updates` and these keys can change it. Absent saved keys take today's defaults, unknown ones are ignored (`HistoryPPOConfig.from_payload`) |
 
 Two resume keys change the model: `aux_heads` (heads can only be added, `extend_actor`)
 and `negative_slope` (same weights, different function, `with_negative_slope`). Some
@@ -111,10 +111,10 @@ others, such as `wild_usage` or `snapshot_updates`, change training dynamics.
 
 ### Checkpoint contents
 
-- `checkpoint_payload` (`history_model.py:1136`): `stage`, `lineage`, `init`, `teacher`,
+- `checkpoint_payload` (`history_model.py`): `stage`, `lineage`, `init`, `teacher`,
   `token_schema`, `seed`, `model_config`, `model`, `critic`, `optimizer`, `config`,
   `progress`, `rng`. `ckpt.save_checkpoint` adds `schema_version`.
-- `HistoryTrainer.payload` (`history_ppo.py:1285`) fills those and adds `population`,
+- `HistoryTrainer.payload` (`history_ppo.py`) fills those and adds `population`,
   `run_identity`, `resume_count`, `source_changes`, `config_changes`; the RNG record
   gains `sampler` and `sampler_device`. Only when used: `habit`, `habit_init`,
   `init_checkpoint`.
@@ -171,7 +171,8 @@ Steps, in order:
    | `history_snapshot_batch.py` | Reimplements the decision path over stacked weights. Update `merged_log_probs`, the stacked parameter lists and `validate_actor` |
    | `history_cuda_graphs.py` | Pass the input through the captured graph, or reject in `PrivateDecisionGraphs.__init__` / config validation |
    | `history_inference.py`, `history_paged_cache.py` (`_append`, `_merged_append`), `SlabHistoryCache` in `eval/danlm/batched_arena.py` | Only if the public stream **encoder** changes: each has its own incremental append. `history_triton_cache.py` reuses the base append |
-   | `eval/botzone/numpy_actor.py` | Pure NumPy copy for Botzone. Reject in `__init__` what it does not implement; if it does implement it, check `POLICY_PREFIXES` in `eval/botzone/export.py`. It already rejects the current wide decoder architecture |
+   | `history_paged_attention.py`, `history_paged_attention_kernel.py` | Only if the encoder's **attention** itself changes: they recompute it straight from the cache pages (FP32, head depths in `DEPTHS`). `require_triton` refuses what they do not support |
+   | `eval/botzone/numpy_actor.py` | Pure NumPy copy for Botzone. Reject in `validate_architecture` (called at export and at load) what it does not implement; if it does implement it, check `POLICY_PREFIXES` in `eval/botzone/export.py`. It already rejects the current wide decoder architecture |
 
 6. **Callers of the scorer.** Check these when `candidate_logits` / `candidate_outputs`
    gain an argument (verify with `grep -rn "candidate_" train eval play`):
@@ -179,7 +180,7 @@ Steps, in order:
    | Call | Callers |
    |---|---|
    | `candidate_outputs` | `history_ppo.py` (`minibatch_loss`) |
-   | `candidate_logits` | `history_cuda_graphs.py`, `eval/batched.py`, `eval/danlm/batched_arena.py`, `eval/search.py`, `eval/back_return_trial.py`, `eval/private_attention_audit.py` (three calls that omit `obs`, so an afterstate actor would fail there; the audit already refuses decoder actors) |
+   | `candidate_logits` | `history_cuda_graphs.py`, `eval/batched.py`, `eval/danlm/batched_arena.py`, `eval/search.py`, `eval/back_return_trial.py`, `eval/private_attention_audit.py` (the audit refuses decoder actors) |
    | `candidate_log_probs` (wraps the above) | `history_model.py` (`act`, `explore`), `history_ppo.py`, `history_rollout.py`, `history_population.py`, `history_habit.py`, `eval/history_entropy.py`, `play/server.py` |
 
    For critic inputs, also check `history_ppo.py` (`critic_seats` and both critic calls)

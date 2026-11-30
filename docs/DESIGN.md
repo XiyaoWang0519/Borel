@@ -661,9 +661,9 @@ Rewritten November 29, 2026. Per-directory READMEs list the modules.
 | `train/` | History Transformer trainer, plus the legacy MLP code that loads old players ([README](../train/README.md)) |
 | `eval/` | Evaluation, search, and the DanLM, Botzone and OpenGuanDan adapters ([README](../eval/README.md)) |
 | `play/` | Browser table to play against a checkpoint ([README](../play/README.md)) |
-| `infra/` | Source identity, artifact, CPU-budget and node-local storage helpers |
+| `infra/` | Source and engine identity, artifact and model-identity (`model_digest`) hashing, CPU-budget and node-local storage helpers |
 | `bench/` | Throughput benchmarks ([README](../bench/README.md)) |
-| `scripts/` | Local checks, evaluation and cluster job helpers ([README](../scripts/README.md)) |
+| `scripts/` | Local checks, the standard DanLM evaluation, slim checkpoint copies and cluster job helpers ([README](../scripts/README.md)) |
 | `tests/` | Python test suites, including the oracle cross-checks ([README](../tests/README.md)) |
 | `docs/` | Guides and contracts; `docs/reports/` is dated evidence, `docs/topics/` summaries by subject, `docs/archive/` retired documents ([map](README.md)) |
 

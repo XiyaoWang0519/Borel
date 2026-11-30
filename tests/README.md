@@ -5,24 +5,25 @@
 Build the extension first (see [AGENTS.md](../AGENTS.md)), then from the repo root:
 
 ```sh
-PY=.venv/bin/python   # or any Python with the requirements and a matching gd build,
-                      # e.g. .work/external/danlm-venv/bin/python on a host that has it
-PYTHONPATH=python:oracle:. "$PY" -m pytest -q tests -n 4 --dist=worksteal
+PY=.work/external/danlm-venv/bin/python   # or any Python with the requirements and a
+                                          # matching gd build
+"$PY" -m pytest -q tests -n 4 --dist=worksteal
 ```
 
-`conftest.py` puts the repo root, `oracle/` and `python/` on the path, so pytest also
-works without `PYTHONPATH` (CI omits it); `GD_PACKAGE_DIR` selects another built `gd`.
-`scripts/check.sh` runs these with BLAS threads capped, plus the C++ tests, oracle and
-fuzzer ([scripts/](../scripts/README.md)).
+`pyproject.toml` (`pythonpath`) and `conftest.py` both put the repo root, `oracle/` and
+`python/` on the path, so `PYTHONPATH` is not needed; `GD_PACKAGE_DIR` selects another
+built `gd`. With no path argument pytest collects `tests` and `oracle` (`testpaths`).
+`scripts/check.sh` runs `tests` with BLAS threads capped, plus the C++ tests, oracle,
+fuzzer and `check_docs.py` ([scripts/](../scripts/README.md)).
 
 ## Skips
 
-As of 2026-11-29 on an Apple Silicon Mac: 1,586 passed, 430 skipped.
+On an Apple Silicon Mac about 1,600 tests pass and about 430 skip (November 29, 2026).
 
 | Skipped | Reason |
-|---:|---|
-| 401 | Needs CUDA, Triton or a second device |
-| 28 | Shell tests of `scripts/velocity/` need Linux with `rsync` and `flock` |
+|---|---|
+| About 400 | Needs CUDA, Triton or a second device |
+| About 30 | Shell tests of `scripts/velocity/` need Linux with `rsync` and `flock` |
 | 1 | OpenGuanDan jar/Java not available |
 
 **A green CPU run says nothing about the CUDA paths** (GPU rollout, caches, graphs,

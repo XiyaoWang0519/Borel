@@ -2,10 +2,11 @@
 
 Evaluation, shared playing code, the Botzone player and adapters to outside opponents.
 Run modules from the repo root with `PYTHONPATH=python:oracle:.`; modules are called by
-path from local kits, so do not rename them. Always pass the output flag:
-`danlm.arena` and `danlm.batched_arena` (`--output`), `crossplay` and
-`stage_b_baseline` (`--out`) otherwise write into `docs/reports/`, and
-`ogd_adapter.probe_rules` **overwrites the tracked `docs/ogd_parity_probes.md`**.
+path from local kits, so do not rename them. `danlm.arena`, `danlm.batched_arena`,
+`crossplay`, `stage_b_baseline` and `ogd_adapter.probe_rules` refuse to start without
+`--output` (`crossplay` and `stage_b_baseline` also accept `--out`), so none of them can
+write over a tracked file by default. Naming an existing file does overwrite it, except
+through `scripts/eval_danlm.sh`, which refuses.
 
 ## Primary evaluation commands
 
@@ -23,8 +24,8 @@ largely cancels.
 **Standard measuring stick** (as used by the newest local kits): DanLM v1, duplicate
 deals, `--seed 2026111001 --tribute-fraction 0.5`, greedy play; 20,000 deals for a full
 comparison, the first 4,000 for a quick curve point.
-[docs/TRAINING.md](../docs/TRAINING.md) owns the exact command; a helper,
-`scripts/eval_danlm.sh`, is listed in [scripts/](../scripts/README.md).
+[docs/TRAINING.md](../docs/TRAINING.md#9-evaluate) owns the exact command;
+`scripts/eval_danlm.sh` ([scripts/](../scripts/README.md)) runs it for one checkpoint.
 
 ## Policy specs (`eval.policies.load_policy`)
 
@@ -33,7 +34,7 @@ comparison, the first 4,000 for a quick curve point.
 | `random`, `greedy`, `styled:bomb-happy` | Scripted bots (style names: `train.styles.FIXED_STYLES`) |
 | `path/to/latest.pt` | The checkpoint, greedy; the saved stage picks the loader (MLP or history Transformer) |
 | `sample:path.pt` | Sample from the policy. `sample=0.5:path.pt` sets a temperature for MLP checkpoints only; a Transformer checkpoint rejects it |
-| `search:path.pt`, `search@unseen_threshold=30,trigger=hand:path.pt` | Search wrapper around that policy; keys are `eval.search.SearchConfig` fields. Only `selection` and `trigger` are read as strings (other values must be numbers, so `sampler=belief` cannot be set this way) |
+| `search:path.pt`, `search@unseen_threshold=30,trigger=hand:path.pt` | Search wrapper around that policy; keys are `eval.search.SearchConfig` fields. Values are read by the field's type: strings (`sampler=belief`, `selection`, `trigger`), `true`/`false` for booleans, otherwise numbers (a decimal point means float, else int; float fields also take `1e2`) |
 
 ## Shared libraries
 
@@ -62,9 +63,10 @@ comparison, the first 4,000 for a quick curve point.
 A player for the Botzone platform, which has NumPy but cannot load the native engine or
 a usable PyTorch. `pyengine.py` is therefore an **intentional duplicate** of parts of
 the C++ rules, move generator and encoders, checked against `gd` by tests.
-`numpy_actor.py` implements only the earlier single-reader architecture and rejects
-newer ones when loading; export does not check this. See
-[action set and Botzone](../docs/topics/action-set-and-botzone.md).
+`numpy_actor.py` implements only the earlier single-reader architecture;
+`validate_architecture` rejects newer ones both at export and at load. That check does
+not cover every width and layer count, so a non-default single-reader checkpoint could
+still fail when it plays. See [action set and Botzone](../docs/topics/action-set-and-botzone.md).
 
 | File | What it is |
 |---|---|
@@ -90,8 +92,8 @@ Nothing from these projects is vendored.
 | `danlm/__init__.py`, `danlm/bridge.py`, `danlm/fast_obs.py`, `danlm/platform.py` | Package notes; card and action conversion; faster replacement of one DanLM method; "can this host import DanLM" probe | the bridge and probe run without DanLM |
 | `v1t/__init__.py`, `v1t/player.py`, `v1t/encoder.py`, `v1t/arena.py` | DanZero-V1T (DanLM's MLP reproduction of DanZero) without DanLM's binaries, our engine as referee; runs on Linux | `onnxruntime` and the V1T ONNX file (`--model`, `V1T_ONNX`, or the DanLM checkout) |
 | `v1t/verify.py` | Decision-for-decision check against the compiled agent | macOS DanLM |
-| `ogd_adapter/__init__.py`, `ogd_adapter/bridge.py`, `ogd_adapter/normalize.py` | OpenGuanDan simulator adapter: locate the clone, map its actions to ours | clone at `OGD_ROOT` (the built-in fallback path is stale); `normalize.py` is pure Python |
-| `ogd_adapter/trace_logger.py`, `ogd_adapter/replay_diff.py`, `ogd_adapter/probe_rules.py` | Record random matches (default directory from `OGD_TRACES`); replay a trace through our engine; rule probes that write `docs/ogd_parity_probes.md` | clone and its Java jar (replaying needs only a trace) |
+| `ogd_adapter/__init__.py`, `ogd_adapter/bridge.py`, `ogd_adapter/normalize.py` | OpenGuanDan simulator adapter: locate the clone, map its actions to ours | clone at `OGD_ROOT` (required, no default); `normalize.py` is pure Python |
+| `ogd_adapter/trace_logger.py`, `ogd_adapter/replay_diff.py`, `ogd_adapter/probe_rules.py` | Record random matches (default directory from `OGD_TRACES`); replay a trace through our engine; rule probes written to the required `--output` (the tracked record is `docs/ogd_parity_probes.md`; name it to regenerate it) | clone and its Java jar (replaying needs only a trace) |
 | `ogd_ladder/__init__.py`, `ogd_ladder/ladder.py`, `ogd_ladder/ours.py`, `ogd_ladder/bots.py`, `ogd_ladder/bot_host.py` | Match ladder against the bots of the 1st National Guandan AI competition: CLI, our seats through a `gd` mirror, seat agents, per-bot subprocess | `OGD_ROOT`; bots at `BOTS_ROOT` (default `.work/external/DanLM/baselines`) |
 | `ogd_ladder/glue/*.py` | One adapter per competition bot, loaded by name, plus `__init__.py` and `_compat.py` | the bot's sources |
 
@@ -104,7 +106,7 @@ Nothing from these projects is vendored.
 | `back_return_trial.py` | Sampled-play test of one return-tribute decision |
 | `back_return_worlds.py` | Samples deals consistent with the returner's information |
 | `back_return_summary.py` | Summarizes that trial |
-| `tribute_review.py` | Standalone script over recorded DanLM games; runs on import |
+| `tribute_review.py` | Standalone script over recorded DanLM games: `python eval/tribute_review.py RECORDS_DIR OUT_DIR` |
 | `tribute.py` | Learned against heuristic tribute on paired deals (MLP era) |
 | `stage_b_baseline.py` | The M1 MLP against the fixed opponent suite |
 | `crossplay.py` | Whether a model cooperates only with copies of itself (MLP era) |

@@ -59,9 +59,9 @@ for authorized work.
 | `train/` | history-Transformer self-play PPO trainer, plus the legacy MLP code kept so old checkpoints load ([map](train/README.md)) |
 | `eval/` | evaluators, search, external opponents, the Botzone player ([map](eval/README.md)) |
 | `play/` | browser table to play a full match against a model ([README](play/README.md)) |
-| `infra/` | source/engine identity hashing, node-local checks, CPU budget |
+| `infra/` | source/engine identity hashing, model identity digest, node-local checks, CPU budget |
 | `bench/` | throughput benchmarks ([list](bench/README.md)) |
-| `scripts/` | `check.sh`, the standard DanLM evaluation, docs checker, cluster staging helpers ([list](scripts/README.md)) |
+| `scripts/` | `check.sh`, the standard DanLM evaluation, slim checkpoint copies, docs checker, cluster staging helpers ([list](scripts/README.md)) |
 | `tests/` | pytest suites, including the oracle cross-checks ([map](tests/README.md)) |
 | `docs/` | living guides, `topics/` summaries, `reports/` dated evidence, `archive/` historical trackers ([map](docs/README.md)) |
 | `.work/` | ignored local evidence: checkpoints, run kits, the Python environment. Not portable; never delete from it without asking. |
@@ -135,11 +135,12 @@ standard: if the engine and that document disagree, one of them has a bug.
    in [train/README.md](train/README.md).
 8. Edits under the hashed source directories change the source identity that
    checkpoints and evaluation outputs record, and any edit to an engine file
-   under `cpp/` — even a comment — changes the engine digest
+   — `cpp/include/gd/*.h` and `cpp/src/*.cpp`, except `search.h` and
+   `search.cpp` — changes the engine digest, even if only a comment changed
    (`infra/history_artifacts.py`). A checkpoint cannot be resumed on a tree
    whose engine digest differs, and no flag overrides that, so do not touch
-   `cpp/` while a run you may need to resume is in flight unless the change
-   is worth a fresh run. See [TRAINING.md](docs/TRAINING.md).
+   those files while a run you may need to resume is in flight unless the
+   change is worth a fresh run. See [TRAINING.md](docs/TRAINING.md).
 9. Modules are called by path from cluster job scripts and local evaluation
    kits in `.work/`. Do not rename or move modules, test files or CLI flags
    without a clear payoff and a list of what breaks.

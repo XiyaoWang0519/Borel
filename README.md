@@ -102,8 +102,10 @@ Rollout collection is bound by the Python host thread, not by the GPU, so most o
 | `train/` | PPO trainer, history Transformer, KV caches, CUDA Graphs, Triton kernel, actor ranks |
 | `eval/` | duplicate-deal arenas, external-agent bridges, test-time search |
 | `play/` | browser table to play a full match with and against the model |
+| `tests/` | pytest suites, including the oracle cross-checks |
 | `bench/` | throughput benchmarks |
-| `docs/` | rules, design, training guide and one report per experiment |
+| `scripts/`, `infra/` | one-command check, standard evaluation, cluster helpers, source identity |
+| `docs/` | rules, design, training guide, topic summaries and one report per experiment |
 
 Agent development: Codex reads [AGENTS.md](AGENTS.md); Claude Code imports the
 same instructions through [CLAUDE.md](CLAUDE.md). Start with the dated
@@ -112,12 +114,15 @@ same instructions through [CLAUDE.md](CLAUDE.md). Start with the dated
 
 ## Build and test
 
+In a Python 3.11 or 3.12 environment with PyTorch installed:
+
 ```sh
 python -m pip install -r requirements-dev.txt -r requirements-train.txt
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$(command -v python)"
 cmake --build build -j
 ./build/cpp/tests/gd_tests          # C++ unit tests
-python -m pytest -q tests oracle    # Python suites and oracle cross-checks
+python -m pytest -q tests           # Python suites and oracle cross-checks
+./scripts/check.sh                  # all of the above plus fuzzing and the docs check
 ```
 
 To play a match in the browser against a local checkpoint, see [play/README.md](play/README.md).
