@@ -1,4 +1,6 @@
 """Stage A2 evaluation isolates tribute changes from frozen play strength."""
+import importlib
+import sys
 from collections import Counter
 from dataclasses import asdict
 import copy
@@ -249,3 +251,8 @@ def test_cli_reports_provenance_and_rejects_wrong_base(tmp_path, models):
     _checkpoint(tmp_path / "base.pt", model)
     with pytest.raises(SystemExit):
         main(args)
+
+
+def test_tribute_review_import_is_inert(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["python"])
+    assert callable(importlib.import_module("eval.tribute_review").main)

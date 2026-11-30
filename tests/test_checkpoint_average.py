@@ -90,3 +90,18 @@ def test_trainer_refuses_to_resume_an_average(tmp_path):
     average_checkpoints([a, b], tmp_path / "avg.pt")
     with pytest.raises(ValueError, match="evaluation only"):
         HistoryTrainer(config, tmp_path / "run", resume=tmp_path / "avg.pt")
+
+
+def test_model_digest_compatibility_noncontiguous():
+    import hashlib
+
+    from eval.policies import model_digest as old_import
+    from infra.model_identity import model_digest
+
+    tensor = torch.arange(12, dtype=torch.int64).reshape(3, 4).t()
+    assert not tensor.is_contiguous()
+    state = {"tensor": tensor}
+    expected = hashlib.sha256(b"tensor:torch.int64:(4, 3)\n" +
+                              tensor.contiguous().numpy().tobytes()).hexdigest()
+    assert old_import is model_digest
+    assert old_import(state) == expected

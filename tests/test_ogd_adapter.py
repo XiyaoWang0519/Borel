@@ -216,3 +216,15 @@ def test_bridge_legal_moves_smoke() -> None:
     assert len(moves) > 0
     assert moves[0][0] in ("PASS", "Single", "Pair", "Trips", "Bomb", "Straight", "StraightFlush")
     bridge.shutdown()
+
+
+def test_ogd_root_requires_environment(monkeypatch, tmp_path):
+    from eval.ogd_adapter.bridge import ogd_root
+
+    monkeypatch.delenv("OGD_ROOT", raising=False)
+    with pytest.raises(FileNotFoundError, match="^Set OGD_ROOT"):
+        ogd_root()
+    root = tmp_path / "OpenGuanDan"
+    (root / "guandan-java" / "engine").mkdir(parents=True)
+    monkeypatch.setenv("OGD_ROOT", str(root))
+    assert ogd_root() == root

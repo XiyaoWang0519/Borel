@@ -1,4 +1,5 @@
 """Stage C C0: conversions between DanLM's encoding and gd (pure Python)."""
+import importlib
 import gd
 import numpy as np
 import pytest
@@ -116,3 +117,14 @@ def test_arena_module_imports_without_danlm():
     assert list(back.prev_order) == list(deals[0].prev_order) and back.level == deals[0].level
     with pytest.raises(ValueError):
         arena.generate_deals(0, 1)
+
+
+@pytest.mark.parametrize("module, args", [
+    pytest.param('eval.danlm.arena', ['diff'], id="eval.danlm.arena-args0"),
+    pytest.param('eval.danlm.arena', ['duplicate', '--checkpoint', 'unused'], id="eval.danlm.arena-args1"),
+])
+def test_eval_requires_output(module, args, capsys):
+    with pytest.raises(SystemExit) as error:
+        importlib.import_module(module).main(args)
+    assert error.value.code == 2
+    assert "--output" in capsys.readouterr().err

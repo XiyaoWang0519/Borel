@@ -1,4 +1,5 @@
 """STAGE_B_TODO B0: fixed styled opponents and the baseline harness on tiny counts."""
+import importlib
 from dataclasses import asdict
 import json
 from pathlib import Path
@@ -160,3 +161,13 @@ def test_checkpoint_path_falls_back_to_the_main_checkout(tmp_path, monkeypatch):
     assert stage_b_baseline.resolve_path(Path(".work/final.pt")) == artifact.resolve()
     with pytest.raises(FileNotFoundError):
         stage_b_baseline.resolve_path(Path(".work/missing.pt"))
+
+
+@pytest.mark.parametrize("module, args", [
+    pytest.param('eval.stage_b_baseline', [], id="eval.stage_b_baseline-args4"),
+])
+def test_eval_requires_output(module, args, capsys):
+    with pytest.raises(SystemExit) as error:
+        importlib.import_module(module).main(args)
+    assert error.value.code == 2
+    assert "--output" in capsys.readouterr().err

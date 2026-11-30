@@ -3,7 +3,6 @@ from __future__ import annotations
 
 
 from dataclasses import dataclass, fields
-import hashlib
 import math
 from pathlib import Path
 import random
@@ -11,6 +10,8 @@ from typing import Protocol, Sequence
 
 import gd
 import numpy as np
+
+from infra.model_identity import model_digest
 
 
 class Policy(Protocol):
@@ -175,18 +176,6 @@ class PrunedPolicy(ModelPolicy):
             return int(keep[logits.argmax()].item())
 
 
-def model_digest(state_dict: dict) -> str:
-    """Stable identity of all model tensors, independent of checkpoint path."""
-    import torch
-
-    digest = hashlib.sha256()
-    for key, value in sorted(state_dict.items()):
-        value = value.detach().cpu().contiguous()
-        digest.update(f"{key}:{value.dtype}:{tuple(value.shape)}\n".encode())
-        digest.update(value.reshape(-1).view(torch.uint8).numpy().tobytes())
-    return digest.hexdigest()
-
-
 def load_policy(spec: str, device: str = "cpu", margin: float = 0.0) -> Policy:
     """Load a policy from a spec string.
 
@@ -259,9 +248,9 @@ def load_policy(spec: str, device: str = "cpu", margin: float = 0.0) -> Policy:
         # A history Transformer player (train.history_model). It needs every
         # public action fed in order: see eval.history_policy and the
         # ``needs_history`` flag the round loops read.
-        from .history_policy import load_history_policy
+        from .history_policy import load_history_policy_payload
 
-        return load_history_policy(path, device, margin, sample, temperature)
+        return load_history_policy_payload(path, checkpoint, device, margin, sample, temperature)
     tribute_policy = checkpoint.get("tribute_policy", "heuristic")
     if (stage, tribute_policy) not in (("dmc", "heuristic"), ("a2", "learned"),
                                        ("ppo", "heuristic"), ("ppo", "learned")):

@@ -4,6 +4,7 @@ The heart is the parity test: for one deal and one deterministic action
 sequence, the stream a scalar round loop builds from ``Engine.apply`` equals,
 token for token, the stream ``VecEnv(log_public_actions=True)`` records.
 """
+from dataclasses import replace
 import os
 import random
 import sys
@@ -548,3 +549,59 @@ def test_frozen_evaluator_batched_backend_end_to_end_matches_scalar(checkpoint, 
     # Same deals and seeds with greedy policies: on this small actor the KV cache
     # and batch shape leave every choice, hence every result, unchanged.
     assert batched["reports"] == scalar["reports"]
+
+
+SMALL = HistoryPolicyConfig(width=32, layers=1, heads=4)
+
+
+def make_checkpoint(tmp_path, **overrides):
+    actor, critic = fresh_player(replace(SMALL, **overrides), seed=17)
+    ckpt = tmp_path / "actor.pt"
+    save_history_checkpoint(ckpt, checkpoint_payload(actor, critic, lineage="test", seed=17))
+    return ckpt, actor
+
+
+@pytest.mark.parametrize("direct", [False, True])
+def test_history_policy_deserializes_once(checkpoint, monkeypatch, direct):
+    from eval.history_policy import load_history_policy
+
+    real_load = torch.load
+    reads = []
+
+    def counted_load(*args, **kwargs):
+        reads.append(args[0])
+        return real_load(*args, **kwargs)
+
+    monkeypatch.setattr(torch, "load", counted_load)
+    policy = load_history_policy(checkpoint) if direct else load_policy(str(checkpoint))
+    assert policy.stage == "history_ppo"
+    assert reads == [checkpoint]
+
+
+def test_history_policy_uses_one_checkpoint_generation(tmp_path, monkeypatch):
+    from eval.policies import model_digest
+
+    path, first = make_checkpoint(tmp_path)
+    first_digest = model_digest(first.state_dict())
+    second, second_critic = fresh_player(SMALL, seed=18)
+    replacement = tmp_path / "next.pt"
+    save_history_checkpoint(replacement, checkpoint_payload(second, second_critic,
+                            lineage="test", seed=18))
+    assert model_digest(second.state_dict()) != first_digest
+    real_load = torch.load
+    reads = []
+
+    def racing_load(*args, **kwargs):
+        payload = real_load(*args, **kwargs)
+        reads.append(args[0])
+        if len(reads) == 1:
+            os.replace(replacement, path)
+        return payload
+
+    monkeypatch.setattr(torch, "load", racing_load)
+    policy = load_policy(str(path))
+    assert reads == [path]
+    assert policy.training_seed == 17
+    assert policy.checkpoint_id == first_digest
+    assert model_digest(policy.actor.state_dict()) == first_digest
+    assert real_load(path, weights_only=False)["seed"] == 18

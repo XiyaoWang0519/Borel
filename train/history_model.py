@@ -37,7 +37,7 @@ import numpy as np
 import torch
 from torch import Tensor, nn
 
-from train.ckpt import load_checkpoint, save_checkpoint
+from train.ckpt import load_checkpoint, save_checkpoint, validate_checkpoint_payload
 from train.public_history import TOKEN_DIM, TOKEN_SCHEMA_VERSION, PublicStream, public_token  # noqa: F401 - compatibility export
 from train.model import mlp, select_actions
 from train.history_activation import activation_module, check_slope
@@ -1165,7 +1165,13 @@ def save_history_checkpoint(path: str | Path, payload: dict[str, Any]) -> None:
 def load_history_checkpoint(path: str | Path, device: str | torch.device = "cpu"
                             ) -> tuple[HistoryActor, HistoryCritic, dict[str, Any]]:
     """Load a history player. Anything else (old MLP stages, teachers) is refused."""
-    payload = load_checkpoint(path, device)
+    return load_history_checkpoint_payload(load_checkpoint(path, device), device)
+
+
+def load_history_checkpoint_payload(payload: dict[str, Any], device: str | torch.device = "cpu"
+                                    ) -> tuple[HistoryActor, HistoryCritic, dict[str, Any]]:
+    """Reconstruct the same actor and critic from a loaded checkpoint."""
+    validate_checkpoint_payload(payload)
     if payload.get("stage") != STAGE:
         raise ValueError(f"not a history_ppo checkpoint: stage={payload.get('stage')!r}")
     if payload.get("init") != "random" or payload.get("teacher") is not None:

@@ -187,16 +187,32 @@ class HistoryPolicy:
 def load_history_policy(path: str | Path, device: str = "cpu", margin: float = 0.0,
                         sample: bool = False, temperature: float | None = None) -> HistoryPolicy:
     """``load_policy`` branch for ``stage == "history_ppo"`` checkpoints."""
-    from train.history_model import load_history_checkpoint
+    from train.ckpt import load_checkpoint
 
-    from .policies import model_digest
+    _validate_history_sampling(margin, temperature)
+    path = Path(path)
+    return load_history_policy_payload(path, load_checkpoint(path, device), device,
+                                       margin, sample, temperature)
 
+
+def _validate_history_sampling(margin: float, temperature: float | None) -> None:
     if margin:
         raise ValueError("a near-best margin is not supported for history policies")
     if temperature is not None:
         raise ValueError("history policies sample at their own temperature; use sample:<path>")
+
+
+def load_history_policy_payload(path: str | Path, payload: dict[str, Any], device: str = "cpu",
+                                margin: float = 0.0, sample: bool = False,
+                                temperature: float | None = None) -> HistoryPolicy:
+    """Adapt a loaded history checkpoint without opening its path again."""
+    from train.history_model import load_history_checkpoint_payload
+
+    from .policies import model_digest
+
+    _validate_history_sampling(margin, temperature)
     path = Path(path)
-    actor, _, payload = load_history_checkpoint(path, device)
+    actor, _, payload = load_history_checkpoint_payload(payload, device)
     digest = model_digest(payload["model"])
     tribute_policy = payload.get("config", {}).get("tribute_policy", "heuristic")
     if tribute_policy not in ("heuristic", "learned"):

@@ -54,6 +54,11 @@ def load_checkpoint(path: str | Path, device: str | torch.device = "cpu") -> dic
     # Only load checkpoints from this trusted training run; optimizer/RNG state
     # requires Python objects beyond the weights-only allowlist.
     payload = torch.load(path, map_location=device, weights_only=False)
+    return validate_checkpoint_payload(payload)
+
+
+def validate_checkpoint_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Validate an already-deserialized training checkpoint."""
     if payload.get("schema_version") != SCHEMA_VERSION:
         raise ValueError("unsupported training checkpoint schema")
     required = {"model_config", "model", "optimizer", "config", "progress", "rng"}

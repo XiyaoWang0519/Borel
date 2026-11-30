@@ -1,4 +1,6 @@
 """C3 v0 information boundary and bounded rollout checks."""
+from eval.policies import load_policy
+from test_history_eval import make_checkpoint
 import random
 
 import gd
@@ -365,3 +367,15 @@ def test_belief_sampler_worlds_follow_the_head_and_stay_legal(monkeypatch):
     search.start_match()
     search.select(engine, state, actions, random.Random(9))
     assert search.completed == 1 and search.decisions[-1]["sampler"] == "belief"
+
+
+def test_search_typed_spec(tmp_path):
+    ckpt, _ = make_checkpoint(tmp_path, aux_heads="belief")
+    assert load_policy(f"search@sampler=belief,time_ms=1e2:{ckpt}").config == SearchConfig(
+        sampler="belief", time_ms=100.0)
+    assert load_policy("search@unseen_threshold=30,time_ms=250.0:greedy").config == SearchConfig(
+        unseen_threshold=30, time_ms=250.0)
+    assert load_policy(f"search@time_ms=0.000001:{ckpt}").config == SearchConfig(time_ms=0.000001)
+    for n in (30, 40):
+        assert load_policy(f"search@unseen_threshold={n}:{ckpt}").config == SearchConfig(
+            unseen_threshold=n)

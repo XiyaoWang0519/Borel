@@ -99,3 +99,10 @@ def test_wild_usage_config_validation_and_action_config():
     assert HistoryPPOConfig(wild_usage="minimal").action_config().wild_usage == gd.WildUsage.Minimal
     with pytest.raises(ValueError, match="wild_usage"):
         HistoryPPOConfig(wild_usage="none")
+
+
+@pytest.mark.parametrize("name", ["lr", "clip", "entropy", "grad_clip", "value_coef"])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_nonfinite_training_options(name, value):
+    with pytest.raises(ValueError, match=f"{name} must be finite"):
+        HistoryPPOConfig(**{name: value})

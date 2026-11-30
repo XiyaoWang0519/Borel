@@ -1,4 +1,5 @@
 """STAGE_B_TODO B8x: per-seat cross-play lineups on tiny counts."""
+import importlib
 from dataclasses import asdict
 import json
 from pathlib import Path
@@ -125,3 +126,13 @@ def test_crossplay_cli_smoke(tmp_path):
     # The reference playing itself in duplicate deals is exactly zero.
     assert report["partners"]["m1"]["P+P"]["mean_net_levels_per_round"] == 0
     assert report["runtime"]["lineups_played"] == 1 + 2 * 4
+
+
+@pytest.mark.parametrize("module, args", [
+    pytest.param('eval.crossplay', [], id="eval.crossplay-args3"),
+])
+def test_eval_requires_output(module, args, capsys):
+    with pytest.raises(SystemExit) as error:
+        importlib.import_module(module).main(args)
+    assert error.value.code == 2
+    assert "--output" in capsys.readouterr().err

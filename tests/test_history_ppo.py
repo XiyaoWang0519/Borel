@@ -1,5 +1,6 @@
 """STAGE_C T2 acceptance: cold-start boundary, encoder gradients, chunk carry-over,
 checkpoint interruption and resume, and the CLI end to end."""
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -326,3 +327,55 @@ def test_wild_usage_cli_manifest_and_resume_override_rebinds_probe(tmp_path):
     assert resumed.population.behavior_probe_meta["wild_usage"] == "all"
     resumed_manifest = json.loads((tmp_path / "run_all" / "manifest.json").read_text())
     assert resumed_manifest["wild_usage"] == "all"
+
+
+def test_resume_uses_effective_torch_threads(tmp_path):
+    before = torch.get_num_threads()
+    try:
+        config = HistoryPPOConfig(width=32, layers=1, heads=4, num_envs=2, steps_per_update=90,
+                                  torch_threads=1, updates=1, epochs=1)
+        first = HistoryTrainer(config, tmp_path / "first")
+        first.run()
+        torch.set_num_threads(1)
+        resumed = HistoryTrainer(replace(config, torch_threads=0), tmp_path / "resume",
+                                 resume=tmp_path / "first" / "latest.pt",
+                                 resume_overrides={"torch_threads": 2})
+        assert torch.get_num_threads() == resumed.config.torch_threads == 2
+    finally:
+        torch.set_num_threads(before)
+
+
+
+def test_metrics_and_manifest_record_schema(tmp_path):
+    trainer = HistoryTrainer(small_config(torch_threads=1, steps_per_update=192), tmp_path)
+    line = trainer.update()
+    assert list(line) == """
+        update decisions rounds matches step_decisions step_learner_rows step_rounds
+        step_matches round_gain lr_scale decisions_per_sec collect_seconds learn_seconds
+        learn_decisions_per_sec learn_exposures_per_sec learner_collect_decisions_per_sec
+        mean_prefix max_prefix store_matches store_tokens pruned_matches carried_rows
+        elapsed_seconds population policy_version_min cuda_peak_allocated_bytes
+        cuda_peak_reserved_bytes cache_bytes cache collection_cache private_graphs
+        cache_transfers collection_phase_seconds collection_profile_synchronized
+        collection_group_phase_seconds collection_policy_call_rows collection_policy_batches
+        collection_steps rollout_batch_snapshot_policies rollout_trim_cuda_cache cuda_trim
+        cuda_trim_seconds snapshot_heads rollout_epsilon_pick_fraction
+        rollout_behaviour_entropy cuda_allocated_bytes cuda_reserved_bytes
+        cuda_inactive_split_peak_bytes cuda_allocation_retries update_samples minibatches
+        policy_loss value_loss entropy approx_kl clip_fraction ratio_deviation actor_grad_norm
+        encoder_grad_norm critic_grad_norm response_loss response_accuracy
+        response_event_fraction behaviour_weight_mean behaviour_weight_cap_fraction aux_loss
+        aux_coefficient next_loss next_type_accuracy next_seat_accuracy next_cards_exact
+        belief_loss belief_baseline outcome_loss outcome_baseline lead_loss lead_accuracy
+        lead_baseline mean_reward mean_abs_reward mean_return explained_variance
+        learn_mean_prefix learn_max_prefix learn_phase_seconds
+    """.split()
+    written = json.loads(trainer.metrics_path.read_text())
+    assert list(written) == list(line)
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    assert set(manifest) == set("""
+        stage lineage init teacher config model_config habit init_checkpoint engine_digest
+        source source_changes config_changes engine_binary_sha256 token_schema reward
+        response_prediction auxiliary_heads candidates wild_usage action_set seats population
+        inference resume parameters torch device rollout_device weight_transfer created
+    """.split())

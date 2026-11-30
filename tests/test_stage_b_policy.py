@@ -330,3 +330,22 @@ def test_m1_final_initialisation_is_exactly_m1_q_over_temperature():
     for i, dist in enumerate(expected):
         assert int(step.choice[i]) in dist
         assert float(step.log_prob[i].detach()) == pytest.approx(dist[int(step.choice[i])], abs=1e-4)
+
+
+def test_training_policy_does_not_import_evaluator(tmp_path):
+    import subprocess
+    import sys
+
+    model = GuandanModel(SMALL)
+    path = tmp_path / "dmc.pt"
+    save_checkpoint(path, {"model_config": asdict(SMALL), "model": model.state_dict(),
+                           "optimizer": {}, "config": {}, "progress": {}, "rng": {}})
+    subprocess.run([sys.executable, "-c", """
+import sys
+from train.policy import StageBPolicy, policy_from_payload
+assert "eval.policies" not in sys.modules
+policy = StageBPolicy.from_dmc_checkpoint(sys.argv[1])
+payload = policy.checkpoint_payload(optimizer={}, config={}, progress={}, rng={})
+policy_from_payload(payload)
+assert "eval.policies" not in sys.modules
+""", str(path)], check=True)

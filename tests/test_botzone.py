@@ -4,6 +4,8 @@ The end-to-end test plays games through the local judge and checks that the
 bot's play at every decision equals the torch ``HistoryPolicy`` run on the
 referee's true state and stream.
 """
+from dataclasses import asdict
+from test_history_eval import make_checkpoint
 import json
 import random
 
@@ -323,3 +325,14 @@ def test_single_file_package_uses_versioned_weights(player, tmp_path):
     assert out['response'] == []
     expected = NumpyHistoryActor.load(player[2]).config['checkpoint_id'][:12]
     assert json.loads(out['debug'])['checkpoint'] == expected
+
+
+def test_export_rejects_unsupported_architecture(tmp_path):
+    ckpt, actor = make_checkpoint(tmp_path, candidate_afterstate=True)
+    with pytest.raises(ValueError) as numpy_error:
+        NumpyHistoryActor({}, asdict(actor.config))
+    destination = tmp_path / "bad.npz"
+    with pytest.raises(ValueError) as export_error:
+        export(ckpt, destination)
+    assert str(export_error.value) == str(numpy_error.value)
+    assert not destination.exists()

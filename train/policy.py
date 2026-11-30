@@ -205,7 +205,7 @@ class StageBPolicy:
     @classmethod
     def from_dmc_checkpoint(cls, path: str | Path, config: PolicyConfig = PolicyConfig(),
                             device: str | torch.device = "cpu") -> "StageBPolicy":
-        from eval.policies import model_digest
+        from infra.model_identity import model_digest
         from .ckpt import load_checkpoint
 
         payload = load_checkpoint(path, device=device)
@@ -332,7 +332,7 @@ class StageBPolicy:
 def policy_from_payload(payload: dict[str, Any],
                         device: str | torch.device = "cpu") -> StageBPolicy:
     """Rebuild a `StageBPolicy` from a loaded Stage B checkpoint payload."""
-    from eval.policies import model_digest
+    from infra.model_identity import model_digest
 
     if payload.get("stage") != STAGE:
         raise ValueError("not a Stage B policy checkpoint")

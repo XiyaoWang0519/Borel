@@ -40,7 +40,7 @@ comparison, the first 4,000 for a quick curve point.
 | File | What it is |
 |---|---|
 | `__init__.py` | Package marker |
-| `policies.py` | `Policy` interface, spec parsing, loader dispatch, `model_digest` |
+| `policies.py` | `Policy` interface, spec parsing, loader dispatch, re-exports `model_digest` from `infra.model_identity` |
 | `history_policy.py` | The Transformer adapter: keeps the public stream of a match, builds model inputs |
 | `history_events.py` | Delivers every public engine action to history policies; resets streams |
 | `arena.py` | Duplicate rounds and full matches between two policies; also a CLI |

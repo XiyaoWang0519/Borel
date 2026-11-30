@@ -19,7 +19,7 @@ from typing import Sequence
 
 import torch
 
-from eval.policies import model_digest
+from infra.model_identity import model_digest
 from infra.history_artifacts import sha256
 from train.history_model import load_history_checkpoint, save_history_checkpoint
 
