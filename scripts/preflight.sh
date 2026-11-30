@@ -5,6 +5,8 @@
 #   scripts/preflight.sh [cpu|cuda] [RUN_DIR]
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# A relative PY is relative to the caller; a bare name is left for PATH lookup.
+case "${PY:-}" in /*) ;; */*) PY="$PWD/$PY" ;; esac
 cd "$ROOT"
 if [ "${PY+x}" = x ]; then
   :

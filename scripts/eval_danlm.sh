@@ -46,6 +46,24 @@ if [[ -e "$output" || -L "$output" ]]; then
   echo "Refusing to replace $output" >&2
   exit 1
 fi
+# A checkpoint trained on another version of the rules engine may never have
+# seen plays this engine offers (legal plays changed on 2026-11-29). Its score
+# is then not comparable with numbers measured on the engine it trained with.
+"$PY" - "$checkpoint" <<'PYEOF'
+import sys
+
+import torch
+
+from infra.history_artifacts import engine_compatible
+
+payload = torch.load(sys.argv[1], map_location="cpu", weights_only=False)
+identity = payload.get("run_identity") if isinstance(payload, dict) else None
+if not identity or not engine_compatible(identity):
+    print("WARNING: this checkpoint was trained on a different version of the rules engine "
+          "than the one evaluating it.\n         If legal plays changed in between (they did on "
+          "2026-11-29), this result is not comparable\n         with scores measured under the "
+          "rules it was trained with.", file=sys.stderr)
+PYEOF
 # Stage in the output directory and publish with an atomic no-overwrite link.
 mkdir -p "$(dirname "$output")"
 tmp=$(mktemp "$(dirname "$output")/.danlm-result.XXXXXX")

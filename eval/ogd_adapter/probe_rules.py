@@ -2,16 +2,17 @@
 source alone (O3, O8) by querying the jar's move generator with crafted hands,
 plus a handful of extra checks the M0 task 10 brief asked for. Run with:
 
-    python -m eval.ogd_adapter.probe_rules
+    python -m eval.ogd_adapter.probe_rules --output PATH
 
-Writes the exact probe inputs and the jar's raw outputs to
-`docs/ogd_parity_probes.md` and prints a one-line verdict per probe to
-stdout. Requires a JVM and the jar (see `bridge.ogd_root()`); there is no
+Writes the exact probe inputs and the jar's raw outputs to PATH (the tracked
+record is `docs/ogd_parity_probes.md`; name it explicitly to regenerate it)
+and prints a one-line verdict per probe to stdout. Requires a JVM and the jar (see `bridge.ogd_root()`); there is no
 fallback path, since the whole point is to query the real jar.
 """
 
 from __future__ import annotations
 
+import argparse
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -141,6 +142,12 @@ def _verdict(p: Probe) -> str:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Query the OpenGuanDan jar on crafted hands and write the probe record.")
+    parser.add_argument("--output", required=True, type=Path,
+                        help="Markdown file to write (the tracked record is "
+                             "docs/ogd_parity_probes.md)")
+    out = parser.parse_args().output
     jar = bridge.ogd_root() / "guandan-java" / "guandan-java-action.jar"
     print(f"jar: {jar}")
     probes = [_run(p) for p in build_probes()]
@@ -198,7 +205,6 @@ def main() -> int:
     )
     lines.append("")
 
-    out = REPO_ROOT / "docs" / "ogd_parity_probes.md"
     out.write_text("\n".join(lines) + "\n")
     print(f"\nwrote {out}")
     return 0
