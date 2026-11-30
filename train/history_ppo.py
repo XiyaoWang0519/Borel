@@ -6,7 +6,8 @@ nothing else. There is no teacher, no old MLP, no candidate pruning and no
 KL toward anything; the only old-policy comparison is PPO's ratio against
 the collecting actor's stored log-probabilities.
 
-Reward and credit assignment replicate ``train/ppo.py``: the reward of an
+Reward and credit assignment replicate the Stage B MLP trainer (``train/ppo.py``,
+removed November 29, 2026): the reward of an
 ``(env, team, round)`` trajectory is ``RoundResult.seat_return[team]`` (the
 engine's per-round team level return, +3/+2/+1 by finish order with the
 opposite sign for the other team, level-A handling included), written on the

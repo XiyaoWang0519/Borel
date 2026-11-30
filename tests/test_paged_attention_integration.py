@@ -5,6 +5,7 @@ Only the paged rollout-attention implementation changes. They are NOT replaced
 by the CPU recurrence tests. A random checkpoint is a plumbing gate, not the
 final mature-checkpoint acceptance required before production adoption.
 """
+from contextlib import contextmanager
 import copy
 
 import numpy as np
@@ -13,7 +14,6 @@ import torch
 
 pytest.importorskip("gd._gd_core", reason="requires the built GuanZero native engine")
 
-from bench.paged_attention import strict_fp32
 from train.history_model import HistoryPolicyConfig, PublicStream, fresh_player
 from train.history_paged_attention import experimental_paged_attention
 from train import history_paged_cache
@@ -22,6 +22,19 @@ from train.history_rollout import HistoryCollector, MatchEventStore, SequenceRol
 from train.history_snapshot_batch import SnapshotHeads
 from test_history_inference import append
 from test_history_rollout import make_env
+
+
+@contextmanager
+def strict_fp32():
+    matmul = torch.backends.cuda.matmul.allow_tf32
+    cudnn = torch.backends.cudnn.allow_tf32
+    try:
+        torch.backends.cuda.matmul.allow_tf32 = False
+        torch.backends.cudnn.allow_tf32 = False
+        yield
+    finally:
+        torch.backends.cuda.matmul.allow_tf32 = matmul
+        torch.backends.cudnn.allow_tf32 = cudnn
 
 
 @pytest.fixture

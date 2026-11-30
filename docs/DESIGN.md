@@ -292,7 +292,7 @@ leak into the actor's inputs. Labels for unchosen actions cannot be fabricated.
 Hidden-hand or finish prediction can remain optional training-only heads;
 privileged targets and the critic's inputs stay separate from actor features.
 These losses do not require an offline pretraining phase. Historical
-`train/behaviour_probe.py` imitation fits are not the new training entrypoint
+`train/behaviour_probe.py` imitation fits (code removed November 29, 2026) are not the new training entrypoint
 and their checkpoints/data must not initialize the new player.
 
 Compare RL alone with RL plus next-event prediction after the baseline
@@ -392,9 +392,9 @@ learning-rate and rollout settings by bounded pilots; sparse round rewards
 and a random critic can make cold start difficult. Do not silently respond
 to a weak pilot by adding an MLP teacher or bot opponent.
 
-`train/ppo.py` currently implements the old MLP-dependent path. Its buffers,
-GAE, checkpoint and infrastructure components can be reused after adaptation;
-pointing it at a new filename/config does not create this trainer.
+`train/ppo.py` implemented the old MLP-dependent path. It was removed on
+November 29, 2026 ([record](reports/code-cleanup-2026-11-29.md)); the sequence trainer is
+`train/history_ppo.py`.
 
 ### 8.5 Experiment sequence
 
@@ -497,9 +497,8 @@ proof that a provider stopped billing. Operational details are in
 | Path | Role |
 |---|---|
 | `cpp/`, `python/gd/`, `oracle/` | Rules engine, bindings and independent test oracle |
-| `train/model.py`, `train/policy.py`, `train/ppo.py` | Existing MLP training path and reusable components |
+| `train/model.py`, `train/policy.py`, `train/dmc.py` | MLP model, policy and DMC trainer, kept so existing MLP players load for evaluation |
 | `train/belief_model.py`, `train/history_cache.py` | Historical public-history encoder/cache prototypes |
-| `train/behaviour_probe.py` | Offline diagnostic/behavior-cloning prototype, not the new RL trainer |
 | `eval/` | MLP/external baselines and evaluators requiring history integration |
 | `infra/`, `bench/`, `tests/` | Runtime controls, measurement and correctness checks |
 | `docs/reports/` | Dated evidence; old proposals there are not the current work queue |

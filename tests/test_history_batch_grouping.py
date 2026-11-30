@@ -1,10 +1,41 @@
 """Decision grouping preserves first-use order through buffer lifecycle changes."""
+import gd
 import numpy as np
 import pytest
 import torch
 
-from bench.history_batch_host import fixture
-from train.history_model import PublicStream, StreamBatch
+from train.history_model import HIDDEN_DIM, PublicStream, StreamBatch
+from train.history_rollout import MatchEventStore, SequenceRolloutBuffer
+from train.logs import TOKEN_DIM
+
+
+def fixture(matches=64, decisions=128, tokens=600, candidates=12):
+    """Interleaved decisions, distinct canonical candidate rows and full history."""
+    rng = np.random.default_rng(7)
+    store, buffer = MatchEventStore(), SequenceRolloutBuffer()
+    env = np.arange(matches, dtype=np.int64)
+    match = env % 3
+    counts = rng.integers(max(1, candidates // 2), candidates + 1, size=matches)
+    offsets = np.r_[0, np.cumsum(counts)]
+    for decision in range(decisions):
+        buffer.add_step(
+            keep=np.ones(matches, bool), env_id=env, match_id=match,
+            round_index=np.zeros(matches, np.int64), seat=(env + decision) % 4,
+            phase=np.full(matches, 2),
+            obs=rng.integers(0, 2, (matches, int(gd.OBS_DIM)), dtype=np.uint8),
+            hidden=rng.integers(0, 5, (matches, HIDDEN_DIM), dtype=np.uint8),
+            cand=rng.integers(0, 2, (int(offsets[-1]), int(gd.ACT_DIM)), dtype=np.uint8),
+            offsets=offsets, chosen=decision % counts, logp=np.full(matches, -1., np.float32),
+            prefix=np.full(matches, decision * tokens // decisions), version=1)
+    for e, m in zip(env.tolist(), match.tolist()):
+        stream = store.stream(e, m)
+        for i in range(tokens):
+            token = np.zeros(TOKEN_DIM, np.uint8)
+            token[i % 4] = token[4 + i % 146] = token[158 + i % 28] = 1
+            stream.append_token(token, i // 80, 2)
+        buffer.finish_round(e, m, 0, (1., -1., 1., -1.))
+    buffer.finalize(np.zeros(len(buffer), np.float32))
+    return store, buffer
 
 
 def expected_groups(buffer, rows, round_streams=False):

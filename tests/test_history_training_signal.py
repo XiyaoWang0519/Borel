@@ -1,7 +1,4 @@
-from types import SimpleNamespace
 import numpy as np
-import torch
-from bench.history_training_signal import policy_surrogate, visible_rounds
 from train.history_rollout import MatchEventStore,SequenceRolloutBuffer,HIDDEN_DIM,compute_gae
 
 
@@ -29,17 +26,3 @@ def test_round_boundary_blocks_later_reward_credit():
     assert advantages[0,3]==100
 
 
-def test_ppo_gradient_reaches_selected_actions_except_when_clipped():
-    cfg=SimpleNamespace(normalize_advantages=False,clip=.2,behaviour_weight_cap=1.)
-    x=torch.zeros(2,requires_grad=True);old=torch.zeros(2);adv=torch.tensor([2.,-2.])
-    loss=policy_surrogate(x,old,old,adv,cfg,None).mean()
-    torch.testing.assert_close(torch.autograd.grad(loss,x)[0],torch.tensor([-1.,1.]))
-    x=torch.tensor([np.log(1.5),np.log(.5)],requires_grad=True)
-    loss=policy_surrogate(x,old,old,adv,cfg,None).mean()
-    torch.testing.assert_close(torch.autograd.grad(loss,x)[0],torch.zeros_like(x))
-
-
-def test_current_round_bound_never_reads_the_next_event():
-    inputs=SimpleNamespace(prefix=torch.tensor([0,2]),match_index=torch.tensor([0,0]),
-        streams=SimpleNamespace(rounds=torch.tensor([[0,0,9]])))
-    assert visible_rounds(inputs).tolist()==[0,0]

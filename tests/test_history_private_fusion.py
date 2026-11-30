@@ -7,7 +7,6 @@ q_proj input norm and fuses the reader output under its own gain, fixing the
 query-dominated fusion of docs/reports/qknorm-fusion-isolation-2026-10-16.md
 and private-attention-audit-checkpoints-2026-10-18.md.
 """
-import json
 
 import gd
 import numpy as np
@@ -16,15 +15,13 @@ import torch
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from eval.botzone.numpy_actor import NumpyHistoryActor
-from eval.private_attention_audit import batch_inputs, capture, collect_sample, encode
-from train import history_fusion_migrate
+from eval.private_attention_audit import batch_inputs, capture, collect_sample
 from train.history_config import RESUME_OVERRIDES
 from train.history_model import (DecisionInputs, HistoryActor, HistoryPolicyConfig,
                                  MatchGroup, StreamBatch, checkpoint_payload,
                                  config_record, fresh_player, load_history_checkpoint,
                                  save_history_checkpoint)
-from train.history_ppo import (HistoryPPOConfig, HistoryTrainer, build_parser,
-                               config_from_args, habit_init_player, parse_resume_overrides)
+from train.history_ppo import HistoryPPOConfig, HistoryTrainer, build_parser, config_from_args, parse_resume_overrides
 from train.history_rollout import HistoryCollector, MatchEventStore, SequenceRolloutBuffer
 from train.history_snapshot_batch import validate_actor
 
@@ -330,85 +327,6 @@ def legacy_checkpoint(tmp_path_factory):
     return path
 
 
-def test_fusion_migration_end_to_end(legacy_checkpoint, tmp_path):
-    source, _, payload = load_history_checkpoint(legacy_checkpoint)
-    source = source.eval()
-    source.causal_sdpa = True
-    out = tmp_path / "converted.pt"
-    migration = history_fusion_migrate.migrate(
-        legacy_checkpoint, out, sample_seed=5, heldout_seed=6, matches=2,
-        reader_gain="calibrated", envs=3, steps=160, minibatch_matches=2,
-        rows_per_match=20)
-    converted, _, new_payload = load_history_checkpoint(out)
-    assert converted.config.private_fusion == "split"
-    assert converted.config.private_qk_norm == "qk"
-    assert new_payload["fusion_migration"] == migration
-    # every source parameter is copied exactly; norms start as prescribed
-    for key, value in source.state_dict().items():
-        assert torch.equal(converted.state_dict()[key], value), key
-    gain = migration["reader_gain"]
-    torch.testing.assert_close(converted.reader_norm.weight,
-                               gain * converted.attention_norm.weight)
-    assert torch.equal(converted.reader_norm.bias, torch.zeros(32))
-    assert torch.equal(converted.q_norm.weight, torch.ones(8))
-    assert torch.equal(converted.k_norm.weight, torch.ones(8))
-    # c equals the calibration formula recomputed on the same sample
-    batches = collect_sample(source, envs=3, steps=160, seed=5, matches=2,
-                             minibatch_matches=2, rows_per_match=20)
-    eps = source.attention_norm.eps
-    c_rows = []
-    for batch in batches:
-        inputs = batch_inputs(batch)
-        with torch.no_grad():
-            query = source.private_query(inputs)
-            encoded = encode(source, inputs.streams)
-            attended = source._attend_encoded(query, encoded, inputs.match_index,
-                                              inputs.prefix, False)
-            c_row = ((attended - attended.mean(-1, keepdim=True)).square().mean(-1).sqrt()
-                     / ((query + attended).var(-1, unbiased=False) + eps).sqrt())
-            c_rows.append(c_row[inputs.prefix >= 1])
-    assert gain == pytest.approx(float(torch.cat(c_rows).median()), rel=1e-6)
-    assert migration["calibration"]["rows"] == int(torch.cat(c_rows).numel())
-    assert migration["heldout"]["converted"]["tv_mean"] >= 0
-    # the CLI writes the same record as the report JSON
-    cli_out, report_path = tmp_path / "cli.pt", tmp_path / "report.json"
-    history_fusion_migrate.main(
-        [str(legacy_checkpoint), str(cli_out), "--report", str(report_path),
-         "--reader-gain", "0.5", "--envs", "3", "--steps", "160", "--matches", "2",
-         "--minibatch-matches", "2", "--rows-per-match", "20",
-         "--heldout-seed", "6"])
-    record = json.loads(report_path.read_text())
-    assert record["fusion_migration"]["reader_gain"] == 0.5
-    cli_actor, _, _ = load_history_checkpoint(cli_out)
-    torch.testing.assert_close(cli_actor.reader_norm.weight,
-                               0.5 * cli_actor.attention_norm.weight)
-    # habit_init_player accepts the converted checkpoint under the split arm
-    habit = HistoryPPOConfig(**ARCH, num_envs=4, steps_per_update=128, seed=7, updates=1,
-                             epochs=1, minibatch_matches=2, snapshot_updates=0,
-                             habit_pack=str(legacy_checkpoint), habit_init=str(out),
-                             habit_view="full", habit_axis="pass", habit_strength=4.0,
-                             private_fusion="split", private_qk_norm="qk")
-    actor, critic, _ = habit_init_player(habit)
-    assert actor.reader_norm is not None
-    # a habit trainer on the converted init keeps source Adam moments and gets
-    # fresh slots for the trailing norm parameters; one update runs on CPU
-    trainer = HistoryTrainer(habit, tmp_path / "habit")
-    saved = payload["optimizer"]["actor"]["state"]
-    assert len(trainer.actor_optimizer.state_dict()["state"]) == len(saved)
-    line = trainer.update()
-    assert line["update_samples"] > 0 and np.isfinite(line["policy_loss"])
-    assert len(trainer.actor_optimizer.state_dict()["state"]) == len(
-        trainer.actor.state_dict())
-
-
-def test_fusion_migration_refuses_non_plain_sources(tmp_path):
-    for overrides in (dict(private_qk_norm="qk"), dict(style_input=True),
-                      dict(aux_heads="outcome")):
-        actor, _ = fresh_player(HistoryPolicyConfig(**BASE, **overrides), 0)
-        with pytest.raises(ValueError):
-            history_fusion_migrate.validate_source(actor)
-
-
 PRODUCTION = dict(rollout_kv_cache=True, causal_sdpa=True, rollout_batched_attention=True,
                   learner_batched_attention=True, learner_length_groups=4)
 
@@ -417,10 +335,13 @@ def test_split_habit_collected_log_probs_match_recompute(legacy_checkpoint, tmp_
     """CPU version of the pod's CUDA gate for the split arm: the collector's
     production flags (KV cache, batched attention, length groups) agree with
     the learner's recompute through the split fusion."""
-    source, _, payload = load_history_checkpoint(legacy_checkpoint)
     split_path = tmp_path / "split-init.pt"
-    save_history_checkpoint(split_path,
-                            history_fusion_migrate.converted_payload(source, payload, 0.5))
+    split = HistoryTrainer(HistoryPPOConfig(**ARCH, num_envs=4, steps_per_update=128, seed=5,
+                                            updates=1, epochs=1, minibatch_matches=2,
+                                            private_fusion="split", private_qk_norm="qk"),
+                           tmp_path / "split-run")
+    split.update()
+    split.save(split_path)
     config = HistoryPPOConfig(**ARCH, num_envs=4, steps_per_update=60, seed=7, updates=1,
                               epochs=1, minibatch_matches=2, snapshot_updates=0,
                               habit_pack=str(legacy_checkpoint), habit_init=str(split_path),

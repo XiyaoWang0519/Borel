@@ -57,7 +57,7 @@ MLP-era thread-count recommendation.
 Inspect current provider inventory, quota and full price before provisioning.
 RunPod, Kaggle or another provider may be suitable depending on the measured
 workload; old price snapshots and previous account credits are not current
-availability. The existing `infra.runpod` guard does not manage other providers.
+availability. The old `infra.runpod` guard was removed on November 29, 2026.
 Verify a provider-specific guard, checkpoint export and teardown path before
 using a new runtime.
 

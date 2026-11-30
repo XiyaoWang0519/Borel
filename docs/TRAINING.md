@@ -71,12 +71,11 @@ FP32 and full history; the measured gain is scoped to that option and workload.
 | Checkpoint weight averaging | `train.checkpoint_average`; evaluation-only output, never a resume point |
 | Test-time search | `eval.search`; [search evidence](reports/strength-summary-2026-10-04.md) |
 | Botzone package | `eval/botzone/`; [deployment receipt](reports/botzone-search-2026-10-04.md) |
-| Legacy MLP path | `train.dmc`, `train.ppo`, M1/B8/B11 configs; historical, not the Transformer launch route |
+| Legacy MLP path | `train.dmc` and the M1 config only. The Stage B PPO/league trainer (`train.ppo`) and its B8/B9/B11 configs were removed on November 29, 2026 ([record](reports/code-cleanup-2026-11-29.md)); existing MLP checkpoints still load through `eval.policies` |
 
 Inspect the module's current CLI/config and checkpoint source identity before
-launching. `scripts/preflight.sh` is the legacy MLP preflight. The old
-`infra/run_train.sh` wiring must be checked before reusing it for a sequence
-trainer. Local artifact paths and approved budgets in old reports do not
+launching. `scripts/preflight.sh` is the legacy MLP (DMC) preflight. The old
+`infra/run_train.sh` RunPod wiring was removed on November 29, 2026. Local artifact paths and approved budgets in old reports do not
 identify today's checkpoint or authorize a new rental.
 
 Run configuration and CLI parsing live in `train.history_config`, which uses
@@ -264,10 +263,10 @@ masking via `--obs-mask-warmup-updates`. As of November 18, `card_counter` retai
 545 dimensions, including hand, level/role, remaining-card counter and the
 current trick (`obs[805:968]`). It masks 1,304 dimensions in the played-card,
 last-action, tribute and known-holdings summaries. `private_only` retains 171
-strictly private dimensions. `HistoryCritic` keeps full `obs + hidden`. Offline checkpoint
-conversion runs via `python -m train.history_sequence_migrate` and continues a
-new lineage via `--init-checkpoint` (rebasing inherited snapshot updates to
-`<= 0`). Both ordinary/paged KV caches and `--batch-snapshot-policies` /
+strictly private dimensions. `HistoryCritic` keeps full `obs + hidden`. The offline checkpoint
+converter `train.history_sequence_migrate` was removed on November 29, 2026
+([record](reports/code-cleanup-2026-11-29.md)); `--init-checkpoint` still continues a
+new lineage (rebasing inherited snapshot updates to `<= 0`). Both ordinary/paged KV caches and `--batch-snapshot-policies` /
 `--batch-snapshot-encoder` support these options; `eval.botzone.numpy_actor`
 refuses them explicitly. `--population-archive-filter nearest_pair`
 (`train.history_population`, with optional `--population-archive-max-age-updates`
@@ -451,7 +450,8 @@ manifests and hashes, selected checkpoints, logs, raw evaluation legs and
 population records before planned teardown. Interrupt/failure paths must
 retain the last valid checkpoint and record any incomplete artifacts.
 
-`infra.runpod` provides inspect/status/guard/delete operations; pass an explicit
+The `infra.runpod` inspect/status/guard/delete helper was removed on November 29,
+2026; recent kits call the provider CLI from their own scripts. Pass an explicit
 credential source and unique resource manifest. Secrets stay out of logs and
 uploaded source. Provider teardown must target the owned resource and be
 verified by provider readback (`confirmed_gone` for that helper), including

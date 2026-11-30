@@ -14,6 +14,8 @@ Historical records stay at their existing paths to preserve references.
 
 ## Current summaries, deployment and research proposals
 
+- [删掉不再使用的代码（2026-11-29）](code-cleanup-2026-11-29.md) — 清理记录，没有新测量：删掉 182 个不再被任何在用入口引用的文件（一次性诊断脚本、旧 MLP 的 PPO 训练、旧 RunPod 编排等），代码减少 37.6%；旧报告提到的脚本可从提交 `767f7f9` 取回。
+
 - [对最强公开模型的棋力汇总（2026-11-29，README 图的数据）](strength-summary-2026-11-29.md) — 主线、加宽版、新配方三条训练线的对 DanLM 数字和来源，没有新测量。
 
 - [换一张还牌能多赢多少（2026-11-29）](back-return-trial-2026-11-29.md) — u7316 固定出牌，119 副真实牌验分。还给队友 +0.011 级、还给对手 −0.050 级，两组均未达到接入训练的预定门槛。

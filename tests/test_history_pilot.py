@@ -1,66 +1,9 @@
-"""Decision gates and artifact integrity, without cloud allocation."""
+"""Frozen evaluator: source hashes and full-match seat pairs."""
 import json
-from pathlib import Path
-import tarfile
 
 import pytest
 
-from bench.history_ppo import assess
-from infra.history_artifacts import pack_source, sha256, source_identity
-from infra.history_monitor import verify_download
-from infra.history_pilot import health
-
-
-def metric(prefix=750, speed=80):
-    return dict(update=5, rounds=12, update_samples=100, policy_loss=0.1,
-                value_loss=0.2, entropy=1.5, approx_kl=0.01, clip_fraction=0.1,
-                actor_grad_norm=0.5, encoder_grad_norm=0.1, critic_grad_norm=0.3,
-                population=dict(decisions={"0": 100, "1": 200}),
-                mean_prefix=prefix, decisions_per_sec=speed, collect_seconds=2,
-                learn_seconds=1, learn_decisions_per_sec=100, cuda_peak_reserved_bytes=1000)
-
-
-def test_throughput_gate_blocks_slow_memory_and_missing_prefix():
-    early, late = metric(144, 100), metric(750, 80)
-    assert assess([early, late], 10000)["passed"]
-    assert not assess([early], 10000)["passed"]
-    late["decisions_per_sec"] = 20
-    assert not assess([early, late], 10000)["passed"]
-    late["decisions_per_sec"] = 80
-    assert not assess([early, late], 1000)["passed"]
-
-
-def test_health_uses_learning_and_snapshot_metrics():
-    line = metric()
-    assert health([line])["snapshot_decisions"] == 200
-    assert not health([])["healthy"]
-    for key, value in [("policy_loss", float("nan")), ("encoder_grad_norm", 0),
-                       ("approx_kl", 2), ("value_loss", None)]:
-        bad = {**line, key: value}
-        assert not health([bad])["healthy"]
-
-
-def test_source_archive_and_download_hashes(tmp_path):
-    archive = tmp_path / "source.tar.gz"
-    identity = pack_source(archive)
-    assert identity["source_sha256"] == source_identity()["source_sha256"]
-    with tarfile.open(archive) as source:
-        names = source.getnames()
-        assert "train/history_population.py" in names
-        assert "infra/history_pilot.py" in names
-        assert "source-identity.json" in names
-        assert all(not name.endswith((".pt", ".so", ".env")) for name in names)
-        assert all(not any(p.startswith(".") for p in Path(name).parts) for name in names)
-        recorded = json.load(source.extractfile("source-identity.json"))
-        assert recorded["files"] == identity["files"]
-    (tmp_path / "result.json").write_text('{"complete":true}')
-    records = {"result.json": sha256(tmp_path / "result.json")}
-    verify_download(tmp_path, records)
-    (tmp_path / "result.json").write_text("truncated")
-    with pytest.raises(ValueError, match="hash"):
-        verify_download(tmp_path, records)
-    with pytest.raises(ValueError, match="path"):
-        verify_download(tmp_path, {"../outside": "x"})
+from infra.history_artifacts import sha256
 
 
 def test_frozen_evaluator_hashes_and_full_match_seat_pairs(tmp_path, monkeypatch):

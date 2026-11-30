@@ -2,11 +2,9 @@
 import json
 from dataclasses import replace
 
-import numpy as np
 import pytest
 import torch
 
-from bench.batched_rollout import SharedPrefixCache
 from eval.batched import EvalConfig, play_duplicate_batch
 from eval.botzone.numpy_actor import NumpyHistoryActor
 from eval.duplicate import generate_deals, play_duplicate_teams
@@ -15,11 +13,9 @@ from eval.private_attention_audit import capture
 from train.history_cache import PublicHistoryCache
 from train.history_config import build_parser, config_from_args, parse_resume_overrides
 from train.history_cuda_graphs import PrivateDecisionGraphs
-from train.history_fusion_migrate import validate_source as validate_fusion_source
 from train.history_model import (HistoryPolicyConfig, checkpoint_payload, config_record,
                                  count_parameters, fresh_player, save_history_checkpoint)
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
-from train.history_sequence_migrate import validate_source as validate_sequence_source
 
 
 TRUNK = dict(private_hidden=512, private_layers=3, trunk_hidden=1024)
@@ -73,10 +69,8 @@ def test_invalid_large_combinations(field, value):
         HistoryPolicyConfig(**(SMALL | {"private_query_slots": 1, field: value}))
 
 
-@pytest.mark.parametrize("use", [PrivateDecisionGraphs, validate_fusion_source,
-                                 validate_sequence_source, PublicHistoryCache,
+@pytest.mark.parametrize("use", [PrivateDecisionGraphs, PublicHistoryCache,
                                  lambda actor: capture(actor, None),
-                                 lambda actor: SharedPrefixCache(actor, []),
                                  lambda actor: NumpyHistoryActor({}, config_record(actor.config))])
 def test_unsupported_large_paths_reject(use):
     actor, _ = fresh_player(HistoryPolicyConfig(**SMALL), 17)

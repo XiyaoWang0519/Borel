@@ -4,7 +4,6 @@ import subprocess
 import sys
 
 import numpy as np
-import pytest
 
 from train.advantages import compute_gae
 
@@ -53,13 +52,3 @@ def test_padding_discards_rewards_and_bootstrap_beyond_the_real_prefix():
     np.testing.assert_array_equal(advantages, [4., 2., 0.])
 
 
-def test_legacy_api_and_history_terminal_only_contract_are_preserved():
-    from train.history_rollout import compute_gae as history_gae
-    from train.rollout_buffer import compute_gae as legacy_gae
-
-    assert legacy_gae is compute_gae
-    advantages, returns = history_gae([1., 2.], [3., 4.], [False, False], 0.5, 1.)
-    np.testing.assert_array_equal(returns, [5., 4.])
-    np.testing.assert_array_equal(advantages, [4., 2.])
-    with pytest.raises(TypeError):
-        history_gae([1.], [3.], [False], last_value=10.)

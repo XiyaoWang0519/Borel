@@ -235,9 +235,9 @@ only need the belief tensors (`train/belief_probe.load_rounds`,
 
 ## Round-log schema 3
 
-`eval/collect_belief.py --candidates` passes `token_metas` to `save_round`
-and gets schema 3 on top of schema 2. It records what a behaviour probe
-(`train/behaviour_probe.py`) needs: the canonical candidate set each policy
+Passing `token_metas` to `save_round` gives schema 3 on top of schema 2 (the
+collector `eval/collect_belief.py --candidates` and the behaviour probe that read
+it were removed on November 29, 2026). It records what a behaviour probe needs: the canonical candidate set each policy
 seat chose from and per-token metadata. Every candidate carries its abstract
 id (`Action.abstract_id`, one of `gd.NUM_ABSTRACT` = 393 play entries).
 

@@ -9,10 +9,7 @@ import pytest
 import torch
 
 from train.history_habit import (IDENTITY_STYLE, RoundEventStore, StyledActor, style_feature)
-from train.history_model import (DecisionInputs, HistoryActor, HistoryPolicyConfig, StreamBatch,
-                                 checkpoint_payload, config_record, fresh_player,
-                                 load_history_checkpoint, save_history_checkpoint,
-                                 segment_log_softmax)
+from train.history_model import DecisionInputs, HistoryActor, HistoryPolicyConfig, checkpoint_payload, config_record, fresh_player, load_history_checkpoint, segment_log_softmax
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 
 ARCH = dict(width=32, layers=1, heads=4, response_mode="auxiliary")
@@ -211,44 +208,18 @@ def test_ppo_minibatch_starts_on_policy(base_checkpoint, tmp_path, view):
     assert np.isfinite(float(stats["response_loss"]))
 
 
-@pytest.mark.parametrize("view", ["full", "round", "oracle"])
-def test_pack_evaluation_runs_each_view(base_checkpoint, tmp_path, view):
-    from eval.history_habit_eval import evaluate
-    trainer = HistoryTrainer(habit_config(base_checkpoint, view), tmp_path)
-    path = trainer.save()
-    result = evaluate(path, base_checkpoint, view, "lead_single", 1.0, matches=1, envs=2,
-                      seed=4, steps_per_chunk=200)
-    assert result["meta"]["matches"] >= 1 and len(result["ret"]) == result["meta"]["rounds"]
-    assert set(np.unique(result["z"])) <= {-1, 1}
-    assert set(np.unique(result["team"])) <= {0, 1}
-    if view != "oracle":
-        with pytest.raises(ValueError):
-            evaluate(path, base_checkpoint, "oracle", "lead_single", 1.0, 1, 2, 4)
-
-
 CUDA_FLAGS = dict(PRODUCTION, rollout_wide_projection=True, rollout_triton_cache=True,
                   rollout_triton_min_batch=4, rollout_device="cuda")
 
 
-@pytest.mark.parametrize("view", ["full", "round", "oracle", "full-split"])
+@pytest.mark.parametrize("view", ["full", "round", "oracle"])
 def test_cuda_habit_views_start_on_policy(base_checkpoint, tmp_path, view):
     """CUDA gate for the habit runs: the run's rollout flags (Triton KV cache,
     batched attention, length groups; no private graphs) keep collection and
-    the learner's recompute in agreement for every view, and an update runs.
-    "full-split" is the FULL view on a split+qk learner converted from the
-    base checkpoint (the fusion A/B's migrated init)."""
+    the learner's recompute in agreement for every view, and an update runs."""
     if not torch.cuda.is_available():
         pytest.skip("CUDA habit gate")
-    if view == "full-split":
-        from train import history_fusion_migrate
-        source, _, payload = load_history_checkpoint(base_checkpoint)
-        split_path = tmp_path / "split-init.pt"
-        save_history_checkpoint(split_path,
-                                history_fusion_migrate.converted_payload(source, payload, 0.5))
-        config = habit_config(base_checkpoint, "full", habit_init=str(split_path),
-                              private_fusion="split", private_qk_norm="qk", **CUDA_FLAGS)
-    else:
-        config = habit_config(base_checkpoint, view, **CUDA_FLAGS)
+    config = habit_config(base_checkpoint, view, **CUDA_FLAGS)
     trainer = HistoryTrainer(config, tmp_path, device="cuda")
     trainer.collect()
     rows = np.arange(len(trainer.buffer))

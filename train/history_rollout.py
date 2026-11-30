@@ -17,8 +17,8 @@ Three pieces sit between ``gd.VecEnv`` and the history learner:
   1 without epsilon), behaviour log-probability (``behaviour_logp``, the
   distribution the choice was drawn from; equal to ``logp`` unless the
   exploration floor is on), value, reward, done and phase.
-  Trajectories are keyed ``(env, team, round)`` exactly as ``train/ppo.py``'s
-  buffer keys them: the team's per-round return lands on the team's last
+  Trajectories are keyed ``(env, team, round)`` exactly as the Stage B MLP
+  trainer's buffer keyed them (``train/ppo.py``, removed November 29, 2026): the team's per-round return lands on the team's last
   stored row of the round, ``done`` is set there, all other rewards are zero
   and GAE never bootstraps across a round end. Only completed trajectories
   train; rows of rounds still in progress carry over to the next update.
