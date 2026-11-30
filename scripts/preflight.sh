@@ -6,7 +6,19 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
-PY=${PY:-.venv/bin/python}
+if [ "${PY+x}" = x ]; then
+  :
+elif [ -n "${VIRTUAL_ENV:-}" ]; then
+  PY="$VIRTUAL_ENV/bin/python"
+elif [ -x .venv/bin/python ]; then
+  PY=.venv/bin/python
+elif [ -x .work/external/danlm-venv/bin/python ]; then
+  PY=.work/external/danlm-venv/bin/python
+else
+  echo "Set PY, activate VIRTUAL_ENV, or provide .venv/bin/python or .work/external/danlm-venv/bin/python" >&2
+  exit 1
+fi
+echo "Python: $PY"
 DEVICE=${1:-cpu}
 CONFIG=train/configs/smoke.json
 if [[ "$DEVICE" == cuda ]]; then

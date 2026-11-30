@@ -1,0 +1,10 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "oracle", "python"]
+
+[tool.ruff]
+target-version = "py311"
+extend-exclude = ["build*", ".work", "tests/fixtures/botzone_guandan_judge.py"]
+
+[tool.ruff.lint]
+select = ["F"]

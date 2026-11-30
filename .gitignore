@@ -12,3 +12,5 @@ runs/
 .DS_Store
 .claude/worktrees/
 .claude/settings.local.json
+
+.ruff_cache/
