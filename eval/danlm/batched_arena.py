@@ -770,7 +770,7 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
         import multiprocessing
         from concurrent.futures import ProcessPoolExecutor
 
-        # Deal-major split keeps both legs of a deal in one worker (same cost profile).
+        # Stride across interleaved legs; with two workers all A and B legs split apart.
         chunks = [items[w::workers] for w in range(workers)]
         context = multiprocessing.get_context("spawn")
         with ProcessPoolExecutor(workers, mp_context=context, initializer=_worker_init,
@@ -837,7 +837,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--wild-usage", choices=("all", "minimal"), default="all",
                    help="canonical wild-card enumeration for our seats")
     p.add_argument("--deal-offset", type=int, default=0, help=argparse.SUPPRESS)
-    p.add_argument("--output", default=None)
+    p.add_argument("--output", required=True)
     args = parser.parse_args(argv)
     if args.device == "mps":
         import torch
@@ -851,7 +851,7 @@ def main(argv: list[str] | None = None) -> None:
                            deal_offset=args.deal_offset,
                            wild_usage=args.wild_usage)
     report["danlm_root"] = str(arena.danlm_root())
-    output = Path(args.output or "docs/reports/stage-c-danlm-duplicate.json")
+    output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({k: v for k, v in report.items()

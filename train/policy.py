@@ -1,6 +1,6 @@
 """Stage B policy: softmax over fusion-head logits on a frozen-M1-pruned set.
 
-DESIGN.md 8.4 item 1. The trainable network is an ordinary `GuandanModel`
+DESIGN.md section 7.1. The trainable network is an ordinary `GuandanModel`
 initialized from the Stage A (M1) checkpoint; its phase-head scalar divided by
 `PolicyConfig.temperature` is the policy logit, so at initialization the policy
 is exactly softmax(M1 Q / temperature). Candidates are first pruned to the top

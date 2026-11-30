@@ -39,7 +39,7 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-from train.logs import TOKEN_DIM
+from train.public_history import TOKEN_DIM
 
 AUX_HEADS = ("next", "belief", "outcome", "lead")
 

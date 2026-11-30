@@ -11,7 +11,7 @@ from train.history_paged_cache import KVPagePool, PagedHistoryCache
 from train.history_ppo import (TORCH_PROFILE_ENV, TORCH_PROFILE_UPDATES_ENV, HistoryPPOConfig,
                                HistoryTrainer, parse_resume_overrides)
 from test_history_inference import append
-from test_history_snapshot_batch import players, run_collector
+from test_history_snapshot_batch import run_collector
 
 LENGTHS = [0, 3, 40, 150, 7, 90]
 

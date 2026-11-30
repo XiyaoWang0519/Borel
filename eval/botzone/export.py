@@ -31,6 +31,9 @@ def export(checkpoint: str | Path, out: str | Path) -> dict:
     policy = load_history_policy(checkpoint, device="cpu")
     actor = policy.actor
     config = dict(actor.config.__dict__)
+    from eval.botzone.numpy_actor import validate_architecture
+
+    validate_architecture(config)
     config.update(checkpoint=str(checkpoint), checkpoint_id=policy.checkpoint_id,
                   heuristic_tribute=policy.heuristic_tribute)
     weights = policy_weights(actor.state_dict())

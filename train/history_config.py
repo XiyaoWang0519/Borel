@@ -207,6 +207,10 @@ class HistoryPPOConfig:
     critic_layers: int = 3
 
     def __post_init__(self) -> None:
+        for field in fields(self):
+            value = getattr(self, field.name)
+            if isinstance(value, float) and not math.isfinite(value):
+                raise ValueError(f"{field.name} must be finite")
         if self.rollout_graph_budget_mb < 1 or self.rollout_graph_policy_budget_mb < 1:
             raise ValueError('rollout graph memory budget must be positive')
         if self.rollout_triton_min_batch < 1:
@@ -336,6 +340,7 @@ class HistoryPPOConfig:
         elif self.habit_init or self.habit_view != "full":
             raise ValueError("habit_init and habit_view need habit_pack")
 
+    # Stored architecture contract: only these fields reconstruct the actor/critic.
     def policy_config(self) -> HistoryPolicyConfig:
         from train.history_model import HistoryPolicyConfig
         return HistoryPolicyConfig(width=self.width, layers=self.layers, heads=self.heads,
@@ -406,6 +411,7 @@ def parse_arm_schedule(schedule: str) -> list[tuple[int, bool]]:
 # encode and chosen-only auxiliary response head (tier 2: same loss, learner
 # float-order noise), plus snapshot_updates,
 # which changes dynamics.
+# Resume contract: stored configuration wins except for these explicit overrides.
 RESUME_OVERRIDES = frozenset({"num_envs", "num_threads", "minibatch_matches", "torch_threads",
                               "checkpoint_updates", "ddp_global_minibatch",
                               "rollout_graph_budget_mb", "rollout_graph_policy_budget_mb",
@@ -461,6 +467,7 @@ def parse_resume_overrides(items: list[str] | None) -> dict[str, Any]:
 
 # ---- CLI ------------------------------------------------------------------------
 
+# Fresh-run contract: CLI defaults and options populate HistoryPPOConfig.
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Cold-start PPO for the history Transformer player "

@@ -67,7 +67,7 @@ def play_matches(agent: Policy, opponent: Policy, indices: Iterable[int],
         state = gd.MatchState()
         engine.new_match(state, seed + match)
         # A history policy's stream spans the whole match: reset here only,
-        # never at the round boundaries below (DESIGN.md 7.3).
+        # never at the round boundaries below (DESIGN.md section 7.3).
         for listener in history_listeners(policies):
             listener.start_match()
         match_rounds = 0

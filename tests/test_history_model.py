@@ -1,6 +1,6 @@
 """Adversarial tests for the T1 history player (train/history_model.py).
 
-Each T1 acceptance criterion (docs/STAGE_C_TODO.md row T1, DESIGN.md 7.2,
+Each T1 acceptance criterion (docs/archive/STAGE_C_TODO.md row T1, DESIGN.md 7.2,
 7.3, 8.4) gets at least one test that tries to break it: fresh start without
 disk access, every canonical candidate selectable, private queries kept out
 of the public stream, forced/tribute data kept out of tokens, checkpoint

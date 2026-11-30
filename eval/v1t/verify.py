@@ -15,7 +15,7 @@ recorded. Compared per decision:
 * ``choice``: the chosen 80-dim play (tribute: the chosen card).
 
     PYTHONPATH=python:oracle:. .work/external/danlm-venv/bin/python -m eval.v1t.verify \\
-        --deals 400 --seed 7 --tribute-fraction 0.75 --output docs/reports/v1t-verify.json
+        --deals 400 --seed 7 --tribute-fraction 0.75 --output .work/v1t-verify.json
 
 A round is tagged ``after_declaration`` from the first time the compiled
 agent declares a lone wild card at another rank (a DanLM-only play our engine

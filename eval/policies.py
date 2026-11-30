@@ -225,13 +225,19 @@ def load_policy(spec: str, device: str = "cpu", margin: float = 0.0) -> Policy:
         head, _, checkpoint_path = spec.partition(":")
         overrides = {}
         if head.startswith("search@"):
-            names = {f.name for f in fields(SearchConfig)}
+            types = {f.name: type(f.default) for f in fields(SearchConfig)}
             for item in head.removeprefix("search@").split(","):
                 key, _, value = item.partition("=")
-                if key not in names or not value:
+                if key not in types or not value:
                     raise ValueError(f"unknown search setting {item!r}")
-                overrides[key] = (value if key in ("selection", "trigger") else
-                                  float(value) if "." in value else int(value))
+                kind = types[key]
+                if kind is bool:
+                    if value.lower() in ("true", "false"):
+                        overrides[key] = value.lower() == "true"
+                    else:
+                        overrides[key] = bool(float(value))
+                else:
+                    overrides[key] = kind(value)
         if not checkpoint_path:
             raise ValueError("search policy requires a checkpoint path")
         return SearchPolicy(load_policy(checkpoint_path, device, margin), SearchConfig(**overrides))

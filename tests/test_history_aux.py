@@ -130,7 +130,6 @@ def test_round_outcomes_and_trainer_with_heads(tmp_path):
                                           learner_length_groups=2, updates=2), tmp_path)
     before = {n: p.detach().clone() for n, p in trainer.actor.named_parameters()}
     line = trainer.update()
-    rows = trainer.buffer.completed_rows() if len(trainer.buffer) else None
     for key in ("aux_loss", "next_loss", "belief_loss", "belief_baseline", "outcome_loss",
                 "outcome_baseline", "next_type_accuracy", "next_seat_accuracy", "next_cards_exact"):
         assert key in line and np.isfinite(line[key]), key

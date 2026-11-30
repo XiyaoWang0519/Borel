@@ -259,7 +259,7 @@ def capture(actor: HistoryActor, inputs: DecisionInputs, chunk: int = 32,
         if hooks is not None:
             hooks.setdefault("private_block", []).append(hidden > 0)
         reference = actor.decision_states(encoded, inputs)
-        logits = actor.candidate_logits(state, inputs.cand, inputs.offsets, rows=inputs.rows)
+        logits = actor.candidate_logits(state, inputs.cand, inputs.offsets, rows=inputs.rows, obs=inputs.obs)
         log_probs = segment_log_softmax(logits, inputs.rows, n)
         q_input = actor.query_norm(reading) if actor.query_norm is not None else reading
     out = {name: torch.cat(parts).numpy() for name, parts in rows_out.items()}
@@ -415,7 +415,7 @@ def gradients(actor: HistoryActor, batch: dict[str, Tensor]) -> dict[str, dict[s
             if loss_name == "policy":
                 rows = inputs.rows
                 log_probs = segment_log_softmax(
-                    actor.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows),
+                    actor.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows, obs=inputs.obs),
                     rows, inputs.decisions)
                 entropy = -torch.zeros(inputs.decisions).index_add(
                     0, rows, log_probs.exp() * log_probs)
@@ -518,7 +518,6 @@ def audit_actor(actor: HistoryActor, batches: list[dict[str, Tensor]],
             rows[name].append(captured[name])
         for name, value in landing(batch, captured).items():
             rows[name].append(value)
-        heads = captured["entropy"].shape[1]
         rows["round"].append(batch["round"].numpy())
         rows["tribute"].append(tribute_round(batch))
         rows["prefix"].append(batch["prefix"].numpy())
@@ -621,7 +620,7 @@ def adam_probe(actor: HistoryActor, batches: list[dict[str, Tensor]], steps: int
             state = actor.decision_states(encoded, inputs)
             rows = inputs.rows
             log_probs = segment_log_softmax(
-                actor.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows),
+                actor.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows, obs=inputs.obs),
                 rows, inputs.decisions)
             advantage = batch["advantage"]
             advantage = (advantage - advantage.mean()) / (advantage.std() + 1e-8)

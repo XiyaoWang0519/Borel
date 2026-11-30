@@ -2,7 +2,7 @@
 
 HARD CONSTRAINT (see the M0 task 10 brief): no code or data from the clone is
 copied into this repository. This module only *locates* the clone through the
-``OGD_ROOT`` environment variable (or the fallback path below) and imports its
+``OGD_ROOT`` environment variable and imports its
 `guandan-java/engine` package off `sys.path` at call time. Traces produced by
 `trace_logger.py` are our own generated data; they are never written back into
 the clone and the clone's tree is never read as a data source, only as code.
@@ -16,21 +16,15 @@ import tempfile
 from pathlib import Path
 from typing import Any, Sequence
 
-# Fallback location of the clone, as provided in the M0 task 10 brief. Override
-# with the OGD_ROOT environment variable; nothing here is copied from the
-# clone itself, only the path to it.
-_DEFAULT_OGD_ROOT = Path(
-    "/private/tmp/claude-501/-Users-xiyaowang-Documents-Projects-GuanZero/"
-    "3b5488a2-cb79-430b-877a-e2c8ad4db17a/scratchpad/OpenGuanDan"
-)
-
 _sys_path_ready = False
 
 
 def ogd_root() -> Path:
-    """Return the OpenGuanDan clone root, from ``OGD_ROOT`` or the fallback."""
+    """Return the OpenGuanDan clone root, from ``OGD_ROOT``."""
     override = os.environ.get("OGD_ROOT", "").strip()
-    root = Path(override) if override else _DEFAULT_OGD_ROOT
+    if not override:
+        raise FileNotFoundError("Set OGD_ROOT to the OpenGuanDan clone's root directory.")
+    root = Path(override)
     engine_dir = root / "guandan-java" / "engine"
     if not engine_dir.is_dir():
         raise FileNotFoundError(

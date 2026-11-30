@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import torch
 
-from train.history_model import DecisionInputs, HistoryPolicyConfig, fresh_player
+from train.history_model import HistoryPolicyConfig, fresh_player
 from train.history_population import (
     ARCHIVE_FILTERS,
     DEFAULT_BEHAVIOR_PROBE_ROWS,
@@ -17,7 +17,6 @@ from train.history_population import (
     build_behavior_probe,
     decision_inputs_on_device,
     deserialize_decision_inputs,
-    freeze_decision_inputs,
     mean_behavior_tv,
     serialize_decision_inputs,
 )

@@ -15,9 +15,10 @@ import gd
 import numpy as np
 
 from train.public_history import PublicStream
-from .history_events import (HistoryStreamStore, PublicEvent, apply_and_observe,
-                             explicit_passes, history_listeners, needs_history,
-                             resolve_forced_passes)
+# Compatibility exports used by the scalar evaluator and archived callers.
+from .history_events import (HistoryStreamStore, PublicEvent, apply_and_observe,  # noqa: F401
+                             explicit_passes, history_listeners, needs_history,  # noqa: F401
+                             resolve_forced_passes)  # noqa: F401
 
 PLAY = int(gd.Phase.Play)
 CARDS_LEFT_OFFSET = 4 + int(gd.ACT_DIM)   # train.public_history.public_token layout
@@ -28,7 +29,7 @@ class HistoryPolicy:
 
     Tribute and back-tribute choices go to the engine's tribute heuristic
     by default: the declared exchange-only exception of the fixed
-    experiment boundary (``docs/STAGE_C_TODO.md``). Play decisions build a
+    experiment boundary (``docs/archive/STAGE_C_TODO.md``). Play decisions build a
     single-decision ``DecisionInputs`` whose prefix is the whole stream
     observed so far (full-prefix recomputation, the correctness reference of
     DESIGN.md 7.3). Greedy by default; ``sample=True`` draws from the

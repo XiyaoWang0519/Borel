@@ -1,4 +1,4 @@
-"""DanLM external baseline (Stage C task C0, ``docs/STAGE_C_TODO.md``).
+"""DanLM external baseline (Stage C task C0, ``docs/archive/STAGE_C_TODO.md``).
 
 DanLM (https://github.com/dashidhy/DanLM) ships public weights and its own
 engine as CPython 3.12 **macOS ARM64** Cython extensions

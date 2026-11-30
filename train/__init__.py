@@ -1,1 +1,1 @@
-"""Training components for the v1 Deep Monte Carlo baseline."""
+"""Training components for history Transformer self-play and legacy DMC."""

@@ -22,7 +22,7 @@ FableDan describes, are accepted too.
 This module needs only the standard library and stays Python 3.6
 compatible: Botzone runs Python 3.6.
 """
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 SMALL_JOKER = 52
 BIG_JOKER = 53

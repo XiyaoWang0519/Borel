@@ -51,7 +51,7 @@ from infra.history_artifacts import engine_compatible, engine_digest, source_ide
 
 from train.ckpt import restore_rng, rng_state
 from train.history_config import (REWARD_SEMANTICS, RESUME_OVERRIDES, HistoryPPOConfig,
-                                  build_parser, config_from_args, optional_bool,
+                                  build_parser, config_from_args, optional_bool,  # noqa: F401 - compatibility export
                                   parse_arm_schedule, parse_resume_overrides)
 from train.history_model import (extend_actor, with_negative_slope, STAGE, TOKEN_SCHEMA_VERSION,
                                  HistoryActor, HistoryCritic, HistoryPolicyConfig,
@@ -184,7 +184,7 @@ class HistoryTrainer:
         self.device = torch.device(device)
         if self.device.type == "cuda" and not torch.cuda.is_available():
             raise RuntimeError("CUDA was requested but is unavailable")
-        if config.torch_threads:
+        if resume is None and config.torch_threads:
             torch.set_num_threads(config.torch_threads)
         payload: dict[str, Any] | None = None
         init_payload: dict[str, Any] | None = None
@@ -203,6 +203,8 @@ class HistoryTrainer:
                 raise ValueError(f"resume cannot change {sorted(unknown)}")
             config = HistoryPPOConfig.from_payload(payload["config"], updates=config.updates,
                                                    **overrides)
+            if config.torch_threads:
+                torch.set_num_threads(config.torch_threads)
             self.lineage = str(payload["lineage"])
             if actor.config.negative_slope != config.negative_slope:
                 # Same weights, different hidden-unit slope (recorded in config_changes).

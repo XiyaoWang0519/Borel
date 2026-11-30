@@ -404,7 +404,7 @@ class TritonHistoryCache(BatchedHistoryCache):
         return True
 
     def _metadata(self, entries, counts):
-        device, cfg = self.actor.bos.device, self.actor.config
+        device = self.actor.bos.device
         stream = torch.cuda.current_stream(device) if device.type == "cuda" else None
         # Eager fallback writes the same Entry allocations, so it must obey the
         # owner restriction even when Triton eligibility changes between calls.

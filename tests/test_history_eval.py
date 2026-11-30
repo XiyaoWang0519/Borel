@@ -302,6 +302,7 @@ def test_batched_kv_cache_plays_like_full_prefix(checkpoint):
     opponent = load_policy("styled:low-lead")
     deals = generate_deals(4, 21)
     slots = [(seed, team) for seed in (31, 32) for team in (0, 1)]
+    reference = None
     for cached in (False, True):
         config = EvalConfig(batch_size=3, kv_cache=cached)
         result = (play_duplicate_batch(deals, (policy, policy), (opponent, opponent), 7, config),

@@ -894,6 +894,7 @@ class HistoryCollector:
         if cache is None or cache.actor is not actor:
             if cache is not None:
                 cache.clear()
+            # Paged K/V storage uses Torch attention or the optional Triton backend.
             if self.paged_cache:
                 from train.history_paged_cache import KVPagePool, PagedHistoryCache
                 name = "learner_pool" if int(identity) == LEARNER else "kv_pool"
@@ -903,6 +904,7 @@ class HistoryCollector:
                     setattr(self, name, KVPagePool.for_actor(actor, decoder_layers=layers))
                 cache = PagedHistoryCache(actor, getattr(self, name), page_span=self.page_span,
                                           attention_backend="triton" if self.triton_paged_attention else None)
+            # Contiguous Triton cache; otherwise the standard batched Torch cache.
             elif self.triton_cache:
                 from train.history_triton_cache import TritonHistoryCache
                 cache = TritonHistoryCache(actor, min_batch=self.triton_min_batch)

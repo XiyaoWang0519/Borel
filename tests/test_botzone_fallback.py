@@ -352,7 +352,6 @@ def test_single_tribute_normal_return_and_first_lead(judge_source, last, heart_t
 
 def test_platform_rows_are_one_per_play_and_reported_point(judge_source):
     import gd
-    import numpy as np
     from eval.botzone import mirror, pyengine as pe
     from eval.botzone.protocol import face_to_bz, card_to_gd
 

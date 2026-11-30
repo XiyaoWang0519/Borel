@@ -27,7 +27,7 @@ from the old player; no old weights, references or datasets.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, replace
 import math
 from pathlib import Path
 from typing import Any
@@ -38,7 +38,7 @@ import torch
 from torch import Tensor, nn
 
 from train.ckpt import load_checkpoint, save_checkpoint
-from train.public_history import TOKEN_DIM, TOKEN_SCHEMA_VERSION, PublicStream, public_token
+from train.public_history import TOKEN_DIM, TOKEN_SCHEMA_VERSION, PublicStream, public_token  # noqa: F401 - compatibility export
 from train.model import mlp, select_actions
 from train.history_activation import activation_module, check_slope
 from train.history_candidates import (AFTERSTATE_DIM, SEAT_FEATURES, afterstate_features,
@@ -65,7 +65,7 @@ class HistoryPolicyConfig:
     heads: int = 4
     max_rounds: int = 16
     # 0 sees the whole match; k > 0 is the reduced-history control that sees
-    # only the last k public tokens before a decision (DESIGN 7.4).
+    # only the last k public tokens before a decision (DESIGN 7.3).
     window: int = 0
     action_width: int = 128
     fusion_width: int = 128

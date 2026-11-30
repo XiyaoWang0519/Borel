@@ -1,13 +1,14 @@
 """Play rounds against DanLM with both engines in lockstep.
 
 Run inside the Python 3.12 environment that has DanLM's dependencies and a
-``gd`` extension built for 3.12 (``docs/STAGE_C_TODO.md`` row C0)::
+``gd`` extension built for 3.12 (``docs/archive/STAGE_C_TODO.md`` row C0)::
 
     PYTHONPATH=python:. DANLM_ROOT=.work/external/DanLM \\
-      .work/external/danlm-venv/bin/python -m eval.danlm.arena diff --rounds 200
+      .work/external/danlm-venv/bin/python -m eval.danlm.arena diff --rounds 200 --output .work/danlm-diff.json
     PYTHONPATH=python:. DANLM_ROOT=.work/external/DanLM \\
       .work/external/danlm-venv/bin/python -m eval.danlm.arena duplicate \\
-      --checkpoint .work/runpod-b8/results/runs/league/run/latest.pt --deals 400
+      --checkpoint .work/runpod-b8/results/runs/league/run/latest.pt --deals 400 \\
+      --output .work/danlm-duplicate.json
 
 DanLM's engine is the referee: its legal plays, trick flow and finish order
 decide the outcome. Our engine mirrors every action so that our policy sees
@@ -36,7 +37,7 @@ import numpy as np
 import gd
 
 from eval.danlm.bridge import (BIG_JOKER, NormalizedPlay, PlayIndex, card_ours_to_theirs,
-                               card_theirs_to_ours, decode_play, hand_ours_to_theirs,
+                               card_theirs_to_ours, decode_play, hand_ours_to_theirs,  # noqa: F401 - compatibility export
                                level_ours_to_theirs, normalize_action)
 from eval.danlm.platform import danlm_root as _danlm_root_path, require_danlm_platform
 from eval.duplicate import bootstrap_interval, deal_set_sha256
@@ -722,7 +723,7 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("--seed", type=int, default=20260928)
         p.add_argument("--workers", type=int, default=1)
         p.add_argument("--tribute-fraction", type=float, default=0.5)
-        p.add_argument("--output", default=None)
+        p.add_argument("--output", required=True)
     sub.choices["diff"].add_argument("--rounds", type=int, default=200)
     sub.choices["duplicate"].add_argument(
         "--checkpoint", required=True,
@@ -733,11 +734,11 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.mode == "diff":
         report = run_diff(args.rounds, args.seed, args.danlm, args.workers, args.tribute_fraction)
-        output = args.output or "docs/reports/stage-c-danlm-diff.json"
+        output = args.output
     else:
         report = run_duplicate(args.checkpoint, args.deals, args.seed, args.danlm, args.workers,
                                args.tribute_fraction, wild_usage=args.wild_usage)
-        output = args.output or "docs/reports/stage-c-danlm-duplicate.json"
+        output = args.output
     report["danlm_root"] = str(danlm_root())
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)

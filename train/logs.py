@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from train.buffer import Decision
-from train.public_history import TOKEN_DIM, public_token
+from train.public_history import TOKEN_DIM, public_token  # noqa: F401 - compatibility exports
 
 SCHEMA_VERSION = 2
 # Schema 3 adds the candidate set of every decision and per-token metadata

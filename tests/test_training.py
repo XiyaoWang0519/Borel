@@ -13,7 +13,6 @@ import numpy as np
 import pytest
 import torch
 
-import gd
 from train.buffer import Decision, ReplayBuffer
 from train.ckpt import load_checkpoint, restore_rng, rng_state, save_checkpoint
 from train.dmc import TrainConfig, Trainer

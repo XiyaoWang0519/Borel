@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from train.public_history import TOKEN_DIM, PublicStream, public_token
+from train.public_history import PublicStream, public_token
 
 ROOT = Path(__file__).resolve().parents[1]
 

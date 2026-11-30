@@ -11,7 +11,6 @@ from pathlib import Path
 import random
 import sys
 
-import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")

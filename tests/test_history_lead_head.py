@@ -14,7 +14,7 @@ import torch
 
 import gd
 import tests.test_history_large_trunk as large_trunk
-from test_history_response import action, add, synthetic
+from test_history_response import action, synthetic
 from train.history_aux import lead_loss, parse_aux_heads
 from train.history_model import (HistoryPolicyConfig, extend_actor, fresh_player,
                                  load_history_checkpoint)

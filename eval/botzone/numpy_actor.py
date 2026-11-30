@@ -47,38 +47,43 @@ def sinusoidal(length: int, width: int) -> np.ndarray:
     return table
 
 
+def validate_architecture(config: dict) -> None:
+    """Reject architectures the NumPy policy path cannot represent."""
+    if int(config.get("private_hidden", 0)) > 0:
+        raise ValueError("private_hidden > 0 is not supported by the Botzone NumPy actor")
+    if float(config.get("negative_slope", 0.0)) or config.get("hidden_norm"):
+        raise ValueError("the NumPy actor implements ReLU hidden units only (negative_slope 0) "
+                         "and no hidden_norm")
+    if any(config.get(name) for name in ("candidate_afterstate", "candidate_context")):
+        raise ValueError("the NumPy actor does not implement candidate_afterstate or "
+                         "candidate_context")
+    if int(config.get("window", 0)):
+        raise ValueError("only the full-history actor (window 0) is supported")
+    if config.get("response_mode", "none") == "explicit":
+        raise ValueError("the explicit response bridge is not supported")
+    if config.get("style_input"):
+        raise ValueError("style-input actors are not supported")
+    if config.get("private_qk_norm", "none") != "none":
+        raise ValueError("private Q/K norms are not supported")
+    if config.get("private_fusion", "sum") != "sum":
+        raise ValueError("private fusion modes other than 'sum' are not supported")
+    if int(config.get("private_decoder_layers", 0)) > 0:
+        raise ValueError("private_decoder_layers > 0 is not supported")
+    if config.get("private_obs_mode", "full") != "full":
+        raise ValueError("private_obs_mode other than 'full' is not supported")
+
+
 class NumpyHistoryActor(object):
     """Scores the candidates of one decision from its public stream."""
 
     def __init__(self, weights: Dict[str, np.ndarray], config: dict) -> None:
-        if int(config.get("private_hidden", 0)) > 0:
-            raise ValueError("private_hidden > 0 is not supported by the Botzone NumPy actor")
+        validate_architecture(config)
         self.w = {k: np.asarray(v, dtype=np.float32) for k, v in weights.items()}
-        if float(config.get("negative_slope", 0.0)) or config.get("hidden_norm"):
-            raise ValueError("the NumPy actor implements ReLU hidden units only (negative_slope 0) "
-                             "and no hidden_norm")
-        if any(config.get(name) for name in ("candidate_afterstate", "candidate_context")):
-            raise ValueError("the NumPy actor does not implement candidate_afterstate or "
-                             "candidate_context")
         self.config = dict(config)
         self.width = int(config["width"])
         self.heads = int(config["heads"])
         self.layers = int(config["layers"])
         self.max_rounds = int(config["max_rounds"])
-        if int(config.get("window", 0)):
-            raise ValueError("only the full-history actor (window 0) is supported")
-        if config.get("response_mode", "none") == "explicit":
-            raise ValueError("the explicit response bridge is not supported")
-        if config.get("style_input"):
-            raise ValueError("style-input actors are not supported")
-        if config.get("private_qk_norm", "none") != "none":
-            raise ValueError("private Q/K norms are not supported")
-        if config.get("private_fusion", "sum") != "sum":
-            raise ValueError("private fusion modes other than 'sum' are not supported")
-        if int(config.get("private_decoder_layers", 0)) > 0:
-            raise ValueError("private_decoder_layers > 0 is not supported")
-        if config.get("private_obs_mode", "full") != "full":
-            raise ValueError("private_obs_mode other than 'full' is not supported")
 
     @staticmethod
     def load(path: object) -> "NumpyHistoryActor":

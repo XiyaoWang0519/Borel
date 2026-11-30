@@ -33,7 +33,6 @@ from .policies import Policy, load_policy
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CHECKPOINT = Path(".work/runpod/artifacts/pilot/final.pt")
-DEFAULT_OUTPUT = Path("docs/reports/stage-b-baseline.json")
 DEFAULT_THROUGHPUT_CONFIG = Path("train/configs/m1.json")
 OPPONENTS: tuple[str, ...] = (
     "greedy", "styled:bomb-happy", "styled:bomb-shy", "styled:high-lead",
@@ -348,7 +347,7 @@ def main(argv: list[str] | None = None) -> None:
                         help="evaluation processes (default: all logical CPUs); deterministic policies preserve results")
     parser.add_argument("--threads", type=int, default=1,
                         help="PyTorch CPU threads per evaluation worker")
-    parser.add_argument("--out", "--output", dest="output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--out", "--output", dest="output", type=Path, required=True)
     add_eval_arguments(parser)
     args = parser.parse_args(argv)
     if (args.deals < 1 or args.matches < 0 or args.bootstrap_samples < 1

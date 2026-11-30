@@ -232,7 +232,6 @@ def test_bot_process_both_modes(player, tmp_path):
 
 def test_packed_zip_runs_without_gd_or_torch(player, tmp_path):
     """The upload archive runs from a clean path: no repo, no gd, no torch."""
-    import subprocess
     import sys
     from eval.botzone.pack import pack
 

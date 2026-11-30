@@ -1,5 +1,4 @@
 """Paged KV cache: bitwise equal to the per-entry cache, page accounting, collector wiring."""
-import copy
 
 import numpy as np
 import pytest

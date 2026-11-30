@@ -38,7 +38,6 @@ from .policies import Policy, load_policy
 from .stage_b_baseline import _init_worker, file_sha256, host_info, resolve_path
 
 DEFAULT_REFERENCE = Path(".work/runpod/artifacts/pilot/final.pt")
-DEFAULT_OUTPUT = Path("docs/reports/stage-b-crossplay.json")
 # "m1" stands for the reference checkpoint path (the M1 final by default).
 DEFAULT_PARTNERS: tuple[str, ...] = (
     "greedy", "styled:bomb-happy", "styled:bomb-shy", "styled:high-lead",
@@ -240,7 +239,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--workers", type=int, default=min(6, os.cpu_count() or 1),
                         help="evaluation processes; deterministic policies preserve results")
     parser.add_argument("--threads", type=int, default=1, help="PyTorch CPU threads per worker")
-    parser.add_argument("--out", "--output", dest="output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--out", "--output", dest="output", type=Path, required=True)
     add_eval_arguments(parser)
     args = parser.parse_args(argv)
     if args.deals < 1 or args.bootstrap_samples < 1 or args.threads < 1 or args.workers < 1:

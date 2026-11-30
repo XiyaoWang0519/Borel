@@ -1,5 +1,5 @@
 """Integration tests for sequence cross-decoder, obs masking, caches, PPO, and eval."""
-from dataclasses import asdict, replace
+from dataclasses import replace
 import json
 
 import gd
@@ -11,7 +11,7 @@ from eval.botzone.numpy_actor import NumpyHistoryActor
 from eval.history_policy import HistoryPolicy
 from eval.policies import load_policy
 from train.history_config import RESUME_OVERRIDES
-from train.history_decoder import PRIVATE_OBS_KEEP_SLICES, PRIVATE_OBS_MODES
+from train.history_decoder import PRIVATE_OBS_KEEP_SLICES
 from train.history_inference import BatchedHistoryCache, ForkedHistoryCache
 from train.history_model import (
     DecisionInputs,
@@ -23,11 +23,9 @@ from train.history_model import (
     config_record,
     extend_actor,
     fresh_player,
-    load_history_checkpoint,
     save_history_checkpoint,
 )
 from train.history_paged_cache import KVPagePool, PagedHistoryCache
-from train.history_population import HistoryPopulation
 from train.history_ppo import (
     HistoryPPOConfig,
     HistoryTrainer,
