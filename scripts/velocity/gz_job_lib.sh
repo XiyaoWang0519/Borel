@@ -117,17 +117,27 @@ gz_restrict_gpus() {
 GZ_SHM_SYNC_SECS="${GZ_SHM_SYNC_SECS:-300}"
 GZ_SHM_SYNC_TIMEOUT="${GZ_SHM_SYNC_TIMEOUT:-600}"
 GZ_SHM_SYNC_MAX_FAILS="${GZ_SHM_SYNC_MAX_FAILS:-3}"
-GZ_SHM_SYNC_MAX_AGE="${GZ_SHM_SYNC_MAX_AGE:-1200}"
+# One stalled pass already lasts two timeouts (1,200 s), so the age limit must
+# be longer than that or a single stalled pass stops the job (it did, twice, in
+# November 2026). 5,400 s lets three stalled passes happen first.
+GZ_SHM_SYNC_MAX_AGE="${GZ_SHM_SYNC_MAX_AGE:-5400}"
+# Per-rank logs (segments/*/rank-*/) are diagnostics. With N > 1 the periodic
+# loop copies them on every Nth pass only, so a pass opens fewer files on /home;
+# explicit and final syncs always copy everything.
+GZ_SHM_SYNC_RANK_LOGS_EVERY="${GZ_SHM_SYNC_RANK_LOGS_EVERY:-1}"
+[ "$GZ_SHM_SYNC_RANK_LOGS_EVERY" -ge 1 ] 2>/dev/null || GZ_SHM_SYNC_RANK_LOGS_EVERY=1
 
+# gz_sync_back [light]: "light" leaves the per-rank logs for a later pass.
 gz_sync_back() {
   [ "${GZ_SYNC_ENABLED:-0}" = 1 ] || return 0
-  local t0=$SECONDS rc=0 d f newest
-  local -a updates
+  local t0=$SECONDS rc=0 d f newest mode="${1:-full}"
+  local -a updates log_skip=()
+  [ "$mode" != light ] || log_skip=(--exclude='rank-*/')
   # Append-only logs: --append copies only the new tail (skips files already
   # as long on /home). Everything else: rsync writes a temp file in the
   # destination dir and renames it, so /home never holds a torn latest.pt.
   # The timeout bounds a hung NFS mount so the failure counter still advances.
-  timeout -k 30 "$GZ_SHM_SYNC_TIMEOUT" rsync -a --append --include='*/' --include='*.jsonl' \
+  timeout -k 30 "$GZ_SHM_SYNC_TIMEOUT" rsync -a --append ${log_skip[@]+"${log_skip[@]}"} --include='*/' --include='*.jsonl' \
     --include='*.log' --exclude='*' "$R/" "$R_HOME/" || rc=$?
   timeout -k 30 "$GZ_SHM_SYNC_TIMEOUT" rsync -a --exclude STOP --exclude .gz-sync-failed --exclude '*.jsonl' \
     --exclude '*.log' --exclude 'slurm-*.out' "$R/" "$R_HOME/" || rc=$?
@@ -146,24 +156,27 @@ gz_sync_back() {
       done
     done
   fi
-  gz_log "sync $R -> $R_HOME rc=$rc in $((SECONDS - t0)) s at $(date -u +%FT%TZ)"
+  gz_log "sync $R -> $R_HOME rc=$rc in $((SECONDS - t0)) s at $(date -u +%FT%TZ) $mode"
   return "$rc"
 }
 
 # A sync that keeps failing means checkpoints exist only in RAM on this node.
 # After GZ_SHM_SYNC_MAX_FAILS consecutive failures or GZ_SHM_SYNC_MAX_AGE
-# seconds without a success, stop the job: TERM to the batch shell is the kits'
+# seconds without a success (whichever comes first), stop the job: TERM to the batch shell is the kits'
 # "stop cleanly, do not resubmit" path, the EXIT trap then makes one last sync
 # attempt and exits 4 so sacct shows FAILED. $R/.gz-sync-status always holds
 # the last outcome for the training process and operators.
 gz_sync_loop() {
-  local fails=0 last_ok=$SECONDS sleeper=""
+  local fails=0 last_ok=$SECONDS sleeper="" pass=0 mode
   trap '[ -n "$sleeper" ] && kill "$sleeper" 2>/dev/null; exit 0' TERM
   while :; do
     sleep "$GZ_SHM_SYNC_SECS" & sleeper=$!
     wait "$sleeper" || true
     sleeper=""
-    if gz_sync_back; then
+    pass=$((pass + 1))
+    mode=light
+    if [ $((pass % GZ_SHM_SYNC_RANK_LOGS_EVERY)) -eq 0 ]; then mode=full; fi
+    if gz_sync_back "$mode"; then
       fails=0
       last_ok=$SECONDS
       echo "ok $(date -u +%FT%TZ)" > "$R/.gz-sync-status"

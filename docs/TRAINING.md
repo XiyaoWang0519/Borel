@@ -222,8 +222,16 @@ not established) handle it, and every job must source `gz_job_env.sh` or its wra
 - The run directory lives in `/dev/shm/$USER/runs/<run>`. It is seeded from `~/guanzero/runs/<run>` (without `update-*.pt`; a newer
   local file is not rolled back) and copied home at least every 300 s and on exit. Logs append; other files are renamed into place. Node
   copies of old `update-*.pt` are pruned once home has them. Nothing prunes the home copies: thin them by hand after each run (one per 100M decisions; the November 30, 2026 cleanup and its script are in [the reorganization record](reports/repo-reorg-2026-11-29.md), section 11).
-- Sync trouble stops the job: each rsync pass is limited to 600 s, and after 3 failures in a row or 1,200 s without success the loop
-  writes `.gz-sync-failed` and sends TERM. The job makes one last attempt and exits 4. The node copy stays in memory.
+- Sync trouble stops the job: each rsync step is limited to 600 s (a stalled pass therefore lasts 1,200 s), and after
+  `GZ_SHM_SYNC_MAX_FAILS` failures in a row (default 3) or `GZ_SHM_SYNC_MAX_AGE` seconds without success (default 5,400) the loop
+  writes `.gz-sync-failed` and sends TERM. The job makes one last attempt and exits 4. The node copy stays in memory. Until November 30,
+  2026 the age default was 1,200 s, so one stalled pass stopped the job; that happened on November 29 and 30.
+- Why a pass stalls (measured November 30): while other users' jobs on the node open and close many files, every `open()` of a file on
+  `/home` from that node takes about 0.44 s instead of a few milliseconds, and at times does not return for an hour or more. Writing is
+  not slow. The current kit therefore sets `GZ_SHM_SYNC_MAX_AGE=14400`, `GZ_SHM_SYNC_MAX_FAILS=12` and
+  `GZ_SHM_SYNC_RANK_LOGS_EVERY=6` (per-rank logs on every 6th pass, so a pass opens 3 log files instead of 17). To test a node, time
+  `open()` on home against `/dev/shm`; scripts and numbers are in `.work/velocity-full-actions-2026-11-29/nfs-probe-2026-11-30/` and
+  the [run record](reports/full-actions-run-2026-11-29.md).
 - Only the GPUs SLURM allocated are visible, matched by UUID. An unallocated card may look free; never use it.
 - A job exits 2 if Python, torch or native libraries resolve under `/home`. `infra/node_local.py` repeats the check in every rank.
 
@@ -257,9 +265,11 @@ last row.
 
 - Sync: the `sync … rc=0` lines in the `.out` file are authoritative. `.gz-sync-status` is written on the node and reaches home only
   with a successful sync, so from the login node its **age** is the signal. `.gz-sync-failed` never leaves the node.
-- Slice chain: a slice stops itself 1,500 s before its time limit, saves, verifies the checkpoint, copies it to `archive/u<N>.pt`, and
-  queues the next slice (`afterok`) only if it stopped for the deadline and is below the target. A crash, a STOP, a TERM or a failed
-  sync queues nothing. One exception inside a slice: if the trainer dies with MPS on, without a stop request or a non-finite error, the
+- Slice chain: a slice stops itself 1,500 s before its time limit and saves. Since job 23440 (November 30) it then checks the node
+  checkpoint and queues the next slice at once (`afterany`, submitted from a node-local copy of the script), and only afterwards syncs,
+  compares with home and copies to `archive/u<N>.pt`; before, it queued last and with `afterok`, so a stalled end-of-slice sync broke
+  the chain. The next slice is queued only if this one stopped for the deadline and is below the target. A crash, a STOP, a TERM
+  (which is also how the sync watchdog stops a job) or a failed checkpoint check queues nothing. One exception inside a slice: if the trainer dies with MPS on, without a stop request or a non-finite error, the
   job resumes once without MPS. In slice 1 that retry would also add the `lead` head, because it uses the resume arguments.
 - Stop: create an empty file `STOP` in `~/guanzero/runs/<run>/`. It is checked every 15 s, the trainer saves and exits, and later jobs
   exit at once while it exists. Remove it to resume.
@@ -273,13 +283,18 @@ last row.
   `train-auto.sbatch` as in section 5 with `--export=ALL,GZ_SEQ_MIN_UPDATE=<update you expect>`. The job refuses an older, non-finite or
   missing-metrics checkpoint. **If `latest.pt` is missing it starts from random weights**, so confirm it exists at home first.
 - **Different source:** add `--allow-source-change` to `RESUME_ARGS`, same engine digest only.
-- **After a sync failure**, node memory may hold a newer checkpoint. Worked example, November 29: job 23275 lost its home sync, stopped
+- **After a sync failure with the current kit** (job 23440 on): the normal script can be submitted. At resume it first checks the node
+  copy (update not below `GZ_SEQ_MIN_UPDATE`, finite), then waits up to 2 h for the sync loop to publish it until home and node hold the
+  same `latest.pt`, and only then trains. On November 30 the leftover of job 23393 was instead published by hand with the job's two
+  rsync commands from a short CPU job on the node.
+- **After a sync failure with an older kit**, node memory may hold a newer checkpoint. Worked example, November 29: job 23275 lost its home sync, stopped
   with exit 4, and home held u7316 while metrics reached u7401. Do not submit the normal script: its first check fails if the two copies
   differ, and its exit sync then publishes the unchecked node copy. Use a one-off copy like `train-recover-23275.sbatch` in
   `.work/velocity-large-fix-2026-11-27/`: it disables sync, validates both copies, accepts the node copy only if strictly newer, syncs,
   compares byte for byte, then trains, and refuses a random start. It was prepared but its job was cancelled, so it has not been run.
   [Record](reports/from-scratch-run-2026-11-27.md), section 11.
-- **Loss bound:** 124 updates (about 18 minutes) plus a sync interval; a failing sync adds up to about 20 minutes.
+- **Loss bound:** 124 updates (about 18 minutes) plus a sync interval while sync works. During a stall nothing reaches home, so if
+  the node is also lost the loss is the length of the stall, at most `GZ_SHM_SYNC_MAX_AGE` (4 h in the current kit).
 - **Teardown:** before anything is deleted, check that the selected checkpoints, metrics, logs and population records are local and
   their SHA-256 match. Cluster home directories are wiped each term. Rented hosts additionally need provider confirmation that the
   resource is gone: stopping Python does not stop billing.

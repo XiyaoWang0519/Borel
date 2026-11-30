@@ -204,6 +204,39 @@ def test_sync_prunes_all_but_newest_update(tmp_path: Path) -> None:
     assert len(list((r_home / "segments" / "s1").glob("update-*.pt"))) == 3
 
 
+def test_light_sync_leaves_per_rank_logs_for_a_full_pass(tmp_path: Path) -> None:
+    r, r_home, env = _run_dirs(tmp_path)
+    seg, seg_home = r / "segments" / "s1", r_home / "segments" / "s1"
+    (seg / "rank-1").mkdir()
+    (seg / "metrics.jsonl").write_text("a\n")
+    (seg / "rank-1" / "metrics.jsonl").write_text("r\n")
+    proc = _run_lib("gz_sync_back light", env)
+    assert proc.returncode == 0, proc.stderr
+    assert (seg_home / "metrics.jsonl").read_text() == "a\n"
+    assert not (seg_home / "rank-1" / "metrics.jsonl").exists()
+    proc = _run_lib("gz_sync_back", env)
+    assert proc.returncode == 0, proc.stderr
+    assert (seg_home / "rank-1" / "metrics.jsonl").read_text() == "r\n"
+
+
+def test_sync_loop_copies_per_rank_logs_every_nth_pass(tmp_path: Path) -> None:
+    r, r_home, env = _run_dirs(tmp_path)
+    (r / "segments" / "s1" / "rank-1").mkdir()
+    (r / "segments" / "s1" / "rank-1" / "metrics.jsonl").write_text("r\n")
+    env["GZ_SHM_SYNC_RANK_LOGS_EVERY"] = "3"
+    body = """
+GZ_SHM_SYNC_SECS=1
+gz_start_sync
+for _ in $(seq 150); do [ -f "$R_HOME/segments/s1/rank-1/metrics.jsonl" ] && break; sleep 0.1; done
+kill "$GZ_SYNC_PID"; wait "$GZ_SYNC_PID" 2>/dev/null || true
+"""
+    proc = _run_lib(body, env, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    modes = [line.rsplit(" ", 1)[-1] for line in proc.stderr.splitlines() if " sync " in line and " rc=" in line]
+    assert modes[:3] == ["light", "light", "full"], proc.stderr
+    assert (r_home / "segments" / "s1" / "rank-1" / "metrics.jsonl").read_text() == "r\n"
+
+
 def test_sync_is_off_unless_the_run_was_staged(tmp_path: Path) -> None:
     r = tmp_path / "kit-owned-run"
     r.mkdir()
