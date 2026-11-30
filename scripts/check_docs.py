@@ -15,9 +15,9 @@ LINK = re.compile(
     r'!?\[(?:[^\[\]]|\[[^\[\]]*\])*\]\(\s*'
     r'(?:<([^>]+)>|([^\s)]+))(?:\s+"[^"]*")?\s*\)'
 )
-HTML = re.compile(r'(?:src|href|srcset)="([^"]+)"')
+HTML = re.compile(r"""(?:src|href|srcset)=(?:"([^"]+)"|'([^']+)')""")
 REFERENCE = re.compile(r'^\s*\[[^\]]+\]:\s*(?:<([^>]+)>|(\S+))')
-ABSOLUTE = re.compile(r'/Users/|file://', re.IGNORECASE)
+ABSOLUTE = re.compile(r'/Users/|/home/[^/\s]+/|file://', re.IGNORECASE)
 LIST_ENTRY = re.compile(r'^\s*(?:[-+*]|\d+[.)])\s+')
 FENCE = re.compile(r'^\s*(`{3,}|~{3,})')
 
@@ -25,6 +25,12 @@ FENCE = re.compile(r'^\s*(`{3,}|~{3,})')
 def files():
     """Include pending new files so the checker works before staging moves."""
     try:
+        # Trust git only when ROOT is the top of its own checkout: an exported
+        # copy inside another checkout's ignored directory lists nothing.
+        top = subprocess.check_output(['git', 'rev-parse', '--show-toplevel'],
+                                      cwd=ROOT, stderr=subprocess.DEVNULL).decode().strip()
+        if Path(top).resolve() != ROOT.resolve():
+            raise OSError('not the top of a git checkout')
         names = subprocess.check_output(
             ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
             cwd=ROOT, stderr=subprocess.DEVNULL,
@@ -96,7 +102,7 @@ def targets(line):
             yield m.group(1) or m.group(2)
     masked = re.sub(r'`+[^`]+`+', '', line)
     for m in HTML.finditer(masked):
-        yield m.group(1)
+        yield m.group(1) or m.group(2)
     ref = REFERENCE.match(masked)
     if ref:
         yield ref.group(1) or ref.group(2)
@@ -107,6 +113,9 @@ def main():
     markdown = [p for p in paths if p.endswith('.md')]
     reports = {p for p in markdown if re.fullmatch(r'docs/reports/[^/]+\.md', p)
                and p != INDEX}
+    if INDEX not in markdown or not reports:
+        print(f'{INDEX}:1: no report index or no reports found; nothing was checked')
+        return 1
     anchors = {}
     listed = collections.Counter()
     work_links = 0
@@ -121,7 +130,7 @@ def main():
         # Absolute local paths in plain Markdown or code are not portable.
         for i, line in enumerate((ROOT / p).read_text(encoding='utf-8').splitlines(), 1):
             if ABSOLUTE.search(line):
-                report(p, i, 'absolute local path (/Users/ or file://)')
+                report(p, i, 'absolute local path (/Users/, /home/<name>/ or file://)')
         for i, line in prose_lines(p):
             entry_counted = False  # An index entry is its line's first report link.
             for target in targets(line):

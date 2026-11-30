@@ -5,7 +5,6 @@ bot's play at every decision equals the torch ``HistoryPolicy`` run on the
 referee's true state and stream.
 """
 from dataclasses import asdict
-from test_history_eval import make_checkpoint
 import json
 import random
 
@@ -328,6 +327,7 @@ def test_single_file_package_uses_versioned_weights(player, tmp_path):
 
 
 def test_export_rejects_unsupported_architecture(tmp_path):
+    from test_history_eval import make_checkpoint  # only this test needs a checkpoint
     ckpt, actor = make_checkpoint(tmp_path, candidate_afterstate=True)
     with pytest.raises(ValueError) as numpy_error:
         NumpyHistoryActor({}, asdict(actor.config))

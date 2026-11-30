@@ -106,3 +106,10 @@ def test_wild_usage_config_validation_and_action_config():
 def test_nonfinite_training_options(name, value):
     with pytest.raises(ValueError, match=f"{name} must be finite"):
         HistoryPPOConfig(**{name: value})
+
+
+def test_nonfinite_numpy_scalar_in_saved_config_is_rejected():
+    import numpy as np
+    with pytest.raises(ValueError, match="grad_clip must be finite"):
+        HistoryPPOConfig.from_payload({"grad_clip": np.float32("nan")})
+    assert HistoryPPOConfig.from_payload({"grad_clip": np.float32(5.0)}).grad_clip == 5.0

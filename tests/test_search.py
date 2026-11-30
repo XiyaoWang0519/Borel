@@ -1,6 +1,5 @@
 """C3 v0 information boundary and bounded rollout checks."""
 from eval.policies import load_policy
-from test_history_eval import make_checkpoint
 import random
 
 import gd
@@ -370,6 +369,7 @@ def test_belief_sampler_worlds_follow_the_head_and_stay_legal(monkeypatch):
 
 
 def test_search_typed_spec(tmp_path):
+    from test_history_eval import make_checkpoint  # only this test needs a checkpoint
     ckpt, _ = make_checkpoint(tmp_path, aux_heads="belief")
     assert load_policy(f"search@sampler=belief,time_ms=1e2:{ckpt}").config == SearchConfig(
         sampler="belief", time_ms=100.0)
@@ -379,3 +379,22 @@ def test_search_typed_spec(tmp_path):
     for n in (30, 40):
         assert load_policy(f"search@unseen_threshold={n}:{ckpt}").config == SearchConfig(
             unseen_threshold=n)
+
+
+def test_search_spec_keeps_numeric_spelling_types():
+    """Specs written for the earlier parser load with the same values and types."""
+    def config(settings):
+        return load_policy(f"search@{settings}:greedy").config
+
+    decimal = config("unseen_threshold=30.0,time_ms=1,rollout_batch_size=2,rollout_kv_cache=1")
+    assert (decimal.unseen_threshold, type(decimal.unseen_threshold)) == (30.0, float)
+    assert (decimal.time_ms, type(decimal.time_ms)) == (1, int)
+    assert (decimal.rollout_kv_cache, type(decimal.rollout_kv_cache)) == (1, int)
+    assert config("unseen_threshold=30.5").unseen_threshold == 30.5
+    assert config("rollout_batch_size=2,rollout_kv_cache=true").rollout_kv_cache is True
+    assert config("rollout_kv_cache=False").rollout_kv_cache is False
+    assert config("time_ms=1e2").time_ms == 100.0
+    for bad in ("rollout_kv_cache=nan", "rollout_kv_cache=yes", "max_worlds=1e2",
+                "time_ms=nan", "time_ms=inf", "max_worlds=x"):
+        with pytest.raises(ValueError):
+            config(bad)

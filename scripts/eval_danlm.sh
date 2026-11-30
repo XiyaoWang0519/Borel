@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# Duplicate strength of one history checkpoint against DanLM v1, greedy play
-# and heuristic tribute. Keep seed 2026111001 and tribute fraction 0.5 fixed:
-# results are comparable only on the same deal set (4,000 or 20,000 deals).
+# Duplicate strength of one history checkpoint against DanLM v1 with greedy
+# play. Tribute follows the checkpoint: the fixed rule for every model trained
+# so far, learned tribute only if the checkpoint is marked as having it.
+# Keep seed 2026111001 and tribute fraction 0.5 fixed: results are comparable
+# only on the same deal set (4,000 or 20,000 deals). Runs the batched
+# evaluator on the Mac GPU; it matched the scalar CPU evaluator deal for deal
+# where the two were compared.
 # Checkpoints trained before the Nov 29, 2026 legal-play change were measured
 # under earlier rules; those measurements are not directly comparable.
 # Usage: scripts/eval_danlm.sh CHECKPOINT OUTPUT [--deals N]
@@ -15,9 +19,12 @@ if [[ $# -eq 4 ]]; then
   [[ "$3" == --deals && "$4" =~ ^[1-9][0-9]*$ ]] || { echo "Expected --deals N" >&2; exit 2; }
   deals="$4"
 fi
-# Resolve paths relative to the caller before entering the checkout.
+# Resolve paths relative to the caller before entering the checkout. A bare
+# interpreter name such as "python3" is left for PATH lookup.
 [[ "$checkpoint" == /* ]] || checkpoint="$PWD/$checkpoint"
 [[ "$output" == /* ]] || output="$PWD/$output"
+if [[ -n "${PY:-}" && "$PY" == */* && "$PY" != /* ]]; then PY="$PWD/$PY"; fi
+if [[ -n "${DANLM_ROOT:-}" && "$DANLM_ROOT" != /* ]]; then DANLM_ROOT="$PWD/$DANLM_ROOT"; fi
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 if [ "${PY+x}" = x ]; then

@@ -220,13 +220,23 @@ def load_policy(spec: str, device: str = "cpu", margin: float = 0.0) -> Policy:
                 if key not in types or not value:
                     raise ValueError(f"unknown search setting {item!r}")
                 kind = types[key]
-                if kind is bool:
-                    if value.lower() in ("true", "false"):
-                        overrides[key] = value.lower() == "true"
-                    else:
-                        overrides[key] = bool(float(value))
+                if kind is str:
+                    overrides[key] = value
+                elif kind is bool and value.lower() in ("true", "false"):
+                    overrides[key] = value.lower() == "true"
                 else:
-                    overrides[key] = kind(value)
+                    # Numbers keep the spelling rule existing specs rely on: a
+                    # decimal point means float, otherwise int (so 30.0 stays a
+                    # float threshold and 0/1 stay ints). Float fields also
+                    # take scientific notation.
+                    try:
+                        overrides[key] = float(value) if "." in value else int(value)
+                    except ValueError:
+                        if kind is not float:
+                            raise
+                        overrides[key] = float(value)
+                    if not math.isfinite(overrides[key]):
+                        raise ValueError(f"search setting {item!r} must be finite")
         if not checkpoint_path:
             raise ValueError("search policy requires a checkpoint path")
         return SearchPolicy(load_policy(checkpoint_path, device, margin), SearchConfig(**overrides))

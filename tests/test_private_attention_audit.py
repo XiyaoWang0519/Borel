@@ -1,5 +1,4 @@
 """The multi-batch private-attention audit (eval/private_attention_audit.py)."""
-from test_history_eval import make_checkpoint
 import json
 
 import numpy as np
@@ -132,6 +131,7 @@ def test_private_attention_afterstate(tmp_path):
     from eval.private_attention_audit import adam_probe, batch_inputs, capture, collect_sample, gradients
 
     torch.set_num_threads(1)
+    from test_history_eval import make_checkpoint  # only this test needs a checkpoint
     _, actor = make_checkpoint(tmp_path, candidate_afterstate=True)
     batches = collect_sample(actor, envs=2, steps=180, seed=31, matches=2,
                              minibatch_matches=2, rows_per_match=8)

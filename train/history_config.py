@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass, fields
 import math
+import numbers
 from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -209,7 +210,8 @@ class HistoryPPOConfig:
     def __post_init__(self) -> None:
         for field in fields(self):
             value = getattr(self, field.name)
-            if isinstance(value, float) and not math.isfinite(value):
+            if (isinstance(value, numbers.Real) and not isinstance(value, (bool, int))
+                    and not math.isfinite(value)):  # Real also covers NumPy scalars
                 raise ValueError(f"{field.name} must be finite")
         if self.rollout_graph_budget_mb < 1 or self.rollout_graph_policy_budget_mb < 1:
             raise ValueError('rollout graph memory budget must be positive')
