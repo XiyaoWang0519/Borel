@@ -1,0 +1,130 @@
+{
+  "partner": {
+    "n": 55,
+    "categories": {
+      "straight_middle": {
+        "n": 33,
+        "changed": 19,
+        "positive": 9,
+        "negative": 10,
+        "mean": -0.03787878787878788
+      },
+      "pair": {
+        "n": 8,
+        "changed": 7,
+        "positive": 5,
+        "negative": 2,
+        "mean": 0.30859375
+      },
+      "isolated": {
+        "n": 4,
+        "changed": 1,
+        "positive": 1,
+        "negative": 0,
+        "mean": 0.0078125
+      },
+      "straight_end": {
+        "n": 10,
+        "changed": 4,
+        "positive": 1,
+        "negative": 3,
+        "mean": -0.0625
+      }
+    },
+    "connector": {
+      "cases": 33,
+      "preserved": 15,
+      "positive_preserved": 7,
+      "patchable": 9
+    },
+    "small": {
+      "mean": 0.07386363636363637,
+      "ci": [
+        -0.06705255681818181,
+        0.21534090909090908
+      ],
+      "changed": 26
+    },
+    "large": {
+      "mean": 0.011363636363636364,
+      "ci": [
+        -0.1409090909090909,
+        0.16590909090909092
+      ],
+      "changed": 31
+    },
+    "large_minus_small": {
+      "mean": -0.0625,
+      "ci": [
+        -0.15284090909090908,
+        0.013068181818181819
+      ]
+    },
+    "root_sd": 0.5062315538893232,
+    "decision": "inconclusive"
+  },
+  "opponent": {
+    "n": 64,
+    "categories": {
+      "isolated": {
+        "n": 7,
+        "changed": 0,
+        "positive": 0,
+        "negative": 0,
+        "mean": 0.0
+      },
+      "straight_middle": {
+        "n": 34,
+        "changed": 9,
+        "positive": 3,
+        "negative": 6,
+        "mean": -0.06893382352941177
+      },
+      "pair": {
+        "n": 17,
+        "changed": 15,
+        "positive": 6,
+        "negative": 7,
+        "mean": -0.051470588235294115
+      },
+      "straight_end": {
+        "n": 6,
+        "changed": 0,
+        "positive": 0,
+        "negative": 0,
+        "mean": 0.0
+      }
+    },
+    "connector": {
+      "cases": 34,
+      "preserved": 8,
+      "positive_preserved": 3,
+      "patchable": 11
+    },
+    "small": {
+      "mean": -0.1494140625,
+      "ci": [
+        -0.322265625,
+        0.01806640625
+      ],
+      "changed": 29
+    },
+    "large": {
+      "mean": -0.05029296875,
+      "ci": [
+        -0.19482421875,
+        0.091796875
+      ],
+      "changed": 24
+    },
+    "large_minus_small": {
+      "mean": 0.09912109375,
+      "ci": [
+        -0.047857666015624994,
+        0.2392578125
+      ]
+    },
+    "root_sd": 0.5188837675200569,
+    "decision": "inconclusive"
+  }
+}
