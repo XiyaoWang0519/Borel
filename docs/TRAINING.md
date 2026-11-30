@@ -9,7 +9,7 @@ development machine. "(cluster only, not run here)" marks a command this rewrite
 
 ## 0. Today
 
-- Current run: `full-actions-fresh-2026-11-29` (job 23390), from scratch on the full action set; queued when this was written.
+- Current run: `full-actions-fresh-2026-11-29` (job 23393, which replaced the still-queued 23390 on November 30 so that the next-trick-leader head trains from the first update), from scratch on the full action set; queued when this was written.
 - Kit: `.work/velocity-full-actions-2026-11-29/`; launch record: [full-actions-run](reports/full-actions-run-2026-11-29.md).
 - Live state: [STATUS.md](STATUS.md) and section 6, not this page.
 
@@ -82,7 +82,7 @@ directory, `<run dir>/segments/lr-main`:
 ```sh
 "$PY" -m train.history_ddp --world-size 8 --spread-gpus --ddp-global-minibatch --device cuda \
   --output "$SEG" --updates 36000 --seed 2026112001 --width 128 --layers 4 --heads 8 --max-rounds 16 \
-  --response-mode auxiliary --response-coef 0.1 --aux-heads next,belief,outcome --aux-coef 0.1 --aux-warmup-updates 0 \
+  --response-mode auxiliary --response-coef 0.1 --aux-heads next,belief,outcome,lead --aux-coef 0.1 --aux-warmup-updates 0 \
   --private-decoder-layers 3 --private-query-slots 4 --private-obs-mode card_counter_tribute --obs-mask-warmup-updates 0 \
   --private-hidden 512 --private-layers 3 --trunk-hidden 1024 \
   --action-width 128 --fusion-width 1024 --critic-width 512 --critic-layers 3 --negative-slope 0.01 --hidden-norm \
@@ -100,8 +100,9 @@ directory, `<run dir>/segments/lr-main`:
   --rollout-triton-paged-attention --rollout-decoder-kv-cache --rollout-compact-snapshot-kv
 ```
 
-Every later slice adds `--resume "$SEG/latest.pt" --resume-set aux_heads=next,belief,outcome,lead` before `--updates`: the
-next-trick-leader head joins at the first resume and stays. The job also exports `NVIDIA_TF32_OVERRIDE=0` (full FP32),
+Every later slice adds `--resume "$SEG/latest.pt" --resume-set aux_heads=next,belief,outcome,lead` before `--updates`. In this
+run the next-trick-leader head (`lead`) trains from the first update (owner decision, November 30), so that resume setting changes
+nothing; the November 27 run started without it and gained it at its first resume. The job also exports `NVIDIA_TF32_OVERRIDE=0` (full FP32),
 `OMP_NUM_THREADS=2`, `MKL_NUM_THREADS=2` and `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`.
 
 | Group | In plain words | Evidence |
@@ -195,10 +196,10 @@ ssh wrapper `vssh.sh` (`ssh 'command'`, `put FILES REMOTE_DIR`, `get REMOTE LOCA
 5. **Gate tests.** Slice 1 runs them on the allocated GPUs before training: the cases selected by
    `-k "(match_the_plain_rollout or refreshes_when_snapshots_change or card_counter) and cuda"` in `tests/test_history_paged_cache.py`
    and `tests/test_history_snapshot_batch.py`, and `-k cuda` in `tests/test_history_negative_slope.py` and
-   `tests/test_history_candidate_features.py`. The first resume runs `tests/test_history_lead_head.py`. New GPU code needs its own gate
+   `tests/test_history_candidate_features.py`. The first slice also runs `tests/test_history_lead_head.py` (in the November 27 run: the first resume). New GPU code needs its own gate
    here.
 6. **Submit** (cluster only, not run here). Resources are in the `#SBATCH` lines; the output path is not, so it must be passed. The
-   exact command used for job 23390 was not recorded; this matches its recorded output path:
+   exact command used for job 23390 was not recorded; this is the one used for its replacement 23393:
 
    ```sh
    ./vssh.sh ssh 'mkdir -p ~/guanzero/runs/<run> && sbatch --parsable \
