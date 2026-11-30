@@ -10,7 +10,7 @@ The reference ruleset is the one implemented by OpenGuanDan (arXiv 2602.00676, c
 
 The papers leave some details unspecified. Section 13 records how each one was resolved. The owner decided the ones that are real rule choices. Those decisions are the `house` rule profile, which is the default for training, internal evaluation and human play.
 
-A second profile, `ogd`, mirrors whatever the OpenGuanDan simulator does. M0 fills it in by replaying logged OpenGuanDan games through our engine (DESIGN.md section 9.2), and the differential tests run under it. Inside the OpenGuanDan simulator its own rules apply anyway, since it is the referee there. The two profiles can only differ in rare tribute ties and in match-level rules around level A, so training under `house` costs nothing measurable against the benchmark agents. Every item in section 13 sits behind a named config field so that a profile is just a set of values.
+A second profile, `ogd`, mirrors whatever the OpenGuanDan simulator does. M0 fills it in by replaying logged OpenGuanDan games through our engine (DESIGN.md section 5.4), and the differential tests run under it. Inside the OpenGuanDan simulator its own rules apply anyway, since it is the referee there. The two profiles can only differ in rare tribute ties and in match-level rules around level A, so training under `house` costs nothing measurable against the benchmark agents. Every item in section 13 sits behind a named config field so that a profile is just a set of values.
 
 ## 2. Glossary
 
@@ -137,7 +137,7 @@ Phases: `DEAL -> TRIBUTE -> BACK_TRIBUTE -> PLAY -> ROUND_END`. Round 1 of a mat
 
 Shuffle 108 cards and deal 27 to each seat. In round 1 the first leader is a uniformly random seat drawn from the environment seed (O6). In later rounds the leader comes from section 9.
 
-The engine must also accept an explicit `DealSpec`: four hands, round level, team levels and either a leader or the previous finishing order. Giving the previous order makes the round start with its tribute phase, which the tribute experiments in DESIGN.md section 8.3 need. Duplicate-deal evaluation and the scenario tests depend on it.
+The engine must also accept an explicit `DealSpec`: four hands, round level, team levels and either a leader or the previous finishing order. Giving the previous order makes the round start with its tribute phase, which the tribute experiments in DESIGN.md section 1.3 need. Duplicate-deal evaluation and the scenario tests depend on it.
 
 ### 7.2 Playing a trick
 
@@ -411,7 +411,7 @@ Recorded in M0 by reading the simulator's sources and by probing its move
 generator. Evidence per item is in `docs/ogd_profile_findings.md` and
 `docs/ogd_parity_probes.md`. These values are the `ogd` profile in
 `cpp/include/gd/config.h`. They do not change any house decision; they exist so
-that the differential tests of DESIGN.md 9.2 can run under the simulator's own
+that the differential tests of DESIGN.md 5.4 can run under the simulator's own
 rules.
 
 | ID | House | OpenGuanDan | Field |
@@ -467,7 +467,7 @@ simulator also passes the wild count to the generator as a caller-supplied
 ### 13.3 DanLM (Botzone rules): parity measured Sept. 23, 2026
 
 DanLM (github.com/dashidhy/DanLM) is the external baseline of Stage C
-(`STAGE_C_TODO.md` row C0). Its engine plays the Botzone ruleset. The
+(`archive/STAGE_C_TODO.md` row C0). Its engine plays the Botzone ruleset. The
 lockstep adapter in `eval/danlm/` plays every round in both engines at once,
 with DanLM's engine as the referee, and counts every disagreement. The owner's
 standing instruction is to align our rules toward DanLM's where they differ.

@@ -2,17 +2,22 @@
 
 Shared instructions for Codex and Claude Code. Codex reads this file directly;
 Claude Code imports it from `CLAUDE.md`. Maintain project instructions here,
-not in two independent copies. Updated October 6, 2026.
+not in two independent copies. Updated November 29, 2026.
 
 ## Start here
 
-1. Read [docs/STATUS.md](docs/STATUS.md) for dated status, unresolved questions
-   and the applicable research boundary.
-2. Use [docs/README.md](docs/README.md) to select only the documents relevant
-   to the task. Use [docs/reports/README.md](docs/reports/README.md) for evidence.
-3. Inspect the owning code, tests and `git status --short` before changing
-   behavior. Reports establish what was measured at that time; they do not
-   prove current implementation or a running job's state.
+1. Read [docs/STATUS.md](docs/STATUS.md): what is running, how strong the
+   models are, open questions. It is the owner's page, written in plain
+   Chinese.
+2. Use [docs/README.md](docs/README.md) to pick only the documents the task
+   needs. For "what do we know about X", read the topic page in
+   [docs/topics/](docs/topics/) before opening dated reports;
+   [docs/reports/README.md](docs/reports/README.md) indexes the evidence.
+3. Read the README of the directory you will change (`train/`, `eval/`,
+   `tests/`, `bench/`, `scripts/`), then the owning code and tests, and
+   `git status --short`, before changing behavior. Reports establish what was
+   measured at that time; they do not prove current implementation or a
+   running job's state.
 
 ## Current model route and authority
 
@@ -23,91 +28,96 @@ frozen-reference filtering or MLP-reference KL. Training populations use
 current/past Transformer versions; tribute-only heuristics are declared.
 Public actor inputs and caches must not contain opponent-private information.
 
-[DESIGN.md](docs/DESIGN.md) defines the baseline research boundary;
-[TRAINING.md](docs/TRAINING.md) is the operational guide.
-[STAGE_C_TODO.md](docs/STAGE_C_TODO.md) retains T0--T8 milestones and dated
-receipts, rather than a complete list of today's tasks. Dated proposals are
-not authorization to launch experiments, rent compute or change the boundary.
-Scoped user-approved exceptions documented in reports remain scoped; do not
-apply them to the main lineage. Follow the user's current instructions and
-existing session authorization; do not request approval again for authorized work.
+[DESIGN.md](docs/DESIGN.md) defines the research boundary and describes the
+model that is trained today; [TRAINING.md](docs/TRAINING.md) is the operator
+guide (environment, live recipe, cluster, checkpoints, evaluation). Dated
+proposals are not authorization to launch experiments, rent compute or change
+the boundary. Scoped user-approved exceptions documented in reports remain
+scoped; do not apply them to the main lineage. Follow the user's current
+instructions and existing session authorization; do not request approval again
+for authorized work.
 
-## Keeping documentation usable
+## Working with the owner
 
-- Update the owning guide when behavior changes; link measured evidence
-  instead of copying experiment narratives into several guides.
-- Update `docs/STATUS.md` when the documented direction or readiness changes.
-  Date status claims and distinguish implemented, measured, proposed and unresolved.
-- New experiment records go in `docs/reports/<topic>-YYYY-MM-DD.md`; add them
-  to `docs/reports/README.md`. Record scope, configuration/source identity,
-  results, limitations and artifact pointers. Label plans explicitly.
-- Preserve negative results and historical receipts. Correct a historical
-  result with an explicit dated correction, not a silent rewrite.
-- `.work/` is ignored local evidence, not a portable dependency. Check that
-  referenced artifacts exist before relying on them. Do not commit secrets,
-  credentials or access-bearing URLs with reports.
-- Preserve unrelated dirty files and in-progress work. Documentation edits
-  alone do not establish runtime readiness, GPU speed or playing strength.
-
-## Repository conventions
-
-Read `docs/RULES.md` before touching anything in `cpp/`. It is the acceptance
-standard: if the engine and that document disagree, one of them has a bug.
-`docs/DESIGN.md` holds the system design and the milestone list.
+- The owner directs the project through agents and reads Chinese. Explain in
+  plain words; define a term the first time or use
+  [GLOSSARY.md](docs/GLOSSARY.md). Report times in America/Toronto.
+- `docs/STATUS.md`, `docs/GLOSSARY.md`, `docs/topics/` and the report index
+  are plain Chinese. Technical guides, code comments and directory READMEs
+  are English.
+- State what was measured, with its interval, separately from what is
+  inferred. Do not call a curve flat or rising unless the measurement error
+  allows it.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `cpp/include/gd/`, `cpp/src/` | `gd_core`, the C++20 rules engine |
-| `cpp/tests/` | C++ unit tests, harness in `cpp/tests/test_util.h` |
-| `python/gd/` | the pybind11 package, module `gd._gd_core` |
+| `cpp/include/gd/`, `cpp/src/` | `gd_core`, the C++20 rules engine; `cpp/tests/` unit tests, `cpp/fuzz/` fuzzer |
+| `python/` | pybind11 bindings, module `gd._gd_core` |
 | `oracle/` | `gd_reference.py`, the independent Python rules oracle. Test only. |
-| `tests/` | pytest and hypothesis suites, including the oracle cross-checks |
-| `bench/` | throughput benchmarks |
-| `eval/ogd_adapter/` | OpenGuanDan client, trace logger and replay diff |
-| `play/` | browser table to play a full match against the model (`play/README.md`) |
-| `docs/reports/` | dated experiment evidence and plans; indexed in its README |
+| `train/` | history-Transformer self-play PPO trainer, plus the legacy MLP code kept so old checkpoints load ([map](train/README.md)) |
+| `eval/` | evaluators, search, external opponents, the Botzone player ([map](eval/README.md)) |
+| `play/` | browser table to play a full match against a model ([README](play/README.md)) |
+| `infra/` | source/engine identity hashing, node-local checks, CPU budget |
+| `bench/` | throughput benchmarks ([list](bench/README.md)) |
+| `scripts/` | `check.sh`, the standard DanLM evaluation, docs checker, cluster staging helpers ([list](scripts/README.md)) |
+| `tests/` | pytest suites, including the oracle cross-checks ([map](tests/README.md)) |
+| `docs/` | living guides, `topics/` summaries, `reports/` dated evidence, `archive/` historical trackers ([map](docs/README.md)) |
+| `.work/` | ignored local evidence: checkpoints, run kits, the Python environment. Not portable; never delete from it without asking. |
 
 ## Build and test
 
+There is no `.venv` in this checkout. The working environment is
+`.work/external/danlm-venv` (Python 3.12); the scripts find it by themselves,
+or set `PY` to another interpreter.
+
 ```sh
-.venv/bin/python -m pip install -r requirements-dev.txt -r requirements-train.txt
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+./scripts/check.sh    # build, C++ tests, oracle, pytest, fuzz, docs check
+
+# The same by hand:
+PY=$PWD/.work/external/danlm-venv/bin/python
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE=$PY
 cmake --build build -j
-./build/cpp/tests/gd_tests                 # C++ unit tests
-.venv/bin/python -m pytest -q tests oracle # Python suites and oracle
-./scripts/check.sh                         # everything CI runs
-./scripts/preflight.sh cpu .work/preflight # legacy MLP update/resume check only
+./build/cpp/tests/gd_tests                    # C++ unit tests
+$PY -m pytest -q tests -n 4 --dist=worksteal  # Python suites and oracle cross-checks
+$PY scripts/check_docs.py                     # Markdown links, report index
 ```
 
-Current training readiness, independent checkpoint evaluation and GPU lifecycle
-requirements are in `docs/TRAINING.md`. M0/M1/M2 and Stage B trackers are
-historical evidence; use `docs/STATUS.md` to orient current work.
+Always pass `-DPython_EXECUTABLE` on a fresh configure: CMake otherwise picks
+a system Python that lacks torch and builds an extension the environment
+cannot import. About 430 tests skip on the Mac because they need CUDA or
+Linux; a green local run says nothing about the CUDA paths. CI adds a legacy
+MLP training smoke (`scripts/preflight.sh`) and Linux sanitizers. Details and
+how to recreate the environment: [TRAINING.md](docs/TRAINING.md).
 
 Sanitizer build. `-DGD_SANITIZE=ON` is address plus undefined; the variable
-also takes an explicit `-fsanitize` list.
+also takes an explicit `-fsanitize` list. Keep the Python extension out of a
+sanitizer build, or it overwrites the working one in `python/gd/`.
 
 ```sh
-cmake -S . -B build-ubsan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DGD_SANITIZE=undefined
+cmake -S . -B build-ubsan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DGD_SANITIZE=undefined -DGD_BUILD_PYTHON=OFF -DGD_BUILD_FUZZ=ON
 cmake --build build-ubsan -j && ./build-ubsan/cpp/tests/gd_tests
 UBSAN_OPTIONS=halt_on_error=1 ./build-ubsan/cpp/fuzz/gd_fuzz --rounds 100000 --threads 6
 ```
 
 On macOS use `undefined` alone. AddressSanitizer deadlocks inside its own
-runtime initialisation on this host, spinning in `AsanInitInternal` while dyld
-shared-cache iteration re-enters malloc, before `main` runs. It is an
-interceptor problem in the toolchain, not in this code. CI runs address and
-undefined together on Linux, which is where ASan coverage comes from.
+runtime initialisation on this host, before `main` runs; it is a toolchain
+problem, not this code. CI runs address and undefined together on Linux.
 
 ## Rules of the house
+
+Read `docs/RULES.md` before touching anything in `cpp/`. It is the acceptance
+standard: if the engine and that document disagree, one of them has a bug.
 
 1. The oracle in `oracle/gd_reference.py` was written independently of the
    engine and must stay that way. Never change the oracle to make the engine
    pass. If the oracle is wrong, fix it against `docs/RULES.md` and say so.
 2. Every rule decision lives behind a field of `RuleConfig` or `ActionConfig`
    (`cpp/include/gd/config.h`), never as a hardcoded constant. The `house`
-   profile is the default; the `ogd` profile exists for parity testing.
+   profile is the default; `ogd` and `botzone` exist for parity with those
+   platforms.
 3. `RoundState` and `MatchState` must stay trivially copyable: fixed-size
    arrays, no heap, no virtuals. Search clones them.
 4. Nothing allocates in the rollout hot loop. Move generation appends into a
@@ -117,6 +127,52 @@ undefined together on Linux, which is where ASan coverage comes from.
    accordingly.
 6. New rule behaviour needs a test vector in RULES.md section 12 or a property
    in section 14 before it is implemented.
+7. The actor's forward pass exists in several parallel implementations (the
+   reference model, the merged snapshot forward, CUDA graphs, the cache paths,
+   the NumPy Botzone player). A change to model inputs or layers must reach
+   all of them or be rejected explicitly by the ones it skips; new options
+   default to off so existing checkpoints load unchanged. Follow the checklist
+   in [train/README.md](train/README.md).
+8. Edits under the hashed source directories change the source identity that
+   checkpoints and evaluation outputs record, and any edit to an engine file
+   under `cpp/` — even a comment — changes the engine digest
+   (`infra/history_artifacts.py`). A checkpoint cannot be resumed on a tree
+   whose engine digest differs, and no flag overrides that, so do not touch
+   `cpp/` while a run you may need to resume is in flight unless the change
+   is worth a fresh run. See [TRAINING.md](docs/TRAINING.md).
+9. Modules are called by path from cluster job scripts and local evaluation
+   kits in `.work/`. Do not rename or move modules, test files or CLI flags
+   without a clear payoff and a list of what breaks.
+10. Never contact the training cluster in a retry loop (it bans addresses),
+    and never rent compute or start long local training without the owner's
+    explicit approval.
+
+## Keeping documentation usable
+
+- Update the owning guide when behavior changes; link measured evidence
+  instead of copying experiment narratives into several guides.
+- `docs/STATUS.md` is rewritten in place, section by section, when the
+  direction, readiness or running jobs change. Do not append paragraphs to
+  its top; move text that is no longer current to
+  `docs/archive/STATUS_HISTORY.md`. Date claims and distinguish implemented,
+  measured, proposed and unresolved.
+- New experiment records go in `docs/reports/<topic>-YYYY-MM-DD.md`, with one
+  tagged line added to `docs/reports/README.md` under their topic. Data files
+  go in `docs/reports/data/`, figures in `docs/reports/assets/`. Record scope,
+  configuration/source identity, results, limitations and artifact pointers.
+  Label plans explicitly.
+- When a result changes what is known about a subject, update its page in
+  `docs/topics/` as well.
+- Preserve negative results and historical receipts. Correct a historical
+  result with an explicit dated correction, not a silent rewrite; when a
+  report is superseded, change its tag in the index, not its text.
+- `scripts/check_docs.py` must pass: links resolve, every report is indexed
+  once, no absolute home-directory paths.
+- `.work/` is ignored local evidence, not a portable dependency. Check that
+  referenced artifacts exist before relying on them. Do not commit secrets,
+  credentials, host or account names, or access-bearing URLs.
+- Preserve unrelated dirty files and in-progress work. Documentation edits
+  alone do not establish runtime readiness, GPU speed or playing strength.
 
 ## Style
 

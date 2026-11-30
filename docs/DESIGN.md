@@ -1,12 +1,17 @@
 # GuanZero: system design
 
 Status: v0.6, owner decisions consolidated September 25, 2026.
+Reconciled with the code on November 29, 2026: section 7.6, the repository map
+in section 11 and the `Status 2026-11-29` notes are new; everything else is the
+September 25 text. The notes record what happened since; they do not change the
+contract.
+
 This is the baseline research and implementation contract. Later implementation
 receipts and proposals are indexed in [STATUS.md](STATUS.md); the deferred
 list here records the baseline scope, not current component availability.
 It replaces the former
 MLP-continuation, belief-gated history and MLP-distillation roadmaps.
-Implementation tasks: [STAGE_C_TODO.md](STAGE_C_TODO.md).
+Implementation tasks: [STAGE_C_TODO.md](archive/STAGE_C_TODO.md).
 Operator guide: [TRAINING.md](TRAINING.md).
 Rules and engine contracts: [RULES.md](RULES.md), [STATE_SPEC.md](STATE_SPEC.md),
 [MOVEGEN_SPEC.md](MOVEGEN_SPEC.md), [PY_API.md](PY_API.md).
@@ -18,6 +23,9 @@ self-play reinforcement learning. Existing MLP players are frozen evaluation
 baselines only. Compare a standard history Transformer with a looped decision
 module, both trained from scratch. Playing strength and compute cost decide
 whether the extra internal computation is useful.
+
+> Status 2026-11-29: the standard history Transformer exists and is what trains
+> today (section 7.6). The looped module was never built; see section 7.5.
 
 ### 1.1 Training boundary
 
@@ -60,6 +68,18 @@ training seats. Learned tribute, engine-based search, human timing features
 and multi-node training are later work. Human games require participants to
 know they are playing a bot.
 
+> Status 2026-11-29: tribute and back-tribute still use the fixed heuristic. A
+> learned tribute head (old MLP, before this version) and a rollout-chosen
+> back-tribute card both failed to beat it, so it stays:
+> [M2-A2](reports/M2-A2.md),
+> [back-return trial](reports/back-return-trial-2026-11-29.md). Search exists for
+> evaluation and play (`eval/search.py`,
+> [Botzone deployment](reports/botzone-search-2026-10-04.md)), not inside
+> training. Training uses several processes and GPUs on one machine
+> (`train/history_ddp.py`,
+> [first measurements](reports/history-actor-ranks-2026-09-28.md)); multi-node
+> training does not exist.
+
 ## 2. Evidence and research questions
 
 Ordered actions provide evidence about hidden hands and behavior that
@@ -76,7 +96,7 @@ experiment: [belief report](reports/M2-belief-corrected.md),
 
 The existing MLP PPO/league experiments and later continuation runs provide
 evaluation checkpoints and engineering evidence, not initialization data:
-[Stage B record](STAGE_B_TODO.md),
+[Stage B record](archive/STAGE_B_TODO.md),
 [continuation campaign](reports/kaggle-campaign-results-2026-09-26.md).
 Reports describe their own fixed checkpoints and protocols; this plan does
 not select a new default checkpoint or assert a live run's status.
@@ -138,6 +158,10 @@ flowchart LR
 | Evaluation | Fixed MLP baselines plus Transformer crossplay and independent external tests |
 | Promotion | Measured strength, robustness and cost; no mandatory belief or imitation gate |
 
+> Status 2026-11-29: two rows read differently today. *Action support*: training
+> uses the complete legal set, not a reduced "canonical" one (section 5.2).
+> *Internal compute*: there is no looped module (section 7.5).
+
 ## 5. Rules engine
 
 ### 5.1 Data structures
@@ -154,6 +178,14 @@ Two layers.
 **Layer 1, abstract feasibility.** For each abstract action compute the deficit: the number of required cards the hand lacks in natural cards. The action is feasible if the deficit is at most the number of wild cards held. When following, only abstract actions that beat the top play are visited, which makes most follow decisions very cheap.
 
 **Layer 2, concretization.** For a feasible abstract action choose actual cards per rank. Full mode enumerates every suit combination and every wild assignment. Canonical mode applies the three reductions of RULES.md 11.2. Straight flushes are generated from the per-suit rank masks.
+
+> Status 2026-11-29: the three reductions are separate `ActionConfig` switches
+> and all default to off (`cpp/include/gd/config.h`), so the default set equals
+> Full, and `HistoryPPOConfig.action_config` asks for Full explicitly. A lone
+> wild card or the wild pair may also be declared at any rank
+> (`RuleConfig::pure_wild_declarations`). See
+> [MOVEGEN_SPEC.md](MOVEGEN_SPEC.md) and the
+> [November 29 review](reports/play-support-review-2026-11-29.md).
 
 Forced moves are resolved inside the engine. If pass is the only legal action the environment passes on its own and records it, so the network is never called for it.
 
@@ -186,6 +218,10 @@ decision/result is keyed by environment, match and round.
 | Differential | Replay logged OpenGuanDan games (section 9.2) | Trace tools | At least 1,000 matches |
 | Performance | Decisions per second, candidates per decision (mean, p50, p99, max), both modes | `bench/` | On every engine change |
 
+> Status 2026-11-29: the differential replay was done; its result is in
+> [RULES.md](RULES.md) sections 13.1 and 13.2. The adapter rules that apply to
+> external engines are in section 9.2 below.
+
 ## 6. Observation and action encoding
 
 Binary planes use two bits per card id, one for at least one copy and one for two copies. That is 108 values per card set.
@@ -206,6 +242,10 @@ Binary planes use two bits per card id, one for at least one copy and one for tw
 | Known holdings | 3 x 54 | Cards publicly known to sit in another seat's hand: tribute and back-tribute cards that seat has not played yet |
 | Public history | variable-length match prefix | Ordered plays, passes and public exchanges, with seat, round and phase context. See section 7.2. |
 
+> Status 2026-11-29: *Known holdings* also marks the red jokers shown at an
+> anti-tribute, in the same 3 x 54 bits
+> ([rule in STATE_SPEC.md](STATE_SPEC.md#publicly-known-holdings)).
+
 | Action encoding block | Size | Content |
 |---|---|---|
 | Cards | 108 | Two binary planes per card ID |
@@ -218,6 +258,9 @@ Binary planes use two bits per card id, one for at least one copy and one for tw
 The encoder lives in C++ and is covered by golden tests: fixed states with checked-in expected tensors.
 
 The 1,849-dimensional observation and 154-dimensional action encoding remain reusable engine interfaces. The new policy also receives the ordered history separately; adding it does not imply that the existing PPO collector already supplies it. Exact offsets are defined in `cpp/include/gd/encoder.h`.
+
+> Status 2026-11-29: `train/history_rollout.py` supplies the ordered history.
+> The current actor reads only part of the 1,849 values (section 7.6).
 
 ## 7. Models and information boundaries
 
@@ -258,6 +301,11 @@ mapping. Fixed/structured vocabulary heads are deferred alternatives; before
 use they need exact ID and concretization coverage, including full-house
 pair slots, suits and wild-card variants.
 
+> Status 2026-11-29: the shape above was the starting candidate. The model in
+> training is larger and wired differently; section 7.6 describes it. The
+> afterstate is now an input, and the head scores the full legal set
+> (section 5.2).
+
 ### 7.3 Match history and caching
 
 Keep raw public events across rounds within a match; do not replace them
@@ -281,6 +329,11 @@ recomputation as a correctness reference; optimize with batched caches only
 after prefix parity and measured memory/throughput checks. Choose environment
 count from the real sequence workload, not the old MLP defaults.
 
+> Status 2026-11-29: batched and paged key/value caches exist and are in use
+> (`train/history_inference.py`, `train/history_paged_cache.py`). Full-prefix
+> recomputation in `train/history_model.py` is still the reference they are
+> tested against. Measurements: [topics/speed.md](topics/speed.md).
+
 ### 7.4 Auxiliary learning and controls
 
 RL rewards are the main policy objective. Optional next-event prediction
@@ -300,6 +353,12 @@ pipeline works. Report prediction metrics separately from playing strength.
 For history use, compare causal full-history and reduced-history controls;
 masking at inference is a sensitivity diagnostic and may introduce a
 distribution shift. Do not treat shuffled illegal histories as real games.
+
+> Status 2026-11-29: next-event, hidden-hand, round-outcome and
+> next-trick-leader heads are in the current recipe (section 7.6). The first
+> three were tested together, and next-event alone, on October 2 and 3
+> ([auxiliary heads](reports/aux-heads-2026-10-02.md)). Results on history use
+> are collected in [topics/history-use.md](topics/history-use.md).
 
 ### 7.5 Looped decision module
 
@@ -336,6 +395,94 @@ total training budgets and comparable inference budgets. Include a standard
 deeper/wider control when attributing a gain to weight sharing rather than
 extra FLOPs. Equal parameter count alone is insufficient. Saturation or a
 regression at larger K is a result to retain, not a reason to tune the test.
+
+> Status 2026-11-29: not built. No training or model code contains a loop, and
+> T6 is still "pending" in the archived
+> [tracker](archive/STAGE_C_TODO.md). The owner has deferred it to the end of
+> the project. The loop requirements here and in sections 4, 8.2, 8.3, 8.5, 8.6,
+> 9.4, 12 and 13 apply only once it is built; today no loop count is stored with
+> a decision.
+
+### 7.6 Current implementation (November 2026)
+
+This is the model the live recipe trains. It was read from the code and from the
+trainer flags of the run queued on November 29, 2026
+(`.work/velocity-full-actions-2026-11-29/train-auto.sbatch`, local and not
+tracked). [TRAINING.md](TRAINING.md) is the guide to the flags, optimizer
+settings and population schedule; the
+[launch record](reports/full-actions-run-2026-11-29.md) covers the run itself.
+The sizes and switches are fields of `HistoryPolicyConfig`
+(`train/history_model.py`), stored in the checkpoint. Other checkpoints have
+other values.
+
+Training starts from random weights, with the boundary of section 1.1 unchanged.
+
+**Actor**, in the order data flows:
+
+| Part | Current form |
+|---|---|
+| Public history encoder | Width 128, 4 causal blocks, 8 heads, feed-forward 512. Input is one 186-value public token per event plus round and phase embeddings (round index clamped at 16 rounds) and sinusoidal positions. No private input. |
+| Private path | The masked observation goes through three 512-wide layers. A 128-wide projection plus a seat embedding forms the query that reads the history. |
+| Observation masking | `card_counter_tribute`, from the first update. The actor keeps 955 of the 1,849 values: own hand, unseen cards, cards left, finish status, levels, wild information, current trick, phase and roles, this round's tribute exchanges and known holdings. The 894 values that summarise what each seat played this round and each other seat's last action are zeroed, so they must come from the history. |
+| Sequence decoder | `PrivateCrossDecoder`: 3 layers of cross-attention from 4 query slots to the encoded history, with per-head normalisation of queries and keys and learned biases for relative seat, round distance and event distance. The slots' changes are projected back to width 128. |
+| Decision trunk | The 512-wide private result and the 128-wide history reading are combined through `640 -> 1024 -> 512` and added back to the private result: one 512-wide decision state. |
+| Candidate input | Each legal candidate's 154 values plus 243 "afterstate" values describing the hand it would leave, computed from the acting seat's own hand only. Two 128-wide layers. |
+| Candidate context | The element-wise maximum of those 128 values over all candidates of the decision, so a candidate is scored knowing the alternatives. |
+| Scorer | Decision state + candidate + context (768 values) through `1024 -> 1024 -> 1`, one score per legal candidate, softmax over the decision's candidates. |
+
+Hidden units use a leaky ReLU with slope 0.01 on negative inputs
+(`--negative-slope`), in both actor and critic. `--hidden-norm` adds a LayerNorm
+before each activation of the scorer and of the critic tower.
+
+**Critic.** A separate network, used in training only: the full unmasked
+observation, the three hidden hands (162 counts) and six seat-identity values
+(for each other seat, whether a frozen snapshot plays there and how old it is),
+through three 512-wide layers. It may read privileged state; the actor may not.
+
+**Training-only heads on the actor.** None of them enters the candidate scores,
+and their labels never enter the actor's inputs:
+
+| Head | Predicts |
+|---|---|
+| opponent response (`response_mode=auxiliary`) | The first opposing seat's reply to the chosen play |
+| `next` | The next public event, at every position of the history |
+| `belief` | Which seat holds each unseen card |
+| `outcome` | The acting team's return for the round |
+| `lead` | Which seat leads the next trick after the chosen play, or that the round ends first. Absent in the first slice of a run, added on every resume (`--resume-set aux_heads=next,belief,outcome,lead`) |
+
+**Size**, counted by building the models with the recipe's flags:
+
+| Model | Parameters |
+|---|---:|
+| Actor, first slice | 6,763,750 |
+| Actor with the `lead` head | 6,879,339 |
+| of which used to choose a play | 6,436,217 |
+| Critic | 1,562,113 |
+
+**Parallel implementations.** The actor's forward pass is written more than once
+for speed. Each copy must compute the same function as the reference, or refuse
+the configuration with an error:
+
+| Where | Role |
+|---|---|
+| `train/history_model.py` with `train/history_decoder.py` | Reference; the learner uses it |
+| `train/history_snapshot_batch.py` | One merged call over the stacked weights of all snapshot seats. Used by the current recipe |
+| `train/history_inference.py`, `train/history_paged_cache.py`, `train/history_paged_attention*.py`, `SlabHistoryCache` in `eval/danlm/batched_arena.py` | Incremental history encoders over cached keys and values. The current recipe uses the paged cache; the last is for evaluation |
+| `train/history_cuda_graphs.py` | Captured decision path, opt-in. Refuses this architecture |
+| `eval/botzone/numpy_actor.py` | NumPy copy for Botzone. Refuses this architecture, so this model cannot run there yet |
+
+The checklist for changing the actor is in [train/README.md](../train/README.md).
+
+**Where each piece came from:** the decoder, query slots, first observation mask
+and archive filter in the
+[November 17 report](reports/sequence-decoder-nearest-pair-2026-11-17.md); the
+wide private path, trunk and scorer in the
+[November 18 plan](reports/large-decision-trunk-plan-2026-11-18.md); the slope,
+hidden normalisation, afterstate, candidate context, critic seat identity,
+`card_counter_tribute` and the `lead` head in the
+[November 27 run](reports/from-scratch-run-2026-11-27.md); the full action set,
+wild-card declarations and public red jokers in the
+[November 29 review](reports/play-support-review-2026-11-29.md).
 
 ## 8. Self-play reinforcement learning
 
@@ -408,8 +555,13 @@ November 29, 2026 ([record](reports/code-cleanup-2026-11-29.md)); the sequence t
 5. Replicate promising comparisons across at least three independent training
    seeds before claiming a robust architecture gain. Retain inconclusive runs.
 
-The complete task dependencies are in [STAGE_C_TODO.md](STAGE_C_TODO.md).
+The complete task dependencies are in [STAGE_C_TODO.md](archive/STAGE_C_TODO.md).
 No old belief gate, DanLM gap threshold or MLP continuation run blocks step 1.
+
+> Status 2026-11-29: steps 1 and 2 are done and dated in the tracker, as is the
+> first baseline curve of step 3. The looped half of step 3 was not run
+> (section 7.5), and the tracker records no multi-seed confirmation (step 5).
+> Current results: [STATUS.md](STATUS.md).
 
 ### 8.6 Compute measurement
 
@@ -418,7 +570,7 @@ attention/cache memory, active policy count and loop-dependent latency on the
 selected GPU. Use equal wall clock on comparable hardware with fixed resource
 shares for primary comparisons, and report actual GPU-hours, samples and cost.
 Matched-step learning curves are secondary because loops can reduce data rate.
-Old MLP throughput is historical evidence only; see [PERF_TODO.md](PERF_TODO.md).
+Old MLP throughput is historical evidence only; see [PERF_TODO.md](archive/PERF_TODO.md).
 
 ## 9. Evaluation
 
@@ -451,6 +603,11 @@ All evaluators must deliver every public action, including opponent actions
 and engine-resolved passes, and reset histories at correct match boundaries.
 Until this is verified, an evaluator that supplies only current observations
 cannot establish a history policy's strength.
+
+> Status 2026-11-29: verified for the history policy on September 25
+> (`eval/history_policy.py`, `tests/test_history_eval.py`, T3 in the
+> [tracker](archive/STAGE_C_TODO.md)). The requirement stays for any new
+> evaluator.
 
 ### 9.3 Behavior and history diagnostics
 
@@ -490,18 +647,25 @@ loss-of-work and spend limits.
 Use independent shutdown protection where available; verify saved artifact
 hashes and provider termination/spend after teardown. Process exit is not
 proof that a provider stopped billing. Operational details are in
-[TRAINING.md](TRAINING.md) and [COMPUTE_GUIDE.md](COMPUTE_GUIDE.md).
+[TRAINING.md](TRAINING.md) and [COMPUTE_GUIDE.md](archive/COMPUTE_GUIDE.md).
 
 ## 11. Repository map
 
+Rewritten November 29, 2026. Per-directory READMEs list the modules.
+
 | Path | Role |
 |---|---|
-| `cpp/`, `python/gd/`, `oracle/` | Rules engine, bindings and independent test oracle |
-| `train/model.py`, `train/policy.py`, `train/dmc.py` | MLP model, policy and DMC trainer, kept so existing MLP players load for evaluation |
-| `train/belief_model.py`, `train/history_cache.py` | Historical public-history encoder/cache prototypes |
-| `eval/` | MLP/external baselines and evaluators requiring history integration |
-| `infra/`, `bench/`, `tests/` | Runtime controls, measurement and correctness checks |
-| `docs/reports/` | Dated evidence; old proposals there are not the current work queue |
+| `cpp/` | `gd_core`, the C++20 rules engine, with its unit tests and fuzzer |
+| `python/` | pybind11 bindings and the `gd` package ([PY_API.md](PY_API.md)) |
+| `oracle/` | Independent Python rules oracle, test only |
+| `train/` | History Transformer trainer, plus the legacy MLP code that loads old players ([README](../train/README.md)) |
+| `eval/` | Evaluation, search, and the DanLM, Botzone and OpenGuanDan adapters ([README](../eval/README.md)) |
+| `play/` | Browser table to play against a checkpoint ([README](../play/README.md)) |
+| `infra/` | Source identity, artifact, CPU-budget and node-local storage helpers |
+| `bench/` | Throughput benchmarks ([README](../bench/README.md)) |
+| `scripts/` | Local checks, evaluation and cluster job helpers ([README](../scripts/README.md)) |
+| `tests/` | Python test suites, including the oracle cross-checks ([README](../tests/README.md)) |
+| `docs/` | Guides and contracts; `docs/reports/` is dated evidence, `docs/topics/` summaries by subject, `docs/archive/` retired documents ([map](README.md)) |
 
 ## 12. Milestones
 
@@ -520,6 +684,11 @@ The live tracker uses T0--T8 to avoid reinterpreting historical C/G identifiers.
 Completed M0/M1/M2/Stage B work remains in its historical trackers and reports.
 Those checkpoints are retained; their old next-step instructions are retired.
 
+> Status 2026-11-29: the tracker is archived
+> ([STAGE_C_TODO.md](archive/STAGE_C_TODO.md)). T0 to T5 have dated receipts
+> there, T7 is partly done, T6 and T8 are not. Current work:
+> [STATUS.md](STATUS.md).
+
 ## 13. Risks and checks
 
 | Risk | Check or response |
@@ -536,6 +705,10 @@ Those checkpoints are retained; their old next-step instructions are retired.
 | Strong against one baseline, weak elsewhere | Transformer crossplay, partner variation and independent external evaluation |
 | Sequence workload exhausts memory or budget | Measure before scale-up, reduce parallel environments, preserve declared history semantics |
 
+> Status 2026-11-29: the "canonical action reductions" row is settled for new
+> runs, which train on the full set (section 5.2). It still applies to
+> checkpoints trained before November 29, 2026.
+
 ## 14. Deferred work
 
 Human reaction time is last-stage input research, requiring suitable human
@@ -545,10 +718,17 @@ halting and multi-GPU scaling each need their own later experiment. None is
 a prerequisite for history-based self-play. MLP imitation/teacher training
 is outside the current route rather than an automatic fallback.
 
+> Status 2026-11-29: search for evaluation and play exists (`eval/search.py`),
+> with uniform and belief-weighted sampling of hidden hands
+> (`cpp/include/gd/search.h`), and so does multi-GPU training on one machine
+> (`train/history_ddp.py`). Tribute is still rule-based after two attempts
+> (section 1.3). The code contains nothing for reaction time, match-value shaping
+> or adaptive loop halting.
+
 ## 15. References and historical records
 
 - [DouZero](https://proceedings.mlr.press/v139/zha21a.html): action-scoring and self-play precedent.
 - [PerfectDou](https://arxiv.org/abs/2203.16406): privileged training critic with an imperfect-information actor.
 - [Huginn recurrent depth](https://arxiv.org/abs/2502.05171): latent iteration; evidence from language-model tasks.
 - [Earlier architecture research](reports/model-research-2026-09-23.md): dated research record, not the active plan.
-- [M2 evidence index](M2_TODO.md), [Stage B evidence](STAGE_B_TODO.md), [September 25 implementation inventory](reports/transformer-inventory-2026-09-25.md).
+- [M2 evidence index](archive/M2_TODO.md), [Stage B evidence](archive/STAGE_B_TODO.md), [September 25 implementation inventory](reports/transformer-inventory-2026-09-25.md).

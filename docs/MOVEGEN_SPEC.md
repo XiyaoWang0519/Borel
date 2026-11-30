@@ -1,7 +1,9 @@
 # Move generation: the implementation contract
 
-Companion to `cpp/include/gd/movegen.h` and RULES.md section 11. Written before
-the code so that the two enumeration modes have one definition, not two.
+Companion to `cpp/include/gd/movegen.h` and [RULES.md](RULES.md) sections 4 and
+11. Written before the code so that the enumeration has one definition; checked
+against the code on November 29, 2026. Rule profiles are listed in
+[STATE_SPEC.md](STATE_SPEC.md).
 
 ## The required-rank multiset
 
@@ -14,7 +16,7 @@ Every abstract action names a multiset `R` of natural ranks it needs.
 | Triple, power `p` | `{rank(p): 3}` | never |
 | Bomb, size `n`, power `p` | `{rank(p): n}`, `4 <= n <= 10` | never |
 | Joker bomb | `{BJ: 2, RJ: 2}` | all four, no substitution |
-| Full house, triple `r`, pair `q` | `{r: 3, q: 2}`, `q != r` | `q` may be `BJ` or `RJ`, and then needs two natural jokers |
+| Full house, triple `r`, pair `q` | `{r: 3, q: 2}`, `q != r` | `q` may be `BJ` or `RJ` (`full_house_joker_pair`, on in every profile), and then needs two natural jokers |
 | Straight, window `w` | one of each of the window's 5 ranks | never |
 | Straight flush, window `w`, suit `s` | the same 5 ranks, every card of suit `s` | never |
 | Tube, window `w` | two of each of the window's 3 ranks | never |
@@ -29,6 +31,13 @@ are excluded from it: `HandView::rank_count` already does this.
 **Deficit.** `deficit = sum over r of max(0, R[r] - avail[r])`. The abstract
 action is feasible when `deficit <= wilds` and no slot needing a joker is short,
 because a wild card may never stand for a joker.
+
+**Wild cards on their own.** With `RuleConfig::pure_wild_declarations` (on in
+`house` and `botzone`, off in `ogd`) a lone wild card is a single, and the two
+wild cards are a pair, at every rank 2 to A (RULES.md 4, wild rule 2). With it
+off, only the level-rank reading is emitted. This is a rule, not a reduction: it
+changes the legal set. Setting it to false reproduces `house` as it was before
+November 29, 2026, which is what earlier checkpoints were trained on.
 
 ## Layer 1: which abstract actions to visit
 
@@ -47,7 +56,7 @@ them. Let `take` be the number of natural cards used at `r`.
 * `wild_usage = all` (default): `take` ranges over `min(k, avail[r])` down to
   `max(0, k - remaining_wilds)`, which lets a player spend a wild card to keep
   a natural one (for example, to preserve a bomb, straight flush, or other hand
-  structure). Used in both canonical and full modes.
+  structure).
 * `wild_usage = minimal` (opt-in): `take = min(k, avail[r])`, so wild cards only
   ever fill a genuine shortfall. Straight flushes restrict the candidates to suit
   `s` before this is applied.
@@ -55,10 +64,17 @@ them. Let `take` be the number of natural cards used at `r`.
 Within a rank, enumerate every multiset of `take` cards from that rank's card
 ids. Across ranks, take the cross product. The wild cards fill what is left.
 
+Finally, candidates with the same cards, type, key and bomb size are merged into
+one. A full house whose pair is two wild cards is therefore a single action,
+whatever pair rank it could be written as.
+
 ## Optional action reductions
 
 Each is behind its own flag in `ActionConfig` and each must be individually
-switchable. Training uses Full and keeps every legal multiset of faces and every declared key.
+switchable. By default none is active, so `ActionConfig{}` equals
+`ActionConfig::full()`. Training uses Full and keeps every legal multiset of
+faces and every declared key. `ActionConfig::mode` is stored but not read; the
+flags below decide everything.
 
 1. `prune_dominated_readings` defaults to `false`. When enabled, keep the
    strongest key for each type on a given multiset. For bomb-class types use
@@ -84,8 +100,16 @@ switchable. Training uses Full and keeps every legal multiset of faces and every
 ## Tribute candidates
 
 `generate_tribute` offers the distinct card ids of the highest power in hand,
-wild cards excluded (RULES.md 9.3). `generate_back_tribute` offers every card of
-natural rank 2 to 10 that is not a level card of any suit; when nothing
-qualifies and `back_tribute_fallback` is set, it offers every card of the lowest
-power instead. Both emit single-card actions of type `Tribute` / `BackTribute`
-so that they travel the same batch path as plays.
+ignoring wild cards when finding that power (RULES.md 9.3). The wild card itself
+is never offered, except with `allow_wild_level_tribute` (Botzone) when a natural
+level card makes the level the highest power.
+
+`generate_back_tribute` offers every card of natural rank up to
+`back_tribute_max_rank` (house: ten; Botzone: nine), in any suit, excluding level
+cards unless `back_tribute_level_cards` is set. With `return_from_original_hand`
+(Botzone) `Engine::legal_actions` first takes out the tribute card just received.
+When nothing qualifies and `back_tribute_fallback` is set (house only), it offers
+every card of the lowest power instead; without the fallback the list is empty.
+
+Both emit single-card actions of type `Tribute` / `BackTribute` so that they
+travel the same batch path as plays.

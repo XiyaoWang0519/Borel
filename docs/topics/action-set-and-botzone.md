@@ -1,0 +1,78 @@
+# 模型能选什么牌、能看到什么，以及 Botzone 入口
+
+更新于 2026-11-29。这一页回答：规则档、可选出法、公开信息现在是什么；11 月 29 日五份出牌报告最后的结论是什么；进贡还贡谁来选；Botzone 上现在跑的是哪一版。
+
+名词：配子 = 红桃级牌，可以当别的牌用；报小 = 用配子报一张更小的牌，让队友接走；house = 项目自己的规则，训练和内部评测用；ogd = OpenGuanDan 模拟器的规则，只用于核对引擎；Botzone = 在线对战平台。抗贡 = 输方合起来有两张大王，这一局不进贡。
+
+## 现在的结论
+
+- **训练和出牌默认给出全部合法出法**，同一组牌的每种牌型、每种报点各占一个选项；不同花色的自然牌也分开。只有规则上没法区分的才合并：同牌面的两张、两副牌的编号、配子声明成哪个花色、两张配子当三带二的对子时写哪一对。[最终位置](../reports/play-support-review-2026-11-29.md) · [RULES.md](../RULES.md)
+- **配子可以报小**：单出一张可报 2 到 A，两张可报任意点数的对子；王不能被代替。house 和 Botzone 相同，ogd 关闭。[同上](../reports/play-support-review-2026-11-29.md)
+- **抗贡时谁亮了大王，模型现在看得见**（单贡末游、双贡各家亮的座位）。输入维度没变，旧权重还能加载；Botzone 双下抗贡不公布持有人，不标。[同上](../reports/play-support-review-2026-11-29.md)
+- **进贡和还贡仍由固定规则选**，模型不学。两次试学或试换都没有超过规则。[旧模型试学](../reports/M2-A2.md) · [11 月 29 日试换还牌](../reports/back-return-trial-2026-11-29.md)
+- **旧存档和新规则下的数字不能直接比。** 已有存档都没在新出法上训练过；11 月 29 日排队的从头训练（同 11 月 27 日配方）是第一轮。[启动记录](../reports/full-actions-run-2026-11-29.md)
+- **Botzone 上最后一次记录的版本是 v7**（旧主线 m7 u73780 加搜索，10 月 13 日上线，10 月 22 日查仍是它）；10 月 22 日的兜底修复和 11 月 29 日的修改都没有上线记录。[上线](../reports/botzone-search-2026-10-04.md) · [10 月 22 日](../reports/botzone-legality-audit-2026-10-22.md)
+- **纯 NumPy 出牌器拒绝大模型和新配方**，见下文。
+
+## 试过什么，结果怎样
+
+| 日期 | 做了什么 | 结果 | 报告 |
+|---|---|---|---|
+| 9-21～22 | 规则引擎和 house 规则核对：OpenGuanDan 档案、网上规则 | 多数一致；双贡平点方向当时相反，之后改成官方顺时针（`tribute_tie`）；过 A 失败回 2 是变体 | [ogd 档](../ogd_profile_findings.md) · [网络核对](../reports/rules-web-check.md) |
+| 9-21 | 旧 MLP 试学进贡、还贡（4,096 局面，3 个种子） | 1,000 副复式对固定规则 −0.08、−0.06、−0.09 级，保留规则 | [报告](../reports/M2-A2.md) |
+| 10-03～04 | 做 Botzone 入口，首个线上版本是旧主线 u15094；随后 u20264 加搜索 | 本地 600 局 0 非法、0 兜底；搜索在线算力很少，331 次决策只改了 5 次 | [入口](../reports/botzone-bot-2026-10-03.md) · [搜索](../reports/botzone-search-2026-10-04.md) |
+| 10-06 | 给外部顾问的进贡还贡说明和配对数据 | 规则和 DanLM 的还牌选择差很多（选同一张的比例：还给对手 42%、还给队友 24%），但进贡局得分测不出差；不是实验 | [说明](../reports/tribute-learning-brief-2026-10-06.md) |
+| 10-06、13 | Botzone 升级 m2（旧主线 u35588）、m7（旧主线 u73780） | v6、v7，搜索设置不变 | [记录](../reports/botzone-search-2026-10-04.md) |
+| 10-22 | 查线上合法性，修异常兜底 | 60 局、24 万候选合法；兜底的贡牌错误已修在本地，**没有上线** | [审计](../reports/botzone-legality-audit-2026-10-22.md) · [修复](../reports/botzone-fallback-fix-2026-10-22.md) |
+| 11-27 | 查作废牌和出法约简 | 当时的结论是：不放开配子，报小影响不到 0.01 级；全面放开候选约翻倍，收益估计不到 0.02 级 | [差距检查](../reports/gap-diagnostics-2026-11-27.md) · [方案](../reports/from-scratch-run-2026-11-27.md) |
+| 11-29 | 五份出牌报告，见下节 | 先后发现：约简删掉了队友需要的低报；同花顺误判影响贡牌；Botzone 三处错误；入口改了模型输入 | [审计](../reports/play-support-audit-2026-11-29.md) → [修复](../reports/play-support-fixes-2026-11-29.md) → [反查](../reports/play-support-followup-2026-11-29.md) → [合并规则](../reports/play-information-2026-11-29.md) → [复查](../reports/play-support-review-2026-11-29.md) |
+| 11-29 | 冻结新配方 u7316，推演选还牌 | 还给队友 +0.011 级、对手 −0.050，区间都跨零，达不到预定门槛，不接入训练 | [报告](../reports/back-return-trial-2026-11-29.md) |
+| 11-29 | 用完整出法从头训练 | 已排队，没有结果；3 亿决策时和 u4588（新配方）比，各用自己的规则评 | [记录](../reports/full-actions-run-2026-11-29.md) |
+
+## 11 月 29 日五份报告：最后算数的是哪些
+
+最后一份（复查）为准，前面的证据仍可看。被它或同日后来报告撤回的说法：
+
+- **"花色去重继续开启"**（审计、修复）：撤回。默认改为完整出法，花色不同就是不同的牌。
+- **"house 的单张或一对配子只能当级牌"**（反查、合并规则）：撤回。house 现在可以报小。
+- **"Botzone 按两副牌的编号把候选拆开，并把编号写进模型输入"**（合并规则）：撤回。两副牌完全一样，编号只在填写答复时选；修之前的测量里，18.5% 的有选择的决策会因为那种输入而改变。
+- **"三带二的副点有 12 种，各占一个选项"**（合并规则）：撤回。用两张配子当对子只算一手，答复里固定填一种；炸弹另算。
+- **保留的结论**：同一手五张牌报三个 5 或三个 9，前者让队友直接走完，升 3 级对升 1 级。这是一个残局的结果，平均棋力没有测过。
+
+最后的默认值（已用 `gd` 核对）：`pure_wild_declarations` 在 house、Botzone 为真，ogd 为假；`suit_dedup` 和 `prune_dominated_readings` 为假，`wild_usage` 为 `all`。
+
+## 和代码的关系
+
+- 规则字段在 `cpp/include/gd/config.h` 的 `RuleConfig`、`ActionConfig`；依据和测试向量见 [RULES.md](../RULES.md)。`RuleConfig.botzone()` 是平台的贡牌、还牌和首出规则，`RuleConfig.ogd()` 只用于对照。
+- 当前训练脚本没有传任何出法开关：`train/history_config.py` 的 `action_config()` 固定用完整出法，`wild_usage` 默认 `all`。`train/history_population.py` 的 `HOUSE_ACTION_SET` 已改为 `full_face_multisets_v2`，旧标签的行为探针会重建。
+- **旧存档怎么评**：报告说关掉 `pure_wild_declarations` 并用旧的出法设置。现在的评测命令只有 `--wild-usage`，没有给 `pure_wild_declarations`、`suit_dedup`、`prune_dominated_readings` 的开关（11 月 29 日在 `eval/` 和 `train/` 里查过，没有引用）；要复现旧评测得在代码里传规则，或用旧提交。
+- 固定的进贡还贡规则在 `cpp/src/bots.cpp` 的 `tribute_bot`，训练、评测、网页都用它。评测工具 `eval/tribute.py`、`eval/back_return_trial.py` 还在；学进贡的训练代码 `train/tribute.py` 已删（[清理记录](../reports/code-cleanup-2026-11-29.md)）。
+- Botzone：`eval/botzone/`（`bot.py` 入口、`pyengine.py` 纯 Python 规则、`mirror.py` 还原牌局、`search.py` 搜索、`numpy_actor.py` 推理、`pack.py` 打包）。`tests/fixtures/botzone_guandan_judge.py` 是平台原裁判的副本。
+
+`eval/botzone/numpy_actor.py` 会直接拒绝这些设置（11 月 29 日逐项试过）：
+
+| 设置 | 大模型（11-20） | 新配方（11-27）和排队的一轮 |
+|---|---|---|
+| `private_hidden` 大于 0 | 有 | 有 |
+| `private_decoder_layers` 大于 0 | 有 | 有 |
+| `private_obs_mode` 不是 `full` | 有（`card_counter`） | 有（`card_counter_tribute`） |
+| `negative_slope` 不为 0、`hidden_norm` | 没有 | 有 |
+| `candidate_afterstate`、`candidate_context` | 没有 | 有 |
+
+另外不支持：`window`、`response_mode` 为 `explicit`、`style_input`、`private_qk_norm` 非 `none`、`private_fusion` 非 `sum`。所以现在能上线的是旧主线结构；新结构要另行实现。[新配方方案也这样写](../reports/from-scratch-run-2026-11-27.md)
+
+- 浏览器对战：真人座位和 AI 提示都用完整出法（[play/README](../../play/README.md)）。
+
+## 还没弄清的
+
+- 新规则、新出法对平均棋力的影响，没有测过。
+- 候选从 10.3 增到 24.8，训练会慢多少，没有测过。
+- Botzone 线上有没有遇到过审计里那几个错误（单贡首家、还牌超限等），没有测过。
+- 新出法下的模型会不会学会配合着报小。
+- 续训时不检查出法集合是否变过，11 月 27 日那轮训练用的是删减过的集合。
+- 双下抗贡时 Botzone 不公布持有人，入口不标；影响多少没有测。
+
+## 怎样维护这一页
+
+- 规则、出法或 Botzone 上线有变化，就改「现在的结论」和表格；后来的报告与前面的不一致，写明以哪份为准。
+- 带日期的报告是证据，不改写；改动评测规则时，写清旧存档该怎么评。

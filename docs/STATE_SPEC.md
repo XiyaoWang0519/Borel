@@ -1,6 +1,35 @@
 # Round and match state machine: the implementation contract
 
-Companion to `cpp/include/gd/state.h` and RULES.md sections 7, 8 and 9.
+Companion to `cpp/include/gd/state.h` and [RULES.md](RULES.md) sections 7, 8 and
+9, which stay the acceptance standard. Checked against the code on
+November 29, 2026. Tribute *candidates* are in
+[MOVEGEN_SPEC.md](MOVEGEN_SPEC.md#tribute-candidates); the Python names are in
+[PY_API.md](PY_API.md).
+
+A rule profile is a set of `RuleConfig` values (`cpp/include/gd/config.h`):
+
+| Field | `house` | `ogd` | `botzone` |
+|---|---|---|---|
+| `tribute_pairing` | Power | SeatGeometry | as house |
+| `tribute_tie` | Downstream | LastFinisher | as house |
+| `tribute_between_partners` | true | true | true |
+| `single_tribute_partner_leads` | false | false | true |
+| `allow_wild_level_tribute` | false | false | true |
+| `back_tribute_max_rank` (rank index) | 8 (ten) | 8 | 7 (nine) |
+| `back_tribute_level_cards` | false | false | false |
+| `back_tribute_fallback` | true | false | false |
+| `return_from_original_hand` | false | false | true |
+| `pure_wild_declarations` | true | false | true |
+| `full_house_joker_pair` | true | true | true |
+| `a_fail_on_loss` | true | false | as house |
+| `a_fail_limit` (0 = no reset) | 0 | 4 | as house |
+| `a_fail_reset_level` (rank index, 0 = deuce) | 0 | 0 | as house |
+| `double_win_tail` | NextFollower | AscendingSeat | as house |
+| `first_leader` | Random | Random | Random |
+
+`pass_a_requires_owner` (always true) and `shuffle_limit` (50 in `ogd`) are
+declared but nothing in the engine reads them: ownership is always required to
+pass A, and a match never ends by reset count.
 
 ## Phases
 
@@ -11,7 +40,9 @@ an anti-tribute round.
 `needs_decision` is true in `Tribute`, `BackTribute` and `Play`. The engine
 resolves forced moves itself: when a seat's only legal play is pass, it passes
 and records it without the caller being asked. `legal_actions` therefore never
-returns a single-element pass list during `Play`.
+returns a single-element pass list during `Play`, unless the caller turned this
+off with `Engine::set_auto_pass(false)` (trace replay needs to see those
+decisions).
 
 ## Playing a trick (RULES.md 7.2)
 
@@ -53,14 +84,16 @@ by two config fields:
 * `a_fail_on_loss` (house true, ogd false): whether a *lost* owned round at
   level A counts as a failure. Both profiles count an owned A round won with
   Banker and Dweller.
-* `a_fail_limit` (house 3, ogd 4): the reset to `a_fail_reset_level` fires when
-  the count reaches it. The simulator increments first and compares with `> 3`,
-  which is why its effective limit is 4.
+* `a_fail_limit` (house 0, ogd 4): the reset to `a_fail_reset_level` fires when
+  the count reaches it. 0 disables the reset, which is the house rule since
+  September 22, 2026 (RULES.md 8 item 7); the count then only saturates at 127.
+  The simulator increments first and compares with `> 3`, which is why its
+  effective limit is 4.
 
 Order of operations, which the oracle pins: decide the match win, then count
 the failure, then promote the round winner, then apply the reset.
 
-`seat_return` is the DMC target of DESIGN.md 8.2: `+3`, `+2` or `+1` for both
+`seat_return` is the per-round training return of DESIGN.md 8.2: `+3`, `+2` or `+1` for both
 seats of the Banker's team by the partner's finishing position and the negative
 for the other team, except that in a level-A round owned by the Banker's team
 and won with Banker and Dweller every seat scores 0, because that result cannot
@@ -72,7 +105,9 @@ Let `B, F, T, D` be the previous round's finishing order.
 
 **Single tribute.** If `D` holds both red jokers: anti-tribute, no cards move,
 `B` leads. Otherwise `D` gives one card to `B`, `B` returns one to `D`, and `D`
-leads. This holds even when `D` is `B`'s partner (`tribute_between_partners`).
+leads, or `D`'s partner when `single_tribute_partner_leads` is set (Botzone).
+This holds even when `D` is `B`'s partner; with `tribute_between_partners` off
+that case moves no cards and `D` leads.
 
 **Double tribute.** If the two losers hold both red jokers between them, in any
 split: anti-tribute and `B` leads. Otherwise both losers choose a tribute card,
@@ -93,25 +128,59 @@ previous finishing order leads.
 
 Decision order inside the phase, so that the batch interface stays uniform:
 both tribute decisions first, in payer order, then both back-tribute decisions
-in receiver order. Record every movement in `tribute_moves`, which is public
-and feeds the observation's tribute block and the known-holdings block.
+in receiver order. Tribute cards move together after the last payer chose; each
+back-tribute card moves when it is chosen. With `return_from_original_hand` a
+receiver cannot return the card it just received. Record every movement in
+`tribute_moves`, which is public and feeds the observation's tribute block and
+the known holdings below.
 
 Hands are back to 27 cards each when `Play` begins.
+
+## Publicly known holdings
+
+`RoundState::known_tribute_faces(seat)` gives the cards the other players are
+certain that seat still holds. It feeds the observation's known-holdings block
+(`kObsKnownHoldings`, 3 x 54) and the `suit_dedup` reduction. It has two sources:
+
+* Tribute and back-tribute transfers, in order: receiving a card adds it, giving
+  that face away removes it, even when the seat also holds an unseen copy.
+* Anti-tribute: the seats holding the red jokers are public (RULES.md 10).
+  `open_tribute` records them in `held_red_joker`. One holder has two, two
+  holders have one each. Added to the observation on November 29, 2026; the
+  layout did not change.
+
+Cards that seat has played since are subtracted. The result is one bit per face,
+set while at least one copy is still certain.
 
 ## DealSpec
 
 `set_deal` accepts four hands, the round level, both team levels, the fail
 counts and the owner. With `leader` set the round opens directly in `Play`.
-With `prev_order` set it opens in `Tribute`, which is what the tribute
-experiments of DESIGN.md 8.3 and the duplicate-deal evaluator need. Setting
-both is an error; setting neither means a random leader from the seed.
+With `prev_order` set it opens with the tribute phase (`Tribute`, or `Play` after
+an anti-tribute), which is what tribute experiments and the duplicate-deal
+evaluator need, and `round_index` is 1 instead of 0.
+
+* Both set: accepted, `prev_order` wins and `leader` is ignored.
+* Neither set: seat 0 leads. `set_deal` takes no seed and does not read
+  `first_leader`.
+
+`set_deal` starts `rng` from a fixed constant, so the rounds dealt after an
+explicit deal are the same every time.
 
 ## Hashing and serialization
 
-`hash` must cover everything that affects future play: all four hands, the
-played sets, the level, phase, seat to move, top play, holder, passes,
-finishing order, tribute state and the match-level levels, fails and owner. It
-must not depend on padding, on pointer values or on the machine, because
-invariant 8 requires the same seed and action sequence to hash identically
-everywhere. Serialization is a byte copy of the trivially copyable state plus a
-version tag, and must round trip the hash.
+`hash` mixes fields one by one, so it does not depend on padding, pointer values
+or the machine; RULES.md invariant 8 requires the same seed and action sequence
+to hash identically everywhere. Covered: all four hands, the played sets, finish
+positions and order, last actions (cards, type and key), round level, phase, seat
+to move, top play, holder, passes, tribute state, first leader, and the match's
+levels, fails, owner, round index, winner and previous order.
+
+Not covered, and therefore not distinguished: `rng` (which decides later deals)
+and `steps`. `held_red_joker` is not mixed either, but at an anti-tribute no card
+has moved, so it follows from the hashed hands and played cards.
+
+Serialization is the raw bytes of the trivially copyable `MatchState` (Python:
+`MatchState.serialize` / `deserialize`). There is no version tag; only the length
+is checked. A blob is therefore valid only for the build that wrote it and is not
+a checkpoint format. It round-trips the hash, and `rng` with it.
