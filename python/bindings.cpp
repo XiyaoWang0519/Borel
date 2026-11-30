@@ -162,6 +162,10 @@ PYBIND11_MODULE(_gd_core, m) {
       .value("LastFinisher", TributeTie::LastFinisher)
       .value("Downstream", TributeTie::Downstream);
 
+  py::enum_<FirstLeader>(m, "FirstLeader")
+      .value("Random", FirstLeader::Random)
+      .value("Fixed", FirstLeader::Fixed);
+
   py::class_<RuleConfig>(m, "RuleConfig")
       .def(py::init<>())
       .def_static("house", &RuleConfig::house)
@@ -178,6 +182,7 @@ PYBIND11_MODULE(_gd_core, m) {
       .def_readwrite("a_fail_reset_level", &RuleConfig::a_fail_reset_level)
       .def_readwrite("shuffle_limit", &RuleConfig::shuffle_limit)
       .def_readwrite("tribute_between_partners", &RuleConfig::tribute_between_partners)
+      .def_readwrite("first_leader", &RuleConfig::first_leader)
       .def_readwrite("fixed_first_leader", &RuleConfig::fixed_first_leader);
 
   py::enum_<WildUsage>(m, "WildUsage")

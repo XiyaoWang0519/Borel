@@ -264,3 +264,24 @@ def test_ogd_profile_does_not_count_a_lost_a_round():
     lost = ([12, 12], [0, 0], 1, 12, [0, 2, 1, 3])
     assert gd.end_of_round(*lost, rules=house)[1] == [0, 1]
     assert gd.end_of_round(*lost, rules=ogd)[1] == [0, 0]
+
+
+def test_python_can_fix_the_first_leader_of_round_one():
+    """RULES O6 leaves the first leader random; the Fixed mode is for tests and replays."""
+    assert gd.RuleConfig.house().first_leader == gd.FirstLeader.Random
+    for seat in range(4):
+        rules = gd.RuleConfig.house()
+        rules.first_leader = gd.FirstLeader.Fixed
+        rules.fixed_first_leader = seat
+        engine = gd.Engine(rules)
+        for seed in range(8):
+            match = gd.MatchState()
+            engine.new_match(match, seed)
+            assert match.to_move == seat
+    leaders = set()
+    engine = gd.Engine(gd.RuleConfig.house())
+    for seed in range(64):
+        match = gd.MatchState()
+        engine.new_match(match, seed)
+        leaders.add(match.to_move)
+    assert leaders == {0, 1, 2, 3}, "the default stays random over seeds"

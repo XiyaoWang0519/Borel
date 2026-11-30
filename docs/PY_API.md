@@ -61,10 +61,12 @@ gd.VecEnv(num_envs, num_threads=1, seed=0, rules=gd.RuleConfig.house(),
 The `RuleConfig` fields Python can read and write are `tribute_tie`,
 `tribute_between_partners`, `back_tribute_level_cards`, `back_tribute_fallback`,
 `full_house_joker_pair`, `pure_wild_declarations`, `a_fail_on_loss`,
-`a_fail_limit`, `a_fail_reset_level`, `fixed_first_leader`,
-`pass_a_requires_owner` and `shuffle_limit`. The last three have no effect when
-set from Python (`fixed_first_leader` needs `first_leader`, which is not exposed;
-the other two are never read). The other fields of `cpp/include/gd/config.h` are reachable only through the three
+`a_fail_limit`, `a_fail_reset_level`, `first_leader`, `fixed_first_leader`,
+`pass_a_requires_owner` and `shuffle_limit`. `first_leader` takes
+`gd.FirstLeader.Random` (the default, RULES O6) or `gd.FirstLeader.Fixed`, which
+makes seat `fixed_first_leader` lead round 1 of `new_match`; it is meant for
+tests and replays. The last two are never read by the engine and are to be
+removed at the next engine change (owner decision, 2026-11-29). The other fields of `cpp/include/gd/config.h` are reachable only through the three
 profile constructors. Values per profile and the `DealSpec` defaults are in
 [STATE_SPEC.md](STATE_SPEC.md); what the wild-card and tribute fields do to the
 candidate list is in [MOVEGEN_SPEC.md](MOVEGEN_SPEC.md).
