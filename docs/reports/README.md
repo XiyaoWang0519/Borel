@@ -14,6 +14,8 @@ Historical records stay at their existing paths to preserve references.
 
 ## Current summaries, deployment and research proposals
 
+- [对最强公开模型的棋力汇总（2026-11-29，README 图的数据）](strength-summary-2026-11-29.md) — 主线、加宽版、新配方三条训练线的对 DanLM 数字和来源，没有新测量。
+
 - [换一张还牌能多赢多少（2026-11-29）](back-return-trial-2026-11-29.md) — u7316 固定出牌，119 副真实牌验分。还给队友 +0.011 级、还给对手 −0.050 级，两组均未达到接入训练的预定门槛。
 
 - [用完整出法集合从头训练（2026-11-29 启动记录）](full-actions-run-2026-11-29.md) — 启动记录，无结果：配置与 11 月 27 日那轮相同，只换源码（`20d516c`）；作业 23390 预计 11 月 30 日 03:05 启动；旧运行的续跑 23376 已取消；每个决策的候选数约为原来的 2.4 倍，速度待测。

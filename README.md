@@ -6,7 +6,7 @@
 No human games, no imitation, no hand-written play strategy.</i></p>
 
 <p align="center">
-  <img src="docs/assets/stats-m7.svg" alt="6x fewer self-play decisions than our MLP needed to reach the same strength; +0.08 to +0.41 levels per round from test-time search, depending on the checkpoint; a third of the parameters of the strongest published Guandan agent; US$114 of paid compute, later training on a free university GPU cluster" width="100%">
+  <img src="docs/assets/stats-2026-11-29.svg" alt="10x fewer self-play decisions than our earlier line needed for the same strength; −0.13 levels per round against the strongest published agent, up from −2.05; 47% of rounds won; 15.4B self-play decisions in the longest run, from random weights" width="100%">
 </p>
 
 ## The game
@@ -22,16 +22,25 @@ For an AI it combines three hard problems at once:
 ## Where it stands
 
 <p align="center">
-  <img src="docs/assets/progress-m7.svg" alt="Net levels per round against the strongest published Guandan agent, rising from −2.05 at 172M self-play decisions to −1.56 at 989M, −1.36 at 1.33B, −0.87 at 2.33B, −0.67 at 2.84B, −0.55 at 3.33B, −0.50 at 3.84B, −0.42 at 4.33B and −0.33 at 4.84B; with test-time search −1.71 at 172M, −1.33 at 989M, −0.51 at 2.84B and −0.22 at 4.84B" width="100%">
+  <img src="docs/assets/progress-linear-2026-11-29.svg" alt="Net levels per round against the strongest published Guandan agent against self-play decisions. Main line: −2.05 at 172M to −0.13 at 12.8B. Wider decision network: −2.29 at 33M to −0.48 at 2.33B. New recipe: −0.99 at 33M, −0.44 at 301M, −0.33 at 354M and −0.28 at 479M" width="100%">
 </p>
 
-Measured against the strongest published Guandan agent on duplicate deals, where every deal is replayed with the teams swapped. The gap has shrunk from **−2.05** to **−0.33** levels per round over 4.84B self-play decisions, and every 500M-decision milestone so far has gained: +0.21, +0.28, +0.20, +0.12, +0.05, +0.07 and +0.09. Progress slowed after 3.3B decisions but has not stopped. Test-time search adds about +0.3 levels per round on checkpoints up to 1.83B decisions, +0.13 at 2.84B and +0.08 at 4.84B (**−0.22**): the stronger the policy, the less search adds. The Transformer matched our strongest MLP after only 172M decisions and beat it head to head by +0.67 levels per round at 655M.
+Measured against the strongest published Guandan agent on duplicate deals, where every deal is replayed with the teams swapped. Three training runs, each from random weights:
 
-<p align="center">
-  <img src="docs/assets/resources-params.svg" alt="GuanZero uses 1.36M policy parameters versus 4.00M for the strongest published agent (34%)" width="100%">
-</p>
+| Run | Policy size | Best checkpoint | Net levels per round | Rounds won |
+|---|---:|---|---:|---:|
+| Main line | 1.5M | 12.8B decisions | **−0.13** | 47.1% |
+| Wider decision network | 6.6M | 2.33B decisions | **−0.48** | 39.3% |
+| New recipe | 6.8M | 479M decisions | **−0.28** | 45.5% |
 
-On the public [Botzone](https://www.botzone.org.cn/) Guandan ladder the current bot, the 2.33B-decision checkpoint with search, ranks 33rd with a score of 1077 on October 8, 2026, climbing from a fresh 1000 since October 6. Sources: [strength summary](docs/reports/strength-summary-2026-10-04.md).
+- **The main line** closed the gap from −2.05 to −0.13 and levelled off after about 8.5B decisions.
+- **A wider decision network** is +0.39 levels per round ahead of the main line at the same 2.33B decisions, and about +0.24 ahead at equal GPU time.
+- **The new recipe** learns with over ten times fewer decisions: −0.28 after 479M, a level the main line reached between 5.7B and 6.5B. It has not reached the main line's best yet.
+- **Test-time search** adds about +0.3 levels per round on early checkpoints and +0.08 at 4.84B decisions: the stronger the policy, the less search adds.
+
+A from-scratch run of the new recipe on a fuller set of legal plays was queued on November 29, 2026 ([launch record](docs/reports/full-actions-run-2026-11-29.md)).
+
+Sources: [November summary](docs/reports/strength-summary-2026-11-29.md), [October summary](docs/reports/strength-summary-2026-10-04.md), [wider network](docs/reports/large-vs-old-2332M-2026-11-27.md), [new recipe](docs/reports/from-scratch-run-2026-11-27.md).
 
 ## How it learns
 
@@ -40,23 +49,24 @@ On the public [Botzone](https://www.botzone.org.cn/) Guandan ladder the current 
 </p>
 
 - **Engine.** `gd_core`, a C++20 rules engine specified line by line in [RULES.md](docs/RULES.md).
-- **Model.** A 1.36M-parameter Transformer that reads the whole match as a token stream, with auxiliary heads for the next move, the hidden hands and the round outcome.
+- **Model.** A 6.8M-parameter Transformer that reads the whole match as a token stream, with auxiliary heads for the next move, the hidden hands, the round outcome and who leads the next trick.
+- **What the new recipe changed.** Every candidate play shows the cards it would leave behind, candidates are scored in view of each other, the scoring layers keep nearly all their units active, and the training-time critic knows which seats are past snapshots.
 - **Training.** PPO against the current network and its own past snapshots. The only scripted part is a fixed tribute rule between rounds.
 - **Search.** When someone is close to going out or the policy is unsure, the agent samples hidden hands and compares its best moves by rollouts.
 
 ## Open questions
 
-The experiments so far raised three questions this project is now built to study.
-
-1. **Can an agent learn its opponents' habits within a match?** The model can see the whole match, but [an ablation](docs/reports/history-ablation-2026-09-29.md) shows it hardly uses earlier rounds. Self-play opponents may have no habits worth learning; a population of opponents with distinct styles might change that ([plan](docs/reports/opponent-diversity-plan-2026-10-03.md)).
-2. **How should search and learning fit together in a hidden-information team game?** Search helps, but its gain shrinks as the policy improves (+0.32 early, +0.13 at 2.84B and +0.08 at 4.84B decisions), and sampling hidden hands from the learned belief head is not yet better than sampling uniformly ([distillation plan](docs/reports/search-distillation-plan-2026-10-06.md)).
-3. **Can variance reduction make each decision of training count for more?** In a four-player game most of the noise in the learning signal comes from sampled actions rather than critic error ([design](docs/reports/vrpo-design-2026-10-04.md)).
+1. **What makes the new recipe so much more sample-efficient, and how far does it go?** Its changes were switched on together; the next runs show whether it passes the main line's best result.
+2. **Why did the main line stop improving?** It is not loss of plasticity, and it is not running in circles: fifteen head-to-head pairings of six checkpoints fit a single strength rating each ([diagnostics](docs/reports/plateau-diagnostics-2026-11-27.md)). Single-decision replays of real games place part of the remaining gap in choosing which kind of combination to lead late in a round ([replay review](docs/reports/decision-replay-review-2026-11-29.md)).
+3. **Can an agent learn its opponents' habits within a match?** The main line hardly uses earlier rounds ([ablation](docs/reports/history-ablation-2026-09-29.md)). The wider network's play does respond to them, about eight times as strongly ([check](docs/reports/large-vs-old-1300M-2026-11-23.md)). Whether that wins games is open, and so is how much there is to win: knowing the opponent's style is worth little for one isolated decision ([value study](docs/reports/history-habit-value-2026-10-17.md)).
+4. **How should search and learning fit together in a hidden-information team game?** Search gains shrink as the policy improves, and sampling hidden hands from the learned belief head is not yet better than sampling uniformly ([distillation plan](docs/reports/search-distillation-plan-2026-10-06.md)).
 
 ## Built to be trusted
 
 - **An independent rules oracle.** `oracle/gd_reference.py` was written separately from the engine. They agree on 100,000 `interpret` cases, all 37,636 `beats` pairs and 10,000 move-generation hands, with 0 mismatches.
 - **Fuzzing.** 10,000,008 rounds and 735,492,869 decisions with every invariant checked; 100,002 rounds clean under UBSan.
 - **Rules parity with an external engine.** 70 rounds with zero tribute, finish-order or reward mismatches against the reference agent's own engine.
+- **Legal plays checked against an external judge.** Training candidates match the engine's full list on 650 random hands (499,337 plays), and 39 complete rounds run on an external platform's own judge with no errors ([audit](docs/reports/play-information-2026-11-29.md)).
 - **Measured claims.** Strength claims come with confidence intervals on duplicate deals, A/B tests are paired, and results that showed no effect are kept. There is one report per experiment in [`docs/reports/`](docs/reports/).
 
 <details>
@@ -70,6 +80,8 @@ Rollout collection is bound by the Python host thread, not by the GPU, so most o
 |---|---|---|---|
 | CUDA Graphs + batched attention + Triton KV-cache kernel in rollout collection | **3.48x** decisions/s (1,030 → 3,587), bitwise-identical FP32 on all 30 replays | RTX 4090 | [history-cuda-throughput-2026-09-28](docs/reports/history-cuda-throughput-2026-09-28.md) |
 | Causal SDPA + batched KV cache instead of dense attention | **1.76x** full-update throughput; reserved GPU memory 24.74 GB → 0.145 GB | RTX 4090 | [history-stack-cuda-2026-09-26](docs/reports/history-stack-cuda-2026-09-26.md) |
+| Paged Triton attention in full PPO updates (opt-in) | **1.40x** decisions/s (5,982 → 8,403) | L40S | [paged-attention-prototype-2026-10-18](docs/reports/paged-attention-prototype-2026-10-18.md) |
+| Batched search rollouts: C++ environments + shared-prefix KV cache | **2.9x** faster per search (4.5 s → 1.57 s), bitwise-identical Q tables | RTX 4090 | [batched-rollout-design-2026-10-18](docs/reports/batched-rollout-design-2026-10-18.md) |
 | 4 actor processes sharing one GPU | **1.78x** decisions/s (1,871 → 3,324); GPU utilization 55% → 82% | RTX 4090 | [history-actor-ranks-2026-09-28](docs/reports/history-actor-ranks-2026-09-28.md) |
 | Learner length groups + page-padded rollout attention + paged KV cache (opt-in) | **1.71x** per training update; learner 2.4x | Apple M4 Pro CPU | [training-stack-refactor-2026-09-29](docs/reports/training-stack-refactor-2026-09-29.md) |
 | C++ rules engine, random play, canonical move generation | **190,533** decisions/s on one core; **1,839,581** on 12 threads | Apple silicon, 14 cores | [M0](docs/reports/M0.md) |
@@ -88,7 +100,8 @@ Rollout collection is bound by the Python host thread, not by the GPU, so most o
 | `python/gd/` | pybind11 package (`gd._gd_core`) |
 | `oracle/` | independent Python rules oracle, used only in tests |
 | `train/` | PPO trainer, history Transformer, KV caches, CUDA Graphs, Triton kernel, actor ranks |
-| `eval/` | duplicate-deal arenas, external-agent bridges, test-time search, Botzone bot |
+| `eval/` | duplicate-deal arenas, external-agent bridges, test-time search |
+| `play/` | browser table to play a full match with and against the model |
 | `bench/` | throughput benchmarks |
 | `docs/` | rules, design, training guide and one report per experiment |
 
@@ -106,5 +119,7 @@ cmake --build build -j
 ./build/cpp/tests/gd_tests          # C++ unit tests
 python -m pytest -q tests oracle    # Python suites and oracle cross-checks
 ```
+
+To play a match in the browser against a local checkpoint, see [play/README.md](play/README.md).
 
 The rules are specified in [docs/RULES.md](docs/RULES.md), the system design in [docs/DESIGN.md](docs/DESIGN.md), and training entry points in [docs/TRAINING.md](docs/TRAINING.md).
