@@ -2,7 +2,7 @@
 
 状态：只读盘点，没有改代码，没有启动训练。目的是回答"哪些能直接复用，哪些要新写，
 哪些事要先决定"，为第二步（离线试跑）和第四步（RL 三臂）铺路。决定本身记录在
-`docs/DESIGN.md` 7.2、7.3 和 `STAGE_C_TODO.md` C5、C8；本文不重复论证。
+`docs/DESIGN.md` 7.2、7.3 和 `docs/archive/STAGE_C_TODO.md` C5、C8；本文不重复论证。
 
 约定的目标模型：公开事件流（每手牌一个 token，整场比赛不压缩）经因果 Transformer 编码，
 自己的手牌等私有信息作为一个 query 去 cross-attend，得到状态向量；状态向量接现有的

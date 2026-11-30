@@ -1,7 +1,7 @@
 # Stage B B2: perfect-information critic and gate G1
 
 September 22, 2026. Code: `train/critic.py`, tests: `tests/test_critic.py`.
-Machine-readable summary: `stage-b-critic.json` (same directory). Checkpoints
+Machine-readable summary: `data/stage-b-critic.json` (same directory). Checkpoints
 are in `.work/critic-fit/{perfect,public}/best.pt` and are not committed.
 
 ## Result

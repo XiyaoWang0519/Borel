@@ -100,7 +100,7 @@ Every row has the same paired match resamples for the two comparator contrasts. 
 | target_seat:partner | 2,768 | 0.378353 | +0.004402 [+0.004289, +0.004517] | +0.000054 [+0.000016, +0.000093] |
 | target_seat:rho | 2,768 | 0.400895 | +0.006359 [+0.006247, +0.006471] | +0.000133 [+0.000097, +0.000169] |
 
-Per-seed cell intervals: [CSV](M2-belief-scaled-cells.csv). Full compact results: [JSON](M2-belief-scaled-summary.json). Original per-match tables remain in the verified local artifact.
+Per-seed cell intervals: [CSV](data/M2-belief-scaled-cells.csv). Full compact results: [JSON](data/M2-belief-scaled-summary.json). Original per-match tables remain in the verified local artifact.
 
 ## Round-index interpretation
 

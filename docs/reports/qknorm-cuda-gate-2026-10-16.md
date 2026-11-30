@@ -12,7 +12,7 @@ checkpoint SHA256 `a4bed2bfb4c3b8c1382a8ed5604e8e797307a37ea2088523dffb1243de6a5
 `v/a²`，step/lr/eps 保留。实际模型源 SHA256
 `8019503df4a65e88583081633ee89b1caaf4b5070b8ba0562c15ccf6d15a0bd4`。
 
-入口：[bench/qknorm_cuda_gate.py](../../bench/qknorm_cuda_gate.py)。本地与服务器
+入口：[bench/qknorm_cuda_gate.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/qknorm_cuda_gate.py)。本地与服务器
 均核对实际模型/损失/辅助头/合并快照实现的源身份。服务器使用独立源码副本，
 源来自已核验的 qknorm 实现；production source 与 runs/main 均未改。
 

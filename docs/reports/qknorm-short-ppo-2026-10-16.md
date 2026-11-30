@@ -27,7 +27,7 @@
 
 ## 检查与停止条件
 
-入口：[bench/qknorm_short_ppo.py](../../bench/qknorm_short_ppo.py)，调用真实
+入口：[bench/qknorm_short_ppo.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/qknorm_short_ppo.py)，调用真实
 `HistoryTrainer.update()`（collect、完整 actor/critic loss、GAE、PPO epochs、
 Adam、snapshot、prune），不使用长训 orchestrator。
 
@@ -135,7 +135,7 @@ norm16 终点每 head 的 Q 联合范数为 16.009–16.146，K 为 16.005–16.
 
 本地 `.work/qknorm-short-ppo-2026-10-16/remote/` 保存完整原始 metrics、diagnostic、四时点 probe、源准备/kit 身份、健康检查、作业退出与两个 endpoint；`summary.json`、`validation.json`、`evidence-manifest.json` 保存独立汇总与校验。没有以 `.work` 文件存在本身替代可移植报告中的关键数值和身份。
 
-可复算入口：[bench/qknorm_short_summary.py](../../bench/qknorm_short_summary.py)：
+可复算入口：[bench/qknorm_short_summary.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/qknorm_short_summary.py)：
 
 ```sh
 python3 bench/qknorm_short_summary.py \

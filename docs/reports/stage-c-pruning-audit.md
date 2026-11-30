@@ -2,8 +2,8 @@
 
 Status: complete, September 23, 2026. Local CPU, 36 seconds per checkpoint.
 Script `eval/pruning_audit.py`, tests `tests/test_pruning_audit.py`.
-Raw reports: [league final](stage-c-pruning-audit.json),
-[frozen arm](stage-c-pruning-audit-frozen.json).
+Raw reports: [league final](data/stage-c-pruning-audit.json),
+[frozen arm](data/stage-c-pruning-audit-frozen.json).
 
 ## Question
 

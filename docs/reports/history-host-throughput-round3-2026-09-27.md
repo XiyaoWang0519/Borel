@@ -150,7 +150,7 @@ python -m bench.history_host --device cuda --case wide \
 
 ## 冻结产物与复现
 
-- 汇总：[history-host-throughput-round3-2026-09-27.json](history-host-throughput-round3-2026-09-27.json)。
+- 汇总：[history-host-throughput-round3-2026-09-27.json](data/history-host-throughput-round3-2026-09-27.json)。
 - 最终原始结果、脚本、日志和 profile：`.work/history-host-round3/`。
 - 上一轮：`.work/history-host-round2/`；[第一轮报告](history-host-throughput-2026-09-27.md)保留历史数据。
 - GPU 包：`.work/history-host-round3/gpu-kit/`。包含基线、候选、实验原型和 manifest；

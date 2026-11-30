@@ -2,7 +2,7 @@
 
 Date: September 24, 2026. This is an engineering prototype and a small paired
 inference probe. It is **not** the C3 learned-belief arm or the G9 acceptance
-test in `STAGE_C_TODO.md`.
+test in `docs/archive/STAGE_C_TODO.md`.
 
 ## Implementation and information boundary
 
@@ -48,15 +48,15 @@ Timing below is additional search time after the blueprint root inference.
 The intervals include zero; these small numbers do not establish strength.
 The 20 ms and 500 ms runs produce different stochastic rollout outcomes, so
 their score difference is not a reliable budget ranking. Raw paired results
-and timings: `stage-c-search-v0-500ms.json` and
-`stage-c-search-v0-20ms.json`. A two-deal scalar `eval.arena` smoke report is
-`stage-c-search-v0-arena-smoke.json`.
+and timings: `data/stage-c-search-v0-500ms.json` and
+`data/stage-c-search-v0-20ms.json`. A two-deal scalar `eval.arena` smoke report is
+`data/stage-c-search-v0-arena-smoke.json`.
 
 Reproduce from this checkout after building its Python module:
 
 ```sh
-PYTHONPATH=python:oracle:. /Users/xiyaowang/Documents/Projects/GuanZero/.venv/bin/python -m eval.search \
-  --checkpoint /Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b11/results/runs/main/run/latest.pt \
+PYTHONPATH=python:oracle:. .venv/bin/python -m eval.search \
+  --checkpoint .work/runpod-b11/results/runs/main/run/latest.pt \
   --deals 64 --seed 20260924 --time-ms 500 --threads 2 \
   --output docs/reports/stage-c-search-v0-500ms.json
 ```

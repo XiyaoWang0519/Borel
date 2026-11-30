@@ -69,4 +69,4 @@ Against opponents none of the arms trained against (2,000 deals each):
 
 Artifacts: `.work/runpod-b6/` (results archive SHA-256
 `8d9664fe…6f16c2`, checkpoints, metrics, pod manifest with confirmed
-deletion). Raw evaluation numbers in `stage-b-ppo.json`.
+deletion). Raw evaluation numbers in `data/stage-b-ppo.json`.

@@ -108,9 +108,9 @@
 
 ## 8. 复现与产物
 
-- [收集、数据与训练代码](../../bench/history_reader_mechanism.py)
-- [封存后评分代码](../../bench/history_reader_mechanism_score.py)
-- [机制对照测试](../../tests/test_history_reader_mechanism.py)
+- [收集、数据与训练代码](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/history_reader_mechanism.py)
+- [封存后评分代码](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/history_reader_mechanism_score.py)
+- [机制对照测试](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/tests/test_history_reader_mechanism.py)
 - [可移植协议、结果、选择记录与核对记录](data/history-reader-mechanism-2026-11-14.json)
 
 本地产物 `.work/history-reader-mechanism-2026-11-14/` 包含协议、4 个新收集块、`dataset.pt`、78 个运行曲线/选中诊断权重、`choices.json`、`predictions.npz`、`summary.json`、`mechanism-audit.json`、`input-checks.json`、源码副本和日志。`.work/` 不随代码交付，复现需要前述冻结 actor、population 和原训练/验证轨迹。

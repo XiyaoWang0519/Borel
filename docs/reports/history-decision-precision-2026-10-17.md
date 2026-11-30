@@ -106,7 +106,7 @@ pooled1024 的真实身份方案有 8/32 次选择不同于先验方案，公开
 
 ## 代码与产物
 
-实现：[history_decision_precision.py](../../bench/history_decision_precision.py)，复用此前冻结的 rollout 和分析仪器。测试：[test_history_decision_precision.py](../../tests/test_history_decision_precision.py)。
+实现：[history_decision_precision.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/history_decision_precision.py)，复用此前冻结的 rollout 和分析仪器。测试：[test_history_decision_precision.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/tests/test_history_decision_precision.py)。
 
 运行前 23 项相关测试通过，新增检查包括独立 CPU 进程与串行回报一致、新配牌与前两轮分离、最高 512 世界的排序检查，以及改动封存选择后评价必须拒绝启动。
 

@@ -3,7 +3,7 @@
 > Historical record. The proposals, budgets and next steps below belong to
 > this dated experiment. The active route is now random-start Transformer
 > self-play, with old MLPs used only for evaluation; see
-> [DESIGN.md](../DESIGN.md) and [STAGE_C_TODO.md](../STAGE_C_TODO.md).
+> [DESIGN.md](../DESIGN.md) and [STAGE_C_TODO.md](../archive/STAGE_C_TODO.md).
 > Preserve the recorded results and artifacts; do not launch an old plan as
 > the new experiment or infer current provider state from its snapshot.
 
@@ -21,9 +21,9 @@
 
 目标是用户自己的 **私有** Dataset `xiyaowang0519/guanzero-throughput-kit-20260924` 和 **私有** Notebook `xiyaowang0519/guanzero-t4-benchmark-20260924`，不公开发布。自动审批拒绝了上传命令：它要求用户明确同意将这些私有源码和模型传到 Kaggle。命令在执行前被拦截，尚未产生上传或 GPU 消耗。
 
-- [逐文件上传清单](/Users/xiyaowang/Documents/Projects/GuanZero/.work/kaggle-benchmark-20260924/dataset/payload-manifest.json)
-- [准备好的远端测速脚本](/Users/xiyaowang/Documents/Projects/GuanZero/.work/kaggle-benchmark-20260924/kernel/benchmark.py)
-- [私有 Notebook 配置](/Users/xiyaowang/Documents/Projects/GuanZero/.work/kaggle-benchmark-20260924/kernel/kernel-metadata.json)
-- [当前状态](/Users/xiyaowang/Documents/Projects/GuanZero/.work/kaggle-benchmark-20260924/state.json)
+- 逐文件上传清单 (`.work/kaggle-benchmark-20260924/dataset/payload-manifest.json`)
+- 准备好的远端测速脚本 (`.work/kaggle-benchmark-20260924/kernel/benchmark.py`)
+- 私有 Notebook 配置 (`.work/kaggle-benchmark-20260924/kernel/kernel-metadata.json`)
+- 当前状态 (`.work/kaggle-benchmark-20260924/state.json`)
 
 本地仅完成打包、语法和上传范围检查，没有进行本地训练。收到明确上传授权后，才能上传该测试包并执行已准备的测速。

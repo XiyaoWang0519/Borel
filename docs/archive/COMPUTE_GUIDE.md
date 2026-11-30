@@ -1,9 +1,11 @@
 # Compute guide for history and looped Transformers
 
-Updated September 25, 2026 for [the current design](DESIGN.md).
+> Archived on 2026-11-29. Historical record, kept unchanged below; paths, commands and "pending" items may no longer exist (see [code cleanup](../reports/code-cleanup-2026-11-29.md)). Current state: [STATUS.md](../STATUS.md).
+
+Updated September 25, 2026 for [the current design](../DESIGN.md).
 Hardware choices follow measured sequence workloads and a fresh provider quote.
 Previous MLP experiments do not establish the new model's bottleneck or cost.
-Run lifecycle and implementation readiness are in [TRAINING.md](TRAINING.md).
+Run lifecycle and implementation readiness are in [TRAINING.md](../TRAINING.md).
 
 ## Measure the actual workload
 
@@ -69,11 +71,11 @@ Do not provision resources merely to complete a documentation update.
 
 | Evidence | What it supports | Boundary |
 |---|---|---|
-| [M1 GPU pilot](reports/M1-runpod.md) | Old MLP update/resume and resource measurements | No history or loop throughput claim |
-| [GPU profile](reports/perf-gpu-2026-09-24b.md) | Host/kernel overhead and old PPO component measurements | Re-profile new actor/sequence replay |
-| [Pipeline rejection](reports/perf-pipeline-2026-09-25.md) | That in-process pipeline was slower on its tested workload | Not a general rejection of batching or all actor designs |
-| [CPU isolation survey](reports/compute-cpu-isolation-2026-09-24.md) | Host quota and placement considerations at that date | Prices/inventory require live verification |
-| [Kaggle continuation](reports/kaggle-campaign-results-2026-09-26.md) | Completed MLP campaign under its measured quota/protocol | Neither a ban on nor an endorsement of Kaggle for Transformer training |
+| [M1 GPU pilot](../reports/M1-runpod.md) | Old MLP update/resume and resource measurements | No history or loop throughput claim |
+| [GPU profile](../reports/perf-gpu-2026-09-24b.md) | Host/kernel overhead and old PPO component measurements | Re-profile new actor/sequence replay |
+| [Pipeline rejection](../reports/perf-pipeline-2026-09-25.md) | That in-process pipeline was slower on its tested workload | Not a general rejection of batching or all actor designs |
+| [CPU isolation survey](../reports/compute-cpu-isolation-2026-09-24.md) | Host quota and placement considerations at that date | Prices/inventory require live verification |
+| [Kaggle continuation](../reports/kaggle-campaign-results-2026-09-26.md) | Completed MLP campaign under its measured quota/protocol | Neither a ban on nor an endorsement of Kaggle for Transformer training |
 
 Live performance tasks are tracked in [PERF_TODO.md](PERF_TODO.md). Keep
 engine/algorithm semantics, implementation speed and measured playing strength

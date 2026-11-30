@@ -86,7 +86,7 @@ A256/B256 的 24 个类型条件首选一致率为 62.50%，各处两两排序�
 
 ## 实现、验证与产物
 
-实现：[history_value_tasks.py](../../bench/history_value_tasks.py)、[history_value_curriculum.py](../../bench/history_value_curriculum.py)。测试：[test_history_value_tasks.py](../../tests/test_history_value_tasks.py)。运行前六项测试通过：真实中盘缓存与完整重算回报一致、原始私牌变化不影响同 seed 重配和结果、候选保留过牌/炸弹/首选、交叉初筛能拒绝仅在选动作数据中获利的例子、身份失败阻止历史 rollout、全部预留评分 seed 无重复。模型权重在缓存/重算对照前后保持一致。
+实现：[history_value_tasks.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/history_value_tasks.py)、[history_value_curriculum.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/history_value_curriculum.py)。测试：[test_history_value_tasks.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/tests/test_history_value_tasks.py)。运行前六项测试通过：真实中盘缓存与完整重算回报一致、原始私牌变化不影响同 seed 重配和结果、候选保留过牌/炸弹/首选、交叉初筛能拒绝仅在选动作数据中获利的例子、身份失败阻止历史 rollout、全部预留评分 seed 无重复。模型权重在缓存/重算对照前后保持一致。
 
 本地产物：`.work/history-value-curriculum-2026-10-17/`。`protocol.json`、`seed-validation.json` 和 `source-snapshot/` 保存运行前预算、关键源码及五个 checkpoint 身份。`generated/` 保存公开输入与模拟器状态；`generation.json`、`selection.json` 和 `discovery-complete.json` 保存生成和选题记录。`selected/case-XX/` 保存估值/确认的分块、完整原始数组、稳定性和 `sealed-choices.json`。正式确认前后核对源码、checkpoint、选题和动作哈希，任何变化均拒绝继续。
 

@@ -6,9 +6,9 @@ DanLM by about two levels per round and wins about one round in nine. DanLM's
 own MLP reproduction of DanZero, which DanLM beats only narrowly, also beats
 our model by a wide margin. All runs were local CPU; no GPU was rented.
 
-Raw reports: [B8 league vs DanLM](stage-c-danlm-duplicate.json),
-[V1T calibration](stage-c-danlm-v1t-calibration.json),
-[observation replacement verification](stage-c-danlm-fastobs.json).
+Raw reports: [B8 league vs DanLM](data/stage-c-danlm-duplicate.json),
+[V1T calibration](data/stage-c-danlm-v1t-calibration.json),
+[observation replacement verification](data/stage-c-danlm-fastobs.json).
 Rules parity findings: `RULES.md` section 13.3.
 
 ## What DanLM is

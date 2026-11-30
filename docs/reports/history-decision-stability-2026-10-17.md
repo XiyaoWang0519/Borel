@@ -84,7 +84,7 @@ pooled128 选动作表上的 plug-in 身份价值为 +0.06470，独立评价为 
 
 ## 代码与产物
 
-实现：[history_decision_stability.py](../../bench/history_decision_stability.py)。测试：[test_history_decision_stability.py](../../tests/test_history_decision_stability.py)。
+实现：[history_decision_stability.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/history_decision_stability.py)。测试：[test_history_decision_stability.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/tests/test_history_decision_stability.py)。
 
 运行前 19 项相关测试通过，包括原始信息集边界、独立评价不重选、近并列与排序变化的区分、配对差值消除共有噪声、配牌 seed 分离，以及真实引擎分块与整批 rollout 回报完全一致。
 

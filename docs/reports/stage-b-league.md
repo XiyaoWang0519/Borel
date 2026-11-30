@@ -108,7 +108,7 @@ better than the single-opponent checkpoint on every held-out opponent.
 ## Cross-play (partner compatibility)
 
 The league final with a different partner, against two M1 finals, 5,000
-deals (`stage-b-crossplay-b8-league.json`). "Synergy" is the mixed team
+deals (`data/stage-b-crossplay-b8-league.json`). "Synergy" is the mixed team
 minus the midpoint of the two self-paired teams, a descriptive heuristic.
 
 | Partner | Mixed team | Partner self-paired | Synergy |

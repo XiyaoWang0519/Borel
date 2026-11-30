@@ -10,7 +10,7 @@
 | `rollout_decoder_kv_cache` | 仅在 learner 页池保存每层解码器对最终公开编码的归一化 K 和 V。预填充与追加只投影新行，权重变化、流重置、页面复用和 PPO 学习沿用页池的失效逻辑。每次出牌仍计算本次的私有查询和位置偏置。 |
 | `rollout_compact_snapshot_kv` | 合并快照解码时，根据实际占用的流选择各自的权重，批量计算 K/V。当时间维至少为 64 且存在空槽时使用这条路径。短序列及填满的布局保留原有投影。 |
 
-三个选项均默认关闭，支持训练 CLI、DDP 和断点恢复。检查点只保存配置，训练梯度来自原始 token 的重新编码。当前模型每个 learner 页多用 192 KiB，采样时另需暂存所选流的投影。快照路径按活跃流临时选取投影权重。四个 rank 共享一卡时，总显存需在同一张卡上实测。[训练指南与 A/B 命令](../TRAINING.md#rollout-speed-options-november-18-2026)
+三个选项均默认关闭，支持训练 CLI、DDP 和断点恢复。检查点只保存配置，训练梯度来自原始 token 的重新编码。当前模型每个 learner 页多用 192 KiB，采样时另需暂存所选流的投影。快照路径按活跃流临时选取投影权重。四个 rank 共享一卡时，总显存需在同一张卡上实测。[训练指南与 A/B 命令](../archive/TRAINING_EVIDENCE.md#rollout-speed-options-november-18-2026)
 
 ## 固定权重的计时
 

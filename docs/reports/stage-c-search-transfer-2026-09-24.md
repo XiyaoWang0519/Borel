@@ -49,9 +49,9 @@ All 500 deals (1,000 legs) scored in both arms; neither arm had a mirror
 failure. In the direct paired difference, 11 deals improved, 1 worsened, and
 488 tied. Both arms logged the same 26 `our_candidate_unmatched` and 3
 `their_choice_reading` divergences, with no reward mismatch. The raw records
-and summary are `search-danlm-transfer-500.raw.json.gz` (SHA-256
+and summary are `data/search-danlm-transfer-500.raw.json.gz` (SHA-256
 `fa47714ab8ec67a052617ac6aa368b70870f82abcd20fda051f9b994b63220f0`)
-and `search-danlm-transfer-500.summary.json` beside this report.
+and `data/search-danlm-transfer-500.summary.json` beside this report.
 
 The confidence interval for the transfer difference touches zero. The
 observed advantage over B11 in internal self-play therefore does not yet
@@ -69,10 +69,10 @@ The transfer harness is `eval/search_danlm_transfer.py`. From this worktree,
 after building its CPython 3.12 `gd` extension in `build-cp312`:
 
 ```sh
-PYTHONPATH=python:. DANLM_ROOT=/Users/xiyaowang/Documents/Projects/GuanZero/.work/external/DanLM \
-  /Users/xiyaowang/Documents/Projects/GuanZero/.work/external/danlm-venv/bin/python \
+PYTHONPATH=python:. DANLM_ROOT=.work/external/DanLM \
+  .work/external/danlm-venv/bin/python \
   -m eval.search_danlm_transfer \
-  --checkpoint /Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b11/results/runs/main/run/latest.pt \
+  --checkpoint .work/runpod-b11/results/runs/main/run/latest.pt \
   --deals 500 --seed 2026092491 --chunk 100 --max-seconds 1400 \
   --output-prefix docs/reports/search-danlm-transfer-500
 ```
@@ -102,5 +102,5 @@ protocol, while leaving the large absolute gap to DanLM. It does not establish
 full-match strength, unfamiliar-partner performance, or G9. No search latency
 claim for this external matchup is inferred from the internal timing sample.
 The final raw legs and summary are retained alongside this report as
-`search-danlm-transfer-4000.raw.json.gz` and
-`search-danlm-transfer-4000.summary.json`.
+`data/search-danlm-transfer-4000.raw.json.gz` and
+`data/search-danlm-transfer-4000.summary.json`.

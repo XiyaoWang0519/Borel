@@ -1,5 +1,7 @@
 # M1 historical readiness record
 
+> Archived on 2026-11-29. Historical record, kept unchanged below; paths, commands and "pending" items may no longer exist (see [code cleanup](../reports/code-cleanup-2026-11-29.md)). Current state: [STATUS.md](../STATUS.md).
+
 The September 21 v1 MLP pilot and its implementation checks are historical
 evidence. Current training follows [STAGE_C_TODO.md](STAGE_C_TODO.md): a new
 history Transformer trained from random initialization. This page does not
@@ -37,4 +39,4 @@ The original external M1 strength gate was not measured because the named
 baseline agents were unavailable; internal results do not replace it.
 Later A2, critic, PPO and league outcomes are in [M2_TODO.md](M2_TODO.md) and
 [STAGE_B_TODO.md](STAGE_B_TODO.md). Their old pretrained-player route has been
-replaced by [the current design](DESIGN.md).
+replaced by [the current design](../DESIGN.md).

@@ -51,4 +51,4 @@ Kaggle UI 显示 37,332.6 秒成功运行（10h22m13s），脚本 completion 为
 
 三模型各完成 4,000 组同牌，共同有效 3,995 组，5 组 mirror_failed 排除；原始 24,000 条记录、文件哈希及配对 bootstrap 已独立核验。本机任务正常退出，未延长或追加训练。主候选对五小时基线配对净级差 +0.032666 [-0.006762, +0.072841]，对父模型 +0.005757 [-0.031045, +0.043680]，均不能确认改善。
 
-[最终总报告及完整限制说明](/Users/xiyaowang/Documents/Projects/GuanZero/docs/reports/kaggle-campaign-results-2026-09-26.md)。
+[最终总报告及完整限制说明](kaggle-campaign-results-2026-09-26.md)。

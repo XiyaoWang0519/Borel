@@ -2,7 +2,7 @@
 
 本页按本次方案讨论更新，替代旧的“先离线模仿 MLP，再进入 RL”盘点。
 当前方案以 [DESIGN.md](../DESIGN.md) v0.6 为准，执行顺序见
-[STAGE_C_TODO.md](../STAGE_C_TODO.md) T0--T8。这里只记录实现边界；
+[STAGE_C_TODO.md](../archive/STAGE_C_TODO.md) T0--T8。这里只记录实现边界；
 没有把方案更新写成训练完成或牌力提升。
 
 ## 已确定的方向

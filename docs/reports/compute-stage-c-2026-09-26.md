@@ -15,7 +15,7 @@
 
 ## 最新训练需求不同
 
-[Stage C](../STAGE_C_TODO.md) 是随机初始化、完整公开对局历史的 Transformer 自博弈 PPO，旧 MLP 仅用于评估。当前 [试跑方案](history-t4-readiness-2026-09-26.md) 使用 width=64、2 层、FP32、关闭 TF32，先扫 4/8/16 环境；正常架构默认值另有 width=128、4 层，二者不能混作同一个性能结论。
+[Stage C](../archive/STAGE_C_TODO.md) 是随机初始化、完整公开对局历史的 Transformer 自博弈 PPO，旧 MLP 仅用于评估。当前 [试跑方案](history-t4-readiness-2026-09-26.md) 使用 width=64、2 层、FP32、关闭 TF32，先扫 4/8/16 环境；正常架构默认值另有 width=128、4 层，二者不能混作同一个性能结论。
 
 当前收集路径每次决策重算完整历史，尚未接入增量 KV cache。历史增长会增加运算及激活开销；CPU 上已记录的 2,500→580 decisions/s 不能预测 GPU 的绝对速度。
 
@@ -33,7 +33,7 @@
 
 ## 当前具体候选
 
-Vast 数据来自官方公开 [search offers API](https://docs.vast.ai/api-reference/search/search-offers)，是当时可租、verified、按需实例的快照。保存的必要字段见 [报价快照](compute-stage-c-2026-09-26.json)。Vast 下表价格包含 50GB 容器磁盘，不含流量和税；CPU 线程数不是物理核心数，RAM 为近似标称容量，实际可见值见 JSON。库存会变化，创建前必须重查。
+Vast 数据来自官方公开 [search offers API](https://docs.vast.ai/api-reference/search/search-offers)，是当时可租、verified、按需实例的快照。保存的必要字段见 [报价快照](data/compute-stage-c-2026-09-26.json)。Vast 下表价格包含 50GB 容器磁盘，不含流量和税；CPU 线程数不是物理核心数，RAM 为近似标称容量，实际可见值见 JSON。库存会变化，创建前必须重查。
 
 | 优先级 | 平台及配置 | CPU / 主机内存 | 当时报价 US$/h | 判断 |
 |---|---|---|---:|---|

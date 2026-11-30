@@ -117,10 +117,10 @@
 
 ## 7. 复现与产物
 
-- 收集：[bench/filtered_history_collect.py](../../bench/filtered_history_collect.py)
-- 留出探针：[bench/filtered_history_analyze.py](../../bench/filtered_history_analyze.py)
-- 独立决策评价：[bench/filtered_history_value.py](../../bench/filtered_history_value.py)
-- 读出干预：[bench/filtered_history_mechanism.py](../../bench/filtered_history_mechanism.py)
+- 收集：[bench/filtered_history_collect.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/filtered_history_collect.py)
+- 留出探针：[bench/filtered_history_analyze.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/filtered_history_analyze.py)
+- 独立决策评价：[bench/filtered_history_value.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/filtered_history_value.py)
+- 读出干预：[bench/filtered_history_mechanism.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/filtered_history_mechanism.py)
 - 可移植结果、协议、快照身份及文件 hash：[data/filtered-history-diagnosis-2026-11-13.json](data/filtered-history-diagnosis-2026-11-13.json)
 - 原始 `.work/filtered-history-2026-11-12/`：`collection/` 的公开事件和原生 activation、`questions.npz`、`posterior.npz`、`value/` 的选招/评分分支及先封存的 `choices.json`、各 summary 和日志。`.work/` 不进入版本库，复现需取得对应 checkpoint 和 population-source；不是可移植代码依赖。
 

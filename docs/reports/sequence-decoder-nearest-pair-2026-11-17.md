@@ -1,5 +1,7 @@
 # 多层序列解码器、记牌器输入裁剪与最近邻对对手池实现及预检（2026-11-17）
 
+> 2026-11-29 更新：本文所述排队训练已于 11 月 20 日放弃，改为从头训练大模型；见 [STATUS.md](../STATUS.md)。
+
 状态：**已实现并通过本地、Velocity CPU 预检（`22039`）及 L40S 实卡门禁与 DDP 冒烟验证（`22040`、`22049`）；双卡 L40S 正式长程训练作业（`22048`）已在队列等待第 2 张卡释放；完整生产规模 GPU 吞吐与对局牌力尚未测量。** 暂停中的原主线目录与检查点保持只读未动。
 
 11 月 18 日，保留当前墩桌面信息的作业 22087 替换了原提交 22048，详情见文末更新。
@@ -19,7 +21,7 @@
    - `build_behavior_probe` 用独立固定种子环境按 `(round == 0 vs round >= 1) × (早/中/残局手牌张数)` 六层分层抽取非强制决策，并序列化进 `population.state_dict()["behavior_probe"]`，跨 `--resume` 与多进程 DDP 保持探针恒定；`--init-checkpoint` 继承快照时将 `metadata["update"]` 按 `- source_update` 重定基准至 `<= 0`（保留 `source_update`）。
 4. **高速推理与无损迁移衔接**：
    - `BatchedHistoryCache`、`ForkedHistoryCache`、`PagedHistoryCache` 及合并快照推理/编码（[train/history_snapshot_batch.py](../../train/history_snapshot_batch.py) `--batch-snapshot-policies --batch-snapshot-encoder`）全部支持 `PrivateCrossDecoder` 与各快照独立 `obs_mask_prob`；`NumpyHistoryActor` 对非 `full` / 多层解码配置显式报错拒绝；`cpp/` 零改动。
-   - [train/history_sequence_migrate.py](../../train/history_sequence_migrate.py) 支持校准旧 `private_reader` 输出均值、近恒等初始化 `PrivateCrossDecoder`、按参数名迁移 Adam 一/二阶动量，并转换驻留 `population` 快照。
+   - [train/history_sequence_migrate.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/train/history_sequence_migrate.py) 支持校准旧 `private_reader` 输出均值、近恒等初始化 `PrivateCrossDecoder`、按参数名迁移 Adam 一/二阶动量，并转换驻留 `population` 快照。
 
 ## 2. 源码、检查点身份与验证结果
 

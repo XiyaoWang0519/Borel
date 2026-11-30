@@ -31,7 +31,7 @@ Version 1 在约 5 秒时因 Kaggle 自动展开上传 tar 包而失败，未进
 
 用户明确授权约 328 MB 源码和模型私有上传后才执行。[私有 Notebook](https://www.kaggle.com/code/xiyaowang0519/guanzero-t4-benchmark-20260924) 与 [私有 Dataset](https://www.kaggle.com/datasets/xiyaowang0519/guanzero-throughput-kit-20260924) 保留供复现。没有公开或上传额外私有材料。
 
-原始 JSON、配置、各阶段日志和 GPU 采样保存在 `.work/kaggle-benchmark-20260924/results/`；[机器可读报告](kaggle-benchmark-2026-09-24.json) 含硬件、结果、completion、额度以及下载文件和运行脚本的 SHA256。
+原始 JSON、配置、各阶段日志和 GPU 采样保存在 `.work/kaggle-benchmark-20260924/results/`；[机器可读报告](data/kaggle-benchmark-2026-09-24.json) 含硬件、结果、completion、额度以及下载文件和运行脚本的 SHA256。
 
 - 上传包 SHA256：`e550ad5ac6fe6da92dd309c50fa867f85cf46c4113cb25f53a6bf674e774d33e`
 - version 2 脚本 SHA256：`1adcc5cefcef26db33cc0d684a25250d1e6459eb22f856e0464bd22e849e4393`

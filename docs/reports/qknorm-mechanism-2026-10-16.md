@@ -50,7 +50,7 @@ population 同步插入归一化的原设计仍是混杂因素：结果属于整
 
 ## 2. 探针范围与检查
 
-新增可复用入口：[bench/qknorm_mechanism.py](../../bench/qknorm_mechanism.py)。
+新增可复用入口：[bench/qknorm_mechanism.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/qknorm_mechanism.py)。
 Mac CPU / PyTorch 2.14.0 / FP32 前向和反向，所有调用强制 math SDPA；
 attention 分布由捕获的实际 Q/K 在 FP64 重建。它不是 CUDA 内核根因复现。
 

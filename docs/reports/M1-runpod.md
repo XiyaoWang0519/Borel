@@ -168,7 +168,7 @@ claim an optimization speedup.
   This directory is intentionally Git-ignored and must be copied separately
   when moving to another machine.
 - Compact metrics, evaluation intervals and artifact checksums are preserved
-  in [`M1-runpod-summary.json`](M1-runpod-summary.json). Source archive hash
+  in [`M1-runpod-summary.json`](data/M1-runpod-summary.json). Source archive hash
   and runtime versions identify the tested implementation.
 
 ## Resource cleanup and cost

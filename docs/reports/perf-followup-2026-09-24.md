@@ -9,7 +9,7 @@ game rules and evaluation deal counts.
 All measurements below are local CPU measurements. No GPU was rented.
 The primary environment is Apple silicon macOS, Python 3.14 and PyTorch 2.14.0;
 DanLM uses its existing Python 3.12 environment. Raw measured results are in
-[the companion JSON](perf-followup-2026-09-24.json).
+[the companion JSON](data/perf-followup-2026-09-24.json).
 
 ## Measured improvements
 
@@ -138,4 +138,4 @@ The scan also considered splitting the policy's first fusion layer, asynchronous
 actors, larger environment batches, and reduced evaluation deal counts. Those
 change floating-point behavior, sample staleness, or statistical precision and
 were left for separate measured experiments. See the updated
-[remaining backlog](../PERF_TODO.md).
+[remaining backlog](../archive/PERF_TODO.md).

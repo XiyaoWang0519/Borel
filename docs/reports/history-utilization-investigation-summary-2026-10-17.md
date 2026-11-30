@@ -461,13 +461,13 @@ m6/m7/u74028 在故障前已有正 memory 信息，但 reader/state 在本测试
 
 | 用途 | 仓库入口 |
 |---|---|
-| 机制与塑性 | [qknorm_mechanism.py](../../bench/qknorm_mechanism.py)、[qknorm_plasticity.py](../../bench/qknorm_plasticity.py) |
-| CUDA 与短 PPO | [qknorm_cuda_gate.py](../../bench/qknorm_cuda_gate.py)、[qknorm_short_ppo.py](../../bench/qknorm_short_ppo.py) |
-| 比赛消融 | [qknorm_match_ablation.py](../../bench/qknorm_match_ablation.py)、[qknorm_diverse_match.py](../../bench/qknorm_diverse_match.py) |
-| 公开预测与对手池 | [public_history_probe.py](../../bench/public_history_probe.py)、[public_history_analysis.py](../../bench/public_history_analysis.py)、[public_history_diverse.py](../../bench/public_history_diverse.py) |
-| 内容替换和分层 | [qknorm_history_swap.py](../../bench/qknorm_history_swap.py)、[qknorm_history_stages.py](../../bench/qknorm_history_stages.py)、[qknorm_history_stage_readouts.py](../../bench/qknorm_history_stage_readouts.py) |
-| 融合 | [qknorm_fusion_isolation.py](../../bench/qknorm_fusion_isolation.py)、[qknorm_fusion_geometry.py](../../bench/qknorm_fusion_geometry.py)、[qknorm_fusion_variants.py](../../bench/qknorm_fusion_variants.py) |
-| 训练取证 | [history_training_signal.py](../../bench/history_training_signal.py)、[history_checkpoint_timeline.py](../../bench/history_checkpoint_timeline.py) |
+| 机制与塑性 | [qknorm_mechanism.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/qknorm_mechanism.py)、[qknorm_plasticity.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/qknorm_plasticity.py) |
+| CUDA 与短 PPO | [qknorm_cuda_gate.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/qknorm_cuda_gate.py)、[qknorm_short_ppo.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/qknorm_short_ppo.py) |
+| 比赛消融 | [qknorm_match_ablation.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/qknorm_match_ablation.py)、[qknorm_diverse_match.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/qknorm_diverse_match.py) |
+| 公开预测与对手池 | [public_history_probe.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/public_history_probe.py)、[public_history_analysis.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/public_history_analysis.py)、[public_history_diverse.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/public_history_diverse.py) |
+| 内容替换和分层 | [qknorm_history_swap.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/qknorm_history_swap.py)、[qknorm_history_stages.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/qknorm_history_stages.py)、[qknorm_history_stage_readouts.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/qknorm_history_stage_readouts.py) |
+| 融合 | [qknorm_fusion_isolation.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/qknorm_fusion_isolation.py)、[qknorm_fusion_geometry.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/qknorm_fusion_geometry.py)、[qknorm_fusion_variants.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/qknorm_fusion_variants.py) |
+| 训练取证 | [history_training_signal.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/history_training_signal.py)、[history_checkpoint_timeline.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/history_checkpoint_timeline.py) |
 
 分项报告记录当时实际测试范围：塑性 6 项、短 PPO 数值仪器 9 项、公开预测 10 项、多样预测 11 项、多样比赛 14 项、内容替换 14 项、分层 18 项、融合隔离 12 项、融合候选 15 项、最新 no-step 审计 4 项通过。部分测试集合重叠，不能相加为独立测试数。单元测试是仪器和数值保护，不替代实验效力或棋力证据。本次只整理文档，没有重新运行含训练/step 的测试。
 

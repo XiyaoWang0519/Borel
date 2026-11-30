@@ -1,5 +1,7 @@
 # 大模型新血统：加宽决策路径的实现方案（2026-11-18）
 
+> 2026-11-29 更新：本文所述训练已于 11 月 26 日结束，最终存档为 u36000；对比评测结果见 [11 月 27 日报告](large-vs-old-2332M-2026-11-27.md)（最终存档本身尚未评测）。
+
 状态为 **结构已实现，完成本地 CPU 验收**。见文末[实现记录](#9-实现记录2026-11-18)。
 第 4.3 节作业 22095 的双卡单设备测试通过，旧结构冻结回放未过门禁。
 八 rank 数值验证、完整 PPO 吞吐、整卡显存峰值和棋力未测。见[作业结果](#11-velocity-门禁结果2026-11-19)。
@@ -108,8 +110,8 @@ logit  = fusion(fused)                             # (P+action_width) → fusion
 | [train/history_snapshot_batch.py](../../train/history_snapshot_batch.py) | `head_parameters`、`head_signature`、`_head_values`、`merged_log_probs`、`_merged_decode_states` 现在硬编码 `p0/p1`、`f0/f1`、`u0/u1/u2` 和两层结构；需支持任意层数的私有编码、`query_proj`、状态主干和两个新 LayerNorm |
 | [train/history_cache.py](../../train/history_cache.py) | 第 149 至 163 行直接调用 `model.private` 和 `feed_forward`；改走 actor 方法，或对新结构明确报错 |
 | [train/history_aux.py](../../train/history_aux.py) | 核对辅助头输入宽度的假设 |
-| [train/history_cuda_graphs.py](../../train/history_cuda_graphs.py)、[eval/botzone/numpy_actor.py](../../eval/botzone/numpy_actor.py)、[train/history_sequence_migrate.py](../../train/history_sequence_migrate.py)、[train/history_fusion_migrate.py](../../train/history_fusion_migrate.py) | 对新结构明确报错拒绝，与现有对 `private_decoder_layers` 的拒绝方式一致 |
-| [eval/search.py](../../eval/search.py)、[eval/botzone/search.py](../../eval/botzone/search.py)、[bench/batched_rollout.py](../../bench/batched_rollout.py)、[eval/private_attention_audit.py](../../eval/private_attention_audit.py) | 逐个核对是否直接访问 `actor.private`、`feed_forward`、`fusion`；能走 actor 方法的改走方法，否则明确报错 |
+| [train/history_cuda_graphs.py](../../train/history_cuda_graphs.py)、[eval/botzone/numpy_actor.py](../../eval/botzone/numpy_actor.py)、[train/history_sequence_migrate.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/train/history_sequence_migrate.py)、[train/history_fusion_migrate.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/train/history_fusion_migrate.py) | 对新结构明确报错拒绝，与现有对 `private_decoder_layers` 的拒绝方式一致 |
+| [eval/search.py](../../eval/search.py)、[eval/botzone/search.py](../../eval/botzone/search.py)、[bench/batched_rollout.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/batched_rollout.py)、[eval/private_attention_audit.py](../../eval/private_attention_audit.py) | 逐个核对是否直接访问 `actor.private`、`feed_forward`、`fusion`；能走 actor 方法的改走方法，否则明确报错 |
 
 不改 `cpp/`、观测与动作编码、公共 token 格式、PPO 的回报与对手池语义。
 三项采样加速开关（Triton 分页注意力、learner 解码器 K/V 缓存、紧凑快照投影）

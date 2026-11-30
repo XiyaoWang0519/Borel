@@ -61,7 +61,7 @@
 
 ## 代码与产物
 
-- 代码：[history_habit_value.py](../../bench/history_habit_value.py)。测试：[test_history_habit_value.py](../../tests/test_history_habit_value.py)，4 项通过：偏置只加一次且与公式一致；纯强弱差不产生价值或交互；不同类型偏好不同动作时，两种估计都等于 0.1；纯噪声会抬高 plug-in 但不抬高交叉验证；风格化 rollout 走缓存路径。
+- 代码：[history_habit_value.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/history_habit_value.py)。测试：[test_history_habit_value.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/tests/test_history_habit_value.py)，4 项通过：偏置只加一次且与公式一致；纯强弱差不产生价值或交互；不同类型偏好不同动作时，两种估计都等于 0.1；纯噪声会抬高 plug-in 但不抬高交叉验证；风格化 rollout 走缓存路径。
 - 产物：`.work/history-habit-value-2026-10-17/`。`protocol.json` 保存预算、源码/模型/引擎 SHA，`nodes.json` 保存局面，`q/` 保存全部回报数组，`summary.json` 保存逐局面结果。
 - 复跑：用 qknorm 匹配的 `.claude/worktrees/heuristic-kirch-e482e8` 源码，在项目根目录依次运行 generate、run、analyze：
 

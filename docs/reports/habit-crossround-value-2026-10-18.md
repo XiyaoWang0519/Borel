@@ -43,5 +43,5 @@ PPO 回报差（合并）：pass b=1 为 −0.009 [−0.090, +0.074]，bomb b=2 
 
 ## 产物
 
-- 代码：[habit_crossround_value.py](../../bench/habit_crossround_value.py)（CPU 段）、[habit_crossround_batched.py](../../bench/habit_crossround_batched.py) 和 [batched_rollout.py](../../bench/batched_rollout.py)（GPU 段）。
+- 代码：[habit_crossround_value.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/habit_crossround_value.py)（CPU 段）、[habit_crossround_batched.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/habit_crossround_batched.py) 和 [batched_rollout.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/batched_rollout.py)（GPU 段）。
 - CPU 段数据在 `.work/habit-crossround-2026-10-17/`，其中 400 场里第 0–198 号计入结果。GPU 段数据在 `.work/gpu-0b-2026-10-18/out/`（另有 `pooled-summary.json`、各进程日志、`lifecycle.jsonl`）。

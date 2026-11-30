@@ -119,9 +119,9 @@
 
 ## 8. 代码与产物
 
-- [数据与训练](../../bench/history_next_prediction.py)
-- [封存后评分](../../bench/history_next_prediction_score.py)
-- [测试](../../tests/test_history_next_prediction.py)
+- [数据与训练](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/history_next_prediction.py)
+- [封存后评分](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/history_next_prediction_score.py)
+- [测试](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/tests/test_history_next_prediction.py)
 - [可移植协议、结果、选择和核对记录](data/history-next-prediction-2026-11-14.json)
 
 本地产物 `.work/history-next-prediction-2026-11-14/` 包含四个新收集块、`dataset.pt`、`protocol.json`、`base-choices.json`、`choices.json`、所有训练曲线和选中诊断权重、预测概率、汇总、同类型置换协议、独立复核和捕获缺口记录。`.work/` 不随代码分发；复现需对应冻结 actor/population 与原训练/验证轨迹。

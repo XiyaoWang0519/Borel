@@ -270,7 +270,7 @@ Additional checks:
 
 ## Reproduction and adoption
 
-The [training guide](../TRAINING.md#runtime-refactor-2026-10-18) contains the
+The [training guide](../archive/TRAINING_EVIDENCE.md#runtime-refactor-2026-10-18) contains the
 component and verification entry points. Build both revisions in Release with
 their own native extensions. Use one absolute path to the candidate's
 `bench/training_revision.py`, change the working directory to the intended

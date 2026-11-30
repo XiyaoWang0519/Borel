@@ -106,10 +106,10 @@ Q/K 归一化不重置旧投影；它改变了前向函数，不是保函数迁�
 
 ## 6. 代码与证据
 
-- [分层准备与 reader A/B](../../bench/history_answer_probe.py)
-- [逐 token 补充解码](../../bench/history_answer_tokens.py)
-- [封存后评分](../../bench/history_answer_score.py)
-- [测试](../../tests/test_history_answer_probe.py)
+- [分层准备与 reader A/B](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/history_answer_probe.py)
+- [逐 token 补充解码](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/history_answer_tokens.py)
+- [封存后评分](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/history_answer_score.py)
+- [测试](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/tests/test_history_answer_probe.py)
 - [可移植协议、结果、选择记录和 hash](data/history-answer-learnability-2026-11-14.json)
 
 原始产物：`.work/history-answer-2026-11-14/`，含 `protocol.json`、`token-protocol.json`、`dataset.pt`、`token-dataset.pt`、每个运行的曲线与选中诊断权重、`choices.json` / `token-choices.json`、`summary.json`、`selected-head-diagnostics.json`、`checks.json` 及测试日志。`.work/` 是本地证据，复现还需对应 u195450 checkpoint 与原 filtered collection；这些文件不会随代码自动交付。

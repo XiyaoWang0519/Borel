@@ -109,7 +109,7 @@ All splits are whole-match; the test is heldout-style only. The test includes re
 
 Checkpoint identity: `8a8e2b08dec2e73998092a67cbc25c26df75b4c0d2f02fd0a791d5d16cd4f745`. Dataset fingerprint: `2cafc28641f61b570fed7abf4600bd00ba584b6967d6d46bbb538c01dd730aee`.
 
-[Per-seed and pooled cells CSV](M2-memory-cells.csv) · [Summary JSON](M2-memory-summary.json)
+[Per-seed and pooled cells CSV](data/M2-memory-cells.csv) · [Summary JSON](data/M2-memory-summary.json)
 
 
 ## Post-hoc quota-tail sensitivity

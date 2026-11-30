@@ -1,8 +1,10 @@
 # History trainer refactor and speed options — September 29, 2026
 
+> Archived on 2026-11-29. Historical record, kept unchanged below; paths, commands and "pending" items may no longer exist (see [code cleanup](../reports/code-cleanup-2026-11-29.md)). Current state: [STATUS.md](../STATUS.md).
+
 Historical development log; entries end September 26, 2026. For current
-orientation use [docs/STATUS.md](docs/STATUS.md) and the
-[report index](docs/reports/README.md).
+orientation use [docs/STATUS.md](../STATUS.md) and the
+[report index](../reports/README.md).
 
 - Refactored the history trainer on top of the production branch: contiguous
   public streams, one PPO loop for base and DDP trainers, one packed upload
@@ -13,7 +15,7 @@ orientation use [docs/STATUS.md](docs/STATUS.md) and the
   CPU (M4 Pro, width 128, 64 envs): learn 70.0 -> 29.5 s per 10 updates with
   4 length groups; all options 149 -> 87 s (1.71x). No GPU used; CUDA speed
   and CUDA numerics are open. `bench.history_arms` runs the in-run A/B.
-  [Report](docs/reports/training-stack-refactor-2026-09-29.md).
+  [Report](../reports/training-stack-refactor-2026-09-29.md).
 
 # Lineage continuation with actor ranks — September 28, 2026
 
@@ -22,7 +24,7 @@ orientation use [docs/STATUS.md](docs/STATUS.md) and the
   `--ddp-global-minibatch` (same batch, tier 2): 3,324 vs 1,871 decisions/s
   (1.78x), GPU 82% vs 55%, 21.5 GB. Snapshot cadence 8 (tier 3, separate
   branch to update 919): +13% more, residents 5-6 vs 14-17. No strength
-  evaluation yet. [Report](docs/reports/history-actor-ranks-2026-09-28.md).
+  evaluation yet. [Report](../reports/history-actor-ranks-2026-09-28.md).
 
 # Overnight large-model run, 1,024 envs — September 28, 2026
 
@@ -31,7 +33,7 @@ orientation use [docs/STATUS.md](docs/STATUS.md) and the
   Endpoint on 256 duplicate deals: vs B11 -0.36 [-0.53, -0.20] (22% match
   wins), vs segment-2 -0.70, vs M1 +0.87 (89%). Curve flattens near -0.55
   after ~20M decisions. $6.00 (night total ~$6.56, including the failed
-  sweep). [Report](docs/reports/history-overnight-large-2026-09-28.md).
+  sweep). [Report](../reports/history-overnight-large-2026-09-28.md).
 
 # RTX 4090 throughput optimization completed — September 28, 2026 UTC
 
@@ -51,7 +53,7 @@ orientation use [docs/STATUS.md](docs/STATUS.md) and the
 - Wide-pool batches remain fragmented (556 policy calls vs 64 for current
   over 2,048 decisions). Prioritize batch sizing/cross-policy attention and
   public-cache validation overhead next; final large-model matrix remains open.
-- [Report, evidence and usage](docs/reports/history-cuda-throughput-2026-09-28.md).
+- [Report, evidence and usage](../reports/history-cuda-throughput-2026-09-28.md).
   Changes retained uncommitted in this worktree; main checkout untouched.
 
 # Local history-collector throughput, rounds 2–3 — September 27, 2026
@@ -68,7 +70,7 @@ orientation use [docs/STATUS.md](docs/STATUS.md) and the
 - Frozen source, baseline and prototype GPU kit prepared. CUDA equality,
   transfer/synchronization profiling and graph work require a NVIDIA GPU;
   no cloud instance started. The 5–10x host-overhead target remains open.
-- [Current report](docs/reports/history-host-throughput-round3-2026-09-27.md).
+- [Current report](../reports/history-host-throughput-round3-2026-09-27.md).
 
 # Local history-collector throughput — September 27, 2026
 
@@ -84,7 +86,7 @@ orientation use [docs/STATUS.md](docs/STATUS.md) and the
   open; CUDA equality and throughput still require the fixed Vast host.
 - Python suite: 803 passed, 33 skipped, including 13 process/IPC cases that
   passed after retrying outside the restrictive sandbox. No engine changes.
-- [Report and reproduction](docs/reports/history-host-throughput-2026-09-27.md);
+- [Report and reproduction](../reports/history-host-throughput-2026-09-27.md);
   raw artifacts in `.work/throughput-2026-09-27/`.
 
 # Capacity x opponent-pool 2x2 results — September 27, 2026
@@ -93,7 +95,7 @@ orientation use [docs/STATUS.md](docs/STATUS.md) and the
   [−0.202, +0.041], archive pool −0.095 [−0.210, +0.020]; vs segment-2 both ≈ 0.
   No gain from a 3.7x larger encoder or the historical opponent archive at this
   budget; the large model's late slope is not steeper. Training $9.52 (cap $12);
-  RunPod retired afterwards; Vast.ai chosen. [Report](docs/reports/history-factorial-2026-09-27.md).
+  RunPod retired afterwards; Vast.ai chosen. [Report](../reports/history-factorial-2026-09-27.md).
 
 # History-budget screen results — September 27, 2026
 
@@ -105,7 +107,7 @@ orientation use [docs/STATUS.md](docs/STATUS.md) and the
   and the only arm with PPO ratio spikes → drop this recipe. Continuation:
   +0.115, inconclusive. Control @1024 replicates the T7 B endpoints.
 - Health gate revised twice during the run (Claude's call, flagged for review).
-  [Results](docs/reports/history-budget-results-2026-09-27.md).
+  [Results](../reports/history-budget-results-2026-09-27.md).
 
 # History-budget formal run launched — September 27, 2026
 
@@ -131,7 +133,7 @@ orientation use [docs/STATUS.md](docs/STATUS.md) and the
   decisions/s, as T7); GPU resume of fresh arms and of all three T7 lineages
   (old CUDA sampler state, source change recorded) passed.
 - Estimate for the formal run ≈$7.6 (screen 3 pods ≈3 h each, continuation
-  ≈1.45 h); not yet approved. [Protocol](docs/reports/history-budget-protocol-2026-09-27.md).
+  ≈1.45 h); not yet approved. [Protocol](../reports/history-budget-protocol-2026-09-27.md).
 
 # Fixed-budget screen: source integration and frozen protocol — September 27, 2026
 
@@ -145,14 +147,14 @@ orientation use [docs/STATUS.md](docs/STATUS.md) and the
   exactly 2,048 updates (4,194,304 all-seat decisions), `final.pt` endpoint;
   continuation +1,024 updates per T7 B lineage. Kits and preflight in
   `.work/history-budget-2026-09-27/`, runner `infra/history_budget_experiment.py`,
-  [protocol](docs/reports/history-budget-protocol-2026-09-27.md).
+  [protocol](../reports/history-budget-protocol-2026-09-27.md).
 - No cloud resources used. Estimate ≈$8.5 (suggested cap $12) pending the
   preflight; needs a new budget approval. Runner and test not yet committed.
 
 # Codex/Fable training discussion archived — September 27, 2026 Toronto
 
-- Saved the [three-round transcript](docs/reports/codex-fable-training-discussion-2026-09-27.md)
-  and [decisions with next steps](docs/reports/training-next-steps-2026-09-27.md).
+- Saved the [three-round transcript](../reports/codex-fable-training-discussion-2026-09-27.md)
+  and [decisions with next steps](../reports/training-next-steps-2026-09-27.md).
   Claude Code used Fable 5.1 at high effort; both participants stayed read-only.
 - Recommended B control / entropy coefficient 0.03 / epsilon 0.02, three new
   paired seeds each. Optional fourth experiment: extend all three existing B
@@ -189,12 +191,12 @@ orientation use [docs/STATUS.md](docs/STATUS.md) and the
 - Latest execution and combined ledger: `.work/history-response-speed-2026-09-26/`.
   The controller retains the existing allocation deadline, verifies downloads,
   confirms zero provider spend between seeds and evaluates only fixed endpoints.
-  [Placement report](docs/reports/history-device-placement-2026-09-26.md).
+  [Placement report](../reports/history-device-placement-2026-09-26.md).
 - Results (September 27 UTC, $3.84 of $6): B − A +0.29 [−0.04, +0.60] and
   C − B −0.16 [−0.35, +0.04] net levels per round vs B11; every endpoint
   −1.2..−1.8 vs B11 with 0–2% full-match wins; entropy 0.27–0.48 at the end.
   Build next on B (`response_mode=auxiliary`); drop the explicit connection.
-  [Results](docs/reports/history-response-results-2026-09-27.md).
+  [Results](../reports/history-response-results-2026-09-27.md).
 
 # History recipe campaign — September 26, 2026 UTC
 
@@ -272,7 +274,7 @@ Branch: `codex/overnight-candidates` in `wt-candidates`. Scope: C1(b) only.
 Verification:
 
 - Copied the existing Python 3.14 `gd` extension from the main checkout into this worktree's ignored `python/gd/` for tests. No build or rules change.
-- `PYTHONPATH=python /Users/xiyaowang/Documents/Projects/GuanZero/.venv/bin/python -m pytest -q tests/test_candidate_union.py tests/test_stage_b_policy.py tests/test_ppo.py tests/test_ppo_actors.py tests/test_batched_evaluation.py tests/test_pruning_audit.py tests/test_ppo_throughput.py`: 62 passed, 1 skipped in 16.25s. Actor tests needed the approved elevated sandbox because the ordinary sandbox blocks `torch_shm_manager` shared memory.
+- `PYTHONPATH=python .venv/bin/python -m pytest -q tests/test_candidate_union.py tests/test_stage_b_policy.py tests/test_ppo.py tests/test_ppo_actors.py tests/test_batched_evaluation.py tests/test_pruning_audit.py tests/test_ppo_throughput.py`: 62 passed, 1 skipped in 16.25s. Actor tests needed the approved elevated sandbox because the ordinary sandbox blocks `torch_shm_manager` shared memory.
 - New tests measure the uniform inclusion frequencies, compare `act`/`choose` RNG states, reproduce stored behavior/reference log-probs, exercise one PPO update and checkpoint load, check zero-extra RNG identity, and pass union candidates through actor shared-memory IPC and both evaluators.
 
 Cloud comparison proposal: clone one B11-final configuration twice with a fixed league pool and equal wall clock. Both use `top_k=32` and `warm_start_policy_override=true`; control has `candidate_mode=top_k,candidate_extra=0`, union has `candidate_mode=union,candidate_extra=8`. Freeze the pool; leave live `league_import_dir` empty. This is a short probe, not G7 acceptance.
@@ -352,7 +354,7 @@ Pending: final diff review and commit. No cloud resource or local long training 
 - Full Python suite: 712 passed, 1 failed (tensorboard absent in the 3.12
   environment), 1 skipped. Codex's uncommitted hunks in eval/ and train/ppo.py
   verified intact. Nothing committed. No GPU, no cloud, no long training.
-- Receipts written in `docs/STAGE_C_TODO.md` T1--T3 and `docs/TRAINING.md`.
+- Receipts written in `docs/archive/STAGE_C_TODO.md` T1--T3 and `docs/TRAINING.md`.
 
 ## T4 bounded GPU pilot preparation — September 25 Toronto / September 26 UTC (Codex)
 
@@ -414,7 +416,7 @@ Pending: final diff review and commit. No cloud resource or local long training 
   re-audited locally. Pod confirmed gone; independent provider query: zero
   pods, $0 hourly spend. Allocation 601.22 seconds, quote-time cost estimate
   $0.1243; billing line items still unavailable, not a settled invoice.
-- [Completed receipt](docs/reports/history-t4-pilot-2026-09-26.md), raw kit
+- [Completed receipt](../reports/history-t4-pilot-2026-09-26.md), raw kit
   `.work/runpod-history-t4-2026-09-26/`, final checkpoint SHA
   `7f3787eacc0acad2b96afd17cfea1975bd8950cef9ca4c27427fd3612febdfd1`.
   T4 bounded pilot complete; T5 periodic evaluation/failure analysis remains
@@ -440,7 +442,7 @@ Pending: final diff review and commit. No cloud resource or local long training 
   three 20,000-round deep fuzz runs, zero failures. New tests cover batched
   cache parity through 2,403 tokens, sampled choices/probabilities, private
   isolation, weight/reset invalidation, gradients and resume.
-- [Report](docs/reports/history-stack-2026-09-26.md), diagnostics at
+- [Report](../reports/history-stack-2026-09-26.md), diagnostics at
   `.work/history-stack-2026-09-26/`, prepared CUDA comparison kit at
   `.work/runpod-history-stack-2026-09-26/`. Proposed new scope: one RTX 4090
   Secure, $1.20 total / $0.80 hourly / 90 minutes including cleanup. No GPU
@@ -467,5 +469,5 @@ Pending: final diff review and commit. No cloud resource or local long training 
   locally. Independent provider readback: pod absent, zero pods / $0 hourly.
   Allocation 619.44 s, estimated $0.12810 (quote-based, not an invoiced bill).
   Guard/controller processes also exited. No replacement rental or extra
-  budget. [Receipt](docs/reports/history-stack-cuda-2026-09-26.md), kit at
+  budget. [Receipt](../reports/history-stack-cuda-2026-09-26.md), kit at
   `.work/runpod-history-stack-2026-09-26/`; source SHA `e86a9761f3db74acc9fc8e959107a9b71b3c8cb844cdcf14cab79f36aaae3008`.

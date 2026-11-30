@@ -4,7 +4,7 @@
 
 ## 先修正需求
 
-按今天的测量（[COMPUTE_GUIDE](../COMPUTE_GUIDE.md)、[perf-gpu](perf-gpu-2026-09-24.md)）：
+按今天的测量（[COMPUTE_GUIDE](../archive/COMPUTE_GUIDE.md)、[perf-gpu](perf-gpu-2026-09-24.md)）：
 
 - 采集里 86% 是推理，引擎只占 3%。引擎线程从 4 加到 16，吞吐只从 49k 涨到 60k decisions/s。所以**不需要 64 核**。
 - 真正怕的是另一件事：一个 Python 线程按顺序跑引擎、上传、前向和写 buffer。这个线程一被别的租户挤掉，GPU 就只能干等。

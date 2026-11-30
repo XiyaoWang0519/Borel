@@ -3,7 +3,7 @@
 > Historical record. The proposals, budgets and next steps below belong to
 > this dated experiment. The active route is now random-start Transformer
 > self-play, with old MLPs used only for evaluation; see
-> [DESIGN.md](../DESIGN.md) and [STAGE_C_TODO.md](../STAGE_C_TODO.md).
+> [DESIGN.md](../DESIGN.md) and [STAGE_C_TODO.md](../archive/STAGE_C_TODO.md).
 > Preserve the recorded results and artifacts; do not launch an old plan as
 > the new experiment or infer current provider state from its snapshot.
 
@@ -21,7 +21,7 @@
 
 no_history 相对 flat 的 micro CE 降低 **1.61%**。加入回合内历史后，三个种子 **1 胜 2 负**；合并的等权逐局收益为 -0.000081，95% 区间 [-0.000100, -0.000061]。因此没有稳定的额外历史收益。7/9 次训练达到 50,000 步上限，另外两次在 42,000 步提前停止；最佳权重仅由验证集选择。
 
-[Task3 完整分解、逐种子区间与学习曲线](M2-belief-corrected.md) · [CSV](M2-belief-corrected-cells.csv) · [JSON](M2-belief-corrected-summary.json)
+[Task3 完整分解、逐种子区间与学习曲线](M2-belief-corrected.md) · [CSV](data/M2-belief-corrected-cells.csv) · [JSON](data/M2-belief-corrected-summary.json)
 
 ## 跨回合记忆：平均略好，但种子不一致，也没有适应增长证据
 
@@ -34,7 +34,7 @@ no_history 相对 flat 的 micro CE 降低 **1.61%**。加入回合内历史后�
 
 “适应增长”比较同一局里后期（回合序号 ≥5）和前期的记忆收益，共 **862 局**。三个种子的适应增长区间全部跨零；合并值 +0.000022，95% 区间 [-0.000130, +0.000173]。本轮没有可靠证据表明模型越打越能利用对手习惯，原定门槛为 `v3_not_yet_justified`。3/6 次训练达到上限，其他三次提前停止。
 
-[Task4 完整分解与逐种子区间](M2-memory.md) · [CSV](M2-memory-cells.csv) · [JSON](M2-memory-summary.json)
+[Task4 完整分解与逐种子区间](M2-memory.md) · [CSV](data/M2-memory-cells.csv) · [JSON](data/M2-memory-summary.json)
 
 ![记忆适应与晚期收益](assets/M2-memory/adaptation.png)
 
@@ -54,7 +54,7 @@ no_history 相对 flat 的 micro CE 降低 **1.61%**。加入回合内历史后�
 - RTX 5090，租用 **2.706 小时**，包括准备、上传、训练、评估和下载。GPU 报价 $0.99/小时，含运行存储的估算为 $0.998929/小时。
 - 账户余额减少 **$2.6856**（约 $2.69），这是余额观测，非逐项账单。设定上限为 5 小时/$6；最终节点不存在，账户计费速率为 $0/小时。
 - 49 项针对性测试在本地和 GPU 节点均通过；全部 15 个最佳 checkpoint 的哈希、配置、选中步数、来源和有限数值检查通过；两阶段退出码均为 0。
-- 最终归档为 `/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-next/results.tar.gz`，281,170,941 字节，SHA-256 `db51a059503f9e4cc51c896eff824bea23c7c880392ead82978a0cb59f02f2a0`。首次 SCP 在末尾超时；核对已下载前缀后续传，并校验整个归档，再删除 GPU。
-- 权重及原始评估在 `/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-next/artifacts/runs`；训练代码快照、数据归档、分析脚本、数据来源审计和运行清理证据保留在 `/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-next`。
+- 最终归档为 `.work/runpod-next/results.tar.gz`，281,170,941 字节，SHA-256 `db51a059503f9e4cc51c896eff824bea23c7c880392ead82978a0cb59f02f2a0`。首次 SCP 在末尾超时；核对已下载前缀后续传，并校验整个归档，再删除 GPU。
+- 权重及原始评估在 `.work/runpod-next/artifacts/runs`；训练代码快照、数据归档、分析脚本、数据来源审计和运行清理证据保留在 `.work/runpod-next`。
 
-[运行与费用证据](/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-next/runtime-final.json) · [15 个 checkpoint 校验](/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-next/checkpoints-verified.json) · [提供方最终状态](/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-next/provider-verification.json)
+运行与费用证据 (`.work/runpod-next/runtime-final.json`) · 15 个 checkpoint 校验 (`.work/runpod-next/checkpoints-verified.json`) · 提供方最终状态 (`.work/runpod-next/provider-verification.json`)

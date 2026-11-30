@@ -26,7 +26,7 @@ Kaggle version 4 状态 COMPLETE，UI 会话时长 8h11m26s；脚本记录 29,46
 - 半 LR 终点：`28dcfbd31b0d4918aa3f9a3f723139c967111e85c9969bd71c51e6bc90453656`
 - R1 runner：`690288d6c192f3ef69baae9571398502d3fd2224459cbaa6b6f9da1708f99c67`
 
-机器可读汇总：[kaggle-r1-results-2026-09-25.json](kaggle-r1-results-2026-09-25.json)。以上是内部 house 规则的开发结果，不能替代最终独立验证或 DanLM 对照。W&B 的 `evaluation/*` 是周期探针，终点在 `development/*`；两者不可混读。
+机器可读汇总：[kaggle-r1-results-2026-09-25.json](data/kaggle-r1-results-2026-09-25.json)。以上是内部 house 规则的开发结果，不能替代最终独立验证或 DanLM 对照。W&B 的 `evaluation/*` 是周期探针，终点在 `development/*`；两者不可混读。
 
 ## R2 启动前冻结规则
 

@@ -56,7 +56,7 @@ u675、u2623、u9989、u20264、u35588、u58528、u73780、u86800。逐一严格
 
 ## 实现与信息边界
 
-新入口：[bench/public_history_diverse.py](../../bench/public_history_diverse.py)。
+新入口：[bench/public_history_diverse.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/public_history_diverse.py)。
 只读取冻结 checkpoint，调用上轮 `PublicCollector` 与公开白名单记录器；模型
 正常用自己的手牌出牌，**分析器和筛选器只用已公开动作**。不读取私牌、合法候选
 或 forced 标志来构建特征，不导出 observation、hidden counts 或候选集。编码中
@@ -159,7 +159,7 @@ FULL／ROUND 比赛；下一项实验如需进行，应另行明确范围。
 证据目录另含 `summary.json`（原主分析）、`residual-summary.json`（原次分析）、
 `comparison.json`（新旧池配对比较）、`heldout-match-scores.json`（逐场评分）、
 `source-manifest.json`、`evidence-manifest.json` 和 `validation.json`。
-比较入口：[bench/public_history_diverse_summary.py](../../bench/public_history_diverse_summary.py)。
+比较入口：[bench/public_history_diverse_summary.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/public_history_diverse_summary.py)。
 
 重算主分析：
 

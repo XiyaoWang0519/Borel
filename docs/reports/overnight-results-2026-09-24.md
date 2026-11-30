@@ -39,13 +39,13 @@
 
 **内部比赛与残局搜索**
 
-五小时终点对 B11 的内部 4,000 副 duplicate 得分差为 **+0.1386 [+0.0979, +0.1779]**；1,000 场完整比赛赢 **594 场，59.4% [56.3%, 62.4%]**。Greedy、bomb-happy、bomb-shy 三格区间为正，其余五格包含零，包括三个 heldout styles；没有证据证明每种风格都提升或都非劣。完整审计见 [主训练内部报告](/Users/xiyaowang/Documents/Projects/GuanZero/docs/reports/main-continuation-internal-2026-09-24.md)。
+五小时终点对 B11 的内部 4,000 副 duplicate 得分差为 **+0.1386 [+0.0979, +0.1779]**；1,000 场完整比赛赢 **594 场，59.4% [56.3%, 62.4%]**。Greedy、bomb-happy、bomb-shy 三格区间为正，其余五格包含零，包括三个 heldout styles；没有证据证明每种风格都提升或都非劣。完整审计见 [主训练内部报告](main-continuation-internal-2026-09-24.md)。
 
-filter 内部对 control 为 −0.3284 [−0.3660, −0.2894]，完整比赛 197/1,000；union 为 +0.0020 [−0.0353, +0.0411]，490/1,000。独立与内部结果方向一致。过滤诊断发现保留样本中 pass 占比明显升高、梯度范数和 KL 增大，但尚未识别唯一失败机制。详见 [过滤诊断](/Users/xiyaowang/Documents/Projects/GuanZero/docs/reports/filter-diagnosis-2026-09-24.md) 和 [候选扩展报告](/Users/xiyaowang/Documents/Projects/GuanZero/docs/reports/candidate-union-pilot-2026-09-24.md)。
+filter 内部对 control 为 −0.3284 [−0.3660, −0.2894]，完整比赛 197/1,000；union 为 +0.0020 [−0.0353, +0.0411]，490/1,000。独立与内部结果方向一致。过滤诊断发现保留样本中 pass 占比明显升高、梯度范数和 KL 增大，但尚未识别唯一失败机制。详见 [过滤诊断](filter-diagnosis-2026-09-24.md) 和 [候选扩展报告](candidate-union-pilot-2026-09-24.md)。
 
 残局搜索使用自己的手牌和公开约束重采样隐藏牌，没有读取真实暗牌；它是均匀合法采样原型，尚不是学习到的信念分布。以 B11 为底座的内部独立 4,000 deals 得到 **+0.0490 [+0.0381, +0.0601]**。另一组独立 DanLM seed 2026092497、3,998 共同有效 deals 得到 **+0.01588 [+0.00925, +0.02251]**。这支持固定协议下的小幅搜索增益；没有测过“新五小时模型 + 搜索”的叠加效果。
 
-内部搜索记录 38,995 次触发全部完成、774 次改变动作，额外搜索延迟 p50 **9.66 ms**、p95 **30.41 ms**、最大 **114.68 ms**。这是内部运行聚合延迟，不能当作 DanLM 运行逐决策延迟，也不是正式 G9 验收。详见 [搜索实现与延迟](/Users/xiyaowang/Documents/Projects/GuanZero/docs/reports/stage-c-search-v0.md) 和 [独立迁移报告](/Users/xiyaowang/Documents/Projects/GuanZero/docs/reports/stage-c-search-transfer-2026-09-24.md)。
+内部搜索记录 38,995 次触发全部完成、774 次改变动作，额外搜索延迟 p50 **9.66 ms**、p95 **30.41 ms**、最大 **114.68 ms**。这是内部运行聚合延迟，不能当作 DanLM 运行逐决策延迟，也不是正式 G9 验收。详见 [搜索实现与延迟](stage-c-search-v0.md) 和 [独立迁移报告](stage-c-search-transfer-2026-09-24.md)。
 
 **费用、额度与资源回收**
 
@@ -64,12 +64,12 @@ filter 内部对 control 为 −0.3284 [−0.3660, −0.2894]，完整比赛 197
 
 **交付位置与复核**
 
-- [机器可读完整摘要](/Users/xiyaowang/Documents/Projects/GuanZero/docs/reports/overnight-results-2026-09-24.json)：各臂结果、配对区间、排除局、冻结选择、费用与供应商确认。
-- [五小时终点 checkpoint](/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/final/main-final.pt)：SHA-256 `ebb614f35f825e835c9d5b18bdc5a6efb0f79d5ba5ed9bfcdf44eca98ae139fe`。
-- [开发集最佳 checkpoint](/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/evals/main/20260924T091154Z/checkpoint.pt)：SHA-256 `c282f13aff3f194c531c945068ac268c55f24731253b13eba59875a565d6e83d`。选择记录在 [main-final-selection.json](/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/main-final-selection.json)。
-- [最终文件哈希清单](/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/final-artifact-manifest.json)：最终模型、每臂原始 `.raw.json.gz`、结果/配对 JSON、评测脚本、冻结源码归档及来源信息。
-- [主 GPU 备份清单](/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/main-results/sha256-manifest.json) 和 [实验 GPU 备份清单](/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/experiments-results/sha256-manifest.json)：94 / 139 个文件，覆盖 cfg、训练/评测日志、checkpoint 和 league。哈希是本地下载文件的 SHA-256；没有声称独立远端哈希比对。
-- [费用账本](/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/budget-ledger.json) 和 [供应商最终状态](/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/final-provider-confirmation.json)。
+- [机器可读完整摘要](data/overnight-results-2026-09-24.json)：各臂结果、配对区间、排除局、冻结选择、费用与供应商确认。
+- 五小时终点 checkpoint (`.work/overnight-20260924/final/main-final.pt`)：SHA-256 `ebb614f35f825e835c9d5b18bdc5a6efb0f79d5ba5ed9bfcdf44eca98ae139fe`。
+- 开发集最佳 checkpoint (`.work/overnight-20260924/evals/main/20260924T091154Z/checkpoint.pt`)：SHA-256 `c282f13aff3f194c531c945068ac268c55f24731253b13eba59875a565d6e83d`。选择记录在 main-final-selection.json (`.work/overnight-20260924/main-final-selection.json`)。
+- 最终文件哈希清单 (`.work/overnight-20260924/final-artifact-manifest.json`)：最终模型、每臂原始 `.raw.json.gz`、结果/配对 JSON、评测脚本、冻结源码归档及来源信息。
+- 主 GPU 备份清单 (`.work/overnight-20260924/main-results/sha256-manifest.json`) 和 实验 GPU 备份清单 (`.work/overnight-20260924/experiments-results/sha256-manifest.json`)：94 / 139 个文件，覆盖 cfg、训练/评测日志、checkpoint 和 league。哈希是本地下载文件的 SHA-256；没有声称独立远端哈希比对。
+- 费用账本 (`.work/overnight-20260924/budget-ledger.json`) 和 供应商最终状态 (`.work/overnight-20260924/final-provider-confirmation.json`)。
 
 功能代码已集成在 `codex/overnight-20260924`：优势过滤 `b521030`、候选扩展 `413fcd8`、独立评测 `cf40250`、安全搜索 `fdf684d`。运行中的源码归档始终未修改。云端训练/恢复预检通过，主冻结源码 C++ 76 cases、Python 27 tests 通过；搜索集成另有 C++ 81 cases、相关 Python 47 tests 和主代理集成检查。DanLM 最终批次全部正常退出，主结果另经独立代理逐 deal 重算核对。
 

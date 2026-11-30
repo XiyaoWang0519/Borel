@@ -4,7 +4,7 @@
 
 ## 为什么要改
 
-实测（[CUDA 基准](../../.work/gpu-bench-2026-10-17/bench.json)，2026-10-17）：现有 `team_rollout` 把模型搬到 CUDA 后，单个进程快 4.7 倍。但批次再加大，每条线也只从 11.7 降到 8.4 毫秒，因为每条线、每一步都要在 Python 里算合法动作、编码候选、编码观测、追加事件。结果是 12 个进程共用一张 4090，吞吐只有 607 条线/秒，和 64 核 CPU 机器差不多。
+实测（CUDA 基准 (`.work/gpu-bench-2026-10-17/bench.json`)，2026-10-17）：现有 `team_rollout` 把模型搬到 CUDA 后，单个进程快 4.7 倍。但批次再加大，每条线也只从 11.7 降到 8.4 毫秒，因为每条线、每一步都要在 Python 里算合法动作、编码候选、编码观测、追加事件。结果是 12 个进程共用一张 4090，吞吐只有 607 条线/秒，和 64 核 CPU 机器差不多。
 
 ## 三处改动
 
@@ -51,7 +51,7 @@
 
 ## 实测结果（2026-10-18）
 
-- 等价性：小模型和 u2623 在参考模式下，Q 表与 `team_rollout` 逐位一致；CPU 与 CUDA 结果逐位一致；调度器的精确模式与 `play_match` 逐位一致（[tests/test_batched_rollout.py](../../tests/test_batched_rollout.py)、[tests/test_habit_crossround_batched.py](../../tests/test_habit_crossround_batched.py)，C++ 部分见 `cpp/tests/test_env_search.cpp`）。
+- 等价性：小模型和 u2623 在参考模式下，Q 表与 `team_rollout` 逐位一致；CPU 与 CUDA 结果逐位一致；调度器的精确模式与 `play_match` 逐位一致（[tests/test_batched_rollout.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/tests/test_batched_rollout.py)、[tests/test_habit_crossround_batched.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/tests/test_habit_crossround_batched.py)，C++ 部分见 `cpp/tests/test_env_search.cpp`）。
 - 速度（同一个 384 条线的搜索）：RTX 4090 上 CUDA 用 1.57 秒，同机 CPU 用 12.8 秒，旧版 CUDA 用 4.5 秒。16 个搜索合成一批时单进程约 530 条/秒，主要被每步的固定开销拖住。在第 0b 阶段的实际任务里，4 个进程共用一张 4090，约 1,900 场/小时；本地 Mac CPU 3 进程约 68 场/小时。
 - 注意：4 个进程、每批 4096 条线时，显存接近 24 GB 上限，需要设 `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`，或者把 `--max-branches` 调小。
 - 还能改进的地方：每步按搜索个数循环的小运算、零散的主机到显卡拷贝。

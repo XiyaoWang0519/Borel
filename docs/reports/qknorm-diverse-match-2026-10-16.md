@@ -55,7 +55,7 @@ FULL／ROUND 同时改变跨局内容、encoder 上下文及位置；即使净�
 
 ## 实现、隐私边界与证据
 
-入口：[bench/qknorm_diverse_match.py](../../bench/qknorm_diverse_match.py)。
+入口：[bench/qknorm_diverse_match.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/qknorm_diverse_match.py)。
 沿用原 `EvalCollector` 的采样、ROUND store/key/cache 与 `run_wave`，以已有
 不读 `hidden_counts` 的 metadata 路径构造 actor 输入，再仅将己方 prefix
 切到当前 round；对手仍是 full prefix。玩家正常看自己的牌，分析/轨迹记录器

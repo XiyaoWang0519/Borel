@@ -141,7 +141,7 @@
 
 ## 实现与证据
 
-实现：[history_identity_diagnosis.py](../../bench/history_identity_diagnosis.py)，复用已验证的[中盘 rollout](../../bench/history_value_tasks.py)。测试：[test_history_identity_diagnosis.py](../../tests/test_history_identity_diagnosis.py)。运行前共 29 项相关测试通过；新增七项覆盖逐世界收益分解、强弱不同却无需换招、真实交叉偏好、收缩避免噪声换招、候选价值上界、跨轮 seed 分离和封存改动后拒绝评价。
+实现：[history_identity_diagnosis.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/history_identity_diagnosis.py)，复用已验证的[中盘 rollout](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/history_value_tasks.py)。测试：[test_history_identity_diagnosis.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/tests/test_history_identity_diagnosis.py)。运行前共 29 项相关测试通过；新增七项覆盖逐世界收益分解、强弱不同却无需换招、真实交叉偏好、收缩避免噪声换招、候选价值上界、跨轮 seed 分离和封存改动后拒绝评价。
 
 产物目录 `.work/history-identity-diagnosis-2026-10-17/`：`protocol.json` 和 `source-snapshot/` 在 rollout 前保存预算和源码；同时封存此前全部使用到的输入、原始 Q、选择记录及五个 checkpoint。`case-XX/estimate/`、`evaluation/` 保存每八个世界的分块和完整回报；`sealed-choices.json`、`estimation-complete.json` 保存所有政策及哈希。`evaluation-summary.json` 保存配对区间、分解、动作 Q 表、旧换招复验、加性噪声对照和保守价值上界。报告不把 `.work/` 或匹配源码 worktree 当作可移植依赖。
 

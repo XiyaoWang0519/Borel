@@ -37,6 +37,6 @@ DanLM 最终 seed 2026092699 保持未用，预定 4,000 同牌 deals，比较�
 
 R3 普通脚本独立截止 41,400 秒，平台会话保守预约 12h：16.38 + 12 = 28.38h，低于 campaign 29.75h 上限。GPU 云端运行，无需本机持续在线；结果回收及 DanLM 本地推理需本机在线。完整冻结配置在 `.work/kaggle-continuation-20260925-r3/frozen-plan.json`。此处记录决策和准备，实际启动须另以 provider 与 W&B 活跃指标确认。
 
-机器可读结果：[kaggle-r2-results-2026-09-25.json](kaggle-r2-results-2026-09-25.json)。本报告均为内部开发结果，不宣称 G9、外部 SOTA 或 DanLM 提升。
+机器可读结果：[kaggle-r2-results-2026-09-25.json](data/kaggle-r2-results-2026-09-25.json)。本报告均为内部开发结果，不宣称 G9、外部 SOTA 或 DanLM 提升。
 
 13:51:48 UTC 实际 W&B 回读确认 R3 两条线均完成 4 个正式 updates，各约 13.3 万学习方决策；实际 policy LR 5e-6、critic LR 1e-4，指标有限且 heartbeat 新鲜。每条 run 63 项用户配置。当前 quota 已用 16.55h / 剩 13.45h；已完成会话 16.38h 加当前完整预约 12h 不变。证据在 R3 目录的 submission-proof.json 与 wandb-live-proof.json。自动化已切换为 R3，按半小时检查，健康时安静。

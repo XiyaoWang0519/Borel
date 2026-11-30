@@ -108,7 +108,7 @@ the next comparison must use an efficient sequence implementation and equal
 compute. Keep the improved no-history control in that comparison.
 
 The full metrics, stage/seat results, learning curves, checkpoint hashes and
-protocol are summarized in [`M2-belief-summary.json`](M2-belief-summary.json).
+protocol are summarized in [`M2-belief-summary.json`](data/M2-belief-summary.json).
 Raw match-level losses and selected probe weights remain in
 `.work/belief-v2/experiment/`. All seeds share the same 60 test matches; they
 are three optimization runs, not three independent datasets.

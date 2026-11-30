@@ -111,7 +111,7 @@ current 没有确认稳定收益；recent 收益有明显波动；wide 两轮均
 ```sh
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=python:oracle:. \
 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
-/Users/xiyaowang/Developer/Projects/GuanZero/.work/external/danlm-venv/bin/python \
+.work/external/danlm-venv/bin/python \
   -m bench.history_host --case wide --chunks 8 --warmup 2 \
   --output .work/history-host-reproduce
 ```
@@ -121,7 +121,7 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
 `bench/history_host.py` 和当前已验证的 `gd` 扩展后，用相同命令运行。
 比较 `result.json` 的 `exact_sha256`；若不同，按 `chunks[].exact.parts` 定位。
 
-- 汇总：[history-host-throughput-2026-09-27.json](history-host-throughput-2026-09-27.json)。
+- 汇总：[history-host-throughput-2026-09-27.json](data/history-host-throughput-2026-09-27.json)。
 - 原始运行、基线归档、ABBA 脚本、profile 和日志：`.work/throughput-2026-09-27/`。
 - 引擎源码摘要：`606ff1e735823cefb9968a974991bfc5ca325c2ef1cb8ea5a5540f174ce84096`。
 - 引擎扩展摘要：`f7b7af5a34fd4c2e0b5c3c2cc7ed53bec31f3149c477daf63b81ebdfb85911fe`。

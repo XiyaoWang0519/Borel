@@ -26,9 +26,9 @@
 
 **交付与来源。**
 
-- [完整统计、配对差值与来源记录](/Users/xiyaowang/Documents/Projects/GuanZero/docs/reports/main-search-confirmation-2026-09-24.json)。
-- [全部原始记录](/Users/xiyaowang/Documents/Projects/GuanZero/docs/reports/main-search-confirmation-2026-09-24.raw.json.gz)，SHA-256 `81546049b42592e7db146319d38de4a17104a8ee7144712c9d0f4793b1a366c5`。
-- [冻结模型](/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/final/main-final.pt)，SHA-256 `ebb614f35f825e835c9d5b18bdc5a6efb0f79d5ba5ed9bfcdf44eca98ae139fe`。
-- [运行状态与命令](/Users/xiyaowang/Documents/Projects/GuanZero/.work/search-confirm-20260924-1706/state.json) 记录四个 Python 源文件及 C++ 扩展的 SHA-256，运行后再次验证一致；监督脚本和逐 chunk 进度保存在同目录。
+- [完整统计、配对差值与来源记录](data/main-search-confirmation-2026-09-24.json)。
+- [全部原始记录](data/main-search-confirmation-2026-09-24.raw.json.gz)，SHA-256 `81546049b42592e7db146319d38de4a17104a8ee7144712c9d0f4793b1a366c5`。
+- 冻结模型 (`.work/overnight-20260924/final/main-final.pt`)，SHA-256 `ebb614f35f825e835c9d5b18bdc5a6efb0f79d5ba5ed9bfcdf44eca98ae139fe`。
+- 运行状态与命令 (`.work/search-confirm-20260924-1706/state.json`) 记录四个 Python 源文件及 C++ 扩展的 SHA-256，运行后再次验证一致；监督脚本和逐 chunk 进度保存在同目录。
 
 如果继续推进，应优先测新底座的完整比赛及实际搜索延迟，再决定是否默认启用。本轮没有启动后续实验。

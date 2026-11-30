@@ -95,8 +95,8 @@ posterior 和 actor FULL−ROUND 的零差，是本轮固定决策规则选了�
 
 ## 代码 验证与产物
 
-入口：[history_decision_value.py](../../bench/history_decision_value.py)。
-测试：[test_history_decision_value.py](../../tests/test_history_decision_value.py)。
+入口：[history_decision_value.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/history_decision_value.py)。
+测试：[test_history_decision_value.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/tests/test_history_decision_value.py)。
 
 新仪器 6 项测试通过，另有既有公开数据/多样池测试 7 项通过，共 13 项。新测试覆盖先平均私牌再选动作、评价数据不重选、候选包含全部 actor 首选、原隐藏真值不影响重采样、真实引擎首局结束与冻结权重不变、非法 posterior 拒绝。测试另运行 4 个小模型首局分支，属于仪器验证，不计入 2,880 个正式冻结端点评分局。
 

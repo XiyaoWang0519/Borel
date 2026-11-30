@@ -59,7 +59,7 @@
 
 ## 公开信息边界与核验
 
-[记录器](../../bench/public_history_probe.py)只导出公开事件白名单：环境/局索引、
+[记录器](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/public_history_probe.py)只导出公开事件白名单：环境/局索引、
 公开步号、座位、出牌后公开余牌数、阶段、已公开的 action 编码，以及公开局末
 等级结果。编码末尾八个私有进贡结构位必须全零，导出时再去掉。
 
@@ -77,7 +77,7 @@
 到所有对手或证明历史没信息；简单频率表识别不了复杂历史关系，也不能把阴性结果
 单独归因为原 Transformer 不能学。
 
-统计入口：[bench/public_history_analysis.py](../../bench/public_history_analysis.py)。
+统计入口：[bench/public_history_analysis.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/public_history_analysis.py)。
 本地证据：`.work/public-history-probe-2026-10-16/`。该目录被忽略，非可移植依赖。
 不修改主线训练实现，不创建/续跑训练作业，不据此自动加样本或改变对手池。
 
@@ -120,7 +120,7 @@
 
 ### 探索性补查：直接延续行为偏差
 
-在看到上述主诊断阴性后，增加[直接残差诊断](../../bench/public_history_residual.py)，
+在看到上述主诊断阴性后，增加[直接残差诊断](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/public_history_residual.py)，
 避免只靠辨认快照身份判断所有历史通道。对前三局每次公开动作，减去当前公开局面
 基线的预期，分领牌/跟牌累计；从第四局开始用这些偏差直接调整基线概率。固定
 32 个伪计数、不搜索参数、不增加比赛、参考/检验分组不变。**这是看到主结果后的

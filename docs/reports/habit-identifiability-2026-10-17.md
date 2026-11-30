@@ -40,5 +40,5 @@
 
 ## 代码与产物
 
-- 代码：[habit_identifiability.py](../../bench/habit_identifiability.py)。测试：[test_habit_identifiability.py](../../tests/test_habit_identifiability.py)，4 项通过：特征与训练用的 `style_feature` 一致；似然比等于两种偏置策略的对数比；后验在 [0, 1] 内、每局重置、第 1 局两种视野相同；sigmoid 在极端证据下数值稳定。
+- 代码：[habit_identifiability.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/habit_identifiability.py)。测试：[test_habit_identifiability.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/tests/test_habit_identifiability.py)，4 项通过：特征与训练用的 `style_feature` 一致；似然比等于两种偏置策略的对数比；后验在 [0, 1] 内、每局重置、第 1 局两种视野相同；sigmoid 在极端证据下数值稳定。
 - 产物：`.work/habit-identifiability-2026-10-17/` 下有 `protocol.json`（运行前写入）、`matches/`（每场的逐决策后验）、`summary.json`。

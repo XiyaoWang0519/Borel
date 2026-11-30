@@ -29,7 +29,7 @@ frequent appends), not from checkpoint size.
   (env and source staging, flock, markers), `gz_job_env.sh` (single entry point:
   caches, run-dir staging, 300 s sync, guards), `shm_stage.sh` (compat name used
   by the training kits), `requirements-velocity.txt`. Rules:
-  [TRAINING.md](../TRAINING.md#velocity-node-local-staging-october-25-2026).
+  [TRAINING.md](../TRAINING.md#node-local-staging-rules).
 - `infra/node_local.py`: with `GZ_REQUIRE_NODE_LOCAL=1`, `train.history_ddp`
   ranks and PPO actors raise if `sys.prefix`, `torch.__file__` or any mapped
   file resolves under `GZ_FORBID_PREFIX` (default `/home`).

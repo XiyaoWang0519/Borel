@@ -58,8 +58,8 @@
 - **源码指纹变了。** 续训时的"源码一致"检查会把这次删除当成源码改动（任何提交都会这样）。
   Velocity 上排着的作业 23390 用的是它自己打包好的源码，不受影响；以后如果用这棵树重新打包再续训，
   需要照常加 `--allow-source-change`。
-- 历史文档（`STAGE_B_TODO.md`、`TRAINING_EVIDENCE.md`、`STATUS_HISTORY.md` 等）原样保留，
-  里面的旧路径没有改。`TRAINING.md`、`DESIGN.md`、`PY_API.md`、`COMPUTE_GUIDE.md` 里提到已删文件的几处已更新。
+- 历史文档（`docs/archive/STAGE_B_TODO.md`、`docs/archive/TRAINING_EVIDENCE.md`、`docs/archive/STATUS_HISTORY.md` 等）原样保留，
+  里面的旧路径没有改。`TRAINING.md`、`DESIGN.md`、`PY_API.md`、`docs/archive/COMPUTE_GUIDE.md` 里提到已删文件的几处已更新。
 
 ## 为什么没有删到一半
 

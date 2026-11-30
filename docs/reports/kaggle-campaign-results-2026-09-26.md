@@ -17,7 +17,7 @@ Kaggle 累计约 **26.75 会话小时**，付费 **$0**。Notebook COMPLETE、�
 
 四项主 bootstrap 区间（2,000 次重采样）和比赛 Wilson 区间已独立重算；原始两腿、比赛记录和 68 个 duplicate 单元已核对。R1 对父模型的比赛区间下界仅为 50.0010%，同时净级差区间跨零，不能称为稳健复现。R2 对父模型的净级差区间也仅略高于零。区间条件于固定模型和该测试协议，不涵盖一般训练 seed 方差。
 
-R1 对父模型在 low-lead 风格下出现 -0.02650 [-0.05063, -0.00250] 的退步。R2 对父模型八项风格区间均跨零。全部正负风格结果见 [R3 完整报告](/Users/xiyaowang/Documents/Projects/GuanZero/docs/reports/kaggle-r3-results-2026-09-26.md)；风格均值从原始记录核对，风格区间沿用已校验原始文件，未全部独立重算，且未经多重比较校正。
+R1 对父模型在 low-lead 风格下出现 -0.02650 [-0.05063, -0.00250] 的退步。R2 对父模型八项风格区间均跨零。全部正负风格结果见 [R3 完整报告](kaggle-r3-results-2026-09-26.md)；风格均值从原始记录核对，风格区间沿用已校验原始文件，未全部独立重算，且未经多重比较校正。
 
 ## DanLM 独立最终对照
 
@@ -37,7 +37,7 @@ R1 对父模型在 low-lead 风格下出现 -0.02650 [-0.05063, -0.00250] 的退
 
 **三项配对净级差和单局胜率变化区间均跨零。** 本次数据不支持“续训已显著改善 DanLM 表现”，也不证明模型完全等效。三个模型对 DanLM 的绝对表现仍明显落后。单局胜率不是完整比赛胜率，不能与上一节 56.6% / 56.5% 的内部完整比赛结果直接比较。
 
-每模型的单组得分为两腿本方净级差平均值；三个模型在同一有效 deal 上相减，再按整 deal 共同索引重采样 5,000 次，统计 RNG seed 2026092872。两腿不当作独立样本。全部分数、差值与区间已独立重算，240 个原始 gzip 分块 / 24,000 条单局记录、74 个冻结代码文件、四个模型 checkpoint SHA、固定配置和生成牌面均核验通过。每 50 组保存原始记录，完整原始数组、排除明细及 SHA 位于 [DanLM 审计](/Users/xiyaowang/Documents/Projects/GuanZero/.work/kaggle-continuation-20260925-r3/danlm-final/audit.json)，独立核验见 [independent-verification.json](/Users/xiyaowang/Documents/Projects/GuanZero/.work/kaggle-continuation-20260925-r3/danlm-final/independent-verification.json)。
+每模型的单组得分为两腿本方净级差平均值；三个模型在同一有效 deal 上相减，再按整 deal 共同索引重采样 5,000 次，统计 RNG seed 2026092872。两腿不当作独立样本。全部分数、差值与区间已独立重算，240 个原始 gzip 分块 / 24,000 条单局记录、74 个冻结代码文件、四个模型 checkpoint SHA、固定配置和生成牌面均核验通过。每 50 组保存原始记录，完整原始数组、排除明细及 SHA 位于 DanLM 审计 (`.work/kaggle-continuation-20260925-r3/danlm-final/audit.json`)，独立核验见 independent-verification.json (`.work/kaggle-continuation-20260925-r3/danlm-final/independent-verification.json`)。
 
 排除组（0-based ID）及原因：
 
@@ -92,25 +92,25 @@ R3 各自继承 R1/R2 半 LR 父模型及 Adam，用独立训练 seed 2026092603
 
 累计约 26.75017h，低于本次 29.75h 上限；前两轮取账户 0.01h 精度的配额增量，因此总数为近似值。以上为 Kaggle T4 x2 会话配额时间，不把两张卡重复计为两次会话。付费支出为 $0。账户已在 9 月 26 日刷新为 30h；本次额度不因刷新增加，也没有为用完额度再启动训练。
 
-最终 CLI 确认 Notebook COMPLETE，W&B 两条 R3 run finished；本机 supervisor/worker PID 和进程组均已消失。结束证据：[云端终态](/Users/xiyaowang/Documents/Projects/GuanZero/.work/kaggle-continuation-20260925-r3/campaign-terminal-check.json)、[provider 时长](/Users/xiyaowang/Documents/Projects/GuanZero/.work/kaggle-continuation-20260925-r3/terminal-provider-proof.json)、[本机终态](/Users/xiyaowang/Documents/Projects/GuanZero/.work/kaggle-continuation-20260925-r3/danlm-final/terminal-process-proof.json)。
+最终 CLI 确认 Notebook COMPLETE，W&B 两条 R3 run finished；本机 supervisor/worker PID 和进程组均已消失。结束证据：云端终态 (`.work/kaggle-continuation-20260925-r3/campaign-terminal-check.json`)、provider 时长 (`.work/kaggle-continuation-20260925-r3/terminal-provider-proof.json`)、本机终态 (`.work/kaggle-continuation-20260925-r3/danlm-final/terminal-process-proof.json`)。
 
 保留的原始产物：
 
-- [R1 全量结果（模型/Adam/league/配置/日志/源码）](/Users/xiyaowang/Documents/Projects/GuanZero/.work/kaggle-continuation-20260924/results-r1)
-- [R2 全量结果](/Users/xiyaowang/Documents/Projects/GuanZero/.work/kaggle-continuation-20260925-r2/results)
-- [R3 全量结果](/Users/xiyaowang/Documents/Projects/GuanZero/.work/kaggle-continuation-20260925-r3/results)
-- [DanLM 原始分块和牌面](/Users/xiyaowang/Documents/Projects/GuanZero/.work/kaggle-continuation-20260925-r3/danlm-final)
-- [R1 报告](/Users/xiyaowang/Documents/Projects/GuanZero/docs/reports/kaggle-r1-results-2026-09-25.md)
-- [R2 报告](/Users/xiyaowang/Documents/Projects/GuanZero/docs/reports/kaggle-r2-results-2026-09-25.md)
-- [R3 报告（包含全部风格）](/Users/xiyaowang/Documents/Projects/GuanZero/docs/reports/kaggle-r3-results-2026-09-26.md)
+- R1 全量结果（模型/Adam/league/配置/日志/源码） (`.work/kaggle-continuation-20260924/results-r1`)
+- R2 全量结果 (`.work/kaggle-continuation-20260925-r2/results`)
+- R3 全量结果 (`.work/kaggle-continuation-20260925-r3/results`)
+- DanLM 原始分块和牌面 (`.work/kaggle-continuation-20260925-r3/danlm-final`)
+- [R1 报告](kaggle-r1-results-2026-09-25.md)
+- [R2 报告](kaggle-r2-results-2026-09-25.md)
+- [R3 报告（包含全部风格）](kaggle-r3-results-2026-09-26.md)
 
 固定模型 SHA256：
 
-- R3 主候选：`60d7bf62e93f6ddc2ea27729dfb033de9801e75bd2340ea69b2684febd4b1a15`，[checkpoint](/Users/xiyaowang/Documents/Projects/GuanZero/.work/kaggle-continuation-20260925-r3/results/results/lineage_r2/run/latest.pt)
-- R2 父模型：`6cd944888c26dd8a86bd08ecd7e906a2fff1968955a1944551811773c7baf585`，[checkpoint](/Users/xiyaowang/Documents/Projects/GuanZero/.work/kaggle-continuation-20260925-r3/dataset/lineage_r2.pt)
-- 五小时基线：`ebb614f35f825e835c9d5b18bdc5a6efb0f79d5ba5ed9bfcdf44eca98ae139fe`，[checkpoint](/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/final/main-final.pt)
+- R3 主候选：`60d7bf62e93f6ddc2ea27729dfb033de9801e75bd2340ea69b2684febd4b1a15`，checkpoint (`.work/kaggle-continuation-20260925-r3/results/results/lineage_r2/run/latest.pt`)
+- R2 父模型：`6cd944888c26dd8a86bd08ecd7e906a2fff1968955a1944551811773c7baf585`，checkpoint (`.work/kaggle-continuation-20260925-r3/dataset/lineage_r2.pt`)
+- 五小时基线：`ebb614f35f825e835c9d5b18bdc5a6efb0f79d5ba5ed9bfcdf44eca98ae139fe`，checkpoint (`.work/overnight-20260924/final/main-final.pt`)
 - DanLM 对手：`5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244`。
 
 本任务保留现有私有 Dataset 与 Notebook，不删除用户数据，不自动替换默认模型。本 campaign 已结束，不再启动训练或使用最终测试集调参。自动检查 `guanzero` 已通过应用工具设为 **PAUSED**，并回读配置确认。
 
-[机器可读总报告（含所有原始报告汇总、排除明细与证据 SHA）](/Users/xiyaowang/Documents/Projects/GuanZero/docs/reports/kaggle-campaign-results-2026-09-26.json)。
+[机器可读总报告（含所有原始报告汇总、排除明细与证据 SHA）](data/kaggle-campaign-results-2026-09-26.json)。

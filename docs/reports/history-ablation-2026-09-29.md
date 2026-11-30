@@ -100,7 +100,7 @@ B11 同一局面 0.5 毫秒。整场比赛中 FULL 的平均前缀约 520–690 
 
 ## 与 STAGE_C T7 的关系
 
-`docs/STAGE_C_TODO.md` 的 T7 写着"history-use controls pending"。本次是对现有主线终点的事后消融（依赖测量），不是 T7 验收要求中"从训练起就对照的 reduced-history 组"，所以没有改 T7 的状态。
+`docs/archive/STAGE_C_TODO.md` 的 T7 写着"history-use controls pending"。本次是对现有主线终点的事后消融（依赖测量），不是 T7 验收要求中"从训练起就对照的 reduced-history 组"，所以没有改 T7 的状态。
 
 ## 下一步（列出选项，不做选择）
 

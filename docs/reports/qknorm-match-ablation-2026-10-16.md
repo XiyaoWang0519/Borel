@@ -51,8 +51,8 @@ seed `16102672`。保留四条件联合配对，报告点估计与 95% CI；两�
 
 ## 实现与检查
 
-入口：[评测脚本](../../bench/qknorm_match_ablation.py)；
-[统计脚本](../../bench/qknorm_match_summary.py)。复用匹配 qknorm 分支的模型、
+入口：[评测脚本](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/qknorm_match_ablation.py)；
+[统计脚本](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/qknorm_match_summary.py)。复用匹配 qknorm 分支的模型、
 原生 public-history store 与 KV inference，额外 collector 子类仅控制独立采样、
 完成场过滤和跳过 replay 保存。不构建 trainer、不调用 backward/optimizer。
 实现代码留在独立 bench 脚本，不修改生产 train/eval/C++ 实现。

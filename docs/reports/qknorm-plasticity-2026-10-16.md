@@ -151,8 +151,8 @@ eps 的影响确实不可忽略：目标 16 时，迁移前 Q weight 约 36.5% �
 
 ## 5. 验证、文件与复跑
 
-实现：[bench/qknorm_plasticity.py](../../bench/qknorm_plasticity.py)。
-新增 [数值测试](../../tests/test_qknorm_plasticity.py) **6 passed**，覆盖：
+实现：[bench/qknorm_plasticity.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/qknorm_plasticity.py)。
+新增 [数值测试](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/tests/test_qknorm_plasticity.py) **6 passed**，覆盖：
 Q/K 缩放不碰 V、三种安全状态操作保留 V/共享时钟/其他状态与源副本、
 正确的矩尺度、包含 eps 的 Adam 坐标变换等式、旧时钟清矩与 fresh step 的区别。
 

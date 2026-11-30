@@ -61,7 +61,7 @@
 
 ## 4. 之前的尝试：Stage A2（2026-09-21，失败）
 
-详见 [M2-A2.md](M2-A2.md) 和 [M2-A2-summary.json](M2-A2-summary.json)。当时的模型还是旧的 MLP（M1），不是现在的 Transformer。
+详见 [M2-A2.md](M2-A2.md) 和 [M2-A2-summary.json](data/M2-A2-summary.json)。当时的模型还是旧的 MLP（M1），不是现在的 Transformer。
 
 - 方法：冻结 M1 的出牌策略。对每个进贡/还贡局面，从同一个引擎快照出发，把每个候选都分别打完这一局
   （之后的交换用规则，出牌用冻结策略 argmax），拿本局得分做回归目标，同一局面内去中心化。

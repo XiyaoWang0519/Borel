@@ -3,7 +3,7 @@
 > Historical record. The proposals, budgets and next steps below belong to
 > this dated experiment. The active route is now random-start Transformer
 > self-play, with old MLPs used only for evaluation; see
-> [DESIGN.md](../DESIGN.md) and [STAGE_C_TODO.md](../STAGE_C_TODO.md).
+> [DESIGN.md](../DESIGN.md) and [STAGE_C_TODO.md](../archive/STAGE_C_TODO.md).
 > Preserve the recorded results and artifacts; do not launch an old plan as
 > the new experiment or infer current provider state from its snapshot.
 

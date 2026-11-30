@@ -51,6 +51,6 @@ PPO 回报差：pass b=4 为 +0.259 [−0.010, +0.527]，lead_single b=1 为 −
 
 ## 代码与产物
 
-- 代码：[history_habit_round.py](../../bench/history_habit_round.py)，复用 [history_habit_value.py](../../bench/history_habit_value.py) 的风格化模型。测试：[test_history_habit_round.py](../../tests/test_history_habit_round.py)，5 项通过：座位 2 的 rollout 与座位 0 的参考实现一致；换招门槛逻辑；两种类型相同时从不分叉、差值为零；整局能跑完；触发前不搜索。
+- 代码：[history_habit_round.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/history_habit_round.py)，复用 [history_habit_value.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/bench/history_habit_value.py) 的风格化模型。测试：[test_history_habit_round.py](https://github.com/XiyaoWang0519/GuanZero/blob/767f7f9e15f9794e7360749d658ac8d704909059/tests/test_history_habit_round.py)，5 项通过：座位 2 的 rollout 与座位 0 的参考实现一致；换招门槛逻辑；两种类型相同时从不分叉、差值为零；整局能跑完；触发前不搜索。
 - 产物：`.work/history-habit-round-2026-10-17/` 下有 `protocol.json`、`deals/`（逐局记录，含远端同步回来的部分）、`summary.json`。租机工具、同步脚本和守护日志在 `.work/habit-round-vast-2026-10-17/`（`lifecycle.jsonl` 记录了创建、销毁和余额）。远端源码包是 `source.tar.gz`，模型源码来自 qknorm 匹配的 worktree。
 - 早先的全程搜索试跑（`.work/history-habit-round-pilot`，每局约 400 秒）和残局版试跑（`pilot2`）都只用来测速度，不计入结果。

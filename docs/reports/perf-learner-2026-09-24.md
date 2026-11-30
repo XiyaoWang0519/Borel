@@ -29,7 +29,7 @@ inference over 2,048 rows × up to 32 candidates per step, and on a GPU the
 serial Python step around it (engine, upload, forwards, copy back, buffer
 write) leaves the device idle between calls. A CPU-only actor machine would
 therefore move the expensive part onto the slowest device; the guidance in
-`docs/COMPUTE_GUIDE.md` item 4 should be read with that in mind.
+`docs/archive/COMPUTE_GUIDE.md` item 4 should be read with that in mind.
 
 The reference forward is only useful when it prunes. Over 31,478 training
 decisions of the M1 policy (256 environments after two warm-up updates):
@@ -118,5 +118,5 @@ compute-bound on CPU and unchanged, as expected: the staging change targets
 the per-minibatch host gather, pinning and upload that the RTX 4090
 validation could not see inside its 54 ms per minibatch (16 ms of which was
 loss, backward and clipping). Its effect is therefore unmeasured until the
-next pod runs the bench with the flags off and on, which `docs/PERF_TODO.md`
+next pod runs the bench with the flags off and on, which `docs/archive/PERF_TODO.md`
 now lists first.
