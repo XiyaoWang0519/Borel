@@ -220,7 +220,7 @@ not established) handle it, and every job must source `gz_job_env.sh` or its wra
   unless the archive ships one. A changed archive gets a new stage; a stage in use is never replaced.
 - The run directory lives in `/dev/shm/$USER/runs/<run>`. It is seeded from `~/guanzero/runs/<run>` (without `update-*.pt`; a newer
   local file is not rolled back) and copied home at least every 300 s and on exit. Logs append; other files are renamed into place. Node
-  copies of old `update-*.pt` are pruned once home has them. Nothing prunes the home copies.
+  copies of old `update-*.pt` are pruned once home has them. Nothing prunes the home copies: thin them by hand after each run (one per 100M decisions; the November 30, 2026 cleanup and its script are in [the reorganization record](reports/repo-reorg-2026-11-29.md), section 11).
 - Sync trouble stops the job: each rsync pass is limited to 600 s, and after 3 failures in a row or 1,200 s without success the loop
   writes `.gz-sync-failed` and sends TERM. The job makes one last attempt and exits 4. The node copy stays in memory.
 - Only the GPUs SLURM allocated are visible, matched by UUID. An unallocated card may look free; never use it.
