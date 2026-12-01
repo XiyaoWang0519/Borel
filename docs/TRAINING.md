@@ -9,7 +9,7 @@ development machine. "(cluster only, not run here)" marks a command this rewrite
 
 ## 0. Today
 
-- Current run: `full-actions-greedy-fresh-2026-11-30` (job 23470, queued November 30), from random initialization with the next-trick-leader head, `--snapshot-greedy` and `--factor-scorer-input` on from the first update. Source archive `gz-full-actions-greedy-6f699aee6a44.tar.gz`. It replaced `full-actions-fresh-2026-11-29`, which stopped at update 2,334 (its queued resume, job 23440, was cancelled; its files are kept).
+- Current run: `full-actions-greedy-fresh-2026-11-30` (job 23470, started November 30 at 23:31 Toronto time), from random initialization with the next-trick-leader head, `--snapshot-greedy` and `--factor-scorer-input` on from the first update. Source archive `gz-full-actions-greedy-6f699aee6a44.tar.gz`. It replaced `full-actions-fresh-2026-11-29`, which stopped at update 2,334 (its queued resume, job 23440, was cancelled; its files are kept).
 - Kit: `.work/velocity-greedy-fresh-2026-11-30/`; launch record: [greedy-fresh-run](reports/greedy-fresh-run-2026-11-30.md).
 - Live state: [STATUS.md](STATUS.md) and section 6, not this page.
 
