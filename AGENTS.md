@@ -45,9 +45,16 @@ for authorized work.
 - `docs/STATUS.md`, `docs/GLOSSARY.md`, `docs/topics/` and the report index
   are plain Chinese. Technical guides, code comments and directory READMEs
   are English.
-- State what was measured, with its interval, separately from what is
-  inferred. Do not call a curve flat or rising unless the measurement error
-  allows it.
+- In reports and when quoting a result, state what was measured, with its
+  interval, separately from what is inferred. Do not call a curve flat or
+  rising unless the measurement error allows it.
+- That rule is for results, not for decisions. Compute is limited and most
+  reasonable inferences will never get their own training run. In
+  conversation, give a recommendation and act on it; do not attach "this is
+  inferred, not measured" or a list of small risks to every step. Mention a
+  risk only when it would change the decision. When the owner has decided,
+  carry the change through to the running job without asking again; money,
+  deletion and other irreversible steps still need a confirmation.
 
 ## Layout
 

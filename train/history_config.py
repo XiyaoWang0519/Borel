@@ -184,6 +184,11 @@ class HistoryPPOConfig:
     population_behavior_probe_seed: int = _DEFAULT_BEHAVIOR_PROBE_SEED
     population_recent: int = 4
     snapshot_probability: float = 0.5
+    # Frozen snapshot seats (opponents and partners alike) play their
+    # highest-scored candidate, as every seat does in evaluation, instead of
+    # sampling from their policy. The learner's own seats still sample: their
+    # rows are the training data. Changes the training games, not the model.
+    snapshot_greedy: bool = False
     # data parallel (train/history_ddp.py): normalize advantages and weight the
     # loss over the union of the ranks' minibatches, as one minibatch would be
     ddp_global_minibatch: bool = False
@@ -427,6 +432,7 @@ RESUME_OVERRIDES = frozenset({"num_envs", "num_threads", "minibatch_matches", "t
                               "rollout_graph_budget_mb", "rollout_graph_policy_budget_mb",
                               "rollout_triton_min_batch", "snapshot_updates",
                               "population_recent", "snapshot_probability",
+                              "snapshot_greedy",
                               "population_archive_every", "population_archive_size",
                               "population_archive_share", "population_archive_filter",
                               "population_archive_min_tv", "population_archive_max_age_updates",
@@ -571,6 +577,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--snapshot-updates", type=int, default=2)
     parser.add_argument("--population-recent", type=int, default=4)
     parser.add_argument("--snapshot-probability", type=float, default=0.5)
+    parser.add_argument("--snapshot-greedy", action="store_true",
+                        help="frozen snapshot seats play their highest-scored candidate "
+                             "instead of sampling; the learner's seats still sample")
     parser.add_argument("--population-archive-every", type=int, default=0)
     parser.add_argument("--population-archive-size", type=int, default=16)
     parser.add_argument("--population-archive-share", type=float, default=0.5)

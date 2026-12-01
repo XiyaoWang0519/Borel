@@ -788,8 +788,12 @@ def merged_log_probs(
     group_slots: Sequence[int] | None = None,
     compact_kv: bool = False,
     factor_scorer_input: bool = False,
-) -> Tensor:
+    return_logits: bool = False,
+) -> Tensor | tuple[Tensor, Tensor]:
     """Log-probability of every snapshot candidate, ``[sum_k]``, in merged order.
+
+    With ``return_logits`` the result is ``(log_probs, logits)``: the greedy
+    choice reads the unnormalized scores, as ``HistoryActor.act`` does.
 
     ``memory`` is ``[layout.streams, T, width]``: each identity's encoded
     public streams (as ``cache.encode`` or ``encode_batch`` return them),
@@ -888,7 +892,8 @@ def merged_log_probs(
                 fused = _norm(fused, tensors, f"un{index}", S, heads.eps)
             fused = activate(fused, slope)
     logits = _linear(fused, tensors, "u2", S).reshape(S * Cm)[fields["cand_pad"]]
-    return segment_log_softmax(logits, fields["cand_row"], rows)
+    log_probs = segment_log_softmax(logits, fields["cand_row"], rows)
+    return (log_probs, logits) if return_logits else log_probs
 
 
 @torch.no_grad()
@@ -913,4 +918,25 @@ def merged_sample(log_probs: Tensor, layout: MergedLayout, fields: dict[str, Ten
     index = fields["uniform_base"][:, None] + torch.minimum(columns, fields["uniform_last"][:, None])
     uniform = uniform[index].clamp_min(1e-12)
     choice = (table + -(-uniform.log()).log()).argmax(1)
+    return choice, table.gather(1, choice[:, None])[:, 0]
+
+
+@torch.no_grad()
+def merged_greedy(log_probs: Tensor, scores: Tensor, layout: MergedLayout,
+                  fields: dict[str, Tensor]) -> tuple[Tensor, Tensor]:
+    """``HistoryActor.act(greedy=True)`` for the merged rows: each row's
+    highest-scored candidate and its log-probability. Nothing is drawn.
+
+    ``scores`` is what the argmax reads, ``[sum_k]`` in merged order. Pass the
+    logits for wide-trunk actors, as ``act`` does: the scores of a barely
+    trained snapshot can differ by less than one ULP of the normalized values,
+    and ties there would all resolve to the first candidate.
+    """
+    rows, K = len(layout.rows), layout.table_width
+    cells = fields["cand_table"]
+    ranked = torch.full((rows * K,), float("-inf"), device=scores.device, dtype=scores.dtype)
+    choice = ranked.index_put_((cells,), scores).view(rows, K).argmax(1)
+    table = torch.full((rows * K,), float("-inf"), device=log_probs.device,
+                       dtype=log_probs.dtype)
+    table = table.index_put_((cells,), log_probs).view(rows, K)
     return choice, table.gather(1, choice[:, None])[:, 0]

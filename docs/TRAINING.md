@@ -9,7 +9,7 @@ development machine. "(cluster only, not run here)" marks a command this rewrite
 
 ## 0. Today
 
-- The full-action run `full-actions-fresh-2026-11-29` starts with the next-trick-leader head. From job 23440, formal resumes pass `--resume-set factor_scorer_input=true` with source archive `gz-full-actions-scorer-625861fbbcef.tar.gz`. The saved Slurm script for 23440 picks up that source and flag from the run-local `mps-step.sh` before training. Successors set both in `train-auto.sbatch`.
+- The full-action run `full-actions-fresh-2026-11-29` starts with the next-trick-leader head. From job 23440, formal resumes pass `--resume-set factor_scorer_input=true --resume-set snapshot_greedy=true` with source archive `gz-full-actions-greedy-6f699aee6a44.tar.gz`. The saved Slurm script for 23440 picks up that source and both flags from the run-local `mps-step.sh` before training. Successors set them in `train-auto.sbatch`.
 - Kit: `.work/velocity-full-actions-2026-11-29/`; launch record: [full-actions-run](reports/full-actions-run-2026-11-29.md).
 - Live state: [STATUS.md](STATUS.md) and section 6, not this page.
 
@@ -117,6 +117,7 @@ nothing; the November 27 run started without it and gained it at its first resum
 | `--negative-slope` … `--critic-seat-identity` | Dead-unit fix; the scorer sees the hand each play leaves and the other candidates; the critic knows which seats are old snapshots | [diagnosis](reports/plateau-diagnostics-2026-11-27.md), [run](reports/from-scratch-run-2026-11-27.md) |
 | `--num-envs` … `--checkpoint-updates` | PPO settings and save interval | [run](reports/from-scratch-run-2026-11-27.md) |
 | `--snapshot-*`, `--population-*` | Other seats are often past versions of this same run: 4 recent ones plus an archive of 16 chosen to differ | [archive](reports/sequence-decoder-nearest-pair-2026-11-17.md) |
+| `--snapshot-greedy` (off in the command above; on from u2334 of the current run) | Past-version seats play their highest-scored candidate, as in evaluation, instead of sampling. Seats held by the current model still sample: their plays are the training data. On average 1.5 of a table's 4 seats are past versions | [run record](reports/full-actions-run-2026-11-29.md) |
 | `--causal-sdpa` … `--rollout-compact-snapshot-kv` | Speed only; the same function up to FP32 summation order | [topics/speed.md](topics/speed.md) |
 
 Parameters, from building the model: actor **6,763,750** without `lead`, **6,879,339** with it; critic **1,562,113**. Action set: every

@@ -669,8 +669,10 @@ class HistoryCollector:
     ``LEARNER`` identity are stored. ``resolve_policy`` supplies frozen history
     actors for the other identities; missing identities fail explicitly.
     ``temperature`` and ``epsilon`` shape the learner identity's sampling
-    only (``HistoryActor.explore``); frozen snapshot seats always use
-    ``HistoryActor.act`` at temperature 1.
+    only (``HistoryActor.explore``); frozen snapshot seats use
+    ``HistoryActor.act`` at temperature 1, or with ``snapshot_greedy`` its
+    argmax: they then play their highest-scored candidate, draw nothing from
+    the generator, and their stored log-probability is that candidate's.
     ``reuse_cache_lengths`` reuses uploaded prefixes for matching KV metadata;
     disable it to compare against the original separate lengths upload.
     ``private_graphs`` checks actor storage and structure once per synchronous
@@ -718,7 +720,8 @@ class HistoryCollector:
                  row_style: Callable[[int, int], int] | None = None,
                  prefill_learner_cache: bool = False, triton_paged_attention: bool = False,
                  decoder_kv_cache: bool = False, compact_snapshot_kv: bool = False,
-                 factor_scorer_input: bool = False) -> None:
+                 factor_scorer_input: bool = False,
+                 snapshot_greedy: bool = False) -> None:
         self.env = env
         self.actor = actor
         self.store = store
@@ -786,6 +789,7 @@ class HistoryCollector:
         self.decoder_kv_cache = decoder_kv_cache
         self.compact_snapshot_kv = compact_snapshot_kv
         self.factor_scorer_input = bool(factor_scorer_input)
+        self.snapshot_greedy = bool(snapshot_greedy)
         if triton_paged_attention:
             from train.history_paged_attention import require_triton
             if not paged_cache:
@@ -1031,7 +1035,7 @@ class HistoryCollector:
         """Per-identity public encodes into one padded memory (or one merged
         encode), then one merged actor call and one Gumbel-max draw per row
         (uniforms per identity)."""
-        from train.history_snapshot_batch import merged_log_probs, merged_sample
+        from train.history_snapshot_batch import merged_greedy, merged_log_probs, merged_sample
         layout, groups, actors = plan.layout, plan.merged, plan.merged_actors
         width = self.actor.config.width
         need_pos = self.actor.config.private_decoder_layers > 0
@@ -1082,13 +1086,22 @@ class HistoryCollector:
                 pos_seat=pos_seat, pos_round=pos_round, group_slots=plan.slots,
                 compact_kv=self.compact_snapshot_kv,
                 factor_scorer_input=self.factor_scorer_input,
+                return_logits=self.snapshot_greedy,
             )
         else:
             log_probs = merged_log_probs(
                 self.snapshot_heads, layout, fields, memory,
                 factor_scorer_input=self.factor_scorer_input,
+                return_logits=self.snapshot_greedy,
             )
-        choice, chosen_logp = merged_sample(log_probs, layout, fields, self.generator)
+        if self.snapshot_greedy:
+            # Same rule as HistoryActor.act(greedy=True): wide-trunk actors take the
+            # argmax of the logits, the others of the log-probabilities.
+            log_probs, logits = log_probs
+            scores = logits if self.snapshot_heads.config.private_hidden else log_probs
+            choice, chosen_logp = merged_greedy(log_probs, scores, layout, fields)
+        else:
+            choice, chosen_logp = merged_sample(log_probs, layout, fields, self.generator)
         mark("actor_and_sampling", "snapshot")
         return choice, chosen_logp.float()
 
@@ -1220,7 +1233,8 @@ class HistoryCollector:
             downloads = (sample.choice, sample.logp.float(), sample.behaviour_logp.float(),
                          sample.uniform_pick.sum(), sample.behaviour_entropy.double().sum())
         else:
-            choice, chosen_logp = actor.act(inputs, self.generator, encoded=encoded,
+            choice, chosen_logp = actor.act(inputs, self.generator, self.snapshot_greedy,
+                                           encoded=encoded,
                                            max_candidates=group.max_candidates, **inference)
             downloads = (choice, chosen_logp.float())
         mark("actor_and_sampling", label)

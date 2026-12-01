@@ -107,7 +107,7 @@ An option can matter in three separate places. Check each one.
 
 Two resume keys change the model: `aux_heads` (heads can only be added, `extend_actor`)
 and `negative_slope` (same weights, different function, `with_negative_slope`). Some
-others, such as `wild_usage` or `snapshot_updates`, change training dynamics.
+others, such as `wild_usage`, `snapshot_updates` or `snapshot_greedy`, change training dynamics.
 
 ### Checkpoint contents
 

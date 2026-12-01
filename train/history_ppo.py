@@ -486,6 +486,7 @@ class HistoryTrainer:
                                 decoder_kv_cache=config.rollout_decoder_kv_cache,
                                 compact_snapshot_kv=config.rollout_compact_snapshot_kv,
                                 factor_scorer_input=config.factor_scorer_input,
+                                snapshot_greedy=config.snapshot_greedy,
                                 round_streams=config.habit_round,
                                 row_style=(self.population.style
                                            if self.actor.config.style_input else None),
@@ -648,6 +649,8 @@ class HistoryTrainer:
             "population": {"snapshot_updates": self.config.snapshot_updates,
                            "recent": self.config.population_recent,
                            "snapshot_probability": self.config.snapshot_probability,
+                           "snapshot_play": ("greedy" if self.config.snapshot_greedy
+                                             else "sampled"),
                            "archive_every": self.config.population_archive_every,
                            "archive_size": self.config.population_archive_size,
                            "archive_share": self.config.population_archive_share,
