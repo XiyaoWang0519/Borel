@@ -125,7 +125,13 @@ GZ_SHM_SYNC_MAX_AGE="${GZ_SHM_SYNC_MAX_AGE:-5400}"
 # loop copies them on every Nth pass only, so a pass opens fewer files on /home;
 # explicit and final syncs always copy everything.
 GZ_SHM_SYNC_RANK_LOGS_EVERY="${GZ_SHM_SYNC_RANK_LOGS_EVERY:-1}"
-[ "$GZ_SHM_SYNC_RANK_LOGS_EVERY" -ge 1 ] 2>/dev/null || GZ_SHM_SYNC_RANK_LOGS_EVERY=1
+# Digits only, read as decimal: the loop uses the value in $(( )), where a
+# leading zero would mean octal and "08" would abort the whole sync loop.
+if [[ "$GZ_SHM_SYNC_RANK_LOGS_EVERY" =~ ^[0-9]{1,9}$ ]] && [ "$((10#$GZ_SHM_SYNC_RANK_LOGS_EVERY))" -ge 1 ]; then
+  GZ_SHM_SYNC_RANK_LOGS_EVERY=$((10#$GZ_SHM_SYNC_RANK_LOGS_EVERY))
+else
+  GZ_SHM_SYNC_RANK_LOGS_EVERY=1
+fi
 
 # gz_sync_back [light]: "light" leaves the per-rank logs for a later pass.
 gz_sync_back() {

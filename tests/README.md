@@ -87,6 +87,7 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 | `test_history_snapshot_batch.py` §, `test_history_snapshot_layout.py`, `test_history_wide_projection.py`, `test_history_cached_sampling.py` | Merged opponent inference and sampling |
 | `test_history_cuda_graphs.py`, `test_history_graph_intervals.py` | CUDA graph capture (CPU tests use fake handles) |
 | `test_history_learner_attention.py`, `test_history_learner_layout.py`, `test_history_length_groups.py` | Learner attention batching |
+| `test_history_scorer_and_adam.py` | Factorized candidate scorer first layer, auxiliary zero-bridge cleanup, resumed Adam CPU steps |
 | `test_history_devices.py`, `test_history_collect_profile.py` | Split rollout/learner devices; profiling changes nothing |
 | `test_paged_attention_integration.py` | Paged attention through the real cache and self-play (CUDA) |
 | `test_paged_attention_prototype.py` ‡ | The **current** paged attention reference and kernel: CPU layout checks, CUDA parity |

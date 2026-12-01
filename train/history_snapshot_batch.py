@@ -787,6 +787,7 @@ def merged_log_probs(
     pos_round: Tensor | None = None,
     group_slots: Sequence[int] | None = None,
     compact_kv: bool = False,
+    factor_scorer_input: bool = False,
 ) -> Tensor:
     """Log-probability of every snapshot candidate, ``[sum_k]``, in merged order.
 
@@ -850,20 +851,42 @@ def merged_log_probs(
     actions = activate(_linear(actions, tensors, "a0", S), slope)
     actions = activate(_linear(actions, tensors, "a1", S), slope)
     state_width = cfg.state_width
-    states = state.reshape(S * M, state_width)[fields["cand_state_pad"]].view(S, Cm, state_width)
-    if cfg.candidate_context:
-        # Per decision, over its own candidates only (padding is never read).
-        flat = actions.reshape(S * Cm, -1)[fields["cand_pad"]]
-        context = candidate_context(flat, fields["cand_row"], rows)[fields["cand_row"]]
-        context = _pad(context, fields["cand_pad"], S * Cm).view(S, Cm, -1)
-        fused = torch.cat((states, actions, context), dim=-1)
-    else:
-        fused = torch.cat((states, actions), dim=-1)
-    for index in range(2):
-        fused = _linear(fused, tensors, f"u{index}", S)
+    action_width = cfg.action_width
+    if factor_scorer_input:
+        u0_w = tensors["u0_w"][:S]
+        dec_h = torch.baddbmm(tensors["u0_b"][:S], state, u0_w[:, :state_width])
+        if cfg.candidate_context:
+            # Per decision, over its own candidates only (padding is never read).
+            flat = actions.reshape(S * Cm, -1)[fields["cand_pad"]]
+            ctx_rows = candidate_context(flat, fields["cand_row"], rows)
+            ctx_dec = _pad(ctx_rows, fields["row_pad"], S * M).view(S, M, action_width)
+            dec_h = dec_h + torch.bmm(ctx_dec, u0_w[:, state_width + action_width:])
+        dec_h_cand = dec_h.reshape(S * M, cfg.fusion_width)[fields["cand_state_pad"]].view(
+            S, Cm, cfg.fusion_width
+        )
+        fused = dec_h_cand + torch.bmm(actions, u0_w[:, state_width:state_width + action_width])
         if cfg.hidden_norm:
-            fused = _norm(fused, tensors, f"un{index}", S, heads.eps)
+            fused = _norm(fused, tensors, "un0", S, heads.eps)
         fused = activate(fused, slope)
+        fused = _linear(fused, tensors, "u1", S)
+        if cfg.hidden_norm:
+            fused = _norm(fused, tensors, "un1", S, heads.eps)
+        fused = activate(fused, slope)
+    else:
+        states = state.reshape(S * M, state_width)[fields["cand_state_pad"]].view(S, Cm, state_width)
+        if cfg.candidate_context:
+            # Per decision, over its own candidates only (padding is never read).
+            flat = actions.reshape(S * Cm, -1)[fields["cand_pad"]]
+            context = candidate_context(flat, fields["cand_row"], rows)[fields["cand_row"]]
+            context = _pad(context, fields["cand_pad"], S * Cm).view(S, Cm, -1)
+            fused = torch.cat((states, actions, context), dim=-1)
+        else:
+            fused = torch.cat((states, actions), dim=-1)
+        for index in range(2):
+            fused = _linear(fused, tensors, f"u{index}", S)
+            if cfg.hidden_norm:
+                fused = _norm(fused, tensors, f"un{index}", S, heads.eps)
+            fused = activate(fused, slope)
     logits = _linear(fused, tensors, "u2", S).reshape(S * Cm)[fields["cand_pad"]]
     return segment_log_softmax(logits, fields["cand_row"], rows)
 

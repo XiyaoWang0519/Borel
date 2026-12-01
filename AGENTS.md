@@ -2,7 +2,7 @@
 
 Shared instructions for Codex and Claude Code. Codex reads this file directly;
 Claude Code imports it from `CLAUDE.md`. Maintain project instructions here,
-not in two independent copies. Updated November 29, 2026.
+not in two independent copies. Updated November 30, 2026.
 
 ## Start here
 
@@ -80,9 +80,23 @@ PY=$PWD/.work/external/danlm-venv/bin/python
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE=$PY
 cmake --build build -j
 ./build/cpp/tests/gd_tests                    # C++ unit tests
-$PY -m pytest -q tests -n 4 --dist=worksteal  # Python suites and oracle cross-checks
+$PY -m pytest -q tests -n 8 --dist=worksteal  # Python suites and oracle cross-checks
 $PY scripts/check_docs.py                     # Markdown links, report index
 ```
+
+While iterating, run only the test files that cover what you changed, not the
+full check; the map in [tests/README.md](tests/README.md) names them, and one
+file takes seconds to about half a minute:
+
+```sh
+$PY -m pytest -q tests/test_history_ppo.py
+```
+
+Run `./scripts/check.sh` in full once before committing. Run it earlier when
+the change is to shared code whose users you cannot list (the engine, the
+model forward pass, rollout, config). The full check takes about a minute and
+a half on the owner's Mac, nearly all of it pytest (November 30, 2026);
+`check.sh` uses 8 pytest workers there and `PYTEST_WORKERS` overrides it.
 
 Always pass `-DPython_EXECUTABLE` on a fresh configure: CMake otherwise picks
 a system Python that lacks torch and builds an extension the environment

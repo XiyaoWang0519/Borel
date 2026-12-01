@@ -28,10 +28,17 @@ cmake --build build -j
 ./build/cpp/tests/gd_tests
 "$PY" oracle/test_gd_reference.py
 # Bound worker and BLAS thread counts: -n auto oversubscribes smaller hosts.
-# Set 0 to debug.
+# Default: the Mac's performance cores, at most 8 (measured November 30, 2026 on a
+# 10+4-core Mac: 4 workers 145 s, 8 workers 81 s, 10 workers 78 s); 4 elsewhere.
+# Set PYTEST_WORKERS=0 to debug.
+if [ -z "${PYTEST_WORKERS:-}" ]; then
+  PYTEST_WORKERS=$(sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || echo 4)
+  [ "$PYTEST_WORKERS" -gt 8 ] && PYTEST_WORKERS=8
+  [ "$PYTEST_WORKERS" -lt 2 ] && PYTEST_WORKERS=2
+fi
 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
   PYTHONPATH="$ROOT/python:$ROOT/oracle:$ROOT" \
-  "$PY" -m pytest -q tests -n "${PYTEST_WORKERS:-4}" --dist=worksteal
+  "$PY" -m pytest -q tests -n "$PYTEST_WORKERS" --dist=worksteal
 ./build/cpp/fuzz/gd_fuzz --rounds 20000 --threads 4 --deep-every 1
 ./build/cpp/fuzz/gd_fuzz --rounds 20000 --threads 4 --deep-every 1 --full
 ./build/cpp/fuzz/gd_fuzz --rounds 20000 --threads 4 --deep-every 1 --driver styled

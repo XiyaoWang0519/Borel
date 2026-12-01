@@ -88,6 +88,23 @@ def habit_init_player(config: HistoryPPOConfig
     critic.load_state_dict(base_critic.state_dict())
     return actor, critic, payload
 
+def _move_optimizer_steps_to_cpu(optimizer: torch.optim.Optimizer) -> None:
+    """Keep Adam step scalars on CPU after a CUDA ``load_state_dict``.
+
+    ``load_checkpoint(..., map_location=device)`` places saved step tensors on
+    the learner's GPU; default multi-tensor Adam then calls ``step.item()``
+    twice per parameter per minibatch, causing hundreds of CUDA stream
+    synchronizations per step. Returning ``step`` to CPU matches a fresh
+    optimizer bitwise without touching ``param_groups`` flags.
+    """
+    if any(group.get("capturable") or group.get("fused") for group in optimizer.param_groups):
+        return
+    for state in optimizer.state.values():
+        step = state.get("step")
+        if isinstance(step, torch.Tensor) and step.device.type != "cpu":
+            state["step"] = step.cpu()
+
+
 def load_extended_optimizers(trainer: "HistoryTrainer", payload: dict[str, Any], *,
                              keep_lr: bool) -> None:
     """Adam moments of a checkpoint whose actor had fewer parameters: the extra
@@ -112,6 +129,7 @@ def load_extended_optimizers(trainer: "HistoryTrainer", payload: dict[str, Any],
                                      f"{name} (parameter {index}): new parameters must come last")
         lr = optimizer.param_groups[0]["lr"]
         optimizer.load_state_dict(saved)
+        _move_optimizer_steps_to_cpu(optimizer)
         if keep_lr:
             optimizer.param_groups[0]["lr"] = lr
 
@@ -146,6 +164,7 @@ def load_init_optimizers(trainer: "HistoryTrainer", payload: dict[str, Any]) -> 
                         )
         lr = optimizer.param_groups[0]["lr"]
         optimizer.load_state_dict(saved)
+        _move_optimizer_steps_to_cpu(optimizer)
         optimizer.param_groups[0]["lr"] = lr
     progress = payload.get("progress") or {}
     return dict(path=str(trainer.config.init_checkpoint),
@@ -269,6 +288,7 @@ class HistoryTrainer:
         self.actor.batched_private_attention = config.rollout_batched_attention
         self.actor.wide_private_projection = config.rollout_wide_projection
         self.actor.batched_match_attention = config.learner_batched_attention
+        self.actor.factor_scorer_input = config.factor_scorer_input
         self.critic = critic.to(self.device).train()
         critic_lr = config.critic_lr if config.critic_lr is not None else config.lr
         self.actor_optimizer = torch.optim.Adam(self.actor.parameters(), lr=config.lr)
@@ -338,6 +358,8 @@ class HistoryTrainer:
             else:
                 self.actor_optimizer.load_state_dict(payload["optimizer"]["actor"])
                 self.critic_optimizer.load_state_dict(payload["optimizer"]["critic"])
+                _move_optimizer_steps_to_cpu(self.actor_optimizer)
+                _move_optimizer_steps_to_cpu(self.critic_optimizer)
             self.progress.update(payload["progress"])
             if extended or (config.aux_heads and "aux_start_update" not in self.progress):
                 self.progress["aux_start_update"] = int(self.progress["updates"])
@@ -463,6 +485,7 @@ class HistoryTrainer:
                                 triton_paged_attention=config.rollout_triton_paged_attention,
                                 decoder_kv_cache=config.rollout_decoder_kv_cache,
                                 compact_snapshot_kv=config.rollout_compact_snapshot_kv,
+                                factor_scorer_input=config.factor_scorer_input,
                                 round_streams=config.habit_round,
                                 row_style=(self.population.style
                                            if self.actor.config.style_input else None),
@@ -643,6 +666,7 @@ class HistoryTrainer:
                           "learner_batched_attention": self.actor.batched_match_attention,
                           "learner_length_groups": self.config.learner_length_groups,
                           "learner_chosen_response": self.config.learner_chosen_response,
+                          "factor_scorer_input": self.actor.factor_scorer_input,
                           "rollout_graph_budget_mb": self.config.rollout_graph_budget_mb,
                           "rollout_graph_policy_budget_mb": self.config.rollout_graph_policy_budget_mb,
                           "rollout_triton_cache": self.collector.triton_cache,
@@ -1264,6 +1288,8 @@ class HistoryTrainer:
         if self.critic.config.critic_seat_identity:
             # Rows whose match the collector no longer knew (read as all-learner); expected 0.
             line["critic_seat_lookup_misses"] = self.collector.seat_lookup_misses
+        if collected.candidate_stats:
+            line["collection_candidate_stats"] = collected.candidate_stats
         self.extend_metrics(line)
         with self.metrics_path.open("a") as stream:
             stream.write(json.dumps(line) + "\n")

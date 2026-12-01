@@ -565,7 +565,8 @@ def all_learner(env_id: int, match_id: int) -> Sequence[int]:
 
 # CollectStats fields written only in profile mode (timings and call shapes);
 # everything else must be identical with profiling on and off.
-PROFILE_STATS = ("phase_seconds", "group_phase_seconds", "policy_call_rows")
+PROFILE_STATS = ("phase_seconds", "group_phase_seconds", "policy_call_rows",
+                 "candidate_stats")
 
 
 @dataclass
@@ -581,9 +582,11 @@ class CollectStats:
     prefix_max: int = 0
     phase_seconds: dict[str, float] = field(default_factory=dict)
     # Profile mode only: the per-call phases split by identity group ("learner",
-    # "snapshot") and a histogram {rows per policy call: calls} per group.
+    # "snapshot"), a histogram {rows per policy call: calls} per group, and
+    # candidate/snapshot-padding totals under the real training distribution.
     group_phase_seconds: dict[str, dict[str, float]] = field(default_factory=dict)
     policy_call_rows: dict[str, dict[int, int]] = field(default_factory=dict)
+    candidate_stats: dict[str, int] = field(default_factory=dict)
     policy_batches: int = 0
     epsilon_picks: int = 0      # learner rows chosen by the exploration floor's uniform branch
     behaviour_entropy_sum: float = 0.0  # sum over learner rows of the entropy of pi_b
@@ -714,7 +717,8 @@ class HistoryCollector:
                  round_streams: bool = False,
                  row_style: Callable[[int, int], int] | None = None,
                  prefill_learner_cache: bool = False, triton_paged_attention: bool = False,
-                 decoder_kv_cache: bool = False, compact_snapshot_kv: bool = False) -> None:
+                 decoder_kv_cache: bool = False, compact_snapshot_kv: bool = False,
+                 factor_scorer_input: bool = False) -> None:
         self.env = env
         self.actor = actor
         self.store = store
@@ -781,6 +785,7 @@ class HistoryCollector:
         self.triton_paged_attention = triton_paged_attention
         self.decoder_kv_cache = decoder_kv_cache
         self.compact_snapshot_kv = compact_snapshot_kv
+        self.factor_scorer_input = bool(factor_scorer_input)
         if triton_paged_attention:
             from train.history_paged_attention import require_triton
             if not paged_cache:
@@ -1076,9 +1081,13 @@ class HistoryCollector:
                 self.snapshot_heads, layout, fields, memory,
                 pos_seat=pos_seat, pos_round=pos_round, group_slots=plan.slots,
                 compact_kv=self.compact_snapshot_kv,
+                factor_scorer_input=self.factor_scorer_input,
             )
         else:
-            log_probs = merged_log_probs(self.snapshot_heads, layout, fields, memory)
+            log_probs = merged_log_probs(
+                self.snapshot_heads, layout, fields, memory,
+                factor_scorer_input=self.factor_scorer_input,
+            )
         choice, chosen_logp = merged_sample(log_probs, layout, fields, self.generator)
         mark("actor_and_sampling", "snapshot")
         return choice, chosen_logp.float()
@@ -1270,6 +1279,37 @@ class HistoryCollector:
         if self.choice_log is not None:
             self.choice_log.append(r.choices.copy())
 
+    def _record_candidate_stats(self, stats: CollectStats, r: _StepRows,
+                                plan: _StepPlan) -> None:
+        cs = stats.candidate_stats
+        play = r.phase == PLAY_PHASE
+        for prefix, mask in (("learner", r.acting),
+                             ("snapshot", play & (r.identities != LEARNER))):
+            counts = r.counts[mask]
+            if counts.size:
+                gt100 = counts > 100
+                cs[f"{prefix}_decisions"] = cs.get(f"{prefix}_decisions", 0) + int(counts.size)
+                cs[f"{prefix}_candidates"] = cs.get(f"{prefix}_candidates", 0) + int(counts.sum())
+                cs[f"{prefix}_max_candidates"] = max(cs.get(f"{prefix}_max_candidates", 0),
+                                                     int(counts.max()))
+                cs[f"{prefix}_decisions_gt_100"] = (cs.get(f"{prefix}_decisions_gt_100", 0)
+                                                    + int(gt100.sum()))
+                cs[f"{prefix}_candidates_gt_100"] = (cs.get(f"{prefix}_candidates_gt_100", 0)
+                                                     + int(counts[gt100].sum()))
+        if plan.layout is not None:
+            layout = plan.layout
+            cs["snapshot_merged_steps"] = cs.get("snapshot_merged_steps", 0) + 1
+            cs["snapshot_active_slots_sum"] = (cs.get("snapshot_active_slots_sum", 0)
+                                               + len(plan.merged))
+            cs["snapshot_slot_span_sum"] = cs.get("snapshot_slot_span_sum", 0) + int(layout.slots)
+            cs["snapshot_real_rows"] = cs.get("snapshot_real_rows", 0) + len(layout.rows)
+            cs["snapshot_padded_rows"] = (cs.get("snapshot_padded_rows", 0)
+                                          + int(layout.slots * layout.rows_per_slot))
+            cs["snapshot_real_candidates"] = (cs.get("snapshot_real_candidates", 0)
+                                              + int(r.counts[layout.rows].sum()))
+            cs["snapshot_padded_candidates"] = (cs.get("snapshot_padded_candidates", 0)
+                                                + int(layout.slots * layout.cands_per_slot))
+
     def step(self, stats: CollectStats | None = None) -> int:
         """One vector step. Returns the number of pending rows stepped."""
         stats = stats if stats is not None else CollectStats()
@@ -1307,6 +1347,9 @@ class HistoryCollector:
         self._apply_downloads(pending, rows, stats)
         mark("decision_download")
         self._store(rows, stats)
+        if self.profile:
+            # Before the mark, so its cost is counted in a phase.
+            self._record_candidate_stats(stats, rows, plan)
         mark("buffer_and_counters")
         self.env.step(rows.choices)
         mark("env_step")

@@ -90,8 +90,8 @@ or the belief modules.
 
 There is **no config file** for the Transformer. A run is defined by command-line flags:
 `python -m train.history_ddp --help`. Most are declared in `build_parser`
-(`history_config.py`); `history_ddp.build_parser` adds `--world-size`, `--spread-gpus`
-and `--ddp-global-minibatch`. The flags of the live run are recorded in
+(`history_config.py`); `history_ddp.build_parser` adds `--world-size`, `--spread-gpus`,
+`--ddp-backend` and `--ddp-global-minibatch`. The flags of the live run are recorded in
 [docs/TRAINING.md](../docs/TRAINING.md). [configs/*.json](configs/README.md) are for the
 legacy DMC trainer only.
 

@@ -15,6 +15,7 @@ PHASES = {"env_pending", "events_and_rounds", "metadata_and_assignment", "input_
           "decision_download", "buffer_and_counters", "env_step"}
 TIMING_KEYS = {"collection_phase_seconds", "collection_profile_synchronized",
                "collection_group_phase_seconds", "collection_policy_call_rows",
+               "collection_candidate_stats",
                "decisions_per_sec", "collect_seconds", "learn_seconds", "learn_decisions_per_sec",
                "learn_exposures_per_sec", "learner_collect_decisions_per_sec", "elapsed_seconds"}
 
@@ -82,6 +83,37 @@ def test_profile_leaves_rows_choices_and_streams_unchanged(kv_cache):
     rows = sum(size * count for sizes in calls.values() for size, count in sizes.items())
     assert rows == sum(profiled.policy_decisions.values())
     assert profiled_stats.policy_batches > profiled_stats.steps
+    cs = profiled_stats.candidate_stats
+    assert cs["learner_decisions"] == profiled.policy_decisions[0]
+    assert cs["snapshot_decisions"] == sum(v for k, v in profiled.policy_decisions.items() if k != 0)
+    for prefix in ("learner", "snapshot"):
+        assert cs[f"{prefix}_candidates"] >= cs[f"{prefix}_decisions"] > 0
+        assert cs[f"{prefix}_max_candidates"] >= 1
+        assert 0 <= cs[f"{prefix}_decisions_gt_100"] <= cs[f"{prefix}_decisions"]
+        assert 0 <= cs[f"{prefix}_candidates_gt_100"] <= cs[f"{prefix}_candidates"]
+    assert "snapshot_merged_steps" not in cs
+
+
+def test_profile_records_snapshot_padding_stats_with_merged_snapshots():
+    policies = {i: player(17 + i) for i in (0, 1, 2)}
+    runs = []
+    for profile in (False, True):
+        collector = rollout.HistoryCollector(
+            make_env(4, 23), policies[0], rollout.MatchEventStore(),
+            rollout.SequenceRolloutBuffer(), torch.Generator().manual_seed(31),
+            seat_policy=lambda env, match: [0, 1, 0, 2], resolve_policy=policies.__getitem__,
+            record_choices=True, kv_cache=True, batch_snapshot_policies=True, profile=profile)
+        runs.append((collector, collector.collect(24)))
+    (plain, plain_stats), (profiled, profiled_stats) = runs
+    for before, after in zip(plain.choice_log, profiled.choice_log):
+        assert before.tobytes() == after.tobytes()
+    assert torch.equal(plain.generator.get_state(), profiled.generator.get_state())
+    assert not plain_stats.candidate_stats
+    cs = profiled_stats.candidate_stats
+    assert cs["snapshot_merged_steps"] > 0
+    assert cs["snapshot_slot_span_sum"] >= cs["snapshot_active_slots_sum"] >= cs["snapshot_merged_steps"]
+    assert cs["snapshot_padded_rows"] >= cs["snapshot_real_rows"] == cs["snapshot_decisions"]
+    assert cs["snapshot_padded_candidates"] >= cs["snapshot_real_candidates"] == cs["snapshot_candidates"]
 
 
 def test_trainer_warmup_switches_profiling_on_without_changing_training(tmp_path):
@@ -99,12 +131,15 @@ def test_trainer_warmup_switches_profiling_on_without_changing_training(tmp_path
     assert [l["collection_profile_synchronized"] for l in off] == [False] * 3
     assert [l["collection_profile_synchronized"] for l in warm] == [False, True, True]
     assert not warm[0]["collection_phase_seconds"] and not warm[0]["collection_policy_call_rows"]
+    assert all("collection_candidate_stats" not in line for line in off)
+    assert "collection_candidate_stats" not in warm[0]
     for line in warm[1:]:
         assert set(line["collection_phase_seconds"]) == PHASES
         assert "learner" in line["collection_group_phase_seconds"]
         calls = line["collection_policy_call_rows"]
         assert sum(sum(c.values()) for c in calls.values()) == line["collection_policy_batches"]
         assert line["collection_steps"] == 40
+        assert line["collection_candidate_stats"]["learner_candidates"] >= line["collection_candidate_stats"]["learner_decisions"] > 0
     for before, after in zip(off, warm):
         assert ({k: v for k, v in before.items() if k not in TIMING_KEYS}
                 == {k: v for k, v in after.items() if k not in TIMING_KEYS})

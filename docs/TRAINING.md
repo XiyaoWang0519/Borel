@@ -9,7 +9,7 @@ development machine. "(cluster only, not run here)" marks a command this rewrite
 
 ## 0. Today
 
-- Current run: `full-actions-fresh-2026-11-29` (job 23393, which replaced the still-queued 23390 on November 30 so that the next-trick-leader head trains from the first update), from scratch on the full action set; queued when this was written.
+- The full-action run `full-actions-fresh-2026-11-29` starts with the next-trick-leader head. From job 23440, formal resumes pass `--resume-set factor_scorer_input=true` with source archive `gz-full-actions-scorer-625861fbbcef.tar.gz`. The saved Slurm script for 23440 picks up that source and flag from the run-local `mps-step.sh` before training. Successors set both in `train-auto.sbatch`.
 - Kit: `.work/velocity-full-actions-2026-11-29/`; launch record: [full-actions-run](reports/full-actions-run-2026-11-29.md).
 - Live state: [STATUS.md](STATUS.md) and section 6, not this page.
 
@@ -224,7 +224,8 @@ not established) handle it, and every job must source `gz_job_env.sh` or its wra
   copies of old `update-*.pt` are pruned once home has them. Nothing prunes the home copies: thin them by hand after each run (one per 100M decisions; the November 30, 2026 cleanup and its script are in [the reorganization record](reports/repo-reorg-2026-11-29.md), section 11).
 - Sync trouble stops the job: each rsync step is limited to 600 s (a stalled pass therefore lasts 1,200 s), and after
   `GZ_SHM_SYNC_MAX_FAILS` failures in a row (default 3) or `GZ_SHM_SYNC_MAX_AGE` seconds without success (default 5,400) the loop
-  writes `.gz-sync-failed` and sends TERM. The job makes one last attempt and exits 4. The node copy stays in memory. Until November 30,
+  writes `.gz-sync-failed` and sends TERM. Both limits are checked only when a failed pass ends, so the stop can come up to one stalled
+  pass (300 s wait plus two timeouts, about 26 minutes) after the age limit. The job makes one last attempt and exits 4. The node copy stays in memory. Until November 30,
   2026 the age default was 1,200 s, so one stalled pass stopped the job; that happened on November 29 and 30.
 - Why a pass stalls (measured November 30): while other users' jobs on the node open and close many files, every `open()` of a file on
   `/home` from that node takes about 0.44 s instead of a few milliseconds, and at times does not return for an hour or more. Writing is
@@ -294,7 +295,8 @@ last row.
   compares byte for byte, then trains, and refuses a random start. It was prepared but its job was cancelled, so it has not been run.
   [Record](reports/from-scratch-run-2026-11-27.md), section 11.
 - **Loss bound:** 124 updates (about 18 minutes) plus a sync interval while sync works. During a stall nothing reaches home, so if
-  the node is also lost the loss is the length of the stall, at most `GZ_SHM_SYNC_MAX_AGE` (4 h in the current kit).
+  the node is also lost the loss is the length of the stall, at most `GZ_SHM_SYNC_MAX_AGE` plus one stalled pass (4 h plus about
+  26 minutes in the current kit).
 - **Teardown:** before anything is deleted, check that the selected checkpoints, metrics, logs and population records are local and
   their SHA-256 match. Cluster home directories are wiped each term. Rented hosts additionally need provider confirmation that the
   resource is gone: stopping Python does not stop billing.

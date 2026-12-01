@@ -36,6 +36,7 @@ import gd
 import numpy as np
 import torch
 from torch import Tensor, nn
+from torch.nn import functional as F
 
 from train.ckpt import load_checkpoint, save_checkpoint, validate_checkpoint_payload
 from train.public_history import TOKEN_DIM, TOKEN_SCHEMA_VERSION, PublicStream, public_token  # noqa: F401 - compatibility export
@@ -423,6 +424,11 @@ class HistoryActor(nn.Module):
         # one padded attention call instead of a per-match loop with a device
         # nonzero each. Same FP32 math; reduction order may differ (not bitwise).
         self.batched_match_attention = False
+        # Opt-in: split the candidate scorer's first Linear(fused_width, fusion_width)
+        # into per-decision (state, optional context) and per-candidate (action)
+        # projections; likewise the response head when it reads every candidate.
+        # Same weights and FP32 math; summation order may differ.
+        self.factor_scorer_input = False
         width = config.width
         state_width = config.state_width
         fused_width = config.fused_width
@@ -951,31 +957,80 @@ class HistoryActor(nn.Module):
             counts = offsets[1:] - offsets[:-1]
             rows = torch.repeat_interleave(torch.arange(len(state), device=state.device), counts,
                                            output_size=len(cand))
-        actions = self.action_tower(self.candidate_features(cand, rows, obs))
-        if self.config.candidate_context:
-            context = candidate_context(actions, rows, len(state))
-            fused = torch.cat((state[rows], actions, context[rows]), dim=-1)
-        else:
-            fused = torch.cat((state[rows], actions), dim=-1)
-        if lead_rows is not None:
-            if lead_out is None or "lead" not in self.aux_head_names:
-                raise ValueError("lead_rows needs the lead head and a lead_out list")
-            lead_out.append(self.lead_head(fused[lead_rows]))
-        response = None
         mode = self.config.response_mode
         if response_rows is not None and mode != "auxiliary":
             raise ValueError("response_rows needs the auxiliary response mode")
-        if mode != "none" and (predict or mode == "explicit"):
-            response = self.response_head(fused if response_rows is None else fused[response_rows])
-        if mode == "explicit":
-            feature = response.softmax(-1).detach() - 1.0 / RESPONSE_CLASSES
-            fused = fused + self.response_bridge(feature)
-        elif mode == "auxiliary" and torch.is_grad_enabled():
-            # Matched bridge shape/parameter count without response information.
-            # Its output is exactly zero, so inference skips it; training keeps
-            # it so the bridge weight still receives its (zero) gradient.
-            fused = fused + self.response_bridge(fused.new_zeros(len(cand), RESPONSE_CLASSES))
-        return self.fusion(fused).squeeze(-1), response
+        if lead_rows is not None and (lead_out is None or "lead" not in self.aux_head_names):
+            raise ValueError("lead_rows needs the lead head and a lead_out list")
+        if self.factor_scorer_input and mode == "explicit":
+            raise ValueError("factor_scorer_input is not supported with explicit response_mode")
+        actions = self.action_tower(self.candidate_features(cand, rows, obs))
+        context = (candidate_context(actions, rows, len(state))
+                   if self.config.candidate_context else None)
+
+        def assemble_fused(indices: Tensor | None = None) -> Tensor:
+            if indices is None:
+                if context is not None:
+                    return torch.cat((state[rows], actions, context[rows]), dim=-1)
+                return torch.cat((state[rows], actions), dim=-1)
+            sel_rows = rows[indices]
+            if context is not None:
+                return torch.cat((state[sel_rows], actions[indices], context[sel_rows]), dim=-1)
+            return torch.cat((state[sel_rows], actions[indices]), dim=-1)
+
+        response = None
+        need_response = mode != "none" and (predict or mode == "explicit")
+        if self.factor_scorer_input:
+            # Project the shared per-decision columns once; [candidates,
+            # fused_width] is never built. Heads that read a few candidates
+            # (lead, chosen-only response) get just those rows.
+            state_width = self.config.state_width
+            action_width = self.config.action_width
+
+            def factored_stack(stack: nn.Sequential) -> Tensor:
+                """``stack(fused)`` over every candidate, its first Linear split
+                into the per-decision and per-candidate columns of ``fused``."""
+                first = stack[0]
+                per_decision = F.linear(state, first.weight[:, :state_width], first.bias)
+                if context is not None:
+                    per_decision = per_decision + F.linear(
+                        context, first.weight[:, state_width + action_width:])
+                hidden = per_decision[rows] + F.linear(
+                    actions, first.weight[:, state_width:state_width + action_width])
+                for layer in stack[1:]:
+                    hidden = layer(hidden)
+                return hidden
+
+            chosen_fused = None
+            if lead_rows is not None:
+                chosen_fused = assemble_fused(lead_rows)
+                lead_out.append(self.lead_head(chosen_fused))
+            if need_response:
+                if response_rows is None:
+                    response = self.response_head[1](factored_stack(self.response_head[0]))
+                elif response_rows is lead_rows and chosen_fused is not None:
+                    response = self.response_head(chosen_fused)
+                else:
+                    response = self.response_head(assemble_fused(response_rows))
+            logits = self.fusion[1](factored_stack(self.fusion[0])).squeeze(-1)
+        else:
+            fused = assemble_fused()
+            if lead_rows is not None:
+                lead_out.append(self.lead_head(fused[lead_rows]))
+            if need_response:
+                response = self.response_head(
+                    fused if response_rows is None else fused[response_rows]
+                )
+            if mode == "explicit":
+                feature = response.softmax(-1).detach() - 1.0 / RESPONSE_CLASSES
+                fused = fused + self.response_bridge(feature)
+            logits = self.fusion(fused).squeeze(-1)
+        if mode == "auxiliary" and torch.is_grad_enabled():
+            # Matched bridge shape/parameter count without response information:
+            # keep response_bridge.weight's (zero) gradient without running a
+            # full-candidate all-zero matmul.
+            logits = logits + self.response_bridge(state.new_zeros(1, RESPONSE_CLASSES)).sum() * 0.0
+        return logits, response
 
     def candidate_logits(self, state: Tensor, cand: Tensor, offsets: Tensor,
                          *, rows: Tensor | None = None, obs: Tensor | None = None) -> Tensor:

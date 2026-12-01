@@ -237,6 +237,17 @@ kill "$GZ_SYNC_PID"; wait "$GZ_SYNC_PID" 2>/dev/null || true
     assert (r_home / "segments" / "s1" / "rank-1" / "metrics.jsonl").read_text() == "r\n"
 
 
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("6", "6"), ("08", "8"), ("010", "10"), ("0", "1"), ("-2", "1"), ("1.5", "1"), ("abc", "1"), ("", "1"),
+])
+def test_rank_log_interval_is_read_as_decimal(raw: str, expected: str) -> None:
+    # "08" is not valid octal: used raw in $(( )) it would abort the sync loop.
+    proc = _run_lib('echo "$GZ_SHM_SYNC_RANK_LOGS_EVERY $((7 % GZ_SHM_SYNC_RANK_LOGS_EVERY))"',
+                    {"GZ_SHM_SYNC_RANK_LOGS_EVERY": raw})
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.split() == [expected, str(7 % int(expected))]
+
+
 def test_sync_is_off_unless_the_run_was_staged(tmp_path: Path) -> None:
     r = tmp_path / "kit-owned-run"
     r.mkdir()

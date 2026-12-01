@@ -171,9 +171,27 @@ def test_length_groups_give_the_same_auxiliary_loss(tmp_path):
     assert torch.allclose(full["policy_loss"], grouped["policy_loss"], rtol=1e-4, atol=1e-6)
 
 
+@pytest.fixture
+def repeatable_gradients():
+    """Two backward passes of one loss agree bit for bit only with deterministic
+    accumulation: with many CPU threads the encoder gradients otherwise differ
+    in the last bit from run to run (measured on a 10-thread host), whatever
+    the test changes. ``warn_only`` keeps CUDA runs from raising on cuBLAS."""
+    previous = (torch.get_num_threads(), torch.are_deterministic_algorithms_enabled(),
+                torch.is_deterministic_algorithms_warn_only_enabled())
+    torch.set_num_threads(1)
+    torch.use_deterministic_algorithms(True, warn_only=True)
+    try:
+        yield
+    finally:
+        torch.set_num_threads(previous[0])
+        torch.use_deterministic_algorithms(previous[1], warn_only=previous[2])
+
+
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(
     not torch.cuda.is_available(), reason="CUDA is unavailable"))])
-def test_single_group_without_concat_preserves_losses_and_gradients(tmp_path, monkeypatch, device):
+def test_single_group_without_concat_preserves_losses_and_gradients(tmp_path, monkeypatch, device,
+                                                                    repeatable_gradients):
     from train import history_ppo
 
     trainer = HistoryTrainer(small_config(aux_heads="next,belief,outcome", aux_coef=0.1),

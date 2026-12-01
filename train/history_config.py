@@ -102,6 +102,12 @@ class HistoryPPOConfig:
     # Auxiliary response head on the executed candidates only (the only rows its
     # loss reads); the policy still scores every candidate. FP32, not bitwise.
     learner_chosen_response: bool = False
+    # Split the scorer's first Linear(fused_width, fusion_width) into its
+    # per-decision (state, optional candidate context) and per-candidate
+    # (action) halves, avoiding repeated matmuls and [candidates, fused_width]
+    # materialization. The auxiliary response head over every candidate gets
+    # the same split. Same weights and FP32 math; summation order differs.
+    factor_scorer_input: bool = False
     rollout_graph_budget_mb: int = 512
     rollout_graph_policy_budget_mb: int = 128  # per-policy cap inside the total budget
     rollout_triton_cache: bool = False  # lossless KV update/packing; requires Triton
@@ -323,6 +329,8 @@ class HistoryPPOConfig:
             raise ValueError("prediction arms require a positive response_coef")
         if self.learner_chosen_response and self.response_mode != "auxiliary":
             raise ValueError("learner_chosen_response needs the auxiliary response mode")
+        if self.factor_scorer_input and self.response_mode == "explicit":
+            raise ValueError("factor_scorer_input is not supported with explicit response_mode")
         _validate_aux_heads(self.aux_heads)
         if not math.isfinite(self.aux_coef) or self.aux_coef < 0 or self.aux_warmup_updates < 0:
             raise ValueError("aux_coef must be finite and nonnegative; aux_warmup_updates >= 0")
@@ -430,6 +438,7 @@ RESUME_OVERRIDES = frozenset({"num_envs", "num_threads", "minibatch_matches", "t
                               "rollout_triton_paged_attention", "rollout_decoder_kv_cache",
                               "rollout_compact_snapshot_kv",
                               "learner_length_groups", "learner_chosen_response",
+                              "factor_scorer_input",
                               "rollout_page_span", "rollout_prefill_learner_cache",
                               "profile_learn",
                               "aux_heads", "aux_coef", "aux_warmup_updates",
@@ -605,6 +614,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--learner-chosen-response", action="store_true",
                         help="learner, auxiliary response mode: run the response head on "
                              "executed candidates only, the rows its loss reads (FP32; not bitwise)")
+    parser.add_argument("--factor-scorer-input", action="store_true",
+                        help="split the candidate scorer's first linear layer (and that of the "
+                             "all-candidate response head) into per-decision and per-candidate "
+                             "halves so shared state/context columns are projected once per "
+                             "decision (FP32; summation order differs)")
     parser.add_argument("--rollout-graph-budget-mb", type=int, default=512)
     parser.add_argument("--rollout-graph-policy-budget-mb", type=int, default=128,
                         help="per-policy private-graph cap within the total budget")
