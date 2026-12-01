@@ -9,8 +9,8 @@ development machine. "(cluster only, not run here)" marks a command this rewrite
 
 ## 0. Today
 
-- The full-action run `full-actions-fresh-2026-11-29` starts with the next-trick-leader head. From job 23440, formal resumes pass `--resume-set factor_scorer_input=true --resume-set snapshot_greedy=true` with source archive `gz-full-actions-greedy-6f699aee6a44.tar.gz`. The saved Slurm script for 23440 picks up that source and both flags from the run-local `mps-step.sh` before training. Successors set them in `train-auto.sbatch`.
-- Kit: `.work/velocity-full-actions-2026-11-29/`; launch record: [full-actions-run](reports/full-actions-run-2026-11-29.md).
+- Current run: `full-actions-greedy-fresh-2026-11-30` (job 23470, queued November 30), from random initialization with the next-trick-leader head, `--snapshot-greedy` and `--factor-scorer-input` on from the first update. Source archive `gz-full-actions-greedy-6f699aee6a44.tar.gz`. It replaced `full-actions-fresh-2026-11-29`, which stopped at update 2,334 (its queued resume, job 23440, was cancelled; its files are kept).
+- Kit: `.work/velocity-greedy-fresh-2026-11-30/`; launch record: [greedy-fresh-run](reports/greedy-fresh-run-2026-11-30.md).
 - Live state: [STATUS.md](STATUS.md) and section 6, not this page.
 
 ## 1. Environment and local checks
@@ -90,7 +90,7 @@ directory, `<run dir>/segments/lr-main`:
   --num-envs 128 --steps-per-update 64 --minibatch-matches 8 --num-threads 2 --torch-threads 1 \
   --lr 0.00015 --critic-lr 0.0003 --entropy 0.03 --clip 0.2 --value-coef 1.0 --epochs 2 \
   --gamma 1.0 --gae-lambda 0.95 --grad-clip 10.0 --checkpoint-updates 124 \
-  --snapshot-updates 2 --population-recent 4 --snapshot-probability 0.5 \
+  --snapshot-updates 2 --population-recent 4 --snapshot-probability 0.5 --snapshot-greedy --factor-scorer-input \
   --population-archive-every 32 --population-archive-size 16 --population-archive-share 0.5 \
   --population-archive-filter nearest_pair --population-archive-min-tv 0.05 --population-archive-max-age-updates 40000 \
   --population-behavior-probe-rows 128 --population-behavior-probe-seed 20261120 \
@@ -100,8 +100,8 @@ directory, `<run dir>/segments/lr-main`:
   --rollout-triton-paged-attention --rollout-decoder-kv-cache --rollout-compact-snapshot-kv
 ```
 
-Every later slice adds `--resume "$SEG/latest.pt" --resume-set aux_heads=next,belief,outcome,lead` before `--updates`. In this
-run the next-trick-leader head (`lead`) trains from the first update (owner decision, November 30), so that resume setting changes
+Every later slice adds `--resume "$SEG/latest.pt"` and `--resume-set` for `aux_heads`, `factor_scorer_input` and `snapshot_greedy`
+before `--updates`. In this run all three are on from the first update (owner decisions, November 30), so those resume settings change
 nothing; the November 27 run started without it and gained it at its first resume. The job also exports `NVIDIA_TF32_OVERRIDE=0` (full FP32),
 `OMP_NUM_THREADS=2`, `MKL_NUM_THREADS=2` and `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`.
 
@@ -117,7 +117,7 @@ nothing; the November 27 run started without it and gained it at its first resum
 | `--negative-slope` … `--critic-seat-identity` | Dead-unit fix; the scorer sees the hand each play leaves and the other candidates; the critic knows which seats are old snapshots | [diagnosis](reports/plateau-diagnostics-2026-11-27.md), [run](reports/from-scratch-run-2026-11-27.md) |
 | `--num-envs` … `--checkpoint-updates` | PPO settings and save interval | [run](reports/from-scratch-run-2026-11-27.md) |
 | `--snapshot-*`, `--population-*` | Other seats are often past versions of this same run: 4 recent ones plus an archive of 16 chosen to differ | [archive](reports/sequence-decoder-nearest-pair-2026-11-17.md) |
-| `--snapshot-greedy` (off in the command above; on from u2334 of the current run) | Past-version seats play their highest-scored candidate, as in evaluation, instead of sampling. Seats held by the current model still sample: their plays are the training data. On average 1.5 of a table's 4 seats are past versions | [run record](reports/full-actions-run-2026-11-29.md) |
+| `--snapshot-greedy` | Past-version seats play their highest-scored candidate, as in evaluation, instead of sampling (sampling measured 0.33 to 0.37 levels weaker). Seats held by the current model still sample: their plays are the training data. On average 1.5 of a table's 4 seats are past versions | [launch record](reports/greedy-fresh-run-2026-11-30.md), [gap checks](reports/gap-diagnostics-2026-11-27.md) |
 | `--causal-sdpa` … `--rollout-compact-snapshot-kv` | Speed only; the same function up to FP32 summation order | [topics/speed.md](topics/speed.md) |
 
 Parameters, from building the model: actor **6,763,750** without `lead`, **6,879,339** with it; critic **1,562,113**. Action set: every
@@ -244,7 +244,7 @@ Evidence: [staging report](reports/velocity-nfs-staging-2026-10-25.md); full ear
 ## 6. Check a run
 
 ```sh
-bash .work/velocity-full-actions-2026-11-29/poll.sh   # cluster only, not run here; one ssh, read-only
+bash .work/velocity-greedy-fresh-2026-11-30/poll.sh   # cluster only, not run here; one ssh, read-only
 ```
 
 It prints the queue, log tail, first and last four metric rows, medians over the last 50 updates, memory and non-finite updates.
