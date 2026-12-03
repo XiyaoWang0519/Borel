@@ -1,0 +1,77 @@
+[
+  {
+    "update": 2232,
+    "decisions": 146276352,
+    "checkpoint_id": "75fcc2ec606d0413ce230c56d6e2baa978453a110df186629e21883674a51884",
+    "checkpoint_sha256": "6e7df77eb61df6457e8ae958355698763428da38fdd5cf54485b5aaf028f1a0e",
+    "levels_per_round": -0.655375,
+    "levels_per_round_ci95": [
+      -0.693625,
+      -0.619
+    ],
+    "round_win_rate": 0.3845,
+    "scored_deals": 4000,
+    "source_sha256": "cf6c9d1f73d1256008a248a7786caf48d21f05594a4df259ab7390851c79c73c",
+    "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e"
+  },
+  {
+    "update": 4588,
+    "decisions": 300679168,
+    "checkpoint_id": "d5b2c2752dcfaac66b705fedbf83d8cbd6e8569648c8ead4b6f7287f0c91262a",
+    "checkpoint_sha256": "e695ef397c2662aaac5ec9ba70e8e490e2810bd2c28d54a6e5eb6a04dc356fc7",
+    "levels_per_round": -0.4105,
+    "levels_per_round_ci95": [
+      -0.44575,
+      -0.373871875
+    ],
+    "round_win_rate": 0.4185,
+    "scored_deals": 4000,
+    "source_sha256": "cf6c9d1f73d1256008a248a7786caf48d21f05594a4df259ab7390851c79c73c",
+    "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e"
+  },
+  {
+    "update": 5208,
+    "decisions": 341311488,
+    "checkpoint_id": "3f4049a1c0818aefc726e3427b4999297c4457bf4a208dbc4484519e3dd2617a",
+    "checkpoint_sha256": "174c8c646a057df894fe289f53e361d3db82f9c9adc0fc7d4c9ceca7b51cd1ba",
+    "levels_per_round": -0.35925,
+    "levels_per_round_ci95": [
+      -0.39575,
+      -0.32075
+    ],
+    "round_win_rate": 0.431,
+    "scored_deals": 4000,
+    "source_sha256": "cf6c9d1f73d1256008a248a7786caf48d21f05594a4df259ab7390851c79c73c",
+    "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e"
+  },
+  {
+    "update": 5332,
+    "decisions": 349437952,
+    "checkpoint_id": "a88b643c3d2ca66fca8b5e08054e857543de1dfbf4575fc5734d81f8c90f7909",
+    "checkpoint_sha256": "251241ca5327d0e9a845ebe3e7812c45d15c6e683a39e24a5c27d28e7071159b",
+    "levels_per_round": -0.34825,
+    "levels_per_round_ci95": [
+      -0.386375,
+      -0.31125
+    ],
+    "round_win_rate": 0.43475,
+    "scored_deals": 4000,
+    "source_sha256": "cf6c9d1f73d1256008a248a7786caf48d21f05594a4df259ab7390851c79c73c",
+    "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e"
+  },
+  {
+    "update": 8809,
+    "decisions": 577306624,
+    "checkpoint_id": "8bf02d77e6429213741e240e7b86111b5b210a1ade1f5b27de65b8d2592cd5a8",
+    "checkpoint_sha256": "8ecd46f9327654c0b4b967848202fc23f0c23e4b0540cf16b3c2123606159528",
+    "levels_per_round": -0.21925,
+    "levels_per_round_ci95": [
+      -0.25563125,
+      -0.183746875
+    ],
+    "round_win_rate": 0.4605,
+    "scored_deals": 4000,
+    "source_sha256": "cf6c9d1f73d1256008a248a7786caf48d21f05594a4df259ab7390851c79c73c",
+    "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e"
+  }
+]

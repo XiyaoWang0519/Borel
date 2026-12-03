@@ -617,10 +617,17 @@ def run_diff(rounds: int, seed: int, danlm_spec: str, workers: int, tribute_frac
 
 def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, workers: int,
                   tribute_fraction: float, bootstrap_samples: int = 2000, *,
-                  wild_usage: str = "all") -> dict:
+                  wild_usage: str = "all", level: int | None = None) -> dict:
     if wild_usage not in ("all", "minimal"):
         raise ValueError("wild_usage must be 'all' or 'minimal'")
     deal_specs = generate_deals(deals, seed, tribute_fraction)
+    if level is not None:
+        # Same hands and leaders as the random-level set; only the level is pinned.
+        if not 0 <= level <= 12:
+            raise ValueError("level is a rank index from 0 (rank 2) to 12 (ace)")
+        for deal in deal_specs:
+            deal.level = level
+            deal.team_levels = [level, level]
     items = []
     team_a = "danlm_a" if checkpoint.startswith("danlm:") else "ours"
     for i, deal in enumerate(deal_specs):
@@ -646,7 +653,7 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
                "checkpoint_id": checkpoint_id,
                "checkpoint_sha256": sha256(path) if path.is_file() else None,
                "danlm": danlm_spec, "deals": deals, "seed": seed,
-               "tribute_fraction": tribute_fraction,
+               "tribute_fraction": tribute_fraction, "level": level,
                "wild_usage": wild_usage,
                "deal_set_sha256": deal_set_sha256(deal_specs),
                "source_sha256": source_identity()["source_sha256"],
@@ -731,13 +738,17 @@ def main(argv: list[str] | None = None) -> None:
     sub.choices["duplicate"].add_argument("--deals", type=int, default=400)
     sub.choices["duplicate"].add_argument("--wild-usage", choices=("all", "minimal"), default="all",
                                           help="canonical wild-card enumeration for our seats")
+    sub.choices["duplicate"].add_argument(
+        "--level", type=int, default=None,
+        help="pin every deal to this rank index (0 = rank 2, the first level); default: random")
     args = parser.parse_args(argv)
     if args.mode == "diff":
         report = run_diff(args.rounds, args.seed, args.danlm, args.workers, args.tribute_fraction)
         output = args.output
     else:
         report = run_duplicate(args.checkpoint, args.deals, args.seed, args.danlm, args.workers,
-                               args.tribute_fraction, wild_usage=args.wild_usage)
+                               args.tribute_fraction, wild_usage=args.wild_usage,
+                               level=args.level)
         output = args.output
     report["danlm_root"] = str(danlm_root())
     output = Path(output)

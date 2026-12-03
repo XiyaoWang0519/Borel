@@ -114,8 +114,15 @@ def _run_deals(job: list[dict]) -> list[dict]:
 
 def run(checkpoint: str, deals: int, seed: int, workers: int, tribute_fraction: float = 0.5,
         model: str | None = None, torch_threads: int = 1, chunk: int = 8,
-        bootstrap_samples: int = 2000) -> dict:
+        bootstrap_samples: int = 2000, level: int | None = None) -> dict:
     deal_specs = generate_deals(deals, seed, tribute_fraction)
+    if level is not None:
+        # Same hands and leaders as the random-level set; only the level is pinned.
+        if not 0 <= level <= 12:
+            raise ValueError("level is a rank index from 0 (rank 2) to 12 (ace)")
+        for deal in deal_specs:
+            deal.level = level
+            deal.team_levels = [level, level]
     items = [{"id": i, "deal": deal_to_json(deal), "seed": seed + i} for i, deal in enumerate(deal_specs)]
     jobs = [items[i:i + chunk] for i in range(0, len(items), chunk)]
     started = time.monotonic()
@@ -153,7 +160,7 @@ def run(checkpoint: str, deals: int, seed: int, workers: int, tribute_fraction: 
         "checkpoint_id": getattr(policy, "checkpoint_id", None),
         "checkpoint_sha256": sha256(Path(checkpoint)),
         "v1t_model": str(model_path), "v1t_model_sha256": sha256(model_path),
-        "deals": deals, "seed": seed, "tribute_fraction": tribute_fraction,
+        "deals": deals, "seed": seed, "tribute_fraction": tribute_fraction, "level": level,
         "workers": workers, "elapsed_seconds": elapsed, "decisions": decisions,
         "scored_deals": len(per_deal),
         "levels_per_round": float(np.mean(per_deal)),
@@ -178,6 +185,9 @@ def main(argv=None) -> int:
     parser.add_argument("--deals", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=20260929)
     parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--level", type=int, default=None,
+                        help="pin every deal to this rank index (0 = rank 2, the first level); "
+                             "default: random level per deal")
     parser.add_argument("--tribute-fraction", type=float, default=0.5)
     parser.add_argument("--model", default=None, help="V1T int8 ONNX file (default: V1T_ONNX or "
                                                       "the DanLM checkout)")
@@ -185,7 +195,7 @@ def main(argv=None) -> int:
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     report = run(args.checkpoint, args.deals, args.seed, args.workers, args.tribute_fraction,
-                 args.model, args.threads)
+                 args.model, args.threads, level=args.level)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     ci = report["levels_per_round_ci95"] or [float("nan")] * 2

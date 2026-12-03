@@ -1,0 +1,57 @@
+{
+  "a": "u8809.slim.pt@8bf02d77e6429213/history",
+  "b": "u5332.slim.pt@a88b643c3d2ca66f/history",
+  "kind": "danlm_duplicate",
+  "identity": {
+    "danlm": "ckpts/DanLM_v1/dansformer_v1_best_eval.pt",
+    "seed": 2026111001,
+    "deals": 4000,
+    "tribute_fraction": 0.5,
+    "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e"
+  },
+  "deal_set_verified": true,
+  "deals": 4000,
+  "common_deals": 4000,
+  "seed": 0,
+  "bootstrap_samples": 5000,
+  "a_levels_per_round": -0.21925,
+  "b_levels_per_round": -0.34825,
+  "difference": {
+    "mean": 0.129,
+    "standard_error": 0.024550135993397747,
+    "normal_95_ci": [
+      0.08088261763737996,
+      0.17711738236262003
+    ],
+    "bootstrap_95_ci": [
+      0.08061875000000003,
+      0.1755
+    ]
+  },
+  "unpaired_standard_error": 0.026902602685573276,
+  "score_correlation": 0.16724777526027756,
+  "round_win_rate_difference": {
+    "mean": 0.02575,
+    "standard_error": 0.00568977835855162,
+    "normal_95_ci": [
+      0.014598239337223397,
+      0.0369017606627766
+    ],
+    "bootstrap_95_ci": [
+      0.014625,
+      0.036875
+    ]
+  },
+  "deals_with_different_score": 3127,
+  "excluded": {
+    "a_only": [],
+    "b_only": [],
+    "both": [],
+    "reasons": {}
+  },
+  "difference_bound_if_excluded_scored": [
+    0.129,
+    0.129
+  ],
+  "reading": "difference is A - B in net levels per round on deals both runs scored; the bootstrap resamples whole deals, the normal interval uses the per-deal standard error of the paired differences"
+}
