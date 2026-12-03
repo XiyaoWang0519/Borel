@@ -364,6 +364,25 @@ recipe; for 20,000, 25 minutes (large) and 18 (old main). Batched was faster on 
 91 old main; `--workers 4 --slots 128`), and gave the same score on every one of 20,000 deals of u234993. Use a slim copy: every worker
 loads the file.
 
+### The same evaluation on GitHub
+
+The `danlm-eval` workflow (`.github/workflows/danlm-eval.yml`) runs the batched evaluator on a GitHub-hosted Apple-silicon Mac, so the
+owner's machine is not needed. It is started by hand, downloads DanLM at its pinned commit and the model from the public `models`
+release, and uploads the result JSON as the run's artifact:
+
+```sh
+gh release upload models CKPT.slim.pt                                   # once per model; the file becomes public
+gh workflow run danlm-eval -f model=CKPT.slim.pt -f deals=4000 [-f sha256=...]
+gh run download RUN_ID --dir .work/<kit>/                               # the result JSON
+```
+
+The runner is an "Apple M1 (Virtual)" with 3 cores and 7 GB (December 3, 2026). Keep `device=cpu`: the virtual GPU is reported as
+available, but 200 deals had not finished after 9 minutes there against 67 seconds on CPU. On CPU the runner gave the same reward and
+decision count as the Mac GPU on every leg of the first 200 deals of u16740; the whole job took 3 minutes. The full 4,000 deals took 24 minutes (25 for the job)
+and gave the Mac's score and interval exactly, −0.055875 [−0.091, −0.018]; one leg of one deal (818) took a different path to the same
+reward, the kind of near-tie difference the tie tolerance exists for.
+Check a model file for paths and account names before uploading it; a slim copy of the November 30 run had none.
+
 ### Head to head, and pairing
 
 ```sh
