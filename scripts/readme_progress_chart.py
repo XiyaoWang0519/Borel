@@ -1,6 +1,7 @@
-"""Draw docs/assets/progress-linear-2026-11-29.svg, the README strength chart.
+"""Draw docs/assets/progress-linear-2026-12-03.svg, the README strength chart.
 
-The numbers are the tables of docs/reports/strength-summary-2026-11-29.md.
+The numbers are the tables of docs/reports/strength-summary-2026-11-29.md and,
+for the November 30 run, docs/reports/greedy-fresh-u16740-2026-12-03.md.
 GitHub caches images by name: give a changed chart a new file name.
 """
 from __future__ import annotations
@@ -19,6 +20,8 @@ MAIN = [
 ]
 WIDE = [(32.5, -2.294), (260, -1.923), (1300, -1.009), (1734, -0.766), (2332, -0.476)]
 NEW = [(32.5, -0.993), (300.7, -0.440), (354.2, -0.331), (479.5, -0.276)]
+NOV30 = [(146.3, -0.655), (300.7, -0.411), (341.3, -0.359), (349.4, -0.348), (577.0, -0.219),
+         (1097.0, -0.056)]
 
 X0, X1, Y0, Y1 = 76, 820, 110, 370
 XMAX = 16000
@@ -51,11 +54,12 @@ def main() -> None:
         '<title id="t">GuanZero against the strongest published Guandan agent</title>',
         '<desc id="d">Net levels per round on duplicate deals, 0 is equal strength, against self-play decisions. '
         'Main line: −2.05 at 172M to −0.13 at 12.8B and −0.15 at 15.4B. Wider decision network: −2.29 at 33M to −0.48 at 2.33B. '
-        'New recipe: −0.99 at 33M, −0.44 at 301M, −0.33 at 354M and −0.28 at 479M.</desc>',
+        'New recipe: −0.99 at 33M, −0.44 at 301M, −0.33 at 354M and −0.28 at 479M. '
+        'November 30 run: −0.66 at 146M, −0.22 at 577M and −0.06 at 1.10B.</desc>',
         '<style>.bg{fill:#fbf8f3}.ink{fill:#1d1a16}.ink2{fill:#5b5650}.mute{fill:#8a847b}'
         '.grid{stroke:#e7e1d7;stroke-width:1}.axis{stroke:#bdb5a8;stroke-width:1}.ref{stroke:#5b5650;stroke-width:1.5}'
         '.ln{stroke-width:2.25;fill:none;stroke-linejoin:round;stroke-linecap:round}'
-        '.a{stroke:#8a847b}.af{fill:#8a847b}.b{stroke:#2f5f9e}.bf{fill:#2f5f9e}.c{stroke:#c0392b}.cf{fill:#c0392b}'
+        '.a{stroke:#8a847b}.af{fill:#8a847b}.b{stroke:#2f5f9e}.bf{fill:#2f5f9e}.c{stroke:#d9967f}.cf{fill:#d9967f}.d{stroke:#c0392b}.df{fill:#c0392b}'
         '.gap{stroke:#c0392b;stroke-width:1.5;stroke-dasharray:4 4}.dot{stroke:#fbf8f3;stroke-width:1.5}'
         'text{font-family:ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}'
         '.serif{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}</style>',
@@ -63,8 +67,8 @@ def main() -> None:
         f'<text class="ink serif" x="{X0}" y="34" font-size="19">Closing the gap to the strongest published agent</text>',
         f'<text class="ink2" x="{X0}" y="54" font-size="12.5">Net levels per round on duplicate deals · policy alone, no search</text>',
     ]
-    for x, cls, name in ((76, "c", "new recipe (November 27)"), (286, "b", "wider decision network"),
-                         (486, "a", "main line")):
+    for x, cls, name in ((76, "d", "November 30 run"), (236, "c", "new recipe (November 27)"),
+                         (446, "b", "wider decision network"), (646, "a", "main line")):
         s.append(f'<line class="ln {cls}" x1="{x}" x2="{x + 26}" y1="78" y2="78"/>'
                  f'<circle class="dot {cls}f" cx="{x + 13}" cy="78" r="4"/>'
                  f'<text class="ink2" x="{x + 34}" y="82" font-size="12">{name}</text>')
@@ -79,15 +83,16 @@ def main() -> None:
         s.append(f'<line class="axis" x1="{px(x):.1f}" x2="{px(x):.1f}" y1="{Y1}" y2="{Y1 + 5}"/>'
                  f'<text class="mute" x="{px(x):.1f}" y="{Y1 + 20}" font-size="11.5" text-anchor="middle">{t}</text>')
     s.append(f'<text class="ink2" x="{X1}" y="{Y1 + 46}" font-size="12" text-anchor="end">self-play decisions</text>')
-    # u7316's level, and where the main line crosses it (between 5.69B and 6.50B).
-    y = py(-0.276)
-    s.append(f'<line class="gap" x1="{px(479.5) + 8:.1f}" x2="{px(6200) - 7:.1f}" y1="{y:.1f}" y2="{y:.1f}"/>'
-             f'<text class="cf" x="{px(3600):.1f}" y="{y - 8:.1f}" font-size="12.5" text-anchor="middle" '
-             f'font-weight="600">same strength, over 10× fewer decisions</text>')
-    s += series(MAIN, "a") + series(WIDE, "b") + series(NEW, "c")
+    # u16740's level, against the main line's best checkpoint (12.8B decisions).
+    y = py(-0.056)
+    s.append(f'<line class="gap" x1="{px(1097.0) + 8:.1f}" x2="{px(12809.0) - 7:.1f}" y1="{y:.1f}" y2="{y:.1f}"/>'
+             f'<text class="df" x="{px(6950):.1f}" y="{Y0 - 7}" font-size="12.5" text-anchor="middle" '
+             f'font-weight="600">past the main line&#8217;s best with 12× fewer decisions</text>')
+    s += series(MAIN, "a") + series(WIDE, "b") + series(NEW, "c") + series(NOV30, "d")
     s += [
         label(*NEW[0], 12, 4, "−0.99", cls="cf"),
-        label(*NEW[-1], -6, -10, "−0.28", "middle", cls="cf"),
+        label(*NEW[-1], 12, 8, "−0.28", cls="cf"),
+        label(*NOV30[-1], 8, 18, "−0.06", cls="df"),
         label(*WIDE[-1], -8, -6, "−0.48", "end", cls="bf"),
         label(*WIDE[0], 12, 4, "−2.29", cls="bf"),
         label(12809.0, -0.131, 0, 28, "−0.13", "middle"),

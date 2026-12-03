@@ -6,7 +6,7 @@
 No human games, no imitation, no hand-written play strategy.</i></p>
 
 <p align="center">
-  <img src="docs/assets/stats-2026-11-29.svg" alt="10x fewer self-play decisions than our earlier line needed for the same strength; −0.13 levels per round against the strongest published agent, up from −2.05; 47% of rounds won; 15.4B self-play decisions in the longest run, from random weights" width="100%">
+  <img src="docs/assets/stats-2026-12-03.svg" alt="12x fewer self-play decisions than our earlier best checkpoint, and stronger than it; −0.06 levels per round against the strongest published agent, up from −2.05; 49% of rounds won; +0.15 levels per round head-to-head against our earlier best" width="100%">
 </p>
 
 ## The game
@@ -22,25 +22,27 @@ For an AI it combines three hard problems at once:
 ## Where it stands
 
 <p align="center">
-  <img src="docs/assets/progress-linear-2026-11-29.svg" alt="Net levels per round against the strongest published Guandan agent against self-play decisions. Main line: −2.05 at 172M to −0.13 at 12.8B. Wider decision network: −2.29 at 33M to −0.48 at 2.33B. New recipe: −0.99 at 33M, −0.44 at 301M, −0.33 at 354M and −0.28 at 479M" width="100%">
+  <img src="docs/assets/progress-linear-2026-12-03.svg" alt="Net levels per round against the strongest published Guandan agent against self-play decisions. November 30 run: −0.66 at 146M, −0.22 at 577M and −0.06 at 1.10B. New recipe: −0.99 at 33M to −0.28 at 479M. Wider decision network: −2.29 at 33M to −0.48 at 2.33B. Main line: −2.05 at 172M to −0.13 at 12.8B" width="100%">
 </p>
 
-Measured against the strongest published Guandan agent on duplicate deals, where every deal is replayed with the teams swapped. Three training runs, each from random weights:
+Measured against the strongest published Guandan agent on duplicate deals, where every deal is replayed with the teams swapped. Four training runs, each from random weights:
 
 | Run | Policy size | Best checkpoint | Net levels per round | Rounds won |
 |---|---:|---|---:|---:|
-| Main line | 1.5M | 12.8B decisions | **−0.13** | 47.1% |
-| Wider decision network | 6.6M | 2.33B decisions | **−0.48** | 39.3% |
-| New recipe | 6.8M | 479M decisions | **−0.28** | 45.5% |
+| **November 30 run** (training) | 6.9M | 1.10B decisions | **−0.06** [−0.09, −0.02] | 48.6% |
+| Main line | 1.5M | 12.8B decisions | −0.13 | 47.1% |
+| New recipe | 6.8M | 479M decisions | −0.28 | 45.5% |
+| Wider decision network | 6.6M | 2.33B decisions | −0.48 | 39.3% |
 
+- **The November 30 run is our strongest player.** After 1.10B decisions it is within 0.06 levels per round of the reference agent, and it beats the main line's best checkpoint head-to-head by **+0.145** levels per round [0.109, 0.181] over 4,000 duplicate deals, with twelve times fewer decisions behind it.
+- **It is still climbing.** On the same 4,000 deals it gained +0.163 levels per round [0.118, 0.212] between 577M and 1.10B decisions. Training continues to 36,000 updates.
+- **What it changed from the new recipe.** It plays the full set of legal moves, predicts who leads the next trick from the first update, and past snapshots in its opponent pool play their best move instead of sampling.
 - **The main line** closed the gap from −2.05 to −0.13 and levelled off after about 8.5B decisions.
-- **A wider decision network** is +0.39 levels per round ahead of the main line at the same 2.33B decisions, and about +0.24 ahead at equal GPU time.
-- **The new recipe** learns with over ten times fewer decisions: −0.28 after 479M, a level the main line reached between 5.7B and 6.5B. It has not reached the main line's best yet.
 - **Test-time search** adds about +0.3 levels per round on early checkpoints and +0.08 at 4.84B decisions: the stronger the policy, the less search adds.
 
-A from-scratch run of the new recipe on a fuller set of legal plays was queued on November 29, 2026 ([launch record](docs/reports/full-actions-run-2026-11-29.md)).
+The November 30 run is scored under today's rules on its own 4,000-deal set; the older rows were measured before the November 29 rule update. The head-to-head match puts both players on the same deals.
 
-Sources: [November summary](docs/reports/strength-summary-2026-11-29.md), [October summary](docs/reports/strength-summary-2026-10-04.md), [wider network](docs/reports/large-vs-old-2332M-2026-11-27.md), [new recipe](docs/reports/from-scratch-run-2026-11-27.md).
+Sources: [November 30 run at 1.10B](docs/reports/greedy-fresh-u16740-2026-12-03.md), [head-to-head with the main line](docs/reports/h2h-u16740-u195450-2026-12-03.md), [launch record](docs/reports/greedy-fresh-run-2026-11-30.md), [November summary](docs/reports/strength-summary-2026-11-29.md), [wider network](docs/reports/large-vs-old-2332M-2026-11-27.md), [new recipe](docs/reports/from-scratch-run-2026-11-27.md).
 
 ## How it learns
 
@@ -49,14 +51,14 @@ Sources: [November summary](docs/reports/strength-summary-2026-11-29.md), [Octob
 </p>
 
 - **Engine.** `gd_core`, a C++20 rules engine specified line by line in [RULES.md](docs/RULES.md).
-- **Model.** A 6.8M-parameter Transformer that reads the whole match as a token stream, with auxiliary heads for the next move, the hidden hands, the round outcome and who leads the next trick.
+- **Model.** A 6.9M-parameter Transformer that reads the whole match as a token stream, with auxiliary heads for the next move, the hidden hands, the round outcome and who leads the next trick.
 - **What the new recipe changed.** Every candidate play shows the cards it would leave behind, candidates are scored in view of each other, the scoring layers keep nearly all their units active, and the training-time critic knows which seats are past snapshots.
 - **Training.** PPO against the current network and its own past snapshots. The only scripted part is a fixed tribute rule between rounds.
 - **Search.** When someone is close to going out or the policy is unsure, the agent samples hidden hands and compares its best moves by rollouts.
 
 ## Open questions
 
-1. **What makes the new recipe so much more sample-efficient, and how far does it go?** Its changes were switched on together; the next runs show whether it passes the main line's best result.
+1. **What makes the new recipe so much more sample-efficient, and how far does it go?** Its changes were switched on together. The November 30 run has passed the main line's best; where it levels off is open.
 2. **Why did the main line stop improving?** It is not loss of plasticity, and it is not running in circles: fifteen head-to-head pairings of six checkpoints fit a single strength rating each ([diagnostics](docs/reports/plateau-diagnostics-2026-11-27.md)). Single-decision replays of real games place part of the remaining gap in choosing which kind of combination to lead late in a round ([replay review](docs/reports/decision-replay-review-2026-11-29.md)).
 3. **Can an agent learn its opponents' habits within a match?** The main line hardly uses earlier rounds ([ablation](docs/reports/history-ablation-2026-09-29.md)). The wider network's play does respond to them, about eight times as strongly ([check](docs/reports/large-vs-old-1300M-2026-11-23.md)). Whether that wins games is open, and so is how much there is to win: knowing the opponent's style is worth little for one isolated decision ([value study](docs/reports/history-habit-value-2026-10-17.md)).
 4. **How should search and learning fit together in a hidden-information team game?** Search gains shrink as the policy improves, and sampling hidden hands from the learned belief head is not yet better than sampling uniformly ([distillation plan](docs/reports/search-distillation-plan-2026-10-06.md)).
