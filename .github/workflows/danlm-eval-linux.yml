@@ -1,0 +1,122 @@
+# The standard DanLM evaluation on GitHub-hosted Linux runners: DanLM v1's
+# weights run by our own code (eval.danlm.pure), our rules engine as referee
+# (eval.danlm.pure_arena). No DanLM binaries, so no Mac is needed, and the deals
+# are split over several runners. Started by hand: Actions -> danlm-eval-linux
+# -> Run workflow, or
+#   gh workflow run danlm-eval-linux -f model=u16740.slim.pt -f deals=4000
+# Same deals and seed as danlm-eval (macOS, DanLM's own engine as referee); the
+# two agreed leg for leg on u16740's first 200 deals (December 3, 2026;
+# docs/reports/danlm-on-linux-2026-12-03.md). Every runner first replays the
+# recorded decisions of the compiled DanLM agent (tests/test_danlm_pure.py).
+name: danlm-eval-linux
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: File name in the "models" release
+        default: u16740.slim.pt
+      sha256:
+        description: Expected SHA-256 of the model file (empty skips the check)
+        default: ''
+      deals:
+        description: Deals; each is played twice with the seats swapped
+        default: '4000'
+      machines:
+        description: Runners to split the deals over (1 to 10)
+        default: '4'
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - id: plan
+        env:
+          DEALS: ${{ inputs.deals }}
+          MACHINES: ${{ inputs.machines }}
+        run: |
+          [[ "$DEALS" =~ ^[1-9][0-9]*$ ]] || { echo "bad deals input" >&2; exit 2; }
+          [[ "$MACHINES" =~ ^([1-9]|10)$ ]] || { echo "machines must be 1 to 10" >&2; exit 2; }
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import json, os
+          deals, machines = int(os.environ["DEALS"]), int(os.environ["MACHINES"])
+          machines = min(machines, deals)
+          base, extra = divmod(deals, machines)
+          shards, offset = [], 0
+          for k in range(machines):
+              count = base + (k < extra)
+              shards.append({"index": k, "offset": offset, "deals": count})
+              offset += count
+          print("shards=" + json.dumps(shards))
+          PY
+  play:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pure-danlm-setup
+        with:
+          model: ${{ inputs.model }}
+          sha256: ${{ inputs.sha256 }}
+          token: ${{ github.token }}
+      - name: Replay the compiled agent's recorded decisions
+        run: python -m pytest -q -s tests/test_danlm_pure.py
+      - name: Play
+        env:
+          OFFSET: ${{ matrix.shard.offset }}
+          DEALS: ${{ matrix.shard.deals }}
+          INDEX: ${{ matrix.shard.index }}
+        run: |
+          mkdir -p result
+          python -m eval.danlm.pure_arena duplicate \
+            --checkpoint "$MODEL_PATH" \
+            --deals "$DEALS" --deal-offset "$OFFSET" --seed 2026111001 --tribute-fraction 0.5 \
+            --workers "$(nproc)" --output "result/shard-$INDEX.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: danlm-eval-linux-shard-${{ matrix.shard.index }}
+          path: result/
+  merge:
+    needs: play
+    runs-on: ubuntu-latest
+    env:
+      MODEL: ${{ inputs.model }}
+      DEALS: ${{ inputs.deals }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pure-danlm-setup
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: danlm-eval-linux-shard-*
+          path: shards
+          merge-multiple: true
+      - name: Merge
+        run: |
+          [[ "$MODEL" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "bad model name" >&2; exit 2; }
+          mkdir -p result
+          python -m eval.danlm.pure_arena merge shards/shard-*.json \
+            --output "result/danlm-linux-${MODEL%.pt}-$DEALS.json"
+      - name: Summary
+        run: |
+          python - "result/danlm-linux-${MODEL%.pt}-$DEALS.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          lo, hi = r["levels_per_round_ci95"]
+          print(f"### {r['checkpoint_name']} vs DanLM v1 (Linux, our engine as referee)")
+          print(f"- {r['scored_deals']} deals ({r['round_legs']} rounds), seed {r['seed']}")
+          print(f"- levels per round: **{r['levels_per_round']:+.4f}** [{lo:+.4f}, {hi:+.4f}]")
+          print(f"- round win rate: {r['round_win_rate']:.4f}")
+          print(f"- {r['elapsed_seconds']:.0f} s of play over {len(r['shards'])} runners")
+          print(f"- model SHA-256 `{r['checkpoint_sha256']}`, deal set `{r['deal_set_sha256'][:16]}`")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: danlm-eval-linux-result
+          path: result/

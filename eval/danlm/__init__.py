@@ -14,6 +14,11 @@ paired DanLM protocol, or ``eval.v1t.arena`` for the Linux ONNX sibling
 baseline. See ``eval.danlm.platform`` and
 ``docs/reports/danlm-linux-velocity-2026-10-20.md``.
 
+Since December 3, 2026 DanLM v1 itself also plays on Linux: ``pure`` runs its
+weights with our own code (checked decision for decision against the compiled
+agent by ``pure_verify``) and ``pure_arena`` plays the standard deals with our
+engine as referee. See ``docs/reports/danlm-on-linux-2026-12-03.md``.
+
 ``bridge`` converts cards, levels and plays between the two engines and is
 pure Python, testable anywhere. ``arena`` plays rounds with both engines in
 lockstep: DanLM's engine is the referee (its legality, trick flow and finish

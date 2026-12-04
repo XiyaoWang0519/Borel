@@ -36,7 +36,8 @@ Test files are intentionally **not** moved into subfolders: cluster job launcher
 some of them by path (marked **§** below, as of the newest job scripts), and some tests
 import helpers from other test modules. Fixtures are in `fixtures/`: `botzone_guandan_judge.py` (a Botzone
 judge, independent of our referee), `ogd_trace_sample.jsonl` (an OpenGuanDan trace),
-`v1t_reference.json.gz` (recorded outputs of the compiled V1T agent).
+`v1t_reference.json.gz` (recorded outputs of the compiled V1T agent),
+`danlm_pure_reference.json.gz` (the same for the compiled DanLM v1 agent).
 
 ## Map
 
@@ -111,6 +112,7 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 |---|---|
 | `test_danlm_bridge.py`, `test_danlm_platform.py`, `test_danlm_hand_cache.py`, `test_danlm_fast_obs.py`, `test_danlm_batched_arena.py` | DanLM adapters (the last two partly need DanLM) |
 | `test_steering.py` | Steering directions and the DanLM style arena (the end-to-end test needs DanLM) |
+| `test_danlm_pure.py` | DanLM v1 run by our own code against recorded decisions of the compiled agent (inputs anywhere; Q values, choices and the Linux arena need DanLM's weight file) |
 | `test_v1t.py`, `test_ogd_adapter.py` | V1T player; OpenGuanDan adapter |
 | `test_botzone.py`, `test_botzone_engine.py`, `test_botzone_fallback.py` | Botzone protocol, NumPy parity, Python rules against `gd`, fallbacks |
 | `test_play_support.py` ‡ | Specific endgame and tribute readings at the training, web table and Botzone entry points |

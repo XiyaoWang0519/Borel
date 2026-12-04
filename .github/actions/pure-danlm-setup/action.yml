@@ -1,0 +1,68 @@
+# Everything a Linux job needs to play DanLM v1 through eval.danlm.pure (our own
+# code running DanLM's weights; no DanLM binaries): Python 3.12, CPU torch, the
+# built rules engine, DanLM's weight file at its pinned commit and, when asked,
+# a model from the "models" release. Check the repository out first.
+# Sets DANLM_V1_WEIGHTS, PYTHONPATH and MODEL_PATH for later steps.
+name: pure-danlm-setup
+description: Python, the rules engine, DanLM v1 weights and a model on a Linux runner
+inputs:
+  model:
+    description: File name in the "models" release (empty downloads no model)
+    default: ''
+  sha256:
+    description: Expected SHA-256 of the model file (empty skips the check)
+    default: ''
+  token:
+    description: Token for downloading the release asset
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Host
+      shell: bash
+      run: |
+        uname -mrs
+        nproc
+        grep -m1 'model name' /proc/cpuinfo || true
+        python -VV
+    - name: Dependencies
+      shell: bash
+      run: |
+        python -m pip install 'torch==2.14.0' --index-url https://download.pytorch.org/whl/cpu
+        python -m pip install 'numpy>=1.26' 'pybind11>=2.12' ninja pytest
+    - name: Build the rules engine
+      shell: bash
+      run: |
+        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$(which python)"
+        cmake --build build -j
+    - name: DanLM v1 weights
+      shell: bash
+      env:
+        DANLM_COMMIT: 16ace5ada4db39086bb4c8ebb372ed16cb82fab1
+        WEIGHTS_SHA256: 5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244
+      run: |
+        mkdir -p "$RUNNER_TEMP/danlm"
+        curl --fail --silent --show-error --location --retry 3 \
+          --output "$RUNNER_TEMP/danlm/dansformer_v1_best_eval.pt" \
+          "https://raw.githubusercontent.com/dashidhy/DanLM/$DANLM_COMMIT/ckpts/DanLM_v1/dansformer_v1_best_eval.pt"
+        echo "$WEIGHTS_SHA256  $RUNNER_TEMP/danlm/dansformer_v1_best_eval.pt" | sha256sum -c -
+        echo "DANLM_V1_WEIGHTS=$RUNNER_TEMP/danlm/dansformer_v1_best_eval.pt" >> "$GITHUB_ENV"
+        echo "PYTHONPATH=python:oracle:." >> "$GITHUB_ENV"
+    - name: Model
+      if: inputs.model != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        MODEL: ${{ inputs.model }}
+        MODEL_SHA256: ${{ inputs.sha256 }}
+      run: |
+        [[ "$MODEL" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "bad model name" >&2; exit 2; }
+        gh release download models --repo "$GITHUB_REPOSITORY" --pattern "$MODEL" --dir "$RUNNER_TEMP/model"
+        sha256sum "$RUNNER_TEMP/model/$MODEL"
+        if [ -n "$MODEL_SHA256" ]; then
+          echo "$MODEL_SHA256  $RUNNER_TEMP/model/$MODEL" | sha256sum -c -
+        fi
+        echo "MODEL_PATH=$RUNNER_TEMP/model/$MODEL" >> "$GITHUB_ENV"

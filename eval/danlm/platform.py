@@ -12,6 +12,10 @@ state dicts, but loading them still needs ``danzero.model.transformer`` and the
 engine/agents modules. ``eval.v1t.arena`` is the Linux-capable sibling baseline
 (ONNX + our engine as referee); it is not a drop-in for the DanLM lockstep
 protocol in ``eval.danlm.arena``.
+
+This probe is about DanLM's own binaries only. ``eval.danlm.pure`` runs the
+same weights with our code on any platform, and ``eval.danlm.pure_arena`` plays
+the standard deals against it with our engine as referee (December 3, 2026).
 """
 from __future__ import annotations
 
@@ -102,8 +106,9 @@ def platform_report(root: Path | None = None) -> dict:
         "blocker": None if usable else (
             "DanLM ships only cpython-312-darwin Cython extensions; no Linux "
             ".so or rebuildable source in the public tree. Author declined a "
-            "Linux build (dashidhy/DanLM#1). Use a macOS ARM64 host, or keep "
-            "standing Mac DanLM numbers; Linux-side ONNX baseline is eval.v1t."
+            "Linux build (dashidhy/DanLM#1). Use a macOS ARM64 host, or play "
+            "DanLM v1 through eval.danlm.pure_arena (its weights run by our own "
+            "code, our engine as referee); Linux-side ONNX baseline is eval.v1t."
         ),
     }
 
