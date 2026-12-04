@@ -228,6 +228,7 @@ def test_sync_loop_copies_per_rank_logs_every_nth_pass(tmp_path: Path) -> None:
 GZ_SHM_SYNC_SECS=1
 gz_start_sync
 for _ in $(seq 150); do [ -f "$R_HOME/segments/s1/rank-1/metrics.jsonl" ] && break; sleep 0.1; done
+sleep 0.5   # the file appears while the full pass is still copying; let that pass log its result line
 kill "$GZ_SYNC_PID"; wait "$GZ_SYNC_PID" 2>/dev/null || true
 """
     proc = _run_lib(body, env, timeout=60)
