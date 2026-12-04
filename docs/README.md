@@ -47,9 +47,9 @@ are in whichever language they were written.
 ## Keeping this tree usable
 
 The rules are in [../AGENTS.md](../AGENTS.md) ("Keeping documentation
-usable"). In short: rewrite `STATUS.md` in place; one new report file per
-experiment plus one tagged index line; update the topic page when the picture
-changes; never rewrite old reports; `python scripts/check_docs.py` must pass.
+usable"). In short: rewrite `STATUS.md` in place; a report file plus one tagged index
+line for a result that changes a decision, a dated paragraph on the topic page
+for a smaller probe; never rewrite old reports; `python scripts/check_docs.py` must pass.
 
 ## How to resolve a disagreement
 

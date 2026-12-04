@@ -671,6 +671,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--resume", default=None)
     parser.add_argument("--allow-source-change", action="store_true",
                         help="resume under different trainer source (same engine and token schema)")
+    parser.add_argument("--allow-engine-change", action="store_true",
+                        help="resume although an engine file differs (includes "
+                             "--allow-source-change; same token schema). You vouch that "
+                             "game dynamics are unchanged; recorded as engine_changed")
     parser.add_argument("--resume-set", action="append", default=[], metavar="KEY=VALUE",
                         help="with --resume: change a batch-layout field (recorded); "
                              "see RESUME_OVERRIDES")

@@ -148,7 +148,8 @@ Steps, in order:
      the loader refuse every existing checkpoint.
    - **Any change to `cpp/include/gd/*.h` or `cpp/src/*.cpp`** (except `search.h` and
      `search.cpp`) changes the engine digest (`infra/history_artifacts.py`).
-     Checkpoints then cannot be resumed, even with `--allow-source-change`.
+     Checkpoints then resume only with `--allow-engine-change`, which is for edits
+     that leave game dynamics unchanged.
 2. **Config:** `history_config.py` (field, validation including incompatible
    combinations, `policy_config`, flag; `RESUME_OVERRIDES` only if switching mid-run is
    intended).
@@ -200,5 +201,6 @@ Steps, in order:
 `requirements-dev.txt` and `requirements-train.txt`. The hash is recorded in checkpoints
 and evaluation outputs, so even a comment edit changes it. Resuming across a source
 change needs `--allow-source-change`, and still requires a compatible engine digest and
-the same token schema. A source archive with `source-identity.json` refuses to run if
+the same token schema; `--allow-engine-change` lifts the engine requirement for edits
+that leave game dynamics unchanged, and the checkpoint records that it was used. A source archive with `source-identity.json` refuses to run if
 its files were edited.

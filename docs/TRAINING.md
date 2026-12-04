@@ -137,7 +137,10 @@ distinguishable legal play (`full_face_multisets_v2`, [details](topics/action-se
 - `--allow-source-change` is needed when any hashed source file differs from the checkpoint's ([what is
   hashed](../train/README.md#source-identity)). It is recorded in `source_changes`.
 - The **engine digest must match even with that flag**. It hashes the bytes of `cpp/include/gd/*.h` and `cpp/src/*.cpp` except
-  `search.h`/`search.cpp`, so a comment edit there also breaks resume. Continue such a run from its own packaged source.
+  `search.h`/`search.cpp`, so a comment edit there also changes it. `--allow-engine-change` (which includes
+  `--allow-source-change`) resumes anyway and records `engine_changed: true` in `source_changes`. Use it only when the game
+  dynamics are the same (comments, formatting, a refactor the engine tests and oracle cross-checks pass on); a change to the
+  rules or to what the actor observes needs a fresh run or the run's own packaged source. The token schema must still match.
 - `--init-checkpoint CKPT` starts a **new** lineage from a checkpoint of the identical architecture: weights, optimizer state and
   snapshot population carry over, with snapshot ages rebased to 0 or below. It cannot be combined with `--resume`.
 
@@ -284,7 +287,8 @@ last row.
 - **Manual** (cluster only, not run here): check that no job with that name is active and `STOP` is absent, then submit
   `train-auto.sbatch` as in section 5 with `--export=ALL,GZ_SEQ_MIN_UPDATE=<update you expect>`. The job refuses an older, non-finite or
   missing-metrics checkpoint. **If `latest.pt` is missing it starts from random weights**, so confirm it exists at home first.
-- **Different source:** add `--allow-source-change` to `RESUME_ARGS`, same engine digest only.
+- **Different source:** add `--allow-source-change` to `RESUME_ARGS`; if an engine file differs but the game dynamics do not,
+  `--allow-engine-change` instead (section 3).
 - **After a sync failure with the current kit** (job 23440 on): the normal script can be submitted. At resume it first checks the node
   copy (update not below `GZ_SEQ_MIN_UPDATE`, finite), then waits up to 2 h for the sync loop to publish it until home and node hold the
   same `latest.pt`, and only then trains. On November 30 the leftover of job 23393 was instead published by hand with the job's two

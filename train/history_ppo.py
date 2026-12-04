@@ -197,7 +197,8 @@ class HistoryTrainer:
 
     def __init__(self, config: HistoryPPOConfig, output: str | Path, device: str = "cpu",
                  resume: str | Path | None = None, allow_source_change: bool = False,
-                 resume_overrides: dict[str, Any] | None = None) -> None:
+                 resume_overrides: dict[str, Any] | None = None,
+                 allow_engine_change: bool = False) -> None:
         self.output = Path(output)
         self.output.mkdir(parents=True, exist_ok=True)
         self.device = torch.device(device)
@@ -254,16 +255,21 @@ class HistoryTrainer:
         self.run_identity = dict(engine_digest=engine_digest(), source=source_identity(),
                                  token_schema=TOKEN_SCHEMA_VERSION)
         # A lineage may continue under newer trainer source only on request, and
-        # only with the same engine and token schema; the change is recorded.
+        # only with the same token schema; the change is recorded. A changed
+        # engine needs its own, separate request (``allow_engine_change``, which
+        # includes the source change): the caller vouches that game dynamics
+        # are the same, for example after a comment edit.
         self.source_changes = list(payload.get("source_changes", [])) if payload else []
         if payload is not None and payload.get("run_identity") != self.run_identity:
             saved = payload.get("run_identity") or {}
-            if not (allow_source_change
-                    and engine_compatible(saved)
+            same_engine = engine_compatible(saved)
+            if not ((allow_source_change or allow_engine_change)
+                    and (same_engine or allow_engine_change)
                     and saved.get("token_schema") == self.run_identity["token_schema"]):
                 raise ValueError("resume source/engine/token identity mismatch")
             self.source_changes.append(dict(
                 at_update=int(payload["progress"]["updates"]),
+                engine_changed=not same_engine,
                 previous_engine_digest=saved.get("engine_digest"),
                 engine_digest=self.run_identity["engine_digest"],
                 previous_source_sha256=saved.get("source", {}).get("source_sha256"),
@@ -1393,6 +1399,7 @@ def main(argv: list[str] | None = None) -> int:
     config = config_from_args(args)
     trainer = HistoryTrainer(config, args.output, device=args.device, resume=args.resume,
                              allow_source_change=args.allow_source_change,
+                             allow_engine_change=args.allow_engine_change,
                              resume_overrides=parse_resume_overrides(args.resume_set))
     def stop(signum, frame):
         trainer.stop_requested = True

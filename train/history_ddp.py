@@ -64,7 +64,8 @@ class HistoryDDPTrainer(HistoryTrainer):
                  rank: int = 0, world_size: int = 1, resume: str | Path | None = None,
                  allow_source_change: bool = False,
                  resume_overrides: dict[str, Any] | None = None,
-                 ddp_backend: str = "gloo") -> None:
+                 ddp_backend: str = "gloo",
+                 allow_engine_change: bool = False) -> None:
         if ddp_backend not in DDP_BACKENDS:
             raise ValueError(f"ddp_backend must be one of {DDP_BACKENDS}, got {ddp_backend!r}")
         if world_size > 1 and not dist.is_initialized():
@@ -79,6 +80,7 @@ class HistoryDDPTrainer(HistoryTrainer):
                 torch.cuda.set_device(parsed.index)
         super().__init__(config, output, device=device, resume=resume,
                          allow_source_change=allow_source_change,
+                         allow_engine_change=allow_engine_change,
                          resume_overrides=resume_overrides)
         self.rank, self.world_size = int(rank), int(world_size)
         self.ddp_backend = ddp_backend
@@ -371,6 +373,7 @@ def _rank_main(rank: int, world: int, port: int, argv: list[str]) -> None:
                                     device=args.device, rank=rank, world_size=world,
                                     resume=args.resume,
                                     allow_source_change=args.allow_source_change,
+                                    allow_engine_change=args.allow_engine_change,
                                     resume_overrides=parse_resume_overrides(
                                         args.resume_set),
                                     ddp_backend=args.ddp_backend)

@@ -184,12 +184,23 @@ def test_resume_under_other_source_only_on_request(tmp_path):
         with pytest.raises(ValueError, match="identity mismatch"):
             HistoryTrainer(small_config(updates=2), tmp_path / name[:-3], resume=variant(name, **identity),
                            allow_source_change=True)
+    # A changed engine resumes only on its own explicit request, never across
+    # a token schema change, and the lineage records it.
+    engine_variant = variant("engine2.pt", engine_digest="other-engine", source=other_engine)
+    vouched = HistoryTrainer(small_config(updates=2), tmp_path / "vouched", resume=engine_variant,
+                             allow_engine_change=True)
+    [engine_change] = vouched.source_changes
+    assert engine_change["engine_changed"] and engine_change["previous_engine_digest"] == "other-engine"
+    with pytest.raises(ValueError, match="identity mismatch"):
+        HistoryTrainer(small_config(updates=2), tmp_path / "tokens2",
+                       resume=variant("tokens2.pt", token_schema=99), allow_engine_change=True)
     moved = HistoryTrainer(small_config(updates=2), tmp_path / "moved", resume=older,
                            allow_source_change=True)
     for p, q in zip(moved.actor.state_dict().values(), good["model"].values()):
         assert torch.equal(p, q)
     [change] = moved.source_changes
     assert change["at_update"] == 1 and change["previous_source_sha256"] == "old-source"
+    assert change["engine_changed"] is False
     assert change["source_sha256"] == moved.run_identity["source"]["source_sha256"]
     manifest = json.loads((tmp_path / "moved" / "manifest.json").read_text())
     assert manifest["source_changes"] == [change]

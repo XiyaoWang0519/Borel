@@ -2,7 +2,7 @@
 
 Shared instructions for Codex and Claude Code. Codex reads this file directly;
 Claude Code imports it from `CLAUDE.md`. Maintain project instructions here,
-not in two independent copies. Updated November 30, 2026.
+not in two independent copies. Updated December 4, 2026.
 
 ## Start here
 
@@ -24,8 +24,12 @@ not in two independent copies. Updated November 30, 2026.
 The baseline is a history Transformer trained from random initialization by
 self-play RL. Existing MLP players are evaluation-only: no weight/critic
 transfer, imitation, old replay, MLP training opponents/partners,
-frozen-reference filtering or MLP-reference KL. Training populations use
-current/past Transformer versions; tribute-only heuristics are declared.
+frozen-reference filtering or MLP-reference KL. The boundary is about where
+knowledge comes from: nothing learned or written outside the lineage (MLP
+players, DanLM, human games, hand-written play strategies) enters training.
+Training populations use current/past Transformer versions and declared
+variants derived only from them (a different move-selection rule, a fixed
+direction added to the internal state); tribute-only heuristics are declared.
 Public actor inputs and caches must not contain opponent-private information.
 
 [DESIGN.md](docs/DESIGN.md) defines the research boundary and describes the
@@ -99,9 +103,11 @@ file takes seconds to about half a minute:
 $PY -m pytest -q tests/test_history_ppo.py
 ```
 
-Run `./scripts/check.sh` in full once before committing. Run it earlier when
-the change is to shared code whose users you cannot list (the engine, the
-model forward pass, rollout, config). The full check takes about a minute and
+Before committing, check in proportion to what changed. Documentation only
+(Markdown, report data and figures): `$PY scripts/check_docs.py` is enough.
+Any code, test, script or build file: run `./scripts/check.sh` in full once.
+Run it earlier when the change is to shared code whose users you cannot list
+(the engine, the model forward pass, rollout, config). The full check takes about a minute and
 a half on the owner's Mac, nearly all of it pytest (November 30, 2026);
 `check.sh` uses 8 pytest workers there and `PYTEST_WORKERS` overrides it.
 
@@ -158,10 +164,13 @@ standard: if the engine and that document disagree, one of them has a bug.
    checkpoints and evaluation outputs record, and any edit to an engine file
    — `cpp/include/gd/*.h` and `cpp/src/*.cpp`, except `search.h` and
    `search.cpp` — changes the engine digest, even if only a comment changed
-   (`infra/history_artifacts.py`). A checkpoint cannot be resumed on a tree
-   whose engine digest differs, and no flag overrides that, so do not touch
-   those files while a run you may need to resume is in flight unless the
-   change is worth a fresh run. See [TRAINING.md](docs/TRAINING.md).
+   (`infra/history_artifacts.py`). Resuming a checkpoint on a tree whose
+   engine digest differs is refused unless `--allow-engine-change` is given,
+   which records the override. That flag is for edits that leave game
+   dynamics unchanged (comments, formatting, a refactor the engine tests and
+   oracle cross-checks pass on). While a run you may need to resume is in
+   flight, a change to the rules or to what the actor observes still needs a
+   fresh run. See [TRAINING.md](docs/TRAINING.md).
 9. Modules are called by path from cluster job scripts and local evaluation
    kits in `.work/`. Do not rename or move modules, test files or CLI flags
    without a clear payoff and a list of what breaks.
@@ -178,13 +187,18 @@ standard: if the engine and that document disagree, one of them has a bug.
   its top; move text that is no longer current to
   `docs/archive/STATUS_HISTORY.md`. Date claims and distinguish implemented,
   measured, proposed and unresolved.
-- New experiment records go in `docs/reports/<topic>-YYYY-MM-DD.md`, with one
-  tagged line added to `docs/reports/README.md` under their topic. Data files
-  go in `docs/reports/data/`, figures in `docs/reports/assets/`. Record scope,
+- Write a dated report only for a result that changes a decision, the
+  direction, or what a topic page concludes, and for a plan the owner will
+  act on. It goes in `docs/reports/<topic>-YYYY-MM-DD.md`, with one tagged
+  line added to `docs/reports/README.md` under its topic. Data files go in
+  `docs/reports/data/`, figures in `docs/reports/assets/`. Record scope,
   configuration/source identity, results, limitations and artifact pointers.
-  Label plans explicitly.
-- When a result changes what is known about a subject, update its page in
-  `docs/topics/` as well.
+  Label plans explicitly, and update the subject's page in `docs/topics/`.
+- A smaller probe or check gets no report: add a dated paragraph to the
+  subject's page in `docs/topics/` with what was measured, its interval and
+  where the data is. A negative result is recorded the same way. When unsure
+  which of the two a result is, use the topic page; it can be promoted to a
+  report later.
 - Preserve negative results and historical receipts. Correct a historical
   result with an explicit dated correction, not a silent rewrite; when a
   report is superseded, change its tag in the index, not its text.
