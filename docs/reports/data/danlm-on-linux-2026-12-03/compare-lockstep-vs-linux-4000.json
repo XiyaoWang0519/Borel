@@ -1,0 +1,14 @@
+{
+  "deals_compared": 4000,
+  "legs_compared": 8000,
+  "legs_with_a_different_reward": 0,
+  "deals_with_a_different_score": 0,
+  "a_levels_per_round": -0.055875,
+  "b_levels_per_round": -0.055875,
+  "mean_difference_b_minus_a": 0.0,
+  "difference_ci95": [
+    0.0,
+    0.0
+  ],
+  "examples": []
+}

@@ -1,0 +1,55 @@
+{
+  "mode": "duplicate",
+  "checkpoint": "u16740.slim.pt",
+  "checkpoint_name": "u16740.slim.pt@c2ccfcf4a7cc02dd/history",
+  "checkpoint_id": "c2ccfcf4a7cc02dda8307c3654ccc5a1847fc570006863188eab312182654cac",
+  "checkpoint_sha256": "23dfd01c85f49db1374a5646629fdcfe625660074eea5cd5cfe6727b7b7e1673",
+  "danlm": "DanLM v1 weights run by eval.danlm.pure",
+  "danlm_weights_sha256": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+  "referee": "gd (house rules)",
+  "deals": 4000,
+  "seed": 2026111001,
+  "tribute_fraction": 0.5,
+  "deal_offset": 0,
+  "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+  "source_sha256": "6cdbc753230efa11d939afc47412317d0e8ef30bcb3286a8acc2a2e5c83200a6",
+  "elapsed_seconds": 520.0926836250583,
+  "scored_deals": 4000,
+  "excluded_deals_mirror_failed": 0,
+  "excluded_deal_ids": [],
+  "failed_legs_by_kind": {},
+  "levels_per_round": -0.055875,
+  "levels_per_round_ci95": [
+    -0.09125937499999998,
+    -0.01836562500000005
+  ],
+  "round_win_rate": 0.486375,
+  "round_legs": 8000,
+  "by_tribute": {
+    "single": {
+      "deals": 1247,
+      "levels_per_round": -0.046912590216519647
+    },
+    "double": {
+      "deals": 520,
+      "levels_per_round": -0.10384615384615385
+    },
+    "none": {
+      "deals": 1981,
+      "levels_per_round": -0.06108026249369006
+    },
+    "anti": {
+      "deals": 252,
+      "levels_per_round": 0.03968253968253968
+    }
+  },
+  "decisions": 684043,
+  "danlm_declared_wild_choices": 0,
+  "reading": "levels_per_round is our team's mean net level gain per round over both legs of each deal, scored by gd; round_win_rate is the fraction of legs whose first finisher is on our team. per_deal holds both legs of every deal, for eval.paired. danlm_declared_wild_choices counts DanLM picks of a lone wild card declared at another rank, which gd plays at the level rank.",
+  "evaluator": {
+    "backend": "eval.danlm.pure_arena",
+    "device": "cpu",
+    "workers": 4,
+    "torch_threads": 1
+  }
+}

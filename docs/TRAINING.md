@@ -390,6 +390,28 @@ the arms over up to five such machines and a last job prints strength and style 
 gh workflow run style-probe -f arms='base s03:0.5 s04:0.5' -f deals=200 -f machines=3
 ```
 
+### Against DanLM on Linux
+
+`eval.danlm.pure` runs DanLM v1's weight file with our own code (network, token stream, legal plays, tribute decisions), so the
+opponent needs no DanLM binaries. `eval.danlm.pure_arena` plays the standard deals against it with **our engine as referee** and writes
+the standard report. It needs only `gd`, numpy, torch and the weight file (`DANLM_V1_WEIGHTS`, or a DanLM checkout at `DANLM_ROOT`):
+
+```sh
+"$PY" -m eval.danlm.pure_arena duplicate --checkpoint CKPT.pt --deals 4000 --workers 4 --output OUT.json
+"$PY" -m eval.danlm.pure_arena merge shard-*.json --output OUT.json     # shards made with --deal-offset
+"$PY" -m eval.danlm.pure_arena compare LOCKSTEP.json OUT.json           # legs that differ between two reports
+gh workflow run danlm-eval-linux -f model=CKPT.slim.pt -f deals=4000 -f machines=4
+```
+
+The `danlm-eval-linux` workflow splits the deals over GitHub-hosted Linux runners (4 cores each) and merges the shards; every runner
+first replays recorded decisions of the compiled agent (`tests/test_danlm_pure.py`). Measured December 3, 2026
+([report](reports/danlm-on-linux-2026-12-03.md)): on a Mac the rebuilt player chose the compiled agent's play at 50,579 of 50,579
+decisions over 600 rounds; on u16740's 4,000 standard deals the Linux run gave −0.055875 [−0.091, −0.018], and no leg of the 8,000
+differed in reward from the lockstep evaluation or from the same arena on the Mac. Four runners took 19.5 minutes from start to
+result (8–10.5 minutes of play each; about 1.1 s per round per runner core against 0.26 s on the Mac).
+The Mac lockstep evaluation above stays the reference when the two disagree: DanLM's engine lets a lone wild card be declared at
+another rank, ours plays it at the level rank. `pure_verify.py` (the decision-for-decision check) runs only on a Mac.
+
 ### Head to head, and pairing
 
 ```sh

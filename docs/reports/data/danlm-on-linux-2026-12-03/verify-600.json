@@ -1,0 +1,54 @@
+{
+  "deals": 600,
+  "seed": 2026120301,
+  "tribute_fraction": 0.75,
+  "elapsed_seconds": 437.19640987506136,
+  "rounds": {
+    "ok": 600
+  },
+  "tribute_kinds": {
+    "none": 161,
+    "single": 278,
+    "double": 116,
+    "anti": 45
+  },
+  "lockstep_divergences": {},
+  "decisions": {
+    "back": 510,
+    "give": 510,
+    "play": 49374,
+    "play/after_declaration": 185
+  },
+  "choices_equal": {
+    "back": 510,
+    "give": 510,
+    "play": 49374,
+    "play/after_declaration": 185
+  },
+  "decisions_total": 50579,
+  "choices_equal_total": 50579,
+  "max_abs_q_diff_common_rows": 1.5020370483398438e-05,
+  "counts": {
+    "choice_equal/back": 510,
+    "choice_equal/give": 510,
+    "choice_equal/play": 49374,
+    "choice_equal/play/after_declaration": 185,
+    "decisions/back": 510,
+    "decisions/give": 510,
+    "decisions/play": 49374,
+    "decisions/play/after_declaration": 185,
+    "declared_wild_choice": 8
+  },
+  "samples": {
+    "declared_wild_choice": [
+      "deal-10: [0, 55, 77]",
+      "deal-50: [0, 55, 66]",
+      "deal-217: [0, 55, 66]",
+      "deal-375: [10, 55, 73]",
+      "deal-392: [10, 55, 77]",
+      "deal-402: [3, 55, 73]",
+      "deal-509: [3, 55, 74]",
+      "deal-540: [8, 55, 77]"
+    ]
+  }
+}

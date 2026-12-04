@@ -236,7 +236,8 @@ class PureDanLM:
         import torch
 
         self.path = Path(path) if path else default_weights_path()
-        checkpoint = torch.load(self.path, map_location="cpu", weights_only=False)
+        # An outside file: tensors and plain containers only, no pickled code.
+        checkpoint = torch.load(self.path, map_location="cpu", weights_only=True)
         config = checkpoint.get("model_config") or checkpoint["config"]
         self.max_seq_len = int(config["max_seq_len"])
         self.network = _build_network(config)
