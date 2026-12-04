@@ -110,6 +110,7 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 | Files | Covers |
 |---|---|
 | `test_danlm_bridge.py`, `test_danlm_platform.py`, `test_danlm_hand_cache.py`, `test_danlm_fast_obs.py`, `test_danlm_batched_arena.py` | DanLM adapters (the last two partly need DanLM) |
+| `test_steering.py` | Steering directions and the DanLM style arena (the end-to-end test needs DanLM) |
 | `test_v1t.py`, `test_ogd_adapter.py` | V1T player; OpenGuanDan adapter |
 | `test_botzone.py`, `test_botzone_engine.py`, `test_botzone_fallback.py` | Botzone protocol, NumPy parity, Python rules against `gd`, fallbacks |
 | `test_play_support.py` ‡ | Specific endgame and tribute readings at the training, web table and Botzone entry points |

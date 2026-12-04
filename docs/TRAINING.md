@@ -383,6 +383,13 @@ and gave the Mac's score and interval exactly, −0.055875 [−0.091, −0.018];
 reward, the kind of near-tie difference the tie tolerance exists for.
 Check a model file for paths and account names before uploading it; a slim copy of the November 30 run had none.
 
+The `style-probe` workflow does the same for `eval.danlm.style_arena` (steered copies of a checkpoint, every move logged): it splits
+the arms over up to five such machines and a last job prints strength and style per arm.
+
+```sh
+gh workflow run style-probe -f arms='base s03:0.5 s04:0.5' -f deals=200 -f machines=3
+```
+
 ### Head to head, and pairing
 
 ```sh

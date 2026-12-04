@@ -1,0 +1,62 @@
+# Everything a job needs to play DanLM on a GitHub-hosted Apple-silicon Mac:
+# Python 3.12, torch, the built rules engine, DanLM at its pinned commit and a
+# model from the "models" release. Check the repository out first.
+# Sets DANLM_ROOT, MODEL_PATH and PYTHONPATH for later steps.
+name: danlm-setup
+description: Python, the rules engine, DanLM and a model on a macOS ARM64 runner
+inputs:
+  model:
+    description: File name in the "models" release
+    required: true
+  sha256:
+    description: Expected SHA-256 of the model file (empty skips the check)
+    default: ''
+  token:
+    description: Token for downloading the release asset
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Host
+      shell: bash
+      env:
+        MODEL: ${{ inputs.model }}
+      run: |
+        [[ "$MODEL" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "bad model name" >&2; exit 2; }
+        uname -mrs
+        sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+        python -VV
+        test "$(uname -m)" = arm64
+    - name: Dependencies
+      shell: bash
+      run: python -m pip install 'torch==2.14.0' 'numpy>=1.26' 'pybind11>=2.12' ninja
+    - name: Build the rules engine
+      shell: bash
+      run: |
+        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$(which python)"
+        cmake --build build -j
+    - name: DanLM
+      shell: bash
+      env:
+        DANLM_COMMIT: 16ace5ada4db39086bb4c8ebb372ed16cb82fab1
+      run: |
+        git clone --quiet https://github.com/dashidhy/DanLM.git "$RUNNER_TEMP/DanLM"
+        git -C "$RUNNER_TEMP/DanLM" checkout --quiet "$DANLM_COMMIT"
+        echo "DANLM_ROOT=$RUNNER_TEMP/DanLM" >> "$GITHUB_ENV"
+        echo "PYTHONPATH=python:oracle:." >> "$GITHUB_ENV"
+    - name: Model
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        MODEL: ${{ inputs.model }}
+        MODEL_SHA256: ${{ inputs.sha256 }}
+      run: |
+        gh release download models --repo "$GITHUB_REPOSITORY" --pattern "$MODEL" --dir "$RUNNER_TEMP/model"
+        shasum -a 256 "$RUNNER_TEMP/model/$MODEL"
+        if [ -n "$MODEL_SHA256" ]; then
+          echo "$MODEL_SHA256  $RUNNER_TEMP/model/$MODEL" | shasum -a 256 -c -
+        fi
+        echo "MODEL_PATH=$RUNNER_TEMP/model/$MODEL" >> "$GITHUB_ENV"

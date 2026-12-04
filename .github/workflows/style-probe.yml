@@ -1,0 +1,100 @@
+# Steered copies of one checkpoint against DanLM with a log of every move
+# (eval.danlm.style_arena), on GitHub-hosted Apple-silicon Macs. The arms are
+# split over up to five machines; a last job merges the logs and prints
+# strength and style per arm. Started by hand, for example
+#   gh workflow run style-probe -f arms='base s03:0.5 s04:0.5' -f deals=200
+# An arm is "base" or NAME:ALPHA with NAME a vector in the directions file
+# (eval.steering). Keep "base" in the list: the other arms are compared with it.
+name: style-probe
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: File name in the "models" release
+        default: u16740.slim.pt
+      directions:
+        description: Directions file in the repository
+        default: docs/reports/data/latent-style-2026-12-03/directions-u16740.npz
+      arms:
+        description: Space-separated arms, "base" or NAME:ALPHA
+        default: base s03:0.5 s04:0.5
+      deals:
+        description: Deals per arm; each is played twice with the seats swapped
+        default: '200'
+      machines:
+        description: Machines to split the arms over (1 to 5)
+        default: '3'
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      groups: ${{ steps.split.outputs.groups }}
+    steps:
+      - id: split
+        env:
+          ARMS: ${{ inputs.arms }}
+          MACHINES: ${{ inputs.machines }}
+          DEALS: ${{ inputs.deals }}
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import json, os, re
+          arms = os.environ["ARMS"].split()
+          machines, deals = int(os.environ["MACHINES"]), int(os.environ["DEALS"])
+          assert arms and all(re.fullmatch(r"base|[A-Za-z0-9_]+:[0-9.]+", a) for a in arms), arms
+          assert len(set(arms)) == len(arms) and 1 <= machines <= 5 and deals >= 1
+          n = min(machines, len(arms))
+          print("groups=" + json.dumps([" ".join(arms[k::n]) for k in range(n)]))
+          PY
+  play:
+    needs: plan
+    runs-on: macos-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        arms: ${{ fromJSON(needs.plan.outputs.groups) }}
+    env:
+      ARMS: ${{ matrix.arms }}
+      DEALS: ${{ inputs.deals }}
+      DIRECTIONS: ${{ inputs.directions }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/danlm-setup
+        with:
+          model: ${{ inputs.model }}
+          token: ${{ github.token }}
+      - name: Play
+        run: |
+          test -f "$DIRECTIONS"
+          python -m eval.danlm.style_arena run --checkpoint "$MODEL_PATH" \
+            --directions "$DIRECTIONS" --arms $ARMS --deals "$DEALS" \
+            --device cpu --workers "$(sysctl -n hw.ncpu)" --output-dir result
+      - uses: actions/upload-artifact@v4
+        with:
+          name: style-probe-${{ strategy.job-index }}
+          path: result/
+  summary:
+    needs: play
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/danlm-setup
+        with:
+          model: ${{ inputs.model }}
+          token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: style-probe-*
+          path: result
+          merge-multiple: true
+      - name: Statistics
+        run: |
+          python -m eval.danlm.style_arena stats result --output result/summary.json | tee table.txt
+          { echo '```'; cat table.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: style-probe-result
+          path: result/

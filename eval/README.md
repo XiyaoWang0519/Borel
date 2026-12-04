@@ -14,6 +14,7 @@ through `scripts/eval_danlm.sh`, which refuses.
 |---|---|
 | `python -m eval.danlm.batched_arena duplicate` | Score a greedy Transformer checkpoint against DanLM, batched on `--device` (e.g. `mps`) |
 | `python -m eval.danlm.arena duplicate` | The same protocol one decision at a time (CPU reference); accepts any policy spec. `diff` compares the two engines' legal moves |
+| `python -m eval.danlm.style_arena run` / `stats` | The batched DanLM evaluation for steered copies of one checkpoint (`steering.py`: a fixed direction added to the decision state, no weight change), with every move logged; `stats` prints strength, the paired difference from the unsteered arm and style counts |
 | `python -m eval.lineage_eval` (`lineage_eval.py`) | Head to head: a checkpoint against an earlier one, both greedy, one engine |
 | `python -m eval.paired A.json B.json` (`paired.py`) | Deal-by-deal difference of two DanLM reports, or two lineage reports against the same baseline, over one deal set |
 | `python -m eval.history_frozen` (`history_frozen.py`) | A checkpoint against the frozen old MLPs listed in a `--freeze` JSON |

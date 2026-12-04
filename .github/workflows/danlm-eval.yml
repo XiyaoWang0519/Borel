@@ -5,9 +5,9 @@
 #   gh workflow run danlm-eval -f model=u16740.slim.pt -f deals=4000
 # The model is an asset of the "models" release. Seed 2026111001 and tribute
 # fraction 0.5 are fixed, as in the script, so results are comparable only on
-# the same deal count. The runner has no usable GPU guarantee; the CPU device
-# of the batched evaluator matched the Mac GPU deal for deal on 200 deals
-# (December 3, 2026).
+# the same deal count. Keep device=cpu: the runner's virtual GPU is far slower
+# than its CPU, and the CPU device matched the Mac GPU on u16740 (December 3,
+# 2026; docs/TRAINING.md section 9).
 name: danlm-eval
 on:
   workflow_dispatch:
@@ -34,50 +34,21 @@ jobs:
     timeout-minutes: 120
     env:
       MODEL: ${{ inputs.model }}
-      MODEL_SHA256: ${{ inputs.sha256 }}
       DEALS: ${{ inputs.deals }}
       DEVICE: ${{ inputs.device }}
-      DANLM_COMMIT: 16ace5ada4db39086bb4c8ebb372ed16cb82fab1
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: ./.github/actions/danlm-setup
         with:
-          python-version: '3.12'
-      - name: Host
-        run: |
-          [[ "$MODEL" =~ ^[A-Za-z0-9._-]+$ && "$DEALS" =~ ^[1-9][0-9]*$ ]] || { echo "bad model or deals input" >&2; exit 2; }
-          uname -mrs
-          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
-          python -VV
-          test "$(uname -m)" = arm64
-      - name: Dependencies
-        run: python -m pip install 'torch==2.14.0' 'numpy>=1.26' 'pybind11>=2.12' ninja
-      - name: Build the rules engine
-        run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$(which python)"
-          cmake --build build -j
-      - name: DanLM
-        run: |
-          git clone --quiet https://github.com/dashidhy/DanLM.git "$RUNNER_TEMP/DanLM"
-          git -C "$RUNNER_TEMP/DanLM" checkout --quiet "$DANLM_COMMIT"
-      - name: Model
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download models --repo "$GITHUB_REPOSITORY" --pattern "$MODEL" --dir "$RUNNER_TEMP/model"
-          shasum -a 256 "$RUNNER_TEMP/model/$MODEL"
-          if [ -n "$MODEL_SHA256" ]; then
-            echo "$MODEL_SHA256  $RUNNER_TEMP/model/$MODEL" | shasum -a 256 -c -
-          fi
+          model: ${{ inputs.model }}
+          sha256: ${{ inputs.sha256 }}
+          token: ${{ github.token }}
       - name: Evaluate
-        env:
-          PYTHONPATH: python:oracle:.
         run: |
-          export DANLM_ROOT="$RUNNER_TEMP/DanLM"
-          python -c "import torch; print('torch', torch.__version__, 'mps available:', torch.backends.mps.is_available())"
+          [[ "$DEALS" =~ ^[1-9][0-9]*$ ]] || { echo "bad deals input" >&2; exit 2; }
           mkdir -p result
           python -m eval.danlm.batched_arena duplicate \
-            --checkpoint "$RUNNER_TEMP/model/$MODEL" \
+            --checkpoint "$MODEL_PATH" \
             --deals "$DEALS" --seed 2026111001 --tribute-fraction 0.5 \
             --device "$DEVICE" --workers "$(sysctl -n hw.ncpu)" \
             --output "result/danlm-${MODEL%.pt}-$DEALS.json"

@@ -508,6 +508,9 @@ def _make_slot_policy(base_cls):
             seat = int(state.to_move)
             obs = np.asarray(state.observation(seat), dtype=np.float32)
             cand = np.stack([engine.encode_action(a, state, seat) for a in actions])
+            # For a move log: the candidates, and (set by the batch step when the actor is
+            # steered) the index the unsteered model would have picked.
+            self.last_actions, self.last_base = actions, None
             return self.group.submit(self.slot, "ours", (self, engine, state, actions, seat, obs,
                                                          cand, int(state.round_index)))
     return SlotHistoryPolicy
@@ -541,7 +544,8 @@ def _first_argmax_margin(values: np.ndarray, offsets: np.ndarray) -> tuple[np.nd
 
 def _worker_init(checkpoint: str, danlm_spec: str, device: str, slots: int,
                  tie_danlm: float, tie_ours: float, torch_threads: int,
-                 wild_usage: str = "all") -> None:
+                 wild_usage: str = "all", steer: tuple | None = None,
+                 round_cls: type | None = None) -> None:
     import torch
 
     global PLAY
@@ -578,6 +582,14 @@ def _worker_init(checkpoint: str, danlm_spec: str, device: str, slots: int,
     upload = Uploader(device)
     actor_dev = copy.deepcopy(policy.actor).to(device).eval()
     actor_dev.batched_private_attention = True
+    if steer is not None:
+        # (direction file, name, alpha): eval.steering. Both copies, so the exact CPU replay
+        # of a near tie is steered like the batch.
+        from eval.steering import load_direction, steer_actor
+
+        direction = load_direction(steer[0], steer[1])
+        steer_actor(policy.actor, direction, float(steer[2]))
+        steer_actor(actor_dev, direction, float(steer[2]))
     policy_dev = HistoryPolicy(actor_dev, name=policy.name, device=device)
     cache = SlabHistoryCache(actor_dev, slots, upload)
     _W.update(arena=arena, group=group, policy=policy, slot_policies=slot_policies,
@@ -585,7 +597,7 @@ def _worker_init(checkpoint: str, danlm_spec: str, device: str, slots: int,
               danlm_dev=DanLMBatchedModel(base_model, device, 2 * slots, upload=upload),
               upload=upload, tie_danlm=tie_danlm, tie_ours=tie_ours,
               actor_dev=actor_dev, policy_dev=policy_dev, cache=cache, device=device,
-              wild_usage=wild_usage,
+              wild_usage=wild_usage, round_cls=round_cls or arena.LockstepRound,
               play_cache={},
               stats=dict(danlm_calls=0, danlm_replayed=0, danlm_batches=0, ours_calls=0,
                          ours_replayed=0, ours_batches=0, step_seconds=0.0,
@@ -593,7 +605,11 @@ def _worker_init(checkpoint: str, danlm_spec: str, device: str, slots: int,
 
 
 def _queue_ours(requests: list[_Request]):
-    """Queue our batched device logits (no host wait); returns (logits, offsets)."""
+    """Queue our batched device logits (no host wait).
+
+    Returns ``(logits, offsets, base)``; ``base`` is the unsteered model's logits for the same
+    candidates when the actor is steered (``eval.steering``), else None.
+    """
     import torch
 
     cache, actor, upload = _W["cache"], _W["actor_dev"], _W["upload"]
@@ -620,7 +636,11 @@ def _queue_ours(requests: list[_Request]):
         state = actor.decision_states(encoded, inputs)
         logits = actor.candidate_logits(state, inputs.cand, inputs.offsets, rows=inputs.rows,
                                         obs=inputs.obs)
-    return logits, offsets
+        base = None
+        if getattr(actor, "unsteered_state_fn", None) is not None:
+            base = actor.candidate_logits(actor.unsteered_state, inputs.cand, inputs.offsets,
+                                          rows=inputs.rows, obs=inputs.obs)
+    return logits, offsets, base
 
 
 def _run_step(danlm: list[_Request], ours: list[_Request]) -> None:
@@ -650,11 +670,16 @@ def _run_step(danlm: list[_Request], ours: list[_Request]) -> None:
         stats["danlm_calls"] += len(danlm)
         stats["danlm_batches"] += 1
     if ol is not None:
-        logits, offsets = ol
+        logits, offsets, base = ol
         host = logits.cpu().numpy()
         if not np.isfinite(host).all():
             raise ValueError("policy must produce finite logits")
         best, margin = _first_argmax_margin(host, offsets)
+        if base is not None:
+            # What the unsteered model would play here; a statistic, so no exact tie replay.
+            base_best, _ = _first_argmax_margin(base.cpu().numpy(), offsets)
+            for i, request in enumerate(ours):
+                request.payload[0].last_base = int(base_best[i])
         for i, request in enumerate(ours):
             if margin[i] <= _W["tie_ours"]:
                 policy, engine, state, actions = request.payload[:4]
@@ -687,12 +712,16 @@ def _slot_thread(slot: int, items: list[dict], out: list) -> None:
         for item in items:
             deal = arena.deal_from_json(item["deal"])
             rng = random.Random(item["seed"])
-            rnd = arena.LockstepRound(deal, tuple(item["seats"]), _W["slot_policies"][slot],
-                                      _W["slot_danlm"][slot], rng, round_id=item["id"],
-                                      wild_usage=_W["wild_usage"])
+            rnd = _W["round_cls"](deal, tuple(item["seats"]), _W["slot_policies"][slot],
+                                  _W["slot_danlm"][slot], rng, round_id=item["id"],
+                                  wild_usage=_W["wild_usage"])
             # decode_play is a pure function of (level, row bytes): share decodes across rounds.
             rnd._play_cache = _W["play_cache"]
-            out.append(_record(item, rnd.play()))
+            row = _record(item, rnd.play())
+            extra = getattr(rnd, "extra_record", None)   # a LockstepRound subclass may add fields
+            if extra is not None:
+                row.update(extra())
+            out.append(row)
     except BaseException as error:  # surfaced by the coordinator
         group.errors.append(error)
     finally:
@@ -743,8 +772,15 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
                   tribute_fraction: float, *, device: str = "mps", slots: int = 64,
                   tie_danlm: float = 1e-4, tie_ours: float = 1e-4, torch_threads: int = 1,
                   bootstrap_samples: int = 2000, deal_offset: int = 0,
-                  wild_usage: str = "all") -> dict:
-    """``eval.danlm.arena.run_duplicate`` with batched device inference (same report)."""
+                  wild_usage: str = "all", steer: tuple | None = None,
+                  round_cls: type | None = None, records_out: list | None = None) -> dict:
+    """``eval.danlm.arena.run_duplicate`` with batched device inference (same report).
+
+    ``steer`` is ``(direction file, name, alpha)`` for ``eval.steering`` (our seats play the
+    steered actor); ``round_cls`` replaces ``LockstepRound`` with a subclass (it must be
+    importable by the worker processes); ``records_out`` receives the per-round records.
+    The standard evaluation passes none of them.
+    """
     if wild_usage not in ("all", "minimal"):
         raise ValueError("wild_usage must be 'all' or 'minimal'")
     from eval.danlm import arena
@@ -761,7 +797,8 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
         items.append({"id": f"deal-{j}/b", "deal": payload, "seed": seed + i,
                       "seats": ["danlm", "ours", "danlm", "ours"]})
     started = time.monotonic()
-    args = (checkpoint, danlm_spec, device, slots, tie_danlm, tie_ours, torch_threads, wild_usage)
+    args = (checkpoint, danlm_spec, device, slots, tie_danlm, tie_ours, torch_threads, wild_usage,
+            steer, round_cls)
     if workers <= 1:
         _worker_init(*args)
         records, stats = _run_items(items)
@@ -779,6 +816,8 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
         records = [r for part, _ in results for r in part]
         stats_list = [s for _, s in results]
     elapsed = time.monotonic() - started
+    if records_out is not None:
+        records_out.extend(records)
     scores = arena.score_duplicate(records, len(deal_specs), seed, bootstrap_samples)
     from eval.policies import load_policy
 
@@ -809,6 +848,9 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
                                      "tie tolerance "
                                      "are recomputed exactly as eval.danlm.arena does (CPU, "
                                      "batch of one); the replayed counts are listed here"}}
+    if steer is not None:
+        summary["steer"] = {"directions": str(steer[0]), "name": steer[1], "alpha": float(steer[2]),
+                            "directions_sha256": sha256(Path(steer[0]))}
     if deal_offset:
         summary["deal_set_note"] = (f"deals {deal_offset}..{deal_offset + deals - 1} of the "
                                     "seed's sequence; per_deal 'deal' indices are relative")
