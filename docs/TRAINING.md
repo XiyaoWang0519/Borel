@@ -366,6 +366,9 @@ loads the file.
 
 ### The same evaluation on GitHub
 
+The owner's Mac is the default place for this evaluation (owner's decision, December 3, 2026: it is several times faster). Use the
+workflows below only when the owner asks for them.
+
 The `danlm-eval` workflow (`.github/workflows/danlm-eval.yml`) runs the batched evaluator on a GitHub-hosted Apple-silicon Mac, so the
 owner's machine is not needed. It is started by hand, downloads DanLM at its pinned commit and the model from the public `models`
 release, and uploads the result JSON as the run's artifact:
