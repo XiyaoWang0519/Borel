@@ -27,7 +27,9 @@ over gloo by default, so any number of ranks may share a GPU. Passing
 ``--ddp-backend nccl`` keeps the small control collectives on gloo and moves
 only the bulk gradient all-reduce onto a dedicated NCCL subgroup, requiring
 one distinct CUDA device per rank (typically ``--device cuda --spread-gpus``
-with ``--world-size <= device_count``). ``python -m train.history_ddp
+with ``--world-size <= device_count``). ``--ddp-backend ipc`` sums the gradients
+on the GPUs while several ranks share each one: CUDA IPC within a GPU, NCCL
+between one leader per GPU (``train.history_shared_reduce``). ``python -m train.history_ddp
 --world-size W ...`` launches the ranks; rank 0 writes checkpoints to ``--output``.
 """
 from __future__ import annotations
@@ -56,7 +58,7 @@ from train.history_ppo import HistoryTrainer
 
 RANK_SEED_STRIDE = 7919
 RANK_ENV_STRIDE = 10_000_000
-DDP_BACKENDS = ("gloo", "nccl")
+DDP_BACKENDS = ("gloo", "nccl", "ipc")
 
 
 class HistoryDDPTrainer(HistoryTrainer):
@@ -70,12 +72,12 @@ class HistoryDDPTrainer(HistoryTrainer):
             raise ValueError(f"ddp_backend must be one of {DDP_BACKENDS}, got {ddp_backend!r}")
         if world_size > 1 and not dist.is_initialized():
             raise RuntimeError("initialize torch.distributed before building a multi-rank trainer")
-        if ddp_backend == "nccl":
+        if ddp_backend in ("nccl", "ipc"):
             parsed = torch.device(device)
             if parsed.type != "cuda":
-                raise ValueError(f"ddp_backend='nccl' requires a CUDA device (got {device!r})")
+                raise ValueError(f"ddp_backend={ddp_backend!r} requires a CUDA device (got {device!r})")
             if not torch.cuda.is_available():
-                raise RuntimeError("ddp_backend='nccl' requires CUDA")
+                raise RuntimeError(f"ddp_backend={ddp_backend!r} requires CUDA")
             if parsed.index is not None:
                 torch.cuda.set_device(parsed.index)
         super().__init__(config, output, device=device, resume=resume,
@@ -85,6 +87,7 @@ class HistoryDDPTrainer(HistoryTrainer):
         self.rank, self.world_size = int(rank), int(world_size)
         self.ddp_backend = ddp_backend
         self.grad_group: Any = None
+        self.shared_reducer: Any = None
         if self.world_size == 1:
             return
         if self.ddp_backend == "nccl":
@@ -98,6 +101,10 @@ class HistoryDDPTrainer(HistoryTrainer):
                     f"ranks bound to {bound}"
                 )
             self.grad_group = dist.new_group(backend="nccl")
+        if self.ddp_backend == "ipc":
+            from train.history_shared_reduce import SharedGpuReducer
+            numel = sum(p.numel() for p in self.parameters_all()) + 1
+            self.shared_reducer = SharedGpuReducer(numel, self.device, self.rank, self.world_size)
         config = self.config
         shared = [self.lineage]
         dist.broadcast_object_list(shared, src=0)
@@ -158,6 +165,16 @@ class HistoryDDPTrainer(HistoryTrainer):
             dist.all_reduce(flat, group=self.grad_group)
             if count != 1:
                 flat.div_(count)
+        elif self.ddp_backend == "ipc":
+            flat = torch.cat([(p.grad if (real and p.grad is not None) else torch.zeros_like(p)).reshape(-1)
+                              for p in params] + [torch.ones(1, dtype=params[0].dtype, device=params[0].device)
+                                                  * float(real)])
+            total = self.shared_reducer.reduce(flat)
+            count = int(round(float(total[-1])))
+            if count == 0:
+                return 0
+            # Same arithmetic as the host path: one division into a fresh tensor.
+            flat = total[:-1] / count
         else:
             flat = torch.cat([(p.grad if (real and p.grad is not None) else torch.zeros_like(p)).reshape(-1)
                               for p in params] + [torch.ones(1, dtype=params[0].dtype, device=params[0].device)
@@ -397,9 +414,10 @@ def build_parser() -> argparse.ArgumentParser:
                              "(with --ddp-backend gloo collectives stay on host copies)")
     parser.add_argument("--ddp-backend", choices=DDP_BACKENDS, default="gloo",
                         help="gradient all-reduce backend: gloo (default, host copies, "
-                             "multiple ranks may share a GPU) or nccl (GPU gradient all-reduce "
+                             "multiple ranks may share a GPU), nccl (GPU gradient all-reduce "
                              "only; small control collectives stay on gloo; requires one "
-                             "distinct CUDA device per rank)")
+                             "distinct CUDA device per rank) or ipc (GPU sum with several "
+                             "ranks per GPU: CUDA IPC within a GPU, NCCL between GPUs)")
     parser.add_argument("--ddp-global-minibatch", action="store_true",
                         help="normalize advantages and weight the loss over the union of "
                              "the ranks' minibatches, as one minibatch would be")
