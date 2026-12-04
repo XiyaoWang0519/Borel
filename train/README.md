@@ -22,6 +22,7 @@ players, kept so old checkpoints load and CI runs.
 |---|---|---|
 | `__init__.py` | - | Package marker |
 | `history_ddp.py` | prod | `python -m train.history_ddp`: one trainer per rank, gradients averaged over ranks |
+| `history_shared_reduce.py` | opt-in | `--ddp-backend ipc`: gradient sum on the GPUs while several ranks share a card (CUDA IPC within a card, NCCL between cards) |
 | `history_ppo.py` | prod | `HistoryTrainer`: PPO update, checkpoint, resume; also a one-process CLI |
 | `history_config.py` | prod | `HistoryPPOConfig`, validation, CLI flags, `RESUME_OVERRIDES` |
 | `checkpoint_average.py` | diag | Mean of N checkpoints of one lineage, for evaluation only (cannot be resumed) |
@@ -64,6 +65,7 @@ floating-point summation order). Background: [docs/topics/speed.md](../docs/topi
 | `history_paged_attention_kernel.py` | prod | The Triton kernel behind it (CUDA only) |
 | `history_snapshot_batch.py` | prod | One merged actor call over the stacked weights of all snapshot opponents (`--batch-snapshot-policies`) |
 | `history_cuda_graphs.py` | opt-in | CUDA graph capture of the decision path (`--rollout-private-graphs`); refuses the current architecture |
+| `history_decision_graphs.py` | opt-in | Bucketed CUDA graphs of the learner's decision forward, private decoder included (`--rollout-decision-graphs`); measured slower under MPS (docs/reports/speed-hf-rtx6000-2026-12-04.md) |
 | `history_transfers.py` | prod | Packs mixed-dtype arrays into one host/GPU copy |
 
 ### Legacy MLP

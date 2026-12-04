@@ -1,0 +1,61 @@
+== rtx-pro-6000x2-arms
+base: updates 45; median of last 35: collect 2.469 learn 3.798 total 6.267
+base rc=0
+t3: updates 45; median of last 35: collect 2.386 learn 3.851 total 6.237
+t3 rc=0
+t4: updates 45; median of last 35: collect 2.427 learn 3.808 total 6.235
+t4 rc=0
+prof: updates 45; median of last 35: collect 2.566 learn 3.851 total 6.417
+  collection_phase_seconds: actor_and_sampling 1.163, buffer_and_counters 0.043, decision_download 0.015, decision_upload 0.045, env_pending 0.067, env_step 0.006, events_and_rounds 0.029, input_indexing 0.342, learner_prefill 0.089, metadata_and_assignment 0.016, public_cache_or_collation 0.725
+  learn_phase_seconds: advantage_reduce 0.079, backward 1.082, batch_and_upload 0.162, forward 0.664, gradient_reduce 1.547, minibatch_setup 0.059, norms_clip_and_stats 0.047, optimizer 0.193, values_and_gae 0.027
+prof rc=0
+total_seconds=1293
+
+== rtx-pro-6000x2-graphs
+ipc: updates 45; median of last 35: collect 2.4 learn 2.397 total 4.797
+  cuda_peak_reserved_GB 5.2
+ipc rc=0
+graph: updates 15; median of last 5: collect 2.521 learn 2.511 total 5.032
+  learner_decision_graphs: {"admission_fallbacks": 294, "capture_scope": "decision_log_probs", "captures": 186, "entries": 64, "evictions": 122, "full_refreshes": 15, "hits": 479, "ineligible": 0, "inplace_refreshes": 14, "interval_active": false, "intervals": 15, "invalidations": 0, "max_candidates": 16384, "max_entries": 64, "misses": 480, "oversized": 1, "static_bytes": 18643341408}
+  cuda_peak_reserved_GB 23.12
+graph rc=1
+graphprof: updates 14; median of last 4: collect 2.581 learn 2.393 total 4.974
+  collection_phase_seconds: actor_and_sampling 1.283, buffer_and_counters 0.042, decision_download 0.015, decision_upload 0.045, env_pending 0.053, env_step 0.004, events_and_rounds 0.029, input_indexing 0.327, learner_prefill 0.085, metadata_and_assignment 0.016, public_cache_or_collation 0.66
+  collection_group_phase_seconds: learner/actor_and_sampling 0.611, learner/learner_prefill 0.085, learner/public_cache_or_collation 0.352, snapshot/actor_and_sampling 0.678, snapshot/public_cache_or_collation 0.304
+  learner_decision_graphs: {"admission_fallbacks": 260, "capture_scope": "decision_log_probs", "captures": 171, "entries": 64, "evictions": 107, "full_refreshes": 14, "hits": 464, "ineligible": 0, "inplace_refreshes": 13, "interval_active": false, "intervals": 14, "invalidations": 0, "max_candidates": 16384, "max_entries": 64, "misses": 431, "oversized": 1, "static_bytes": 17958019072}
+  cuda_peak_reserved_GB 21.84
+graphprof rc=1
+total_seconds=542
+
+== rtx-pro-6000x2-graphs2
+graph: updates 45; median of last 35: collect 2.608 learn 2.422 total 5.03
+  learner_decision_graphs: {"admission_fallbacks": 127, "buffer_bytes": 1363544768, "calls": 2880, "capture_scope": "decision_log_probs", "captures": 113, "entries": 20, "entry_families": {"cand": 15, "state": 5}, "evictions": 0, "full_refreshes": 45, "hits": 5518, "ineligible": 0, "inplace_refreshes": 44, "interval_active": false, "intervals": 45, "invalidations": 0, "max_candidates": 16384, "max_entries": 128, "misses": 240, "oversized": 1, "reallocations": 7, "rows_capacity": 192, "span_capacity": 2304}
+  cuda_peak_reserved_GB 6.79
+graph rc=0
+graphprof: updates 45; median of last 35: collect 2.681 learn 2.324 total 5.005
+  collection_phase_seconds: actor_and_sampling 1.266, buffer_and_counters 0.042, decision_download 0.016, decision_upload 0.046, env_pending 0.055, env_step 0.004, events_and_rounds 0.028, input_indexing 0.329, learner_prefill 0.086, metadata_and_assignment 0.015, public_cache_or_collation 0.767
+  collection_group_phase_seconds: learner/actor_and_sampling 0.501, learner/learner_prefill 0.086, learner/public_cache_or_collation 0.391, snapshot/actor_and_sampling 0.757, snapshot/public_cache_or_collation 0.369
+  learner_decision_graphs: {"admission_fallbacks": 130, "buffer_bytes": 1363479232, "calls": 2880, "capture_scope": "decision_log_probs", "captures": 115, "entries": 23, "entry_families": {"cand": 13, "state": 10}, "evictions": 0, "full_refreshes": 45, "hits": 5513, "ineligible": 0, "inplace_refreshes": 44, "interval_active": false, "intervals": 45, "invalidations": 0, "max_candidates": 16384, "max_entries": 128, "misses": 245, "oversized": 1, "reallocations": 7, "rows_capacity": 192, "span_capacity": 2304}
+  cuda_peak_reserved_GB 7.74
+graphprof rc=0
+total_seconds=591
+
+== rtx-pro-6000x2-ipc
+gloo: updates 45; median of last 35: collect 2.462 learn 3.685 total 6.147
+gloo rc=0
+ipc: updates 45; median of last 35: collect 2.425 learn 2.332 total 4.757
+ipc rc=0
+ipcprof: updates 45; median of last 35: collect 2.377 learn 2.345 total 4.722
+  learn_phase_seconds: advantage_reduce 0.02, backward 1.03, batch_and_upload 0.149, forward 0.633, gradient_reduce 0.335, minibatch_setup 0.058, norms_clip_and_stats 0.039, optimizer 0.063, values_and_gae 0.026
+ipcprof rc=0
+total_seconds=904
+
+== rtx-pro-6000x2-util
+ipc: updates 30; median of last 20: collect 2.41 learn 2.327 total 4.737
+  cuda_peak_reserved_GB 5.03
+ipc rc=0
+total_seconds=239
+
+== rtx-pro-6000x2
+updates 45; median over last 35: collect 2.426 s, learn 3.768 s, decisions/s 26106.352
+rc=0 total_seconds=370

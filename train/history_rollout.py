@@ -679,6 +679,10 @@ class HistoryCollector:
     ``collect`` call. Actor weights, structure and hooks must stay fixed during
     that call; normal PPO updates happen between calls. Direct ``step`` calls
     retain the full graph validation on every inference.
+    ``decision_graphs`` (opt-in, CUDA with the paged cache) runs the learner's
+    decision forward, private decoder included, through bucketed CUDA graphs
+    (``train.history_decision_graphs``) under the same once-per-``collect``
+    validation; sampling stays eager. FP32 reduction-order noise (tier 2).
     ``batch_snapshot_policies`` (opt-in) evaluates all non-learner identities'
     play rows of a vector step in one merged actor call over stacked head
     weights (``train.history_snapshot_batch``). Each identity's public KV cache
@@ -721,7 +725,8 @@ class HistoryCollector:
                  prefill_learner_cache: bool = False, triton_paged_attention: bool = False,
                  decoder_kv_cache: bool = False, compact_snapshot_kv: bool = False,
                  factor_scorer_input: bool = False,
-                 snapshot_greedy: bool = False) -> None:
+                 snapshot_greedy: bool = False,
+                 decision_graphs: bool = False) -> None:
         self.env = env
         self.actor = actor
         self.store = store
@@ -766,6 +771,10 @@ class HistoryCollector:
                                or actor.config.private_obs_mode != "full"):
             raise ValueError("private CUDA graphs do not support sequence decoder or "
                              "private-only obs masking")
+        if decision_graphs and (not paged_cache or self.device.type != "cuda" or private_graphs
+                                or actor.config.style_input):
+            raise ValueError("decision graphs need CUDA rollout with the paged KV cache, "
+                             "no private graphs and no style input")
         if prefill_learner_cache and (not kv_cache or round_streams):
             raise ValueError("learner cache prefill requires the match-keyed KV cache")
         self.prefill_learner_cache = bool(prefill_learner_cache)
@@ -778,6 +787,9 @@ class HistoryCollector:
         self.private_graph_policy_budget_bytes = private_graph_policy_budget_mb << 20
         self.decision_graphs = {}
         self._graph_collecting = False
+        # Bucketed graphs of the learner's decision forward (train.history_decision_graphs).
+        self.learner_graphs_enabled = bool(decision_graphs)
+        self.learner_graphs = None
         self.triton_cache = triton_cache
         self.triton_min_batch = triton_min_batch
         self.paged_cache = paged_cache
@@ -884,7 +896,24 @@ class HistoryCollector:
         return graph.log_probs(inputs, encoded)
 
     def graph_metrics(self) -> dict:
-        return {str(identity): graph.metrics() for identity, graph in self.decision_graphs.items()}
+        metrics = {str(identity): graph.metrics() for identity, graph in self.decision_graphs.items()}
+        if self.learner_graphs is not None:
+            metrics["learner_decision"] = self.learner_graphs.metrics()
+        return metrics
+
+    @torch.no_grad()
+    def _learner_graph_log_probs(self, actor, inputs, encoded):
+        """The learner's candidate log-probabilities through bucketed decision graphs."""
+        graphs = self.learner_graphs
+        if graphs is not None and graphs.actor is not actor:
+            graphs.clear()
+            graphs = self.learner_graphs = None
+        if graphs is None:
+            from train.history_decision_graphs import DecoderDecisionGraphs
+            graphs = self.learner_graphs = DecoderDecisionGraphs(actor)
+            if self._graph_collecting:
+                graphs.begin_interval()
+        return graphs.log_probs(inputs, encoded)
 
     def release_snapshot_graphs(self) -> int:
         """Clear every non-learner identity's private graphs; returns how many.
@@ -1226,6 +1255,8 @@ class HistoryCollector:
         inference = {}
         if self.private_graphs:
             inference["inference_log_probs"] = self._graph_log_probs(identity, actor, inputs, encoded)
+        elif self.learner_graphs_enabled and identity == LEARNER:
+            inference["inference_log_probs"] = self._learner_graph_log_probs(actor, inputs, encoded)
         if identity == LEARNER:
             sample = actor.explore(inputs, self.generator, temperature=self.temperature,
                                    epsilon=self.epsilon, encoded=encoded,
@@ -1394,15 +1425,18 @@ class HistoryCollector:
             if not self.kv_cache or self.round_streams:
                 raise ValueError("learner cache prefill requires the match-keyed KV cache")
             self._prefill_learner(stats)
-        if not self.private_graphs:
+        if not self.private_graphs and not self.learner_graphs_enabled:
             for _ in range(int(steps)):
                 self.step(stats)
             return stats
         if self._graph_collecting:
             raise RuntimeError("nested graph collection is unsupported")
         self._graph_collecting = True
+        graphs = list(self.decision_graphs.values())
+        if self.learner_graphs is not None:
+            graphs.append(self.learner_graphs)
         try:
-            for graph in self.decision_graphs.values():
+            for graph in graphs:
                 graph.begin_interval()
             for _ in range(int(steps)):
                 self.step(stats)
@@ -1410,4 +1444,6 @@ class HistoryCollector:
             self._graph_collecting = False
             for graph in self.decision_graphs.values():
                 graph.end_interval()
+            if self.learner_graphs is not None:
+                self.learner_graphs.end_interval()
         return stats

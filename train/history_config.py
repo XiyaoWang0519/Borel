@@ -95,6 +95,9 @@ class HistoryPPOConfig:
     rollout_batched_attention: bool = False  # opt-in; target-device bitwise acceptance required
     rollout_wide_projection: bool = False  # with batched attention: one q/out GEMM; FP32, not bitwise
     rollout_private_graphs: bool = False  # bounded CUDA inference graphs; sampling stays eager
+    # Bucketed CUDA graphs of the learner's whole decision forward (private
+    # decoder included; train/history_decision_graphs.py). FP32, not bitwise.
+    rollout_decision_graphs: bool = False
     learner_batched_attention: bool = False  # one padded attention call per minibatch; FP32, not bitwise
     # Learner encode in up to N length groups, each stream only as far as its rows
     # read (history_model.length_groups): same loss, far less padding; FP32, not bitwise.
@@ -269,6 +272,10 @@ class HistoryPPOConfig:
         if (self.rollout_private_graphs or self.rollout_triton_cache
                 or self.rollout_paged_cache) and not self.rollout_kv_cache:
             raise ValueError('KV cache layouts and CUDA rollout optimizations require rollout_kv_cache')
+        if self.rollout_decision_graphs and (not self.rollout_paged_cache
+                                             or self.rollout_private_graphs):
+            raise ValueError("rollout_decision_graphs requires rollout_paged_cache and replaces "
+                             "rollout_private_graphs")
         if self.rollout_triton_paged_attention and not self.rollout_paged_cache:
             raise ValueError("Triton paged attention requires rollout_paged_cache")
         if self.rollout_decoder_kv_cache and not (self.rollout_paged_cache and self.private_decoder_layers):
@@ -449,7 +456,7 @@ RESUME_OVERRIDES = frozenset({"num_envs", "num_threads", "minibatch_matches", "t
                               "profile_learn",
                               "aux_heads", "aux_coef", "aux_warmup_updates",
                               "obs_mask_warmup_updates",
-                              "rollout_private_graphs",
+                              "rollout_private_graphs", "rollout_decision_graphs",
                               "lr_final", "lr_decay_start", "lr_decay_updates",
                               # Changes the function and the dynamics (no parameter is added):
                               # every hidden unit switches from ReLU to the given leaky slope,
@@ -611,6 +618,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="with --rollout-batched-attention: one q/out projection over all "
                              "rows (FP32; reduction order differs, not bitwise)")
     parser.add_argument("--rollout-private-graphs", action="store_true")
+    parser.add_argument("--rollout-decision-graphs", action="store_true",
+                        help="with --rollout-paged-cache: CUDA graphs of the learner's decision "
+                             "forward, padded to buckets (FP32; not bitwise)")
     parser.add_argument("--rollout-page-span", action="store_true",
                         help="with --rollout-paged-cache: pad cache attention and decision "
                              "memory to 64-token pages, not powers of two (FP32; not bitwise)")

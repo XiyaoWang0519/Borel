@@ -72,6 +72,7 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 |---|---|
 | `test_history_config.py`, `test_advantages.py` | Config and CLI; advantage estimation |
 | `test_history_ppo.py`, `test_history_ddp.py` | End-to-end update, resume, multi-rank |
+| `test_history_shared_reduce.py` | `--ddp-backend ipc` group planning; on CUDA, 4 ranks agree bitwise with each other and with the host sum |
 | `test_history_rollout.py`, `test_history_public_batch.py`, `test_history_batch_grouping.py` | Event store, prefixes, privacy, learner batches |
 | `test_history_population.py`, `test_history_population_filter.py` | Snapshot opponents, archive, behaviour probe |
 | `test_history_exploration.py`, `test_history_gradients.py`, `test_history_habit.py` | Exploration floor, gradient clipping, planted-habit diagnostic |
@@ -87,6 +88,7 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 | `test_history_prefill.py`, `test_history_frozen_collection.py`, `test_history_trim.py` | Learner cache prefill, frozen-weight scopes, CUDA cache trim |
 | `test_history_snapshot_batch.py` §, `test_history_snapshot_layout.py`, `test_history_wide_projection.py`, `test_history_cached_sampling.py` | Merged opponent inference and sampling |
 | `test_history_cuda_graphs.py`, `test_history_graph_intervals.py` | CUDA graph capture (CPU tests use fake handles) |
+| `test_history_decision_graphs.py` | Buckets and validation of `--rollout-decision-graphs`; on CUDA, graph results against the eager forward in the trainer's collector |
 | `test_history_learner_attention.py`, `test_history_learner_layout.py`, `test_history_length_groups.py` | Learner attention batching |
 | `test_history_scorer_and_adam.py` | Factorized candidate scorer first layer, auxiliary zero-bridge cleanup, resumed Adam CPU steps |
 | `test_history_snapshot_greedy.py` | Snapshot seats playing their top candidate (`--snapshot-greedy`): both collector paths agree, the learner still samples, resume and manifest |

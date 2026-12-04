@@ -496,7 +496,8 @@ class HistoryTrainer:
                                 round_streams=config.habit_round,
                                 row_style=(self.population.style
                                            if self.actor.config.style_input else None),
-                                prefill_learner_cache=config.rollout_prefill_learner_cache)
+                                prefill_learner_cache=config.rollout_prefill_learner_cache,
+                                decision_graphs=config.rollout_decision_graphs)
 
     def snapshot_batching(self) -> bool:
         """Merged snapshot inference for this update (the schedule's block, if any)."""
@@ -672,6 +673,7 @@ class HistoryTrainer:
                           "rollout_batched_attention": self.rollout_actor.batched_private_attention,
                           "rollout_wide_projection": self.rollout_actor.wide_private_projection,
                           "rollout_private_graphs": self.collector.private_graphs,
+                          "rollout_decision_graphs": self.collector.learner_graphs_enabled,
                           "learner_batched_attention": self.actor.batched_match_attention,
                           "learner_length_groups": self.config.learner_length_groups,
                           "learner_chosen_response": self.config.learner_chosen_response,
