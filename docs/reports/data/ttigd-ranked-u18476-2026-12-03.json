@@ -1,0 +1,151 @@
+{
+  "checkpoint": "update-018476.pt@ab22340be9c5750c/history",
+  "games": [
+    {
+      "game": 36,
+      "plays": 7,
+      "passes": 4,
+      "table_rejections": 0,
+      "max_latency_ms": 2444,
+      "win": true,
+      "armed_at": "2026-12-03T21:24:50-05:00",
+      "settled_at": "2026-12-03T21:27:00-05:00",
+      "events_sha256": "d9ee1684e16f697f5eed8240c95dcce23c741546ef7df81575e65fbaba20b870",
+      "settlement_sha256": "0424f55413f630dab3f5d5c1a9650cb6e1e2f720bb77050f21064a59b619f289"
+    },
+    {
+      "game": 37,
+      "plays": 4,
+      "passes": 12,
+      "table_rejections": 0,
+      "max_latency_ms": 2299,
+      "win": false,
+      "armed_at": "2026-12-03T21:27:06-05:00",
+      "settled_at": "2026-12-03T21:29:24-05:00",
+      "events_sha256": "599cdfc8aeab2dd8e542be5737e8571889c757db808a865b3b14e8b052f0b110",
+      "settlement_sha256": "4e4529f89b942e5172ebe593f44e9c492045bd042b351f6db0abcf376d8f145d"
+    },
+    {
+      "game": 38,
+      "plays": 8,
+      "passes": 9,
+      "table_rejections": 0,
+      "max_latency_ms": 2203,
+      "win": false,
+      "armed_at": "2026-12-03T21:29:31-05:00",
+      "settled_at": "2026-12-03T21:32:19-05:00",
+      "events_sha256": "ae059036b33d5f98c9d0ef0ed95154cd4f6e11cff1e7734c3efa2a376e8a79e7",
+      "settlement_sha256": "d03aae4cd278c0703c2c5a94bedf7491ba0f6599edfc45265ccdfe59f19b8062"
+    },
+    {
+      "game": 39,
+      "plays": 9,
+      "passes": 13,
+      "table_rejections": 0,
+      "max_latency_ms": 3504,
+      "win": false,
+      "armed_at": "2026-12-03T21:32:25-05:00",
+      "settled_at": "2026-12-03T21:34:59-05:00",
+      "events_sha256": "af9ced6b055acf21214e2ea2aee4fb4cd8373104b999a401c80d2ac4307307b3",
+      "settlement_sha256": "a1a8b030b84d767057b66d9b3395b94f46e0cc45f6f451acd56b91fe0224976f"
+    },
+    {
+      "game": 40,
+      "plays": 9,
+      "passes": 12,
+      "table_rejections": 0,
+      "max_latency_ms": 2577,
+      "win": true,
+      "armed_at": "2026-12-03T21:35:05-05:00",
+      "settled_at": "2026-12-03T21:38:05-05:00",
+      "events_sha256": "dfdc4a3e53e42215794c87a58dd3e192962275f8eb1e81a3cbf5a821e5d64ad5",
+      "settlement_sha256": "ee1630cb2c653d25cff75996934fdeafeb1d791c51606ef13fbe7bd97ca3bc46"
+    },
+    {
+      "game": 41,
+      "plays": 7,
+      "passes": 10,
+      "table_rejections": 0,
+      "max_latency_ms": 2191,
+      "win": false,
+      "armed_at": "2026-12-03T21:38:10-05:00",
+      "settled_at": "2026-12-03T21:40:27-05:00",
+      "events_sha256": "4c72519700e4229ed9ab55f4aa64c0a4dab009d7daf6d83d4111ded245072f9d",
+      "settlement_sha256": "64820bcc10a1f47dcd16417d2da39d6ca59317847b90302f4e952005469e53f3"
+    },
+    {
+      "game": 42,
+      "plays": 10,
+      "passes": 12,
+      "table_rejections": 0,
+      "max_latency_ms": 2151,
+      "win": false,
+      "armed_at": "2026-12-03T21:40:33-05:00",
+      "settled_at": "2026-12-03T21:43:14-05:00",
+      "events_sha256": "72ecca423436e9fcd101cfe8a1d909a08c2898c3173504add058a9607be4d811",
+      "settlement_sha256": "f7689230337f8a143d07b76021d57d049585d923a21c2008a57ef43d305a0ee4"
+    },
+    {
+      "game": 43,
+      "plays": 8,
+      "passes": 9,
+      "table_rejections": 0,
+      "max_latency_ms": 3690,
+      "win": false,
+      "armed_at": "2026-12-03T21:43:19-05:00",
+      "settled_at": "2026-12-03T21:46:00-05:00",
+      "events_sha256": "2f29a8bc4efb3d87afd11867f7db5de7eb63409ad2491188d7d89a0b8f69b509",
+      "settlement_sha256": "5ad3c11c3ae7e72e75398f3f626412e4979de43b79024079d3c9c6048f2ae7e3"
+    },
+    {
+      "game": 44,
+      "plays": 10,
+      "passes": 15,
+      "table_rejections": 0,
+      "max_latency_ms": 2689,
+      "win": false,
+      "armed_at": "2026-12-03T21:46:11-05:00",
+      "settled_at": "2026-12-03T21:50:13-05:00",
+      "events_sha256": "2c122c2f4eb9649430662e55a2e5706afb12fa26774c2f8654869a6278982962",
+      "settlement_sha256": "b0b32d749e1312a9a9660ff37255dc827f22c735f571153bd88eba82e0131527"
+    },
+    {
+      "game": 45,
+      "plays": 7,
+      "passes": 8,
+      "table_rejections": 0,
+      "max_latency_ms": 2608,
+      "win": true,
+      "armed_at": "2026-12-03T21:50:19-05:00",
+      "settled_at": "2026-12-03T21:52:49-05:00",
+      "events_sha256": "04e73abfc51fdd14aba16de4f27741c0e7a26cabe176ed23b7290afcfce1438f",
+      "settlement_sha256": "cd7f28f6e4784846969d4fd296fe4a193345cccbc55389dd3fc20f981b8306d6"
+    }
+  ],
+  "plays": 79,
+  "passes": 104,
+  "verified_actions": 183,
+  "latency_ms": {
+    "median": 1192,
+    "p95": 2455,
+    "max": 3690
+  },
+  "checkpoint_sha256": "24c0a2aa0f8163ddec83c5a134ec3066c4dac93ff10d84dc07d655ec55396760",
+  "base_git_commit": "5f880cb1f7b980830444e255249c7aa7aff382ce",
+  "adapter_sha256": {
+    "play/ttigd_capture.swift": "2605c35093e4c0aeb05f89bc3ca611e52e91deb9c65c1df952995e59e7ca42a8",
+    "play/ttigd_glyphs.npz": "0935c48362c3ba218487a16d5b8c4755b844c839617775a8e101fd51e27b0232",
+    "play/ttigd_live.py": "1f8a9740aafae93cef33e12683d1ba8057255317c394d9fec9a319461f411c51",
+    "play/ttigd_overlay.py": "5f4e8a9e3d1b90c342165d0aa3c10364c1e31eb927d95a01e1614ea6b770b29c",
+    "play/ttigd_pregame.py": "37e8cc39a43fce1aebbc770bb35274f2d594cf83bb7d184307ca38254c65ddee",
+    "play/ttigd_ranked.py": "b230808c8e6b2d32813c1a68fbeca07c9a061051396ad8068294c9ea297b0a0d",
+    "play/ttigd_text.swift": "96bf272125e0b30b0d82782152aa2225ec92b3475164db20960ebb504243af4f",
+    "play/ttigd_vision.py": "0d990aec830b5994d2f51baf6ee3175ec1a9368f635940287823cde84bc95f06",
+    "play/wechat.py": "8ce9aa1c25e1c23e5426c7267a4f83176a51e0c402122a62900518427600d3d6",
+    "python/bindings.cpp": "8d691cd940829f57a2879d5979883ca08daf2099883f3d83ee91057ca2664cc4"
+  },
+  "series": "TTIGD S46 ranked",
+  "wins": 3,
+  "losses": 7,
+  "local_evidence": ".work/ttigd-live/ranked-s46-ten"
+}

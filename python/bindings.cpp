@@ -513,6 +513,33 @@ PYBIND11_MODULE(_gd_core, m) {
     return ids;
   }, py::arg("hand"), py::arg("level"));
 
+  // Score a visible tribute prompt without fabricating the other three hands.
+  m.def("choose_visible_tribute", [](const std::vector<int>& hand, int level,
+                                     bool back, bool to_partner,
+                                     const std::vector<int>& selectable) {
+    require_range(level, 0, 12, "level");
+    MatchState state{};
+    auto& r = state.round;
+    r.level = static_cast<int8_t>(level);
+    r.to_move = 0;
+    r.hands[0] = hand_from(hand);
+    r.phase = back ? Phase::BackTribute : Phase::Tribute;
+    if (back) {
+      r.num_tribute_moves = 1;
+      r.tribute_moves[0].payer = to_partner ? 2 : 1;
+      r.tribute_moves[0].receiver = 0;
+    }
+    std::vector<Action> options;
+    if (back) generate_back_tribute(r.hands[0], level, RuleConfig::house(), options);
+    else generate_tribute(r.hands[0], level, RuleConfig::house(), options);
+    const Hand allowed = hand_from(selectable);
+    std::erase_if(options, [&](const Action& a) { return !allowed.contains(a.cards); });
+    if (options.empty()) throw py::value_error("no selectable legal tribute card");
+    uint64_t rng = 0;
+    return int(options[tribute_bot(state, options, rng)].cards.to_vector().front());
+  }, py::arg("hand"), py::arg("level"), py::arg("back"), py::arg("to_partner"),
+     py::arg("selectable"));
+
   // ---- round bookkeeping --------------------------------------------------
   m.def("level_gain", [](const std::vector<int>& order) {
     std::array<int8_t, 4> o{};

@@ -27,6 +27,7 @@ gd.abstract_id(action_or_reading) -> int
 gd.abstract_action_count() -> int            # 393
 gd.tribute_choices(hand, level) -> set[int]
 gd.back_tribute_choices(hand, level) -> set[int]
+gd.choose_visible_tribute(hand, level, back, to_partner, selectable) -> int
 gd.is_legal(hand, level, top, action) -> bool        # gd.Action or (type, key, cards)
 gd.level_gain(order) -> (team, gain)                 # order: seats by finish position
 gd.promote(level, gain) -> int                       # rank index, capped at A (12)

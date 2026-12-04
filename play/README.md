@@ -43,3 +43,110 @@ natural suits and lower or higher declarations of the same cards are separate
 choices. When the selected cards have several readings the player picks one; the
 picker and the AI panel name the triple of a full house and the window of a
 sequence. Forced passes are automatic.
+
+## WeChat mini-game: visible round input
+
+`python -m play.wechat --checkpoint PATH` reads one JSON object per line and
+prints a greedy decision (physical cards, type and declaration key) or an
+error. Run with the project interpreter and `PYTHONPATH=python:.`. The
+checkpoint stays in memory between requests. This entry point takes an
+already transcribed independent round, before any tribute exchange, using
+the house rules. Window recognition and input are separate from this command.
+
+A snapshot contains `initial_hand` (27 faces), `hand` (currently visible
+faces), `leader` (first seat), `level` (e.g. `"2"` or `"10"`), `team_levels`
+(two such ranks, own team first), and `events` from the first play. Seat 0
+is us and seats increase in play order. Face names use engine notation
+(e.g. `"ST"`, `"H2"`, black joker `"SB"`, red joker `"HR"`).
+Each event has `seat` and `cards` (empty for pass). Ambiguous readings need
+the engine's `type` and numeric `key`. The command checks the turn, hand
+and deck inventory before scoring candidates. It requires every public play
+and pass and does not reconstruct history from the latest frame alone.
+
+## Native TTIGD window on macOS
+
+The experimental one-round controller uses the vertical classic card skin and
+a visible opening deal. It reads both teams' ranks and the active team's
+indicator when the table shows two badges. A single-badge table uses its
+displayed rank for both teams. At our turn the controller reads
+the visible plays in seat order from one table image. It classifies rank and suit glyphs with OpenCV, replays the public
+transcript through `play.wechat.choose`, and clicks the checkpoint's physical
+cards or its pass button. Window capture and input require Screen Recording
+and Accessibility permission for the launching process. It targets the window
+titled 天天爱掼蛋 owned by ttigd-reborn-mobile and checks focus before clicking.
+
+In the project Python environment install `opencv-python-headless` and
+`pyobjc-framework-Quartz` (macOS). Run from the project root, with a fresh
+output directory for each round:
+
+```sh
+PYTHONPATH=python:. .work/external/danlm-venv/bin/python -m play.ttigd_live \
+  --checkpoint .work/velocity-greedy-fresh-2026-11-30/eval/update-018476.pt \
+  --run-dir .work/ttigd-live/run-001
+```
+
+Add `--overlay` to show up to four legal plays, their policy softmax probabilities,
+and a check beside the chosen play. The panel follows the game window, passes
+clicks through, and keeps the latest decision visible between turns. Probabilities
+use the complete legal set as the denominator. The live player picks greedily.
+Rankings are also saved in the decision rows of `events.jsonl`.
+
+On the supported table skin the adapter recognizes the multiplier prompt
+and presses 不加倍. When it identifies an own-seat tribute or return prompt,
+it passes the visible hand and selectable faces to the engine's
+`tribute_bot`. A return that depends on the recipient requires a readable
+partner placement badge. The independent-deal reconstruction uses the
+post-exchange hand and omits public tribute history.
+For an ambiguous TTIGD full house the adapter uses the visible three-card
+group followed by the pair to resolve the wildcard. For other ambiguous
+opponent plays it tries the reading best supported by the displayed order.
+It logs alternative readings and checkpoint choices within the turn's time
+budget. A confirmed disabled submit button for the exact selection, a
+pass-only prompt, or a later public action can eliminate a reading. The
+controller captures fresh frames when the visible controls and model choice
+disagree, updates the public plays, and asks the same checkpoint again.
+Illustrated table jokers can also be identified by the red or dark ink of
+their vertical corner letters. Hand recognition checks the full height of
+an eight-card stack. The table reader cross-checks visible opponent counts
+and finish badges before accepting a play, and re-reads partial plays
+during card animations. After a submit, the controller verifies the
+physical hand change before recording the action as confirmed.
+The overlay labels probabilities from the preferred history. After a pass
+the engine's next seat allows an
+immediate lead from a finished partner without waiting for an opponent clock.
+
+For a persistent window capture stream, build the optional ScreenCaptureKit
+helper before starting. Without it the controller uses macOS `screencapture`.
+
+```sh
+mkdir -p .work/ttigd-live/build
+xcrun swiftc -O -parse-as-library play/ttigd_capture.swift -o .work/ttigd-live/build/ttigd-capture
+xcrun swiftc -O play/ttigd_text.swift -o .work/ttigd-live/build/ttigd-text
+```
+
+Start before matchmaking and wait for the `armed` record from ten consecutive
+window captures. Keep the game in front. The JSONL distinguishes policy
+outputs from submissions and subsequent observed actions. The run directory
+also holds pre-action frames and the most recent window captures. A visible
+trustee, unresolved declaration, incompatible skin, or input mismatch can
+prevent a complete model-controlled round. The December 3 trial entered app
+trustee after the original window-capture API stalled; continuous capture
+using the replacement backend was tested on the remaining live table.
+
+For a series, start on 竞技排位 and use `-m play.ttigd_ranked` with the
+same checkpoint and overlay flags, a fresh series directory, and
+`--games 10`. Each game has its own log, entry and settlement frames.
+The series controller returns to the ranked lobby between games and only
+counts a settlement after it has observed a deal. It leaves the final
+settlement on screen. Between games it dismisses recognized store offers,
+confirms level rewards, and accepts the explicit free 30,000-egg video relief
+prompt. It resumes from the game window as soon as the prompt clears.
+A partly trustee-controlled game counts as an
+attempt and must be identified separately when reviewing results.
+Use `--until-clean 10` in place of `--games` to continue until ten
+consecutive verified games. Each game records its submitted and observed
+own moves, a positive end-of-hand or ranked settlement, any errors, and
+its resulting streak in `outcome.json` and `events.jsonl`.
+A match resumed by the series controller starts a new streak on the next deal.
+The [December 3 ranked trial](../docs/reports/ttigd-ranked-u18476-2026-12-03.md)
+records ten consecutive settlements and the action-by-action verification.
