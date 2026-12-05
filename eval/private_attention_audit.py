@@ -143,6 +143,8 @@ class Stress:
 
 
 def apply_stress(actor: HistoryActor, stress: Stress) -> None:
+    if getattr(actor.config, "candidate_router_rounds", 0) > 0:
+        raise ValueError("the private attention audit does not support candidate_router")
     if actor.config.private_decoder_layers > 0:
         raise ValueError("the private attention audit requires the single-layer reader")
     width = actor.config.width
@@ -165,6 +167,8 @@ def load_actor(spec: str, fresh: HistoryPolicyConfig, stress: Stress | None
     else:
         actor, _, payload = load_history_checkpoint(spec, "cpu")
         optimizer = payload.get("optimizer", {}).get("actor")
+    if getattr(actor.config, "candidate_router_rounds", 0) > 0:
+        raise ValueError("the private attention audit does not support candidate_router")
     # Runtime encoder backend only: without a T x T mask, 2k-token matches fit in CPU memory.
     actor.causal_sdpa = True
     return actor.eval(), optimizer
@@ -190,6 +194,8 @@ def capture(actor: HistoryActor, inputs: DecisionInputs, chunk: int = 32,
             hooks: dict[str, Any] | None = None) -> dict[str, Any]:
     """Recompute the private attention with FP64 scores; per (row, head) arrays."""
     config = actor.config
+    if getattr(config, "candidate_router_rounds", 0) > 0:
+        raise ValueError("the private attention audit does not support candidate_router")
     if config.private_decoder_layers > 0:
         raise ValueError("the private attention audit requires the single-layer reader")
     if config.window or config.style_input:

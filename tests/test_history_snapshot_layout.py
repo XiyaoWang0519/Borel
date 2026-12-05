@@ -47,8 +47,8 @@ def scalar_reference(groups, slots, prefix, obs, seat, cand, offsets, counts,
     out = {name: [] for name in LAYOUT_FIELDS}
     out["seat_pad"] = np.zeros(S * M, np.int64)
     out["cand_state_pad"] = np.zeros(S * Cm, np.int64)
-    rows, group_rows, group_streams, draws = [], [], [], []
-    stream_base = draw_base = 0
+    rows, group_rows, group_streams, group_cands, draws = [], [], [], [], []
+    stream_base = draw_base = cand_base = 0
     for group, slot in zip(groups, slots):
         begin = len(rows)
         candidate = 0
@@ -75,12 +75,14 @@ def scalar_reference(groups, slots, prefix, obs, seat, cand, offsets, counts,
                 candidate += 1
         group_rows.append((begin, len(rows)))
         group_streams.append((stream_base, stream_base + len(group.keys)))
+        group_cands.append((cand_base, cand_base + candidate))
         draws.append((draw_base, draw_base + len(group.rows) * group.max_candidates))
         stream_base = group_streams[-1][1]
+        cand_base = group_cands[-1][1]
         draw_base = draws[-1][1]
     return dict(
         rows=np.asarray(rows, np.int64), group_rows=group_rows,
-        group_streams=group_streams,
+        group_streams=group_streams, group_cands=group_cands,
         arrays=tuple(np.asarray(out[name], np.uint8 if name in {"obs", "cand"} else np.int64)
                      for name in LAYOUT_FIELDS),
         draws=draws, slots=S, rows_per_slot=M, cands_per_slot=Cm, table_width=K,

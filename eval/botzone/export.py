@@ -17,7 +17,8 @@ import numpy as np
 POLICY_PREFIXES = ("bos", "public.", "round_embedding.", "phase_embedding.", "stream.",
                    "stream_norm.", "private.", "seat.", "q_proj.", "kv_proj.", "out_proj.",
                    "attention_norm.", "feed_forward.", "output_norm.", "action_tower.",
-                   "fusion.")
+                   "fusion.", "private_decoder.", "query_proj.", "trunk.", "trunk_norm.",
+                   "state_norm.", "obs_mask_prob")
 
 
 def policy_weights(state_dict: dict) -> dict[str, np.ndarray]:

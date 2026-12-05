@@ -1,0 +1,564 @@
+{
+  "2232_to_25792_n4000": {
+    "prefix_deals": 4000,
+    "paired_deals": 4000,
+    "old_win_pct": 38.45,
+    "new_win_pct": 50.712500000000006,
+    "both_won": 2409,
+    "both_lost": 3276,
+    "loss_to_win": 1648,
+    "win_to_loss": 667,
+    "loss_to_win_pct": 20.599999999999998,
+    "win_to_loss_pct": 8.3375,
+    "flip_pct": 28.9375,
+    "gain_pp": 12.2625,
+    "gain_pp_ci95": [
+      11.1125,
+      13.4125
+    ],
+    "won_only_by_new_as_pct_of_new_wins": 40.62114863199409
+  },
+  "8809_to_25792_n4000": {
+    "prefix_deals": 4000,
+    "paired_deals": 4000,
+    "old_win_pct": 46.050000000000004,
+    "new_win_pct": 50.712500000000006,
+    "both_won": 2779,
+    "both_lost": 3038,
+    "loss_to_win": 1278,
+    "win_to_loss": 905,
+    "loss_to_win_pct": 15.975,
+    "win_to_loss_pct": 11.3125,
+    "flip_pct": 27.287499999999998,
+    "gain_pp": 4.6625,
+    "gain_pp_ci95": [
+      3.5249999999999995,
+      5.825
+    ],
+    "won_only_by_new_as_pct_of_new_wins": 31.501109193985705
+  },
+  "20212_to_25792_n4000": {
+    "prefix_deals": 4000,
+    "paired_deals": 4000,
+    "old_win_pct": 50.349999999999994,
+    "new_win_pct": 50.712500000000006,
+    "both_won": 3066,
+    "both_lost": 2981,
+    "loss_to_win": 991,
+    "win_to_loss": 962,
+    "loss_to_win_pct": 12.3875,
+    "win_to_loss_pct": 12.025,
+    "flip_pct": 24.4125,
+    "gain_pp": 0.36250000000000004,
+    "gain_pp_ci95": [
+      -0.6875,
+      1.4749999999999999
+    ],
+    "won_only_by_new_as_pct_of_new_wins": 24.426916440719744
+  },
+  "random_to_25792_n1024": {
+    "prefix_deals": 1024,
+    "paired_deals": 1024,
+    "old_win_pct": 0.0,
+    "new_win_pct": 50.341796875,
+    "both_won": 0,
+    "both_lost": 1017,
+    "loss_to_win": 1031,
+    "win_to_loss": 0,
+    "loss_to_win_pct": 50.341796875,
+    "win_to_loss_pct": 0.0,
+    "flip_pct": 50.341796875,
+    "gain_pp": 50.341796875,
+    "gain_pp_ci95": [
+      48.73046875,
+      52.003173828124986
+    ],
+    "won_only_by_new_as_pct_of_new_wins": 100.0
+  },
+  "greedy_to_25792_n1024": {
+    "prefix_deals": 1024,
+    "paired_deals": 1024,
+    "old_win_pct": 2.05078125,
+    "new_win_pct": 50.341796875,
+    "both_won": 35,
+    "both_lost": 1010,
+    "loss_to_win": 996,
+    "win_to_loss": 7,
+    "loss_to_win_pct": 48.6328125,
+    "win_to_loss_pct": 0.341796875,
+    "flip_pct": 48.974609375,
+    "gain_pp": 48.291015625,
+    "gain_pp_ci95": [
+      46.580810546875,
+      50.048828125
+    ],
+    "won_only_by_new_as_pct_of_new_wins": 96.60523763336566
+  },
+  "2232_to_25792_n1024": {
+    "prefix_deals": 1024,
+    "paired_deals": 1024,
+    "old_win_pct": 36.962890625,
+    "new_win_pct": 50.341796875,
+    "both_won": 596,
+    "both_lost": 856,
+    "loss_to_win": 435,
+    "win_to_loss": 161,
+    "loss_to_win_pct": 21.240234375,
+    "win_to_loss_pct": 7.861328125,
+    "flip_pct": 29.1015625,
+    "gain_pp": 13.37890625,
+    "gain_pp_ci95": [
+      11.1328125,
+      15.673828125
+    ],
+    "won_only_by_new_as_pct_of_new_wins": 42.19204655674103
+  },
+  "20212_to_25792_n1024": {
+    "prefix_deals": 1024,
+    "paired_deals": 1024,
+    "old_win_pct": 49.365234375,
+    "new_win_pct": 50.341796875,
+    "both_won": 775,
+    "both_lost": 781,
+    "loss_to_win": 256,
+    "win_to_loss": 236,
+    "loss_to_win_pct": 12.5,
+    "win_to_loss_pct": 11.5234375,
+    "flip_pct": 24.0234375,
+    "gain_pp": 0.9765625,
+    "gain_pp_ci95": [
+      -1.171875,
+      3.125
+    ],
+    "won_only_by_new_as_pct_of_new_wins": 24.830261881668285
+  },
+  "difficulty_by_three_other_checkpoints": {
+    "none_of_three": {
+      "legs": 2763,
+      "early_win_pct": 9.011943539630836,
+      "latest_win_pct": 16.829533116178066,
+      "early_ci95": [
+        7.964569294471056,
+        10.098139132187798
+      ],
+      "latest_ci95": [
+        15.412309006158921,
+        18.281920138247724
+      ]
+    },
+    "split": {
+      "legs": 3149,
+      "early_win_pct": 38.456652905684344,
+      "latest_win_pct": 54.58875833597968,
+      "early_ci95": [
+        36.81223218560485,
+        40.131859367322676
+      ],
+      "latest_ci95": [
+        52.83076892077424,
+        56.32157442015072
+      ]
+    },
+    "all_three": {
+      "legs": 2088,
+      "early_win_pct": 77.39463601532567,
+      "latest_win_pct": 89.70306513409962,
+      "early_ci95": [
+        75.56706476664196,
+        79.14414740159837
+      ],
+      "latest_ci95": [
+        88.35576989425383,
+        90.97469227450843
+      ]
+    }
+  },
+  "jokers_before_tribute_by_seat_pair": {
+    "random_n1024": [
+      {
+        "jokers": 0,
+        "legs": 135,
+        "won": 0,
+        "pct": 0.0,
+        "ci95": [
+          0,
+          0.0
+        ]
+      },
+      {
+        "jokers": 1,
+        "legs": 497,
+        "won": 0,
+        "pct": 0.0,
+        "ci95": [
+          0,
+          0.0
+        ]
+      },
+      {
+        "jokers": 2,
+        "legs": 784,
+        "won": 0,
+        "pct": 0.0,
+        "ci95": [
+          0,
+          0.0
+        ]
+      },
+      {
+        "jokers": 3,
+        "legs": 497,
+        "won": 0,
+        "pct": 0.0,
+        "ci95": [
+          0,
+          0.0
+        ]
+      },
+      {
+        "jokers": 4,
+        "legs": 135,
+        "won": 0,
+        "pct": 0.0,
+        "ci95": [
+          0,
+          0.0
+        ]
+      }
+    ],
+    "greedy_n1024": [
+      {
+        "jokers": 0,
+        "legs": 135,
+        "won": 0,
+        "pct": 0.0,
+        "ci95": [
+          0,
+          0.0
+        ]
+      },
+      {
+        "jokers": 1,
+        "legs": 497,
+        "won": 8,
+        "pct": 1.6096579476861168,
+        "ci95": [
+          0.5026950296163256,
+          2.716620865755908
+        ]
+      },
+      {
+        "jokers": 2,
+        "legs": 784,
+        "won": 13,
+        "pct": 1.6581632653061225,
+        "ci95": [
+          0.7714148566581054,
+          2.54491167395414
+        ]
+      },
+      {
+        "jokers": 3,
+        "legs": 497,
+        "won": 17,
+        "pct": 3.420523138832998,
+        "ci95": [
+          1.8217798695920648,
+          5.019266408073932
+        ]
+      },
+      {
+        "jokers": 4,
+        "legs": 135,
+        "won": 4,
+        "pct": 2.9629629629629632,
+        "ci95": [
+          0.1012028674327533,
+          5.824723058493173
+        ]
+      }
+    ],
+    "2232_n4000": [
+      {
+        "jokers": 0,
+        "legs": 483,
+        "won": 164,
+        "pct": 33.95445134575569,
+        "ci95": [
+          29.730616444835107,
+          38.17828624667628
+        ]
+      },
+      {
+        "jokers": 1,
+        "legs": 1986,
+        "won": 656,
+        "pct": 33.03121852970796,
+        "ci95": [
+          30.962415045856307,
+          35.10002201355961
+        ]
+      },
+      {
+        "jokers": 2,
+        "legs": 3062,
+        "won": 1133,
+        "pct": 37.001959503592424,
+        "ci95": [
+          35.61919707067806,
+          38.384721936506786
+        ]
+      },
+      {
+        "jokers": 3,
+        "legs": 1986,
+        "won": 898,
+        "pct": 45.21651560926485,
+        "ci95": [
+          43.02727187841562,
+          47.40575934011409
+        ]
+      },
+      {
+        "jokers": 4,
+        "legs": 483,
+        "won": 225,
+        "pct": 46.58385093167702,
+        "ci95": [
+          42.13456024179018,
+          51.03314162156385
+        ]
+      }
+    ],
+    "25792_n4000": [
+      {
+        "jokers": 0,
+        "legs": 483,
+        "won": 211,
+        "pct": 43.68530020703933,
+        "ci95": [
+          39.261297862118475,
+          48.10930255196019
+        ]
+      },
+      {
+        "jokers": 1,
+        "legs": 1986,
+        "won": 883,
+        "pct": 44.46122860020141,
+        "ci95": [
+          42.27543270159172,
+          46.6470244988111
+        ]
+      },
+      {
+        "jokers": 2,
+        "legs": 3062,
+        "won": 1536,
+        "pct": 50.163291966035274,
+        "ci95": [
+          48.78283132289162,
+          51.54375260917893
+        ]
+      },
+      {
+        "jokers": 3,
+        "legs": 1986,
+        "won": 1140,
+        "pct": 57.40181268882175,
+        "ci95": [
+          55.226713302302976,
+          59.57691207534053
+        ]
+      },
+      {
+        "jokers": 4,
+        "legs": 483,
+        "won": 287,
+        "pct": 59.42028985507246,
+        "ci95": [
+          55.04044574750956,
+          63.800133962635364
+        ]
+      }
+    ],
+    "25792_n20000": [
+      {
+        "jokers": 0,
+        "legs": 2392,
+        "won": 987,
+        "pct": 41.26254180602007,
+        "ci95": [
+          39.28956534217167,
+          43.235518269868464
+        ]
+      },
+      {
+        "jokers": 1,
+        "legs": 9933,
+        "won": 4460,
+        "pct": 44.90083559851002,
+        "ci95": [
+          43.92263836731255,
+          45.87903282970749
+        ]
+      },
+      {
+        "jokers": 2,
+        "legs": 15350,
+        "won": 7812,
+        "pct": 50.89250814332248,
+        "ci95": [
+          50.278191534064995,
+          51.50682475257996
+        ]
+      },
+      {
+        "jokers": 3,
+        "legs": 9933,
+        "won": 5682,
+        "pct": 57.203261854424646,
+        "ci95": [
+          56.230195529842455,
+          58.176328179006845
+        ]
+      },
+      {
+        "jokers": 4,
+        "legs": 2392,
+        "won": 1450,
+        "pct": 60.618729096989966,
+        "ci95": [
+          58.66063021914131,
+          62.57682797483862
+        ]
+      }
+    ]
+  },
+  "method": {
+    "seed": 2026111001,
+    "deal_hashes": {
+      "1024": "f87a880eb931d03ce366709385369d420209c50431f7b728a15d63d869567bb2",
+      "4000": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+      "20000": "29b5e4759865773828be387b3b829d14d1d3814d7d7ec86279d322dd865b8562"
+    },
+    "opponent": "ckpts/DanLM_v1/dansformer_v1_best_eval.pt",
+    "random_baseline": "uniform random over referee-compatible candidate actions, including pass when available; fixed seed per deal",
+    "gain_interval": "resample whole deals 5000 times, seed 0",
+    "difficulty_panel": [
+      "4588",
+      "8809",
+      "16740"
+    ],
+    "jokers_interval": "95% normal ratio interval clustered by whole deals; descriptive",
+    "raw_counts": "one leg means one fixed initial deal and one team seating",
+    "raw_sources": {
+      "random": "random-1024.json.gz",
+      "greedy": "greedy-1024.json.gz",
+      "u2232": "../greedy-fresh-u8809-2026-12-02/danlm-u2232-4000.json.gz",
+      "u4588": "../greedy-fresh-u8809-2026-12-02/danlm-u4588-4000.json.gz",
+      "u8809": "../greedy-fresh-u8809-2026-12-02/danlm-u8809-4000.json.gz",
+      "u16740": "../greedy-fresh-u16740-2026-12-03/danlm-u16740-4000.json.gz",
+      "u20212": "../greedy-fresh-u20212-2026-12-03/danlm-u20212-4000.json.gz",
+      "u25792": "../greedy-fresh-u25792-2026-12-04/danlm-u25792-20000.json.gz"
+    }
+  },
+  "four_vs_zero_jokers_same_deal_u25792": {
+    "deals": 2392,
+    "gain_pp": 19.3561872909699,
+    "ci95_pp": [
+      16.178929765886288,
+      22.5752508361204
+    ]
+  },
+  "jokers_by_policy_same_1024_deals": {
+    "random": {
+      "0-1": {
+        "legs": 632,
+        "wins": 0,
+        "win_pct": 0.0
+      },
+      "2": {
+        "legs": 784,
+        "wins": 0,
+        "win_pct": 0.0
+      },
+      "3-4": {
+        "legs": 632,
+        "wins": 0,
+        "win_pct": 0.0
+      },
+      "all": {
+        "legs": 2048,
+        "wins": 0,
+        "win_pct": 0.0
+      }
+    },
+    "greedy": {
+      "0-1": {
+        "legs": 632,
+        "wins": 8,
+        "win_pct": 1.2658227848101267
+      },
+      "2": {
+        "legs": 784,
+        "wins": 13,
+        "win_pct": 1.6581632653061225
+      },
+      "3-4": {
+        "legs": 632,
+        "wins": 21,
+        "win_pct": 3.322784810126582
+      },
+      "all": {
+        "legs": 2048,
+        "wins": 42,
+        "win_pct": 2.05078125
+      }
+    },
+    "u2232": {
+      "0-1": {
+        "legs": 632,
+        "wins": 206,
+        "win_pct": 32.594936708860764
+      },
+      "2": {
+        "legs": 784,
+        "wins": 281,
+        "win_pct": 35.84183673469388
+      },
+      "3-4": {
+        "legs": 632,
+        "wins": 270,
+        "win_pct": 42.721518987341774
+      },
+      "all": {
+        "legs": 2048,
+        "wins": 757,
+        "win_pct": 36.962890625
+      }
+    },
+    "u25792": {
+      "0-1": {
+        "legs": 632,
+        "wins": 290,
+        "win_pct": 45.88607594936709
+      },
+      "2": {
+        "legs": 784,
+        "wins": 379,
+        "win_pct": 48.34183673469388
+      },
+      "3-4": {
+        "legs": 632,
+        "wins": 362,
+        "win_pct": 57.27848101265823
+      },
+      "all": {
+        "legs": 2048,
+        "wins": 1031,
+        "win_pct": 50.341796875
+      }
+    }
+  }
+}

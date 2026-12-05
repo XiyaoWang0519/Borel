@@ -14,7 +14,6 @@ import torch
 
 import tests.test_history_large_trunk as large_trunk
 import tests.test_history_snapshot_batch as snapshot_batch
-from eval.botzone.numpy_actor import NumpyHistoryActor
 from train.history_candidates import (ACT_WILDS, AFTERSTATE_DIM, HAND_DIM, MAX_HAND,
                                       MAX_RANK_COPIES, NUM_CARD_IDS, OBS_WILD_HELD, RANKS,
                                       SEAT_AGE_SCALE, SEAT_FEATURES, afterstate_features,
@@ -152,7 +151,7 @@ def test_options_off_is_the_unchanged_model(base):
         assert layer in changed and changed <= {layer, "response_head", "response_bridge"}
 
 
-def test_cli_resume_and_botzone_boundary():
+def test_cli_and_resume():
     args = build_parser().parse_args(["--output", "x", "--candidate-afterstate",
                                       "--candidate-context", "--critic-seat-identity",
                                       "--private-obs-mode", "card_counter_tribute"])
@@ -166,10 +165,6 @@ def test_cli_resume_and_botzone_boundary():
     for name in (*NEW, "private_obs_mode"):       # new parameters or inputs: never on resume
         with pytest.raises(ValueError):
             parse_resume_overrides([f"{name}=true"])
-    for unsupported in ({"candidate_afterstate": True}, {"candidate_context": True}):
-        with pytest.raises(ValueError, match="candidate_afterstate or candidate_context"):
-            NumpyHistoryActor({}, {"width": 32, "heads": 4, "layers": 1, "max_rounds": 16,
-                                   **unsupported})
 
 
 def test_card_counter_tribute_keeps_the_public_tribute_blocks():

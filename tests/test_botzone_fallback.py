@@ -235,7 +235,7 @@ class _ReadingActor:
         self.kind, self.key, self.cards = kind, key, cards
         self.scored = False
 
-    def logits(self, tokens, rounds, phases, obs, seat, cand):
+    def logits(self, tokens, rounds, phases, obs, seat, cand, round_index=0):
         import numpy as np
         from eval.botzone import pyengine as pe
 

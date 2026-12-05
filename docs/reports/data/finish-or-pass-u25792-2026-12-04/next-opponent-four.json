@@ -1,0 +1,2843 @@
+{
+  "scope": "Before anyone finished, last play was an opponent pair, next seat has exactly four cards, our five held cards can all be played as a rank bomb; change this decision only. Turns zero-based in actions, completed decisions one-based in finish snapshots.",
+  "cases": [
+    {
+      "deal": 315,
+      "leg": 1,
+      "turn_zero_based": 55,
+      "seat": 1,
+      "actual": "pass",
+      "public_hand_sizes": [
+        12,
+        5,
+        4,
+        10
+      ],
+      "pass": {
+        "our_grade": -2,
+        "first_seat": 2,
+        "finish_order": [
+          2,
+          1,
+          0,
+          3
+        ],
+        "finish_snapshots": [
+          {
+            "seat": 2,
+            "decision": 57,
+            "cards_left": [
+              12,
+              5,
+              0,
+              10
+            ]
+          },
+          {
+            "seat": 1,
+            "decision": 62,
+            "cards_left": [
+              7,
+              0,
+              0,
+              10
+            ]
+          },
+          {
+            "seat": 0,
+            "decision": 70,
+            "cards_left": [
+              0,
+              0,
+              0,
+              6
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "turn": 55,
+            "seat": 1,
+            "cards_left": 5,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 56,
+            "seat": 2,
+            "cards_left": 0,
+            "action": "Bomb 4x10 [SK HK CK DK]",
+            "new_trick": false
+          },
+          {
+            "turn": 57,
+            "seat": 3,
+            "cards_left": 10,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 58,
+            "seat": 0,
+            "cards_left": 12,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 59,
+            "seat": 1,
+            "cards_left": 5,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 60,
+            "seat": 0,
+            "cards_left": 7,
+            "action": "Straight 1 [D2 D3 C4 D5 C6]",
+            "new_trick": true
+          },
+          {
+            "turn": 61,
+            "seat": 1,
+            "cards_left": 0,
+            "action": "Bomb 5x6 [H9 H9 C9 C9 D9]",
+            "new_trick": false
+          },
+          {
+            "turn": 62,
+            "seat": 3,
+            "cards_left": 10,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 63,
+            "seat": 0,
+            "cards_left": 7,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 64,
+            "seat": 3,
+            "cards_left": 8,
+            "action": "Pair 8 [HJ DJ]",
+            "new_trick": true
+          },
+          {
+            "turn": 65,
+            "seat": 0,
+            "cards_left": 5,
+            "action": "Pair 11 [HA DA]",
+            "new_trick": false
+          },
+          {
+            "turn": 66,
+            "seat": 3,
+            "cards_left": 6,
+            "action": "Pair 12 [S2 D2]",
+            "new_trick": false
+          },
+          {
+            "turn": 67,
+            "seat": 0,
+            "cards_left": 1,
+            "action": "Bomb 4x9 [SQ HQ CQ DQ]",
+            "new_trick": false
+          },
+          {
+            "turn": 68,
+            "seat": 3,
+            "cards_left": 6,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 69,
+            "seat": 0,
+            "cards_left": 0,
+            "action": "Single 5 [C8]",
+            "new_trick": true
+          }
+        ]
+      },
+      "finish": {
+        "our_grade": 1,
+        "first_seat": 1,
+        "finish_order": [
+          1,
+          0,
+          2,
+          3
+        ],
+        "finish_snapshots": [
+          {
+            "seat": 1,
+            "decision": 56,
+            "cards_left": [
+              12,
+              0,
+              4,
+              10
+            ]
+          },
+          {
+            "seat": 0,
+            "decision": 73,
+            "cards_left": [
+              0,
+              0,
+              4,
+              7
+            ]
+          },
+          {
+            "seat": 2,
+            "decision": 74,
+            "cards_left": [
+              0,
+              0,
+              0,
+              7
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "turn": 55,
+            "seat": 1,
+            "cards_left": 0,
+            "action": "Bomb 5x6 [H9 H9 C9 C9 D9]",
+            "new_trick": false
+          },
+          {
+            "turn": 56,
+            "seat": 2,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 57,
+            "seat": 3,
+            "cards_left": 10,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 58,
+            "seat": 0,
+            "cards_left": 12,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 59,
+            "seat": 3,
+            "cards_left": 9,
+            "action": "Single 4 [D7]",
+            "new_trick": true
+          },
+          {
+            "turn": 60,
+            "seat": 0,
+            "cards_left": 11,
+            "action": "Single 5 [C8]",
+            "new_trick": false
+          },
+          {
+            "turn": 61,
+            "seat": 2,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 62,
+            "seat": 3,
+            "cards_left": 8,
+            "action": "Single 8 [DJ]",
+            "new_trick": false
+          },
+          {
+            "turn": 63,
+            "seat": 0,
+            "cards_left": 10,
+            "action": "Single 11 [HA]",
+            "new_trick": false
+          },
+          {
+            "turn": 64,
+            "seat": 2,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 65,
+            "seat": 3,
+            "cards_left": 7,
+            "action": "Single 14 [HR]",
+            "new_trick": false
+          },
+          {
+            "turn": 66,
+            "seat": 0,
+            "cards_left": 6,
+            "action": "Bomb 4x9 [SQ HQ CQ DQ]",
+            "new_trick": false
+          },
+          {
+            "turn": 67,
+            "seat": 2,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 68,
+            "seat": 3,
+            "cards_left": 7,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 69,
+            "seat": 0,
+            "cards_left": 1,
+            "action": "Straight 1 [D2 D3 C4 D5 C6]",
+            "new_trick": true
+          },
+          {
+            "turn": 70,
+            "seat": 2,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 71,
+            "seat": 3,
+            "cards_left": 7,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 72,
+            "seat": 0,
+            "cards_left": 0,
+            "action": "Single 11 [DA]",
+            "new_trick": true
+          },
+          {
+            "turn": 73,
+            "seat": 2,
+            "cards_left": 0,
+            "action": "Bomb 4x10 [SK HK CK DK]",
+            "new_trick": false
+          }
+        ]
+      }
+    },
+    {
+      "deal": 5002,
+      "leg": 1,
+      "turn_zero_based": 81,
+      "seat": 1,
+      "actual": "finish",
+      "public_hand_sizes": [
+        10,
+        5,
+        4,
+        4
+      ],
+      "pass": {
+        "our_grade": 3,
+        "first_seat": 3,
+        "finish_order": [
+          3,
+          1,
+          2,
+          0
+        ],
+        "finish_snapshots": [
+          {
+            "seat": 3,
+            "decision": 84,
+            "cards_left": [
+              10,
+              5,
+              4,
+              0
+            ]
+          },
+          {
+            "seat": 1,
+            "decision": 86,
+            "cards_left": [
+              10,
+              0,
+              4,
+              0
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "turn": 81,
+            "seat": 1,
+            "cards_left": 5,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 82,
+            "seat": 2,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 83,
+            "seat": 3,
+            "cards_left": 0,
+            "action": "Bomb 4x0 [H2 C2 D2 H8]",
+            "new_trick": false
+          },
+          {
+            "turn": 84,
+            "seat": 0,
+            "cards_left": 10,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 85,
+            "seat": 1,
+            "cards_left": 0,
+            "action": "Bomb 5x9 [SQ HQ CQ DQ DQ]",
+            "new_trick": false
+          }
+        ]
+      },
+      "finish": {
+        "our_grade": 3,
+        "first_seat": 1,
+        "finish_order": [
+          1,
+          3,
+          0,
+          2
+        ],
+        "finish_snapshots": [
+          {
+            "seat": 1,
+            "decision": 82,
+            "cards_left": [
+              10,
+              0,
+              4,
+              4
+            ]
+          },
+          {
+            "seat": 3,
+            "decision": 86,
+            "cards_left": [
+              10,
+              0,
+              4,
+              0
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "turn": 81,
+            "seat": 1,
+            "cards_left": 0,
+            "action": "Bomb 5x9 [SQ HQ CQ DQ DQ]",
+            "new_trick": false
+          },
+          {
+            "turn": 82,
+            "seat": 2,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 83,
+            "seat": 3,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 84,
+            "seat": 0,
+            "cards_left": 10,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 85,
+            "seat": 3,
+            "cards_left": 0,
+            "action": "Bomb 4x0 [H2 C2 D2 H8]",
+            "new_trick": true
+          }
+        ]
+      }
+    },
+    {
+      "deal": 5571,
+      "leg": 1,
+      "turn_zero_based": 78,
+      "seat": 3,
+      "actual": "pass",
+      "public_hand_sizes": [
+        4,
+        3,
+        18,
+        5
+      ],
+      "pass": {
+        "our_grade": 3,
+        "first_seat": 1,
+        "finish_order": [
+          1,
+          3,
+          0,
+          2
+        ],
+        "finish_snapshots": [
+          {
+            "seat": 1,
+            "decision": 81,
+            "cards_left": [
+              1,
+              0,
+              18,
+              5
+            ]
+          },
+          {
+            "seat": 3,
+            "decision": 83,
+            "cards_left": [
+              1,
+              0,
+              15,
+              0
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "turn": 78,
+            "seat": 3,
+            "cards_left": 5,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 79,
+            "seat": 0,
+            "cards_left": 1,
+            "action": "Triple 4 [S6 C6 D6]",
+            "new_trick": true
+          },
+          {
+            "turn": 80,
+            "seat": 1,
+            "cards_left": 0,
+            "action": "Triple 8 [SJ CJ DJ]",
+            "new_trick": false
+          },
+          {
+            "turn": 81,
+            "seat": 2,
+            "cards_left": 15,
+            "action": "Triple 10 [SK HK HK]",
+            "new_trick": false
+          },
+          {
+            "turn": 82,
+            "seat": 3,
+            "cards_left": 0,
+            "action": "Bomb 5x3 [H5 H5 C5 C5 HT]",
+            "new_trick": false
+          }
+        ]
+      },
+      "finish": {
+        "our_grade": 3,
+        "first_seat": 3,
+        "finish_order": [
+          3,
+          1,
+          2,
+          0
+        ],
+        "finish_snapshots": [
+          {
+            "seat": 3,
+            "decision": 79,
+            "cards_left": [
+              4,
+              3,
+              18,
+              0
+            ]
+          },
+          {
+            "seat": 1,
+            "decision": 83,
+            "cards_left": [
+              4,
+              0,
+              18,
+              0
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "turn": 78,
+            "seat": 3,
+            "cards_left": 0,
+            "action": "Bomb 5x3 [H5 H5 C5 C5 HT]",
+            "new_trick": false
+          },
+          {
+            "turn": 79,
+            "seat": 0,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 80,
+            "seat": 1,
+            "cards_left": 3,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 81,
+            "seat": 2,
+            "cards_left": 18,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 82,
+            "seat": 1,
+            "cards_left": 0,
+            "action": "Triple 8 [SJ CJ DJ]",
+            "new_trick": true
+          }
+        ]
+      }
+    },
+    {
+      "deal": 6549,
+      "leg": 1,
+      "turn_zero_based": 50,
+      "seat": 1,
+      "actual": "finish",
+      "public_hand_sizes": [
+        19,
+        5,
+        4,
+        12
+      ],
+      "pass": {
+        "our_grade": 1,
+        "first_seat": 1,
+        "finish_order": [
+          1,
+          2,
+          0,
+          3
+        ],
+        "finish_snapshots": [
+          {
+            "seat": 1,
+            "decision": 59,
+            "cards_left": [
+              19,
+              0,
+              2,
+              11
+            ]
+          },
+          {
+            "seat": 2,
+            "decision": 71,
+            "cards_left": [
+              15,
+              0,
+              0,
+              9
+            ]
+          },
+          {
+            "seat": 0,
+            "decision": 81,
+            "cards_left": [
+              0,
+              0,
+              0,
+              6
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "turn": 50,
+            "seat": 1,
+            "cards_left": 5,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 51,
+            "seat": 2,
+            "cards_left": 3,
+            "action": "Single 0 [S2]",
+            "new_trick": true
+          },
+          {
+            "turn": 52,
+            "seat": 3,
+            "cards_left": 11,
+            "action": "Single 10 [HK]",
+            "new_trick": false
+          },
+          {
+            "turn": 53,
+            "seat": 0,
+            "cards_left": 19,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 54,
+            "seat": 1,
+            "cards_left": 5,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 55,
+            "seat": 2,
+            "cards_left": 2,
+            "action": "Single 13 [SB]",
+            "new_trick": false
+          },
+          {
+            "turn": 56,
+            "seat": 3,
+            "cards_left": 11,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 57,
+            "seat": 0,
+            "cards_left": 19,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 58,
+            "seat": 1,
+            "cards_left": 0,
+            "action": "Bomb 5x0 [S2 H2 C2 D2 HJ]",
+            "new_trick": false
+          },
+          {
+            "turn": 59,
+            "seat": 2,
+            "cards_left": 2,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 60,
+            "seat": 3,
+            "cards_left": 11,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 61,
+            "seat": 0,
+            "cards_left": 19,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 62,
+            "seat": 3,
+            "cards_left": 10,
+            "action": "Single 3 [D5]",
+            "new_trick": true
+          },
+          {
+            "turn": 63,
+            "seat": 0,
+            "cards_left": 18,
+            "action": "Single 7 [S9]",
+            "new_trick": false
+          },
+          {
+            "turn": 64,
+            "seat": 2,
+            "cards_left": 2,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 65,
+            "seat": 3,
+            "cards_left": 9,
+            "action": "Single 10 [DK]",
+            "new_trick": false
+          },
+          {
+            "turn": 66,
+            "seat": 0,
+            "cards_left": 17,
+            "action": "Single 12 [DJ]",
+            "new_trick": false
+          },
+          {
+            "turn": 67,
+            "seat": 2,
+            "cards_left": 2,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 68,
+            "seat": 3,
+            "cards_left": 9,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 69,
+            "seat": 0,
+            "cards_left": 15,
+            "action": "Pair 2 [S4 D4]",
+            "new_trick": true
+          },
+          {
+            "turn": 70,
+            "seat": 2,
+            "cards_left": 0,
+            "action": "Pair 8 [HT DT]",
+            "new_trick": false
+          },
+          {
+            "turn": 71,
+            "seat": 3,
+            "cards_left": 7,
+            "action": "Pair 9 [HQ CQ]",
+            "new_trick": false
+          },
+          {
+            "turn": 72,
+            "seat": 0,
+            "cards_left": 15,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 73,
+            "seat": 3,
+            "cards_left": 6,
+            "action": "Single 4 [D6]",
+            "new_trick": true
+          },
+          {
+            "turn": 74,
+            "seat": 0,
+            "cards_left": 14,
+            "action": "Single 12 [CJ]",
+            "new_trick": false
+          },
+          {
+            "turn": 75,
+            "seat": 3,
+            "cards_left": 6,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 76,
+            "seat": 0,
+            "cards_left": 9,
+            "action": "FullHouse 9/6 [S8 C8 HQ CQ DQ]",
+            "new_trick": true
+          },
+          {
+            "turn": 77,
+            "seat": 3,
+            "cards_left": 6,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 78,
+            "seat": 0,
+            "cards_left": 5,
+            "action": "Bomb 4x11 [SA HA DA DA]",
+            "new_trick": true
+          },
+          {
+            "turn": 79,
+            "seat": 3,
+            "cards_left": 6,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 80,
+            "seat": 0,
+            "cards_left": 0,
+            "action": "FullHouse 3/4 [H5 H5 D5 S6 H6]",
+            "new_trick": true
+          }
+        ]
+      },
+      "finish": {
+        "our_grade": 1,
+        "first_seat": 1,
+        "finish_order": [
+          1,
+          2,
+          0,
+          3
+        ],
+        "finish_snapshots": [
+          {
+            "seat": 1,
+            "decision": 51,
+            "cards_left": [
+              19,
+              0,
+              4,
+              12
+            ]
+          },
+          {
+            "seat": 2,
+            "decision": 78,
+            "cards_left": [
+              13,
+              0,
+              0,
+              5
+            ]
+          },
+          {
+            "seat": 0,
+            "decision": 86,
+            "cards_left": [
+              0,
+              0,
+              0,
+              4
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "turn": 50,
+            "seat": 1,
+            "cards_left": 0,
+            "action": "Bomb 5x0 [S2 H2 C2 D2 HJ]",
+            "new_trick": false
+          },
+          {
+            "turn": 51,
+            "seat": 2,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 52,
+            "seat": 3,
+            "cards_left": 12,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 53,
+            "seat": 0,
+            "cards_left": 19,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 54,
+            "seat": 3,
+            "cards_left": 11,
+            "action": "Single 3 [D5]",
+            "new_trick": true
+          },
+          {
+            "turn": 55,
+            "seat": 0,
+            "cards_left": 18,
+            "action": "Single 7 [S9]",
+            "new_trick": false
+          },
+          {
+            "turn": 56,
+            "seat": 2,
+            "cards_left": 3,
+            "action": "Single 8 [HT]",
+            "new_trick": false
+          },
+          {
+            "turn": 57,
+            "seat": 3,
+            "cards_left": 10,
+            "action": "Single 9 [CQ]",
+            "new_trick": false
+          },
+          {
+            "turn": 58,
+            "seat": 0,
+            "cards_left": 17,
+            "action": "Single 12 [DJ]",
+            "new_trick": false
+          },
+          {
+            "turn": 59,
+            "seat": 2,
+            "cards_left": 3,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 60,
+            "seat": 3,
+            "cards_left": 10,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 61,
+            "seat": 0,
+            "cards_left": 15,
+            "action": "Pair 4 [S6 H6]",
+            "new_trick": true
+          },
+          {
+            "turn": 62,
+            "seat": 2,
+            "cards_left": 3,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 63,
+            "seat": 3,
+            "cards_left": 8,
+            "action": "Pair 10 [HK DK]",
+            "new_trick": false
+          },
+          {
+            "turn": 64,
+            "seat": 0,
+            "cards_left": 15,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 65,
+            "seat": 2,
+            "cards_left": 3,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 66,
+            "seat": 3,
+            "cards_left": 7,
+            "action": "Single 4 [D6]",
+            "new_trick": true
+          },
+          {
+            "turn": 67,
+            "seat": 0,
+            "cards_left": 14,
+            "action": "Single 12 [CJ]",
+            "new_trick": false
+          },
+          {
+            "turn": 68,
+            "seat": 2,
+            "cards_left": 2,
+            "action": "Single 13 [SB]",
+            "new_trick": false
+          },
+          {
+            "turn": 69,
+            "seat": 3,
+            "cards_left": 7,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 70,
+            "seat": 0,
+            "cards_left": 14,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 71,
+            "seat": 2,
+            "cards_left": 1,
+            "action": "Single 0 [S2]",
+            "new_trick": true
+          },
+          {
+            "turn": 72,
+            "seat": 3,
+            "cards_left": 6,
+            "action": "Single 9 [HQ]",
+            "new_trick": false
+          },
+          {
+            "turn": 73,
+            "seat": 0,
+            "cards_left": 14,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 74,
+            "seat": 2,
+            "cards_left": 1,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 75,
+            "seat": 3,
+            "cards_left": 5,
+            "action": "Single 5 [D7]",
+            "new_trick": true
+          },
+          {
+            "turn": 76,
+            "seat": 0,
+            "cards_left": 13,
+            "action": "Single 6 [S8]",
+            "new_trick": false
+          },
+          {
+            "turn": 77,
+            "seat": 2,
+            "cards_left": 0,
+            "action": "Single 8 [DT]",
+            "new_trick": false
+          },
+          {
+            "turn": 78,
+            "seat": 3,
+            "cards_left": 4,
+            "action": "Single 12 [SJ]",
+            "new_trick": false
+          },
+          {
+            "turn": 79,
+            "seat": 0,
+            "cards_left": 9,
+            "action": "Bomb 4x11 [SA HA DA DA]",
+            "new_trick": false
+          },
+          {
+            "turn": 80,
+            "seat": 3,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 81,
+            "seat": 0,
+            "cards_left": 6,
+            "action": "Triple 9 [HQ CQ DQ]",
+            "new_trick": true
+          },
+          {
+            "turn": 82,
+            "seat": 3,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 83,
+            "seat": 0,
+            "cards_left": 1,
+            "action": "FullHouse 3/2 [S4 D4 H5 H5 D5]",
+            "new_trick": true
+          },
+          {
+            "turn": 84,
+            "seat": 3,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 85,
+            "seat": 0,
+            "cards_left": 0,
+            "action": "Single 6 [C8]",
+            "new_trick": true
+          }
+        ]
+      }
+    },
+    {
+      "deal": 7066,
+      "leg": 1,
+      "turn_zero_based": 67,
+      "seat": 1,
+      "actual": "finish",
+      "public_hand_sizes": [
+        17,
+        5,
+        4,
+        9
+      ],
+      "pass": {
+        "our_grade": -1,
+        "first_seat": 2,
+        "finish_order": [
+          2,
+          1,
+          3,
+          0
+        ],
+        "finish_snapshots": [
+          {
+            "seat": 2,
+            "decision": 69,
+            "cards_left": [
+              17,
+              5,
+              0,
+              9
+            ]
+          },
+          {
+            "seat": 1,
+            "decision": 74,
+            "cards_left": [
+              11,
+              0,
+              0,
+              9
+            ]
+          },
+          {
+            "seat": 3,
+            "decision": 81,
+            "cards_left": [
+              9,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "turn": 67,
+            "seat": 1,
+            "cards_left": 5,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 68,
+            "seat": 2,
+            "cards_left": 0,
+            "action": "Bomb 4x2 [H4 C4 D4 D4]",
+            "new_trick": true
+          },
+          {
+            "turn": 69,
+            "seat": 3,
+            "cards_left": 9,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 70,
+            "seat": 0,
+            "cards_left": 17,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 71,
+            "seat": 1,
+            "cards_left": 5,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 72,
+            "seat": 0,
+            "cards_left": 11,
+            "action": "Tube 2 [C3 D3 S4 H4 H5 C5]",
+            "new_trick": true
+          },
+          {
+            "turn": 73,
+            "seat": 1,
+            "cards_left": 0,
+            "action": "Bomb 5x4 [S6 H6 C6 D6 D6]",
+            "new_trick": false
+          },
+          {
+            "turn": 74,
+            "seat": 3,
+            "cards_left": 9,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 75,
+            "seat": 0,
+            "cards_left": 11,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 76,
+            "seat": 3,
+            "cards_left": 7,
+            "action": "Pair 2 [S4 C4]",
+            "new_trick": true
+          },
+          {
+            "turn": 77,
+            "seat": 0,
+            "cards_left": 9,
+            "action": "Pair 8 [CJ DJ]",
+            "new_trick": false
+          },
+          {
+            "turn": 78,
+            "seat": 3,
+            "cards_left": 2,
+            "action": "Bomb 5x10 [SK HK CK CK DK]",
+            "new_trick": false
+          },
+          {
+            "turn": 79,
+            "seat": 0,
+            "cards_left": 9,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 80,
+            "seat": 3,
+            "cards_left": 0,
+            "action": "Pair 5 [S7 D7]",
+            "new_trick": true
+          }
+        ]
+      },
+      "finish": {
+        "our_grade": 2,
+        "first_seat": 1,
+        "finish_order": [
+          1,
+          2,
+          3,
+          0
+        ],
+        "finish_snapshots": [
+          {
+            "seat": 1,
+            "decision": 68,
+            "cards_left": [
+              17,
+              0,
+              4,
+              9
+            ]
+          },
+          {
+            "seat": 2,
+            "decision": 74,
+            "cards_left": [
+              15,
+              0,
+              0,
+              7
+            ]
+          },
+          {
+            "seat": 3,
+            "decision": 82,
+            "cards_left": [
+              6,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "turn": 67,
+            "seat": 1,
+            "cards_left": 0,
+            "action": "Bomb 5x4 [S6 H6 C6 D6 D6]",
+            "new_trick": false
+          },
+          {
+            "turn": 68,
+            "seat": 2,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 69,
+            "seat": 3,
+            "cards_left": 9,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 70,
+            "seat": 0,
+            "cards_left": 17,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 71,
+            "seat": 3,
+            "cards_left": 7,
+            "action": "Pair 2 [S4 C4]",
+            "new_trick": true
+          },
+          {
+            "turn": 72,
+            "seat": 0,
+            "cards_left": 15,
+            "action": "Pair 3 [H5 C5]",
+            "new_trick": false
+          },
+          {
+            "turn": 73,
+            "seat": 2,
+            "cards_left": 0,
+            "action": "Bomb 4x2 [H4 C4 D4 D4]",
+            "new_trick": false
+          },
+          {
+            "turn": 74,
+            "seat": 3,
+            "cards_left": 7,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 75,
+            "seat": 0,
+            "cards_left": 15,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 76,
+            "seat": 0,
+            "cards_left": 9,
+            "action": "Tube 1 [S2 H2 C3 D3 S4 H4]",
+            "new_trick": true
+          },
+          {
+            "turn": 77,
+            "seat": 3,
+            "cards_left": 7,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 78,
+            "seat": 0,
+            "cards_left": 6,
+            "action": "Triple 8 [CJ CJ DJ]",
+            "new_trick": true
+          },
+          {
+            "turn": 79,
+            "seat": 3,
+            "cards_left": 2,
+            "action": "Bomb 5x10 [SK HK CK CK DK]",
+            "new_trick": false
+          },
+          {
+            "turn": 80,
+            "seat": 0,
+            "cards_left": 6,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 81,
+            "seat": 3,
+            "cards_left": 0,
+            "action": "Pair 5 [S7 D7]",
+            "new_trick": true
+          }
+        ]
+      }
+    },
+    {
+      "deal": 11067,
+      "leg": 1,
+      "turn_zero_based": 58,
+      "seat": 3,
+      "actual": "pass",
+      "public_hand_sizes": [
+        4,
+        4,
+        15,
+        5
+      ],
+      "pass": {
+        "our_grade": -2,
+        "first_seat": 0,
+        "finish_order": [
+          0,
+          3,
+          2,
+          1
+        ],
+        "finish_snapshots": [
+          {
+            "seat": 0,
+            "decision": 68,
+            "cards_left": [
+              0,
+              4,
+              14,
+              5
+            ]
+          },
+          {
+            "seat": 3,
+            "decision": 79,
+            "cards_left": [
+              0,
+              4,
+              6,
+              0
+            ]
+          },
+          {
+            "seat": 2,
+            "decision": 83,
+            "cards_left": [
+              0,
+              4,
+              0,
+              0
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "turn": 58,
+            "seat": 3,
+            "cards_left": 5,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 59,
+            "seat": 0,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 60,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 61,
+            "seat": 2,
+            "cards_left": 14,
+            "action": "Single 10 [SK]",
+            "new_trick": true
+          },
+          {
+            "turn": 62,
+            "seat": 3,
+            "cards_left": 5,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 63,
+            "seat": 0,
+            "cards_left": 3,
+            "action": "Single 12 [C9]",
+            "new_trick": false
+          },
+          {
+            "turn": 64,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 65,
+            "seat": 2,
+            "cards_left": 14,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 66,
+            "seat": 3,
+            "cards_left": 5,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 67,
+            "seat": 0,
+            "cards_left": 0,
+            "action": "Triple 8 [SJ DJ DJ]",
+            "new_trick": true
+          },
+          {
+            "turn": 68,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 69,
+            "seat": 2,
+            "cards_left": 14,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 70,
+            "seat": 3,
+            "cards_left": 5,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 71,
+            "seat": 2,
+            "cards_left": 13,
+            "action": "Single 14 [HR]",
+            "new_trick": true
+          },
+          {
+            "turn": 72,
+            "seat": 3,
+            "cards_left": 5,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 73,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 74,
+            "seat": 2,
+            "cards_left": 11,
+            "action": "Pair 0 [C2 D2]",
+            "new_trick": true
+          },
+          {
+            "turn": 75,
+            "seat": 3,
+            "cards_left": 5,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 76,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 77,
+            "seat": 2,
+            "cards_left": 6,
+            "action": "FullHouse 7/2 [S4 H4 CT DT DT]",
+            "new_trick": true
+          },
+          {
+            "turn": 78,
+            "seat": 3,
+            "cards_left": 0,
+            "action": "Bomb 5x6 [S8 H8 C8 C8 D8]",
+            "new_trick": false
+          },
+          {
+            "turn": 79,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 80,
+            "seat": 2,
+            "cards_left": 1,
+            "action": "Bomb 5x11 [SA HA CA CA DA]",
+            "new_trick": false
+          },
+          {
+            "turn": 81,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 82,
+            "seat": 2,
+            "cards_left": 0,
+            "action": "Single 12 [D9]",
+            "new_trick": true
+          }
+        ]
+      },
+      "finish": {
+        "our_grade": 1,
+        "first_seat": 3,
+        "finish_order": [
+          3,
+          0,
+          2,
+          1
+        ],
+        "finish_snapshots": [
+          {
+            "seat": 3,
+            "decision": 59,
+            "cards_left": [
+              4,
+              4,
+              15,
+              0
+            ]
+          },
+          {
+            "seat": 0,
+            "decision": 69,
+            "cards_left": [
+              0,
+              4,
+              9,
+              0
+            ]
+          },
+          {
+            "seat": 2,
+            "decision": 84,
+            "cards_left": [
+              0,
+              4,
+              0,
+              0
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "turn": 58,
+            "seat": 3,
+            "cards_left": 0,
+            "action": "Bomb 5x6 [S8 H8 C8 C8 D8]",
+            "new_trick": false
+          },
+          {
+            "turn": 59,
+            "seat": 0,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 60,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 61,
+            "seat": 2,
+            "cards_left": 10,
+            "action": "Bomb 5x11 [SA HA CA CA DA]",
+            "new_trick": false
+          },
+          {
+            "turn": 62,
+            "seat": 0,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 63,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 64,
+            "seat": 2,
+            "cards_left": 9,
+            "action": "Single 10 [SK]",
+            "new_trick": true
+          },
+          {
+            "turn": 65,
+            "seat": 0,
+            "cards_left": 3,
+            "action": "Single 12 [C9]",
+            "new_trick": false
+          },
+          {
+            "turn": 66,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 67,
+            "seat": 2,
+            "cards_left": 9,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 68,
+            "seat": 0,
+            "cards_left": 0,
+            "action": "Triple 8 [SJ DJ DJ]",
+            "new_trick": true
+          },
+          {
+            "turn": 69,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 70,
+            "seat": 2,
+            "cards_left": 9,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 71,
+            "seat": 2,
+            "cards_left": 8,
+            "action": "Single 12 [D9]",
+            "new_trick": true
+          },
+          {
+            "turn": 72,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 73,
+            "seat": 2,
+            "cards_left": 6,
+            "action": "Pair 2 [S4 H4]",
+            "new_trick": true
+          },
+          {
+            "turn": 74,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 75,
+            "seat": 2,
+            "cards_left": 5,
+            "action": "Single 7 [DT]",
+            "new_trick": true
+          },
+          {
+            "turn": 76,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 77,
+            "seat": 2,
+            "cards_left": 3,
+            "action": "Pair 0 [C2 D2]",
+            "new_trick": true
+          },
+          {
+            "turn": 78,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 79,
+            "seat": 2,
+            "cards_left": 2,
+            "action": "Single 7 [DT]",
+            "new_trick": true
+          },
+          {
+            "turn": 80,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 81,
+            "seat": 2,
+            "cards_left": 1,
+            "action": "Single 7 [CT]",
+            "new_trick": true
+          },
+          {
+            "turn": 82,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 83,
+            "seat": 2,
+            "cards_left": 0,
+            "action": "Single 14 [HR]",
+            "new_trick": true
+          }
+        ]
+      }
+    },
+    {
+      "deal": 11494,
+      "leg": 1,
+      "turn_zero_based": 87,
+      "seat": 3,
+      "actual": "pass",
+      "public_hand_sizes": [
+        4,
+        2,
+        2,
+        5
+      ],
+      "pass": {
+        "our_grade": 3,
+        "first_seat": 3,
+        "finish_order": [
+          3,
+          1,
+          2,
+          0
+        ],
+        "finish_snapshots": [
+          {
+            "seat": 3,
+            "decision": 92,
+            "cards_left": [
+              3,
+              2,
+              1,
+              0
+            ]
+          },
+          {
+            "seat": 1,
+            "decision": 96,
+            "cards_left": [
+              3,
+              0,
+              1,
+              0
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "turn": 87,
+            "seat": 3,
+            "cards_left": 5,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 88,
+            "seat": 0,
+            "cards_left": 3,
+            "action": "Single 3 [S5]",
+            "new_trick": true
+          },
+          {
+            "turn": 89,
+            "seat": 1,
+            "cards_left": 2,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 90,
+            "seat": 2,
+            "cards_left": 1,
+            "action": "Single 12 [ST]",
+            "new_trick": false
+          },
+          {
+            "turn": 91,
+            "seat": 3,
+            "cards_left": 0,
+            "action": "Bomb 5x9 [SQ HQ CQ CQ DQ]",
+            "new_trick": false
+          },
+          {
+            "turn": 92,
+            "seat": 0,
+            "cards_left": 3,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 93,
+            "seat": 1,
+            "cards_left": 2,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 94,
+            "seat": 2,
+            "cards_left": 1,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 95,
+            "seat": 1,
+            "cards_left": 0,
+            "action": "Pair 10 [HK CK]",
+            "new_trick": true
+          }
+        ]
+      },
+      "finish": {
+        "our_grade": 3,
+        "first_seat": 3,
+        "finish_order": [
+          3,
+          1,
+          2,
+          0
+        ],
+        "finish_snapshots": [
+          {
+            "seat": 3,
+            "decision": 88,
+            "cards_left": [
+              4,
+              2,
+              2,
+              0
+            ]
+          },
+          {
+            "seat": 1,
+            "decision": 92,
+            "cards_left": [
+              4,
+              0,
+              2,
+              0
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "turn": 87,
+            "seat": 3,
+            "cards_left": 0,
+            "action": "Bomb 5x9 [SQ HQ CQ CQ DQ]",
+            "new_trick": false
+          },
+          {
+            "turn": 88,
+            "seat": 0,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 89,
+            "seat": 1,
+            "cards_left": 2,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 90,
+            "seat": 2,
+            "cards_left": 2,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 91,
+            "seat": 1,
+            "cards_left": 0,
+            "action": "Pair 10 [HK CK]",
+            "new_trick": true
+          }
+        ]
+      }
+    },
+    {
+      "deal": 14991,
+      "leg": 1,
+      "turn_zero_based": 56,
+      "seat": 3,
+      "actual": "finish",
+      "public_hand_sizes": [
+        4,
+        9,
+        18,
+        5
+      ],
+      "pass": {
+        "our_grade": 2,
+        "first_seat": 3,
+        "finish_order": [
+          3,
+          2,
+          1,
+          0
+        ],
+        "finish_snapshots": [
+          {
+            "seat": 3,
+            "decision": 61,
+            "cards_left": [
+              1,
+              9,
+              18,
+              0
+            ]
+          },
+          {
+            "seat": 2,
+            "decision": 78,
+            "cards_left": [
+              1,
+              4,
+              0,
+              0
+            ]
+          },
+          {
+            "seat": 1,
+            "decision": 84,
+            "cards_left": [
+              1,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "turn": 56,
+            "seat": 3,
+            "cards_left": 5,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 57,
+            "seat": 0,
+            "cards_left": 1,
+            "action": "Triple 10 [SQ HQ DQ]",
+            "new_trick": true
+          },
+          {
+            "turn": 58,
+            "seat": 1,
+            "cards_left": 9,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 59,
+            "seat": 2,
+            "cards_left": 18,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 60,
+            "seat": 3,
+            "cards_left": 0,
+            "action": "Bomb 5x1 [S3 S3 C3 C3 HA]",
+            "new_trick": false
+          },
+          {
+            "turn": 61,
+            "seat": 0,
+            "cards_left": 1,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 62,
+            "seat": 1,
+            "cards_left": 9,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 63,
+            "seat": 2,
+            "cards_left": 18,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 64,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "FullHouse 3/2 [H4 C4 H5 C5 C5]",
+            "new_trick": true
+          },
+          {
+            "turn": 65,
+            "seat": 2,
+            "cards_left": 13,
+            "action": "FullHouse 11/10 [SQ CQ HK HK DK]",
+            "new_trick": false
+          },
+          {
+            "turn": 66,
+            "seat": 0,
+            "cards_left": 1,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 67,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 68,
+            "seat": 2,
+            "cards_left": 8,
+            "action": "Straight 8 [H9 ST SJ HQ DK]",
+            "new_trick": true
+          },
+          {
+            "turn": 69,
+            "seat": 0,
+            "cards_left": 1,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 70,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 71,
+            "seat": 2,
+            "cards_left": 3,
+            "action": "Straight 2 [H3 D4 S5 S6 C7]",
+            "new_trick": true
+          },
+          {
+            "turn": 72,
+            "seat": 0,
+            "cards_left": 1,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 73,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 74,
+            "seat": 2,
+            "cards_left": 1,
+            "action": "Pair 2 [S4 H4]",
+            "new_trick": true
+          },
+          {
+            "turn": 75,
+            "seat": 0,
+            "cards_left": 1,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 76,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 77,
+            "seat": 2,
+            "cards_left": 0,
+            "action": "Single 12 [SA]",
+            "new_trick": true
+          },
+          {
+            "turn": 78,
+            "seat": 0,
+            "cards_left": 1,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 79,
+            "seat": 1,
+            "cards_left": 3,
+            "action": "Single 14 [HR]",
+            "new_trick": false
+          },
+          {
+            "turn": 80,
+            "seat": 0,
+            "cards_left": 1,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 81,
+            "seat": 1,
+            "cards_left": 2,
+            "action": "Single 13 [SB]",
+            "new_trick": true
+          },
+          {
+            "turn": 82,
+            "seat": 0,
+            "cards_left": 1,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 83,
+            "seat": 1,
+            "cards_left": 0,
+            "action": "Pair 0 [S2 C2]",
+            "new_trick": true
+          }
+        ]
+      },
+      "finish": {
+        "our_grade": 2,
+        "first_seat": 3,
+        "finish_order": [
+          3,
+          2,
+          1,
+          0
+        ],
+        "finish_snapshots": [
+          {
+            "seat": 3,
+            "decision": 57,
+            "cards_left": [
+              4,
+              9,
+              18,
+              0
+            ]
+          },
+          {
+            "seat": 2,
+            "decision": 74,
+            "cards_left": [
+              4,
+              4,
+              0,
+              0
+            ]
+          },
+          {
+            "seat": 1,
+            "decision": 80,
+            "cards_left": [
+              4,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "turn": 56,
+            "seat": 3,
+            "cards_left": 0,
+            "action": "Bomb 5x1 [S3 S3 C3 C3 HA]",
+            "new_trick": false
+          },
+          {
+            "turn": 57,
+            "seat": 0,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 58,
+            "seat": 1,
+            "cards_left": 9,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 59,
+            "seat": 2,
+            "cards_left": 18,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 60,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "FullHouse 3/2 [H4 C4 H5 C5 C5]",
+            "new_trick": true
+          },
+          {
+            "turn": 61,
+            "seat": 2,
+            "cards_left": 13,
+            "action": "FullHouse 11/10 [SQ CQ HK DK DK]",
+            "new_trick": false
+          },
+          {
+            "turn": 62,
+            "seat": 0,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 63,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 64,
+            "seat": 2,
+            "cards_left": 8,
+            "action": "Straight 2 [H3 D4 S5 S6 C7]",
+            "new_trick": true
+          },
+          {
+            "turn": 65,
+            "seat": 0,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 66,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 67,
+            "seat": 2,
+            "cards_left": 3,
+            "action": "Straight 8 [H9 ST SJ HQ HK]",
+            "new_trick": true
+          },
+          {
+            "turn": 68,
+            "seat": 0,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 69,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 70,
+            "seat": 2,
+            "cards_left": 1,
+            "action": "Pair 2 [S4 H4]",
+            "new_trick": true
+          },
+          {
+            "turn": 71,
+            "seat": 0,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 72,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 73,
+            "seat": 2,
+            "cards_left": 0,
+            "action": "Single 12 [SA]",
+            "new_trick": true
+          },
+          {
+            "turn": 74,
+            "seat": 0,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 75,
+            "seat": 1,
+            "cards_left": 3,
+            "action": "Single 13 [SB]",
+            "new_trick": false
+          },
+          {
+            "turn": 76,
+            "seat": 0,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 77,
+            "seat": 1,
+            "cards_left": 2,
+            "action": "Single 14 [HR]",
+            "new_trick": true
+          },
+          {
+            "turn": 78,
+            "seat": 0,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 79,
+            "seat": 1,
+            "cards_left": 0,
+            "action": "Pair 0 [S2 C2]",
+            "new_trick": true
+          }
+        ]
+      }
+    },
+    {
+      "deal": 18669,
+      "leg": 0,
+      "turn_zero_based": 62,
+      "seat": 0,
+      "actual": "finish",
+      "public_hand_sizes": [
+        5,
+        4,
+        7,
+        18
+      ],
+      "pass": {
+        "our_grade": 3,
+        "first_seat": 0,
+        "finish_order": [
+          0,
+          2,
+          3,
+          1
+        ],
+        "finish_snapshots": [
+          {
+            "seat": 0,
+            "decision": 67,
+            "cards_left": [
+              0,
+              2,
+              7,
+              18
+            ]
+          },
+          {
+            "seat": 2,
+            "decision": 74,
+            "cards_left": [
+              0,
+              2,
+              0,
+              18
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "turn": 62,
+            "seat": 0,
+            "cards_left": 5,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 63,
+            "seat": 1,
+            "cards_left": 2,
+            "action": "Pair 10 [SQ CQ]",
+            "new_trick": true
+          },
+          {
+            "turn": 64,
+            "seat": 2,
+            "cards_left": 7,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 65,
+            "seat": 3,
+            "cards_left": 18,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 66,
+            "seat": 0,
+            "cards_left": 0,
+            "action": "Bomb 5x11 [HK HK CK DK DK]",
+            "new_trick": false
+          },
+          {
+            "turn": 67,
+            "seat": 1,
+            "cards_left": 2,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 68,
+            "seat": 2,
+            "cards_left": 7,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 69,
+            "seat": 3,
+            "cards_left": 18,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 70,
+            "seat": 2,
+            "cards_left": 2,
+            "action": "FullHouse 10/5 [H7 D7 SQ CQ DQ]",
+            "new_trick": true
+          },
+          {
+            "turn": 71,
+            "seat": 3,
+            "cards_left": 18,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 72,
+            "seat": 1,
+            "cards_left": 2,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 73,
+            "seat": 2,
+            "cards_left": 0,
+            "action": "Pair 4 [S6 D6]",
+            "new_trick": true
+          }
+        ]
+      },
+      "finish": {
+        "our_grade": 3,
+        "first_seat": 0,
+        "finish_order": [
+          0,
+          2,
+          3,
+          1
+        ],
+        "finish_snapshots": [
+          {
+            "seat": 0,
+            "decision": 63,
+            "cards_left": [
+              0,
+              4,
+              7,
+              18
+            ]
+          },
+          {
+            "seat": 2,
+            "decision": 70,
+            "cards_left": [
+              0,
+              4,
+              0,
+              18
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "turn": 62,
+            "seat": 0,
+            "cards_left": 0,
+            "action": "Bomb 5x11 [HK HK CK DK DK]",
+            "new_trick": false
+          },
+          {
+            "turn": 63,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 64,
+            "seat": 2,
+            "cards_left": 7,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 65,
+            "seat": 3,
+            "cards_left": 18,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 66,
+            "seat": 2,
+            "cards_left": 2,
+            "action": "FullHouse 10/4 [S6 D6 SQ CQ DQ]",
+            "new_trick": true
+          },
+          {
+            "turn": 67,
+            "seat": 3,
+            "cards_left": 18,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 68,
+            "seat": 1,
+            "cards_left": 4,
+            "action": "Pass",
+            "new_trick": false
+          },
+          {
+            "turn": 69,
+            "seat": 2,
+            "cards_left": 0,
+            "action": "Pair 5 [H7 D7]",
+            "new_trick": true
+          }
+        ]
+      }
+    }
+  ]
+}

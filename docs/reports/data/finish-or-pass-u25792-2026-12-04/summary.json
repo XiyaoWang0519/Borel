@@ -1,0 +1,1824 @@
+{
+  "checkpoint_id": "413a335e904de88ed4e1d7abf8d3c3aa0eed351751edfcfec127065559395a42",
+  "checkpoint_sha256": "0f74ccad77a94a033ef4200a91a4658cfd109b1bc5bd400ed840874f696bec2e",
+  "source_sha256": "ce237e00ec51f8706fe797f025c945475c7154afbb2c6b8f9467c7c6208e9941",
+  "deal_set_sha256": "29b5e4759865773828be387b3b829d14d1d3814d7d7ec86279d322dd865b8562",
+  "seed": 2026111001,
+  "duplicate_deals": 20000,
+  "legs": 40000,
+  "verified_original_legs": 40000,
+  "opportunity_schema": [
+    "turn_zero_based",
+    "seat",
+    "cards_held",
+    "top_held_by",
+    "finishing_types",
+    "decision",
+    "top_type",
+    "chosen_type",
+    "candidate_count",
+    "own_cards",
+    "top_cards",
+    "public_hand_sizes"
+  ],
+  "frequencies": {
+    "any_finish": {
+      "opportunities": 27707,
+      "eligible_legs": 20448,
+      "eligible_deals": 17245,
+      "pass": {
+        "decisions": 6092,
+        "legs": 2439,
+        "deals": 2432,
+        "lost_legs": 51,
+        "lost_deals": 51,
+        "grade_histogram": {
+          "-3": 1,
+          "-2": 12,
+          "-1": 38,
+          "1": 419,
+          "2": 373,
+          "3": 1596
+        }
+      },
+      "finish": {
+        "decisions": 20391,
+        "legs": 20391,
+        "deals": 17202,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {
+          "1": 6123,
+          "2": 4401,
+          "3": 9867
+        }
+      },
+      "other": {
+        "decisions": 1224,
+        "legs": 1177,
+        "deals": 1177,
+        "lost_legs": 23,
+        "lost_deals": 23,
+        "grade_histogram": {
+          "-3": 1,
+          "-2": 5,
+          "-1": 17,
+          "1": 238,
+          "2": 217,
+          "3": 699
+        }
+      }
+    },
+    "any_finish_lead": {
+      "opportunities": 12860,
+      "eligible_legs": 12581,
+      "eligible_deals": 11337,
+      "pass": {
+        "decisions": 0,
+        "legs": 0,
+        "deals": 0,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {}
+      },
+      "finish": {
+        "decisions": 11646,
+        "legs": 11646,
+        "deals": 10466,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {
+          "1": 3997,
+          "2": 2599,
+          "3": 5050
+        }
+      },
+      "other": {
+        "decisions": 1214,
+        "legs": 1167,
+        "deals": 1167,
+        "lost_legs": 22,
+        "lost_deals": 22,
+        "grade_histogram": {
+          "-3": 1,
+          "-2": 5,
+          "-1": 16,
+          "1": 237,
+          "2": 216,
+          "3": 692
+        }
+      }
+    },
+    "any_finish_opponent": {
+      "opportunities": 10499,
+      "eligible_legs": 7671,
+      "eligible_deals": 7341,
+      "pass": {
+        "decisions": 2973,
+        "legs": 1628,
+        "deals": 1626,
+        "lost_legs": 34,
+        "lost_deals": 34,
+        "grade_histogram": {
+          "-2": 10,
+          "-1": 24,
+          "1": 325,
+          "2": 267,
+          "3": 1002
+        }
+      },
+      "finish": {
+        "decisions": 7516,
+        "legs": 7516,
+        "deals": 7195,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {
+          "1": 1784,
+          "2": 1577,
+          "3": 4155
+        }
+      },
+      "other": {
+        "decisions": 10,
+        "legs": 10,
+        "deals": 10,
+        "lost_legs": 1,
+        "lost_deals": 1,
+        "grade_histogram": {
+          "-1": 1,
+          "1": 1,
+          "2": 1,
+          "3": 7
+        }
+      }
+    },
+    "bomb_family_opponent": {
+      "opportunities": 8146,
+      "eligible_legs": 5339,
+      "eligible_deals": 5234,
+      "pass": {
+        "decisions": 2972,
+        "legs": 1627,
+        "deals": 1625,
+        "lost_legs": 34,
+        "lost_deals": 34,
+        "grade_histogram": {
+          "-2": 10,
+          "-1": 24,
+          "1": 325,
+          "2": 267,
+          "3": 1001
+        }
+      },
+      "finish": {
+        "decisions": 5164,
+        "legs": 5164,
+        "deals": 5066,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {
+          "1": 1174,
+          "2": 1009,
+          "3": 2981
+        }
+      },
+      "other": {
+        "decisions": 10,
+        "legs": 10,
+        "deals": 10,
+        "lost_legs": 1,
+        "lost_deals": 1,
+        "grade_histogram": {
+          "-1": 1,
+          "1": 1,
+          "2": 1,
+          "3": 7
+        }
+      }
+    },
+    "rank_bomb_opponent": {
+      "opportunities": 8146,
+      "eligible_legs": 5339,
+      "eligible_deals": 5234,
+      "pass": {
+        "decisions": 2972,
+        "legs": 1627,
+        "deals": 1625,
+        "lost_legs": 34,
+        "lost_deals": 34,
+        "grade_histogram": {
+          "-2": 10,
+          "-1": 24,
+          "1": 325,
+          "2": 267,
+          "3": 1001
+        }
+      },
+      "finish": {
+        "decisions": 5164,
+        "legs": 5164,
+        "deals": 5066,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {
+          "1": 1174,
+          "2": 1009,
+          "3": 2981
+        }
+      },
+      "other": {
+        "decisions": 10,
+        "legs": 10,
+        "deals": 10,
+        "lost_legs": 1,
+        "lost_deals": 1,
+        "grade_histogram": {
+          "-1": 1,
+          "1": 1,
+          "2": 1,
+          "3": 7
+        }
+      },
+      "pass_decision_pct_ci95": [
+        36.48416400687454,
+        35.2823575665116,
+        37.690938463751
+      ]
+    },
+    "rank_bomb_five_opponent": {
+      "opportunities": 2990,
+      "eligible_legs": 1795,
+      "eligible_deals": 1786,
+      "pass": {
+        "decisions": 1281,
+        "legs": 635,
+        "deals": 635,
+        "lost_legs": 8,
+        "lost_deals": 8,
+        "grade_histogram": {
+          "-2": 4,
+          "-1": 4,
+          "1": 130,
+          "2": 117,
+          "3": 380
+        }
+      },
+      "finish": {
+        "decisions": 1708,
+        "legs": 1708,
+        "deals": 1700,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {
+          "1": 393,
+          "2": 355,
+          "3": 960
+        }
+      },
+      "other": {
+        "decisions": 1,
+        "legs": 1,
+        "deals": 1,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {
+          "3": 1
+        }
+      }
+    },
+    "bomb_family_lead": {
+      "opportunities": 3010,
+      "eligible_legs": 2871,
+      "eligible_deals": 2863,
+      "pass": {
+        "decisions": 0,
+        "legs": 0,
+        "deals": 0,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {}
+      },
+      "finish": {
+        "decisions": 2025,
+        "legs": 2025,
+        "deals": 2018,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {
+          "1": 547,
+          "2": 443,
+          "3": 1035
+        }
+      },
+      "other": {
+        "decisions": 985,
+        "legs": 951,
+        "deals": 951,
+        "lost_legs": 18,
+        "lost_deals": 18,
+        "grade_histogram": {
+          "-2": 5,
+          "-1": 13,
+          "1": 193,
+          "2": 168,
+          "3": 572
+        }
+      }
+    },
+    "rank_bomb_lead": {
+      "opportunities": 3006,
+      "eligible_legs": 2867,
+      "eligible_deals": 2859,
+      "pass": {
+        "decisions": 0,
+        "legs": 0,
+        "deals": 0,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {}
+      },
+      "finish": {
+        "decisions": 2023,
+        "legs": 2023,
+        "deals": 2016,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {
+          "1": 547,
+          "2": 442,
+          "3": 1034
+        }
+      },
+      "other": {
+        "decisions": 983,
+        "legs": 949,
+        "deals": 949,
+        "lost_legs": 18,
+        "lost_deals": 18,
+        "grade_histogram": {
+          "-2": 5,
+          "-1": 13,
+          "1": 191,
+          "2": 168,
+          "3": 572
+        }
+      }
+    },
+    "any_finish_partner": {
+      "opportunities": 4348,
+      "eligible_legs": 2962,
+      "eligible_deals": 2916,
+      "pass": {
+        "decisions": 3119,
+        "legs": 1792,
+        "deals": 1787,
+        "lost_legs": 41,
+        "lost_deals": 41,
+        "grade_histogram": {
+          "-3": 1,
+          "-2": 7,
+          "-1": 33,
+          "1": 244,
+          "2": 254,
+          "3": 1253
+        }
+      },
+      "finish": {
+        "decisions": 1229,
+        "legs": 1229,
+        "deals": 1209,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {
+          "1": 342,
+          "2": 225,
+          "3": 662
+        }
+      },
+      "other": {
+        "decisions": 0,
+        "legs": 0,
+        "deals": 0,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {}
+      }
+    },
+    "bomb_family_partner": {
+      "opportunities": 3314,
+      "eligible_legs": 1928,
+      "eligible_deals": 1922,
+      "pass": {
+        "decisions": 3106,
+        "legs": 1779,
+        "deals": 1774,
+        "lost_legs": 41,
+        "lost_deals": 41,
+        "grade_histogram": {
+          "-3": 1,
+          "-2": 7,
+          "-1": 33,
+          "1": 239,
+          "2": 253,
+          "3": 1246
+        }
+      },
+      "finish": {
+        "decisions": 208,
+        "legs": 208,
+        "deals": 208,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {
+          "1": 52,
+          "2": 39,
+          "3": 117
+        }
+      },
+      "other": {
+        "decisions": 0,
+        "legs": 0,
+        "deals": 0,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {}
+      }
+    },
+    "rank_bomb_partner": {
+      "opportunities": 3314,
+      "eligible_legs": 1928,
+      "eligible_deals": 1922,
+      "pass": {
+        "decisions": 3106,
+        "legs": 1779,
+        "deals": 1774,
+        "lost_legs": 41,
+        "lost_deals": 41,
+        "grade_histogram": {
+          "-3": 1,
+          "-2": 7,
+          "-1": 33,
+          "1": 239,
+          "2": 253,
+          "3": 1246
+        }
+      },
+      "finish": {
+        "decisions": 208,
+        "legs": 208,
+        "deals": 208,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {
+          "1": 52,
+          "2": 39,
+          "3": 117
+        }
+      },
+      "other": {
+        "decisions": 0,
+        "legs": 0,
+        "deals": 0,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {}
+      }
+    },
+    "opponent_without_rank_bomb": {
+      "opportunities": 2353,
+      "eligible_legs": 2353,
+      "eligible_deals": 2298,
+      "pass": {
+        "decisions": 1,
+        "legs": 1,
+        "deals": 1,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {
+          "3": 1
+        }
+      },
+      "finish": {
+        "decisions": 2352,
+        "legs": 2352,
+        "deals": 2297,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {
+          "1": 610,
+          "2": 568,
+          "3": 1174
+        }
+      },
+      "other": {
+        "decisions": 0,
+        "legs": 0,
+        "deals": 0,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {}
+      }
+    },
+    "rank_bomb_five_over_pair": {
+      "opportunities": 500,
+      "eligible_legs": 393,
+      "eligible_deals": 392,
+      "pass": {
+        "decisions": 261,
+        "legs": 195,
+        "deals": 195,
+        "lost_legs": 4,
+        "lost_deals": 4,
+        "grade_histogram": {
+          "-2": 2,
+          "-1": 2,
+          "1": 39,
+          "2": 42,
+          "3": 110
+        }
+      },
+      "finish": {
+        "decisions": 239,
+        "legs": 239,
+        "deals": 239,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {
+          "1": 57,
+          "2": 57,
+          "3": 125
+        }
+      },
+      "other": {
+        "decisions": 0,
+        "legs": 0,
+        "deals": 0,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {}
+      }
+    },
+    "five_natural_nines_over_two_natural_kings": {
+      "opportunities": 4,
+      "eligible_legs": 4,
+      "eligible_deals": 4,
+      "pass": {
+        "decisions": 3,
+        "legs": 3,
+        "deals": 3,
+        "lost_legs": 1,
+        "lost_deals": 1,
+        "grade_histogram": {
+          "-2": 1,
+          "3": 2
+        }
+      },
+      "finish": {
+        "decisions": 1,
+        "legs": 1,
+        "deals": 1,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {
+          "2": 1
+        }
+      },
+      "other": {
+        "decisions": 0,
+        "legs": 0,
+        "deals": 0,
+        "lost_legs": 0,
+        "lost_deals": 0,
+        "grade_histogram": {}
+      }
+    }
+  },
+  "branch": {
+    "legs": 1627,
+    "deals": 1625,
+    "original_grades": {
+      "1": 325,
+      "3": 1001,
+      "2": 267,
+      "-2": 10,
+      "-1": 24
+    },
+    "forced_grades": {
+      "1": 397,
+      "2": 345,
+      "3": 885
+    },
+    "forced_minus_original_grade_counts": {
+      "0": 1117,
+      "1": 151,
+      "-2": 95,
+      "-1": 199,
+      "3": 20,
+      "4": 6,
+      "2": 39
+    },
+    "forced_minus_original_grade_mean_ci95": [
+      -0.04671173939766441,
+      -0.08773006134969324,
+      -0.004307559926244623
+    ],
+    "statistic": "ratio of net-grade sum difference to affected leg count; 5000 bootstraps of distinct affected deals",
+    "whole_benchmark_gain_levels_per_round": -0.0019,
+    "whole_benchmark_win_rate_gain_pp": 0.08499999999999999,
+    "verified_unmodified_cpu_controls": 1627,
+    "grade_transitions": {
+      "-3": {
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "-2": {
+        "1": 9,
+        "2": 1,
+        "3": 0
+      },
+      "-1": {
+        "1": 8,
+        "2": 11,
+        "3": 5
+      },
+      "1": {
+        "1": 216,
+        "2": 78,
+        "3": 31
+      },
+      "2": {
+        "1": 69,
+        "2": 125,
+        "3": 73
+      },
+      "3": {
+        "1": 95,
+        "2": 130,
+        "3": 776
+      }
+    },
+    "whole_benchmark_levels_ci95": [
+      -0.00355,
+      -0.0002493750000000091
+    ],
+    "whole_benchmark_win_rate_gain_pp_ci95": [
+      0.057499999999999996,
+      0.11499999999999999
+    ]
+  },
+  "five": [
+    {
+      "deal": 315,
+      "leg": 1,
+      "move": {
+        "turn": 55,
+        "seat": 1,
+        "hand": [
+          29,
+          29,
+          30,
+          30,
+          31
+        ],
+        "played": "Pass",
+        "finishing_move": "Bomb 5x6 [H9 H9 C9 C9 D9]"
+      },
+      "context": {
+        "top_seat": 0,
+        "top_action": "Pair 10 [HK DK]",
+        "partner_holds_top": false,
+        "hand_sizes": [
+          12,
+          5,
+          4,
+          10
+        ]
+      },
+      "actual": -2,
+      "alternative": 1,
+      "pair_only": {
+        "pass_logit": -115.55783081054688,
+        "finish_logit": -117.03187561035156,
+        "margin": 1.4740447998046875
+      },
+      "candidates": [
+        {
+          "index": 0,
+          "action": "Pass",
+          "remaining": 5,
+          "logit": -114.86231994628906,
+          "prob_T1": 0.8507482409477234
+        },
+        {
+          "index": 1,
+          "action": "Bomb 4x6 [H9 H9 C9 C9]",
+          "remaining": 1,
+          "logit": -126.09310913085938,
+          "prob_T1": 1.128057647292735e-05
+        },
+        {
+          "index": 2,
+          "action": "Bomb 4x6 [H9 H9 C9 D9]",
+          "remaining": 1,
+          "logit": -126.11369323730469,
+          "prob_T1": 1.1050748980778735e-05
+        },
+        {
+          "index": 3,
+          "action": "Bomb 4x6 [H9 C9 C9 D9]",
+          "remaining": 1,
+          "logit": -125.75267028808594,
+          "prob_T1": 1.585557583894115e-05
+        },
+        {
+          "index": 4,
+          "action": "Bomb 5x6 [H9 H9 C9 C9 D9]",
+          "remaining": 0,
+          "logit": -116.60305786132812,
+          "prob_T1": 0.1492135226726532
+        }
+      ],
+      "chosen": {
+        "index": 0,
+        "action": "Pass",
+        "remaining": 5,
+        "logit": -114.86231994628906,
+        "prob_T1": 0.8507482409477234
+      },
+      "best_finish": {
+        "index": 4,
+        "action": "Bomb 5x6 [H9 H9 C9 C9 D9]",
+        "remaining": 0,
+        "logit": -116.60305786132812,
+        "prob_T1": 0.1492135226726532
+      },
+      "margin": 1.7407379150390625,
+      "finish_rank": 2
+    },
+    {
+      "deal": 569,
+      "leg": 0,
+      "move": {
+        "turn": 60,
+        "seat": 2,
+        "hand": [
+          16,
+          17,
+          18,
+          19,
+          37
+        ],
+        "played": "Pass",
+        "finishing_move": "Bomb 5x4 [S6 H6 C6 D6 HJ]"
+      },
+      "context": {
+        "top_seat": 3,
+        "top_action": "Pair 9 [HQ DQ]",
+        "partner_holds_top": false,
+        "hand_sizes": [
+          14,
+          15,
+          5,
+          22
+        ]
+      },
+      "actual": -1,
+      "alternative": 3,
+      "pair_only": {
+        "pass_logit": -114.72653198242188,
+        "finish_logit": -117.7625503540039,
+        "margin": 3.0360183715820312
+      },
+      "candidates": [
+        {
+          "index": 0,
+          "action": "Pass",
+          "remaining": 5,
+          "logit": -113.59906768798828,
+          "prob_T1": 0.9612199664115906
+        },
+        {
+          "index": 1,
+          "action": "Bomb 4x4 [S6 H6 C6 D6]",
+          "remaining": 1,
+          "logit": -122.39678955078125,
+          "prob_T1": 0.00014521808770950884
+        },
+        {
+          "index": 2,
+          "action": "Bomb 4x4 [S6 H6 C6 HJ]",
+          "remaining": 1,
+          "logit": -123.33743286132812,
+          "prob_T1": 5.6689746998017654e-05
+        },
+        {
+          "index": 3,
+          "action": "Bomb 4x4 [S6 H6 D6 HJ]",
+          "remaining": 1,
+          "logit": -123.39349365234375,
+          "prob_T1": 5.359911301638931e-05
+        },
+        {
+          "index": 4,
+          "action": "Bomb 4x4 [S6 C6 D6 HJ]",
+          "remaining": 1,
+          "logit": -123.61701965332031,
+          "prob_T1": 4.286289549781941e-05
+        },
+        {
+          "index": 5,
+          "action": "Bomb 4x4 [H6 C6 D6 HJ]",
+          "remaining": 1,
+          "logit": -123.19570922851562,
+          "prob_T1": 6.532122642965987e-05
+        },
+        {
+          "index": 6,
+          "action": "Bomb 5x4 [S6 H6 C6 D6 HJ]",
+          "remaining": 0,
+          "logit": -116.81878662109375,
+          "prob_T1": 0.03841639310121536
+        }
+      ],
+      "chosen": {
+        "index": 0,
+        "action": "Pass",
+        "remaining": 5,
+        "logit": -113.59906768798828,
+        "prob_T1": 0.9612199664115906
+      },
+      "best_finish": {
+        "index": 6,
+        "action": "Bomb 5x4 [S6 H6 C6 D6 HJ]",
+        "remaining": 0,
+        "logit": -116.81878662109375,
+        "prob_T1": 0.03841639310121536
+      },
+      "margin": 3.2197189331054688,
+      "finish_rank": 2
+    },
+    {
+      "deal": 1409,
+      "leg": 1,
+      "move": {
+        "turn": 36,
+        "seat": 1,
+        "hand": [
+          48,
+          49,
+          49,
+          51
+        ],
+        "played": "Pass",
+        "finishing_move": "Bomb 4x11 [SA HA HA DA]"
+      },
+      "context": {
+        "top_seat": 0,
+        "top_action": "Single 13 [SB]",
+        "partner_holds_top": false,
+        "hand_sizes": [
+          10,
+          4,
+          10,
+          16
+        ]
+      },
+      "actual": -1,
+      "alternative": 2,
+      "pair_only": {
+        "pass_logit": -115.9545669555664,
+        "finish_logit": -116.1046142578125,
+        "margin": 0.15004730224609375
+      },
+      "candidates": [
+        {
+          "index": 0,
+          "action": "Pass",
+          "remaining": 4,
+          "logit": -115.9545669555664,
+          "prob_T1": 0.537441611289978
+        },
+        {
+          "index": 1,
+          "action": "Bomb 4x11 [SA HA HA DA]",
+          "remaining": 0,
+          "logit": -116.1046142578125,
+          "prob_T1": 0.462558388710022
+        }
+      ],
+      "chosen": {
+        "index": 0,
+        "action": "Pass",
+        "remaining": 4,
+        "logit": -115.9545669555664,
+        "prob_T1": 0.537441611289978
+      },
+      "best_finish": {
+        "index": 1,
+        "action": "Bomb 4x11 [SA HA HA DA]",
+        "remaining": 0,
+        "logit": -116.1046142578125,
+        "prob_T1": 0.462558388710022
+      },
+      "margin": 0.15004730224609375,
+      "finish_rank": 2
+    },
+    {
+      "deal": 1637,
+      "leg": 0,
+      "move": {
+        "turn": 55,
+        "seat": 2,
+        "hand": [
+          45,
+          46,
+          46,
+          47
+        ],
+        "played": "Pass",
+        "finishing_move": "Bomb 4x10 [HK CK CK DK]"
+      },
+      "context": {
+        "top_seat": 1,
+        "top_action": "Single 9 [SQ]",
+        "partner_holds_top": false,
+        "hand_sizes": [
+          10,
+          21,
+          4,
+          1
+        ]
+      },
+      "actual": -1,
+      "alternative": 1,
+      "pair_only": {
+        "pass_logit": -106.758544921875,
+        "finish_logit": -112.531982421875,
+        "margin": 5.7734375
+      },
+      "candidates": [
+        {
+          "index": 0,
+          "action": "Pass",
+          "remaining": 4,
+          "logit": -106.32258605957031,
+          "prob_T1": 0.9962053894996643
+        },
+        {
+          "index": 1,
+          "action": "Single 10 [HK]",
+          "remaining": 3,
+          "logit": -117.16535186767578,
+          "prob_T1": 1.9471326595521532e-05
+        },
+        {
+          "index": 2,
+          "action": "Single 10 [CK]",
+          "remaining": 3,
+          "logit": -117.05264282226562,
+          "prob_T1": 2.179437615268398e-05
+        },
+        {
+          "index": 3,
+          "action": "Single 10 [DK]",
+          "remaining": 3,
+          "logit": -117.11433410644531,
+          "prob_T1": 2.0490486349444836e-05
+        },
+        {
+          "index": 4,
+          "action": "Bomb 4x10 [HK CK CK DK]",
+          "remaining": 0,
+          "logit": -111.90937805175781,
+          "prob_T1": 0.0037328104954212904
+        }
+      ],
+      "chosen": {
+        "index": 0,
+        "action": "Pass",
+        "remaining": 4,
+        "logit": -106.32258605957031,
+        "prob_T1": 0.9962053894996643
+      },
+      "best_finish": {
+        "index": 4,
+        "action": "Bomb 4x10 [HK CK CK DK]",
+        "remaining": 0,
+        "logit": -111.90937805175781,
+        "prob_T1": 0.0037328104954212904
+      },
+      "margin": 5.5867919921875,
+      "finish_rank": 2
+    },
+    {
+      "deal": 2940,
+      "leg": 1,
+      "move": {
+        "turn": 35,
+        "seat": 1,
+        "hand": [
+          44,
+          45,
+          46,
+          47
+        ],
+        "played": "Pass",
+        "finishing_move": "Bomb 4x10 [SK HK CK DK]"
+      },
+      "context": {
+        "top_seat": 2,
+        "top_action": "Bomb 4x2 [H5 H5 C5 D5]",
+        "partner_holds_top": false,
+        "hand_sizes": [
+          14,
+          4,
+          16,
+          17
+        ]
+      },
+      "actual": -1,
+      "alternative": 3,
+      "pair_only": {
+        "pass_logit": -116.51318359375,
+        "finish_logit": -117.44110870361328,
+        "margin": 0.9279251098632812
+      },
+      "candidates": [
+        {
+          "index": 0,
+          "action": "Pass",
+          "remaining": 4,
+          "logit": -116.51318359375,
+          "prob_T1": 0.7166541218757629
+        },
+        {
+          "index": 1,
+          "action": "Bomb 4x10 [SK HK CK DK]",
+          "remaining": 0,
+          "logit": -117.44110870361328,
+          "prob_T1": 0.2833458483219147
+        }
+      ],
+      "chosen": {
+        "index": 0,
+        "action": "Pass",
+        "remaining": 4,
+        "logit": -116.51318359375,
+        "prob_T1": 0.7166541218757629
+      },
+      "best_finish": {
+        "index": 1,
+        "action": "Bomb 4x10 [SK HK CK DK]",
+        "remaining": 0,
+        "logit": -117.44110870361328,
+        "prob_T1": 0.2833458483219147
+      },
+      "margin": 0.9279251098632812,
+      "finish_rank": 2
+    }
+  ],
+  "exact_cases": [
+    {
+      "deal": 315,
+      "leg": 1,
+      "turn": 55,
+      "seat": 1,
+      "level": 0,
+      "hand_sizes": [
+        12,
+        5,
+        4,
+        10
+      ],
+      "public_top": [
+        45,
+        47
+      ],
+      "decision": "pass",
+      "logits_pass": -114.86231994628906,
+      "logits_finish": -116.60305786132812,
+      "gap": 1.7407379150390625,
+      "actual_grade": -2,
+      "grade_if_pass": -2,
+      "grade_if_finish": 1
+    },
+    {
+      "deal": 1589,
+      "leg": 0,
+      "turn": 79,
+      "seat": 2,
+      "level": 9,
+      "hand_sizes": [
+        8,
+        12,
+        5,
+        2
+      ],
+      "public_top": [
+        45,
+        45
+      ],
+      "decision": "finish",
+      "logits_pass": -125.40873718261719,
+      "logits_finish": -117.268798828125,
+      "gap": -8.139938354492188,
+      "actual_grade": 2,
+      "grade_if_pass": 1,
+      "grade_if_finish": 2
+    },
+    {
+      "deal": 3436,
+      "leg": 1,
+      "turn": 54,
+      "seat": 1,
+      "level": 1,
+      "hand_sizes": [
+        17,
+        5,
+        8,
+        11
+      ],
+      "public_top": [
+        46,
+        47
+      ],
+      "decision": "pass",
+      "logits_pass": -127.83769226074219,
+      "logits_finish": -129.4357452392578,
+      "gap": 1.598052978515625,
+      "actual_grade": 3,
+      "grade_if_pass": 3,
+      "grade_if_finish": 3
+    },
+    {
+      "deal": 18305,
+      "leg": 1,
+      "turn": 82,
+      "seat": 3,
+      "level": 0,
+      "hand_sizes": [
+        7,
+        2,
+        3,
+        5
+      ],
+      "public_top": [
+        44,
+        44
+      ],
+      "decision": "pass",
+      "logits_pass": -107.01780700683594,
+      "logits_finish": -107.4192886352539,
+      "gap": 0.40148162841796875,
+      "actual_grade": 3,
+      "grade_if_pass": 3,
+      "grade_if_finish": 3
+    }
+  ],
+  "five_actual_continuations": [
+    {
+      "deal": 315,
+      "leg": 1,
+      "grade": -2,
+      "until_first": [
+        {
+          "decision": 55,
+          "seat": 1,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 5
+        },
+        {
+          "decision": 56,
+          "seat": 2,
+          "side": "danlm",
+          "action": "Bomb 4x10 [SK HK CK DK]",
+          "left_after": 0
+        }
+      ]
+    },
+    {
+      "deal": 569,
+      "leg": 0,
+      "grade": -1,
+      "until_first": [
+        {
+          "decision": 60,
+          "seat": 2,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 5
+        },
+        {
+          "decision": 61,
+          "seat": 3,
+          "side": "danlm",
+          "action": "Single 1 [H3]",
+          "left_after": 21
+        },
+        {
+          "decision": 62,
+          "seat": 0,
+          "side": "ours",
+          "action": "Single 9 [SQ]",
+          "left_after": 13
+        },
+        {
+          "decision": 63,
+          "seat": 1,
+          "side": "danlm",
+          "action": "Single 12 [DJ]",
+          "left_after": 14
+        },
+        {
+          "decision": 64,
+          "seat": 2,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 5
+        },
+        {
+          "decision": 65,
+          "seat": 3,
+          "side": "danlm",
+          "action": "Pass",
+          "left_after": 21
+        },
+        {
+          "decision": 66,
+          "seat": 0,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 13
+        },
+        {
+          "decision": 67,
+          "seat": 1,
+          "side": "danlm",
+          "action": "Straight 1 [H2 S3 D4 H5 S6]",
+          "left_after": 9
+        },
+        {
+          "decision": 68,
+          "seat": 2,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 5
+        },
+        {
+          "decision": 69,
+          "seat": 3,
+          "side": "danlm",
+          "action": "Pass",
+          "left_after": 21
+        },
+        {
+          "decision": 70,
+          "seat": 0,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 13
+        },
+        {
+          "decision": 71,
+          "seat": 1,
+          "side": "danlm",
+          "action": "Triple 7 [S9 H9 D9]",
+          "left_after": 6
+        },
+        {
+          "decision": 72,
+          "seat": 2,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 5
+        },
+        {
+          "decision": 73,
+          "seat": 3,
+          "side": "danlm",
+          "action": "Pass",
+          "left_after": 21
+        },
+        {
+          "decision": 74,
+          "seat": 0,
+          "side": "ours",
+          "action": "Bomb 6x2 [S4 S4 H4 H4 C4 D4]",
+          "left_after": 7
+        },
+        {
+          "decision": 75,
+          "seat": 1,
+          "side": "danlm",
+          "action": "Pass",
+          "left_after": 6
+        },
+        {
+          "decision": 76,
+          "seat": 2,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 5
+        },
+        {
+          "decision": 77,
+          "seat": 3,
+          "side": "danlm",
+          "action": "Pass",
+          "left_after": 21
+        },
+        {
+          "decision": 78,
+          "seat": 0,
+          "side": "ours",
+          "action": "Pair 5 [S7 S7]",
+          "left_after": 5
+        },
+        {
+          "decision": 79,
+          "seat": 1,
+          "side": "danlm",
+          "action": "Bomb 5x10 [HK CK CK DK DK]",
+          "left_after": 1
+        },
+        {
+          "decision": 80,
+          "seat": 2,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 5
+        },
+        {
+          "decision": 81,
+          "seat": 3,
+          "side": "danlm",
+          "action": "Pass",
+          "left_after": 21
+        },
+        {
+          "decision": 82,
+          "seat": 0,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 5
+        },
+        {
+          "decision": 83,
+          "seat": 1,
+          "side": "danlm",
+          "action": "Single 3 [C5]",
+          "left_after": 0
+        }
+      ]
+    },
+    {
+      "deal": 1409,
+      "leg": 1,
+      "grade": -1,
+      "until_first": [
+        {
+          "decision": 36,
+          "seat": 1,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 4
+        },
+        {
+          "decision": 37,
+          "seat": 2,
+          "side": "danlm",
+          "action": "Bomb 5x5 [S7 S7 H7 C7 D7]",
+          "left_after": 5
+        },
+        {
+          "decision": 38,
+          "seat": 3,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 16
+        },
+        {
+          "decision": 39,
+          "seat": 0,
+          "side": "danlm",
+          "action": "Pass",
+          "left_after": 10
+        },
+        {
+          "decision": 40,
+          "seat": 1,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 4
+        },
+        {
+          "decision": 41,
+          "seat": 2,
+          "side": "danlm",
+          "action": "FullHouse 6/4 [S6 D6 H8 C8 C8]",
+          "left_after": 0
+        }
+      ]
+    },
+    {
+      "deal": 1637,
+      "leg": 0,
+      "grade": -1,
+      "until_first": [
+        {
+          "decision": 55,
+          "seat": 2,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 4
+        },
+        {
+          "decision": 56,
+          "seat": 3,
+          "side": "danlm",
+          "action": "Pass",
+          "left_after": 1
+        },
+        {
+          "decision": 57,
+          "seat": 0,
+          "side": "ours",
+          "action": "Single 12 [D8]",
+          "left_after": 9
+        },
+        {
+          "decision": 58,
+          "seat": 1,
+          "side": "danlm",
+          "action": "Pass",
+          "left_after": 21
+        },
+        {
+          "decision": 59,
+          "seat": 2,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 4
+        },
+        {
+          "decision": 60,
+          "seat": 3,
+          "side": "danlm",
+          "action": "Pass",
+          "left_after": 1
+        },
+        {
+          "decision": 61,
+          "seat": 0,
+          "side": "ours",
+          "action": "Single 0 [C2]",
+          "left_after": 8
+        },
+        {
+          "decision": 62,
+          "seat": 1,
+          "side": "danlm",
+          "action": "Single 1 [C3]",
+          "left_after": 20
+        },
+        {
+          "decision": 63,
+          "seat": 2,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 4
+        },
+        {
+          "decision": 64,
+          "seat": 3,
+          "side": "danlm",
+          "action": "Single 5 [D7]",
+          "left_after": 0
+        }
+      ]
+    },
+    {
+      "deal": 2940,
+      "leg": 1,
+      "grade": -1,
+      "until_first": [
+        {
+          "decision": 35,
+          "seat": 1,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 4
+        },
+        {
+          "decision": 36,
+          "seat": 2,
+          "side": "danlm",
+          "action": "FullHouse 1/4 [S4 H4 C4 H7 C7]",
+          "left_after": 11
+        },
+        {
+          "decision": 37,
+          "seat": 3,
+          "side": "ours",
+          "action": "FullHouse 5/12 [S3 D3 S8 S8 H8]",
+          "left_after": 12
+        },
+        {
+          "decision": 38,
+          "seat": 0,
+          "side": "danlm",
+          "action": "Pass",
+          "left_after": 14
+        },
+        {
+          "decision": 39,
+          "seat": 1,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 4
+        },
+        {
+          "decision": 40,
+          "seat": 2,
+          "side": "danlm",
+          "action": "FullHouse 6/5 [H8 C8 S9 S9 H9]",
+          "left_after": 6
+        },
+        {
+          "decision": 41,
+          "seat": 3,
+          "side": "ours",
+          "action": "FullHouse 9/7 [ST HT HQ CQ DQ]",
+          "left_after": 7
+        },
+        {
+          "decision": 42,
+          "seat": 0,
+          "side": "danlm",
+          "action": "Pass",
+          "left_after": 14
+        },
+        {
+          "decision": 43,
+          "seat": 1,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 4
+        },
+        {
+          "decision": 44,
+          "seat": 2,
+          "side": "danlm",
+          "action": "Bomb 5x3 [S6 H6 C6 C6 D6]",
+          "left_after": 1
+        },
+        {
+          "decision": 45,
+          "seat": 3,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 7
+        },
+        {
+          "decision": 46,
+          "seat": 0,
+          "side": "danlm",
+          "action": "Pass",
+          "left_after": 14
+        },
+        {
+          "decision": 47,
+          "seat": 1,
+          "side": "ours",
+          "action": "Pass",
+          "left_after": 4
+        },
+        {
+          "decision": 48,
+          "seat": 2,
+          "side": "danlm",
+          "action": "Single 7 [HT]",
+          "left_after": 0
+        }
+      ]
+    }
+  ],
+  "example_passing_to_help_partner": {
+    "deal": 8411,
+    "leg": 1,
+    "arms": [
+      {
+        "force": false,
+        "finish_order": [
+          3,
+          1,
+          2,
+          0
+        ],
+        "grade": 3,
+        "trace": [
+          [
+            76,
+            3,
+            "Pass",
+            4
+          ],
+          [
+            77,
+            0,
+            "Pass",
+            4
+          ],
+          [
+            78,
+            1,
+            "Single 11 [SA]",
+            2
+          ],
+          [
+            79,
+            2,
+            "Single 12 [S5]",
+            6
+          ],
+          [
+            80,
+            3,
+            "Bomb 4x3 [S6 H6 D6 D6]",
+            0
+          ],
+          [
+            81,
+            0,
+            "Pass",
+            4
+          ],
+          [
+            82,
+            1,
+            "Pass",
+            2
+          ],
+          [
+            83,
+            2,
+            "Pass",
+            6
+          ],
+          [
+            84,
+            1,
+            "Pair 2 [C4 D4]",
+            0
+          ]
+        ]
+      },
+      {
+        "force": true,
+        "finish_order": [
+          3,
+          2,
+          0,
+          1
+        ],
+        "grade": 1,
+        "trace": [
+          [
+            76,
+            3,
+            "Bomb 4x3 [S6 H6 D6 D6]",
+            0
+          ],
+          [
+            77,
+            0,
+            "Pass",
+            4
+          ],
+          [
+            78,
+            1,
+            "Pass",
+            3
+          ],
+          [
+            79,
+            2,
+            "Pass",
+            7
+          ],
+          [
+            80,
+            1,
+            "Single 11 [SA]",
+            2
+          ],
+          [
+            81,
+            2,
+            "Single 12 [S5]",
+            6
+          ],
+          [
+            82,
+            0,
+            "Pass",
+            4
+          ],
+          [
+            83,
+            1,
+            "Pass",
+            2
+          ],
+          [
+            84,
+            2,
+            "FullHouse 9/5 [S8 H8 SQ HQ CQ]",
+            1
+          ],
+          [
+            85,
+            0,
+            "Pass",
+            4
+          ],
+          [
+            86,
+            1,
+            "Pass",
+            2
+          ],
+          [
+            87,
+            2,
+            "Single 12 [S5]",
+            0
+          ],
+          [
+            88,
+            0,
+            "Pass",
+            4
+          ],
+          [
+            89,
+            1,
+            "Pass",
+            2
+          ],
+          [
+            90,
+            0,
+            "Pair 3 [H6 C6]",
+            2
+          ],
+          [
+            91,
+            1,
+            "Pass",
+            2
+          ],
+          [
+            92,
+            0,
+            "Pair 2 [H4 C4]",
+            0
+          ]
+        ]
+      }
+    ]
+  },
+  "rank_bomb_opponent_by_min_remaining_cards_of_either_opponent": {
+    "1-2": {
+      "opportunities": 832,
+      "pass_decisions": 106,
+      "pass_pct_ci95": [
+        12.740384615384615,
+        9.813664596273291,
+        16.046619045061494
+      ]
+    },
+    "3-5": {
+      "opportunities": 1351,
+      "pass_decisions": 269,
+      "pass_pct_ci95": [
+        19.91117690599556,
+        17.15155252026295,
+        22.707979716103726
+      ]
+    },
+    "6+": {
+      "opportunities": 5963,
+      "pass_decisions": 2597,
+      "pass_pct_ci95": [
+        43.55190340432668,
+        42.138739259393105,
+        44.91194305329162
+      ]
+    }
+  }
+}

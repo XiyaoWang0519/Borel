@@ -123,13 +123,17 @@ class Bot(object):
                 from .numpy_actor import NumpyHistoryActor
                 tokens, rounds, phases = built.stream.arrays()
                 if isinstance(self.actor, NumpyHistoryActor):
+                    from .numpy_actor import stream_positions
                     encoded = self.actor.encode_stream(tokens, rounds, phases)
                     obs = pe.encode_observation(state, log.me)
-                    context = self.actor.decision_state(encoded, obs, log.me)
-                    logits = self.actor.score_actions(context, actions, state)
+                    context = self.actor.decision_state(
+                        encoded, obs, log.me, state.round_index,
+                        stream_positions(tokens, rounds, self.actor.max_rounds))
+                    logits = self.actor.score_actions(context, actions, state, obs)
                 else:
                     obs, cand = decision_arrays(built, actions)
-                    logits = self.actor.logits(tokens, rounds, phases, obs, log.me, cand)
+                    logits = self.actor.logits(tokens, rounds, phases, obs, log.me, cand,
+                                               state.round_index)
                 index = int(np.argmax(logits))
                 if self.search_seconds > 0:
                     from .search import select

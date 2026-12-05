@@ -36,6 +36,7 @@ players, kept so old checkpoints load and CI runs.
 | `history_attention.py` | prod | Causal and private attention calls (SDPA, PyTorch's attention kernel) |
 | `history_activation.py` | prod | ReLU or leaky ReLU, shared by actor, critic and fast paths |
 | `history_candidates.py` | prod | Extra candidate-scorer inputs (afterstate, context) and the critic's seat inputs |
+| `history_candidate_router.py` | opt-in | Multi-round ISAB candidate/board interaction head (`--candidate-router-rounds`) and optional shared-round Loop mode (`--candidate-share-rounds`) |
 | `history_aux.py` | prod | Auxiliary prediction heads and their labels and losses |
 | `history_response.py` | prod | Labels for the opponent-response and next-trick-leader heads, from public events |
 | `public_history.py` | prod | Public event tokens, `TOKEN_SCHEMA_VERSION`, per-match streams |
@@ -175,7 +176,7 @@ Steps, in order:
    | `history_cuda_graphs.py` | Pass the input through the captured graph, or reject in `PrivateDecisionGraphs.__init__` / config validation |
    | `history_inference.py`, `history_paged_cache.py` (`_append`, `_merged_append`), `SlabHistoryCache` in `eval/danlm/batched_arena.py` | Only if the public stream **encoder** changes: each has its own incremental append. `history_triton_cache.py` reuses the base append |
    | `history_paged_attention.py`, `history_paged_attention_kernel.py` | Only if the encoder's **attention** itself changes: they recompute it straight from the cache pages (FP32, head depths in `DEPTHS`). `require_triton` refuses what they do not support |
-   | `eval/botzone/numpy_actor.py` | Pure NumPy copy for Botzone. Reject in `validate_architecture` (called at export and at load) what it does not implement; if it does implement it, check `POLICY_PREFIXES` in `eval/botzone/export.py`. It already rejects the current wide decoder architecture |
+   | `eval/botzone/numpy_actor.py` | Pure NumPy copy for Botzone. Reject in `validate_architecture` (called at export and at load) what it does not implement; if it does implement it, check `POLICY_PREFIXES` in `eval/botzone/export.py`. It implements the current decoder architecture (Dec 4, 2026); `tests/test_botzone.py` checks it against torch |
 
 6. **Callers of the scorer.** Check these when `candidate_logits` / `candidate_outputs`
    gain an argument (verify with `grep -rn "candidate_" train eval play`):

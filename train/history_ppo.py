@@ -52,7 +52,7 @@ from infra.history_artifacts import engine_compatible, engine_digest, source_ide
 from train.ckpt import restore_rng, rng_state
 from train.history_config import (REWARD_SEMANTICS, RESUME_OVERRIDES, HistoryPPOConfig,
                                   build_parser, config_from_args, optional_bool,  # noqa: F401 - compatibility export
-                                  parse_arm_schedule, parse_resume_overrides)
+                                  parse_arm_schedule, parse_loop_steps, parse_resume_overrides)
 from train.history_model import (extend_actor, with_negative_slope, STAGE, TOKEN_SCHEMA_VERSION,
                                  HistoryActor, HistoryCritic, HistoryPolicyConfig,
                                  checkpoint_payload, config_record, count_parameters,
@@ -497,7 +497,8 @@ class HistoryTrainer:
                                 row_style=(self.population.style
                                            if self.actor.config.style_input else None),
                                 prefill_learner_cache=config.rollout_prefill_learner_cache,
-                                decision_graphs=config.rollout_decision_graphs)
+                                decision_graphs=config.rollout_decision_graphs,
+                                candidate_loop_steps=parse_loop_steps(config.candidate_loop_steps))
 
     def snapshot_batching(self) -> bool:
         """Merged snapshot inference for this update (the schedule's block, if any)."""
@@ -829,7 +830,7 @@ class HistoryTrainer:
                 state, inputs.cand, inputs.offsets, predict=predict,
                 response_rows=chosen if (predict and chosen_only) else None, rows=inputs.rows,
                 obs=inputs.obs, lead_rows=chosen if "lead" in heads else None,
-                lead_out=lead_logits)
+                lead_out=lead_logits, loop_steps=inputs.loop_steps)
             all_log_probs = segment_log_softmax(logits, inputs.rows, inputs.decisions)
             if predict:
                 targets = row["response_target"]

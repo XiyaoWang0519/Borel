@@ -91,6 +91,8 @@ class DecoderDecisionGraphs:
 
     def __init__(self, actor: HistoryActor, *, max_entries: int = 128,
                  max_candidates: int = 16384, warmup: int = 2, admit_after: int = 2) -> None:
+        if getattr(actor.config, "candidate_router_rounds", 0) > 0:
+            raise ValueError("decision graphs do not support candidate_router")
         device = next(actor.parameters()).device
         if device.type != "cuda":
             raise ValueError("decision graphs need a CUDA actor")

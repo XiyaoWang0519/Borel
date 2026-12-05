@@ -44,6 +44,7 @@ from train.model import mlp, select_actions
 from train.history_activation import activation_module, check_slope
 from train.history_candidates import (AFTERSTATE_DIM, SEAT_FEATURES, afterstate_features,
                                       candidate_context)
+from train.history_candidate_router import CandidateBoardRouter
 from train.history_response import LEAD_CLASSES, RESPONSE_CLASSES
 from train.history_aux import (HIDDEN_SEATS, NEXT_LOGITS, NUM_CARDS, canonical_aux_heads,
                                parse_aux_heads)
@@ -121,6 +122,11 @@ class HistoryPolicyConfig:
     candidate_afterstate: bool = False
     candidate_context: bool = False
     critic_seat_identity: bool = False
+    candidate_router_rounds: int = 0
+    candidate_router_width: int = 256
+    candidate_router_heads: int = 8
+    candidate_router_slots: int = 8
+    candidate_share_rounds: bool = False
 
     def __post_init__(self) -> None:
         check_slope(self.negative_slope)
@@ -166,6 +172,21 @@ class HistoryPolicyConfig:
                 "private_decoder_layers requires window == 0, private_qk_norm == 'none', "
                 "and private_fusion == 'sum'"
             )
+        if self.candidate_router_rounds < 0:
+            raise ValueError("candidate_router_rounds must not be negative")
+        if min(self.candidate_router_width, self.candidate_router_heads,
+               self.candidate_router_slots) < 1:
+            raise ValueError("candidate_router_width, candidate_router_heads and "
+                             "candidate_router_slots must be positive")
+        if self.candidate_router_width % self.candidate_router_heads:
+            raise ValueError("candidate_router_width must be divisible by candidate_router_heads")
+        if self.candidate_share_rounds and self.candidate_router_rounds == 0:
+            raise ValueError("candidate_share_rounds requires candidate_router_rounds > 0")
+        if self.candidate_router_rounds > 0:
+            if self.candidate_context:
+                raise ValueError("candidate_router replaces candidate_context; disable candidate_context")
+            if self.response_mode == "explicit":
+                raise ValueError("candidate_router does not support explicit response_mode")
 
     @property
     def aux_head_names(self) -> tuple[str, ...]:
@@ -186,6 +207,11 @@ class HistoryPolicyConfig:
         return self.state_width + self.action_width * (2 if self.candidate_context else 1)
 
     @property
+    def scorer_feature_width(self) -> int:
+        """Candidate feature width read by the lead and response heads."""
+        return self.candidate_router_width if self.candidate_router_rounds > 0 else self.fused_width
+
+    @property
     def critic_inputs(self) -> int:
         return self.obs_dim + HIDDEN_DIM + (SEAT_FEATURES if self.critic_seat_identity else 0)
 
@@ -194,8 +220,9 @@ def config_record(config: HistoryPolicyConfig) -> dict[str, Any]:
     """``asdict(config)`` without ``style_input`` when it is off, without
     ``aux_heads`` when empty, without ``private_qk_norm`` when "none",
     without ``private_fusion`` when "sum", and without sequence-decoder
-    and decision-trunk fields when at their defaults, so every other
-    checkpoint keeps its exact architecture record."""
+    and decision-trunk fields when at their defaults. Omit the router
+    fields when disabled, so every legacy checkpoint keeps its exact
+    architecture record."""
     record = asdict(config)
     if not record["style_input"]:
         del record["style_input"]
@@ -220,6 +247,12 @@ def config_record(config: HistoryPolicyConfig) -> dict[str, Any]:
     for name in ("candidate_afterstate", "candidate_context", "critic_seat_identity"):
         if not record[name]:
             del record[name]
+    if config.candidate_router_rounds == 0:
+        for name in ("candidate_router_rounds", "candidate_router_width",
+                     "candidate_router_heads", "candidate_router_slots", "candidate_share_rounds"):
+            del record[name]
+    elif not config.candidate_share_rounds:
+        del record["candidate_share_rounds"]
     return record
 
 
@@ -348,6 +381,8 @@ class DecisionInputs:
     round_index: Tensor | None = None
     # float32 [n], optional per-row observation mask probability for carried rows.
     obs_mask_prob: Tensor | None = None
+    # int64 [n], optional sampled interaction depth for each decision.
+    loop_steps: Tensor | None = None
 
     @property
     def decisions(self) -> int:
@@ -429,9 +464,11 @@ class HistoryActor(nn.Module):
         # projections; likewise the response head when it reads every candidate.
         # Same weights and FP32 math; summation order may differ.
         self.factor_scorer_input = False
+        self.eval_loop_steps: int | None = None
         width = config.width
         state_width = config.state_width
         fused_width = config.fused_width
+        scorer_width = config.scorer_feature_width
         self.public = nn.Linear(TOKEN_DIM, width)
         self.round_embedding = nn.Embedding(config.max_rounds, width)
         self.phase_embedding = nn.Embedding(4, width)
@@ -467,23 +504,32 @@ class HistoryActor(nn.Module):
                                           nn.Linear(width * 4, width))
         self.output_norm = nn.LayerNorm(width)
         self.action_tower = mlp(config.action_inputs, config.action_width, 2, slope)
-        self.fusion = nn.Sequential(mlp(fused_width, config.fusion_width, 2, slope,
-                                        norm=config.hidden_norm),
-                                    nn.Linear(config.fusion_width, 1))
-        if config.private_hidden:
-            with torch.no_grad():
-                self.fusion[-1].weight.mul_(0.01)
-                self.fusion[-1].bias.zero_()
+        if config.candidate_router_rounds == 0:
+            self.fusion = nn.Sequential(mlp(fused_width, config.fusion_width, 2, slope,
+                                            norm=config.hidden_norm),
+                                        nn.Linear(config.fusion_width, 1))
+            if config.private_hidden:
+                with torch.no_grad():
+                    self.fusion[-1].weight.mul_(0.01)
+                    self.fusion[-1].bias.zero_()
+            self.candidate_router = None
+        else:
+            self.fusion = None
+            self.candidate_router = CandidateBoardRouter(
+                state_width, config.action_width, width=config.candidate_router_width,
+                heads=config.candidate_router_heads, slots=config.candidate_router_slots,
+                rounds=config.candidate_router_rounds, share_rounds=config.candidate_share_rounds,
+                negative_slope=slope)
         if config.response_mode != "none":
             # Preserve the base actor AND subsequent critic initialization.
             # B/C allocate identical parameters. A zero bridge keeps their
             # initial policy identical; only C receives nonzero bridge inputs.
             with torch.random.fork_rng(devices=[]):
                 self.response_head = nn.Sequential(
-                    mlp(fused_width, width, 2, slope),
+                    mlp(scorer_width, width, 2, slope),
                     nn.Linear(width, RESPONSE_CLASSES))
                 self.response_bridge = nn.Linear(RESPONSE_CLASSES,
-                                                 fused_width, bias=False)
+                                                 scorer_width, bias=False)
                 nn.init.zeros_(self.response_bridge.weight)
         if config.style_input:
             # After the base actor, so every other parameter keeps its initialisation and order.
@@ -539,7 +585,7 @@ class HistoryActor(nn.Module):
         if "lead" in heads:
             with torch.random.fork_rng(devices=[]):
                 torch.manual_seed(0x4C454144)
-                self.lead_head = nn.Sequential(mlp(fused_width, width, 2, slope),
+                self.lead_head = nn.Sequential(mlp(scorer_width, width, 2, slope),
                                                nn.Linear(width, LEAD_CLASSES))
 
     # -- auxiliary heads --------------------------------------------------------
@@ -936,7 +982,8 @@ class HistoryActor(nn.Module):
     def candidate_outputs(self, state: Tensor, cand: Tensor, offsets: Tensor,
                           *, predict: bool = False, rows: Tensor | None = None,
                           response_rows: Tensor | None = None, obs: Tensor | None = None,
-                          lead_rows: Tensor | None = None, lead_out: list | None = None
+                          lead_rows: Tensor | None = None, lead_out: list | None = None,
+                          loop_steps: Tensor | int | None = None
                           ) -> tuple[Tensor, Tensor | None]:
         """Policy logits and optional response logits for every legal candidate.
 
@@ -952,6 +999,8 @@ class HistoryActor(nn.Module):
         ``lead_rows`` with ``lead_out`` (an actor with the ``lead`` head) appends
         that head's logits for those candidates to ``lead_out``; the logits and
         the response output are the same with or without it.
+        ``loop_steps`` overrides the router's default depth for this call;
+        otherwise a shared-round actor may use ``eval_loop_steps``.
         """
         if rows is None:
             counts = offsets[1:] - offsets[:-1]
@@ -962,6 +1011,35 @@ class HistoryActor(nn.Module):
             raise ValueError("response_rows needs the auxiliary response mode")
         if lead_rows is not None and (lead_out is None or "lead" not in self.aux_head_names):
             raise ValueError("lead_rows needs the lead head and a lead_out list")
+        if self.candidate_router is None:
+            if loop_steps is not None or self.eval_loop_steps is not None:
+                raise ValueError("loop_steps requires a candidate_router actor")
+        else:
+            if self.factor_scorer_input:
+                raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
+            steps = loop_steps if loop_steps is not None else self.eval_loop_steps
+            if self.eval_loop_steps is not None and loop_steps is None:
+                if (not isinstance(steps, int) or isinstance(steps, bool) or steps < 1
+                        or not self.config.candidate_share_rounds):
+                    raise ValueError("eval_loop_steps requires a positive integer and shared rounds")
+            actions = self.action_tower(self.candidate_features(cand, rows, obs))
+            need_response = mode != "none" and predict
+            need_features = lead_rows is not None or need_response
+            if need_features:
+                logits, x_out = self.candidate_router(state, actions, rows, loop_steps=steps,
+                                                      return_features=True)
+            else:
+                logits = self.candidate_router(state, actions, rows, loop_steps=steps,
+                                               return_features=False)
+                x_out = None
+            if lead_rows is not None:
+                lead_out.append(self.lead_head(x_out[lead_rows]))
+            response = None
+            if need_response:
+                response = self.response_head(x_out if response_rows is None else x_out[response_rows])
+            if mode == "auxiliary" and torch.is_grad_enabled():
+                logits = logits + self.response_bridge(state.new_zeros(1, RESPONSE_CLASSES)).sum() * 0.0
+            return logits, response
         if self.factor_scorer_input and mode == "explicit":
             raise ValueError("factor_scorer_input is not supported with explicit response_mode")
         actions = self.action_tower(self.candidate_features(cand, rows, obs))
@@ -1033,9 +1111,11 @@ class HistoryActor(nn.Module):
         return logits, response
 
     def candidate_logits(self, state: Tensor, cand: Tensor, offsets: Tensor,
-                         *, rows: Tensor | None = None, obs: Tensor | None = None) -> Tensor:
+                         *, rows: Tensor | None = None, obs: Tensor | None = None,
+                         loop_steps: Tensor | int | None = None) -> Tensor:
         """One logit per concrete candidate of the full canonical set, [sum_k]."""
-        return self.candidate_outputs(state, cand, offsets, rows=rows, obs=obs)[0]
+        return self.candidate_outputs(state, cand, offsets, rows=rows, obs=obs,
+                                      loop_steps=loop_steps)[0]
 
     def candidate_log_probs(self, inputs: DecisionInputs, encoded: Tensor | None = None
                             ) -> Tensor:
@@ -1043,7 +1123,7 @@ class HistoryActor(nn.Module):
         state = self.decision_states(encoded, inputs)
         rows = inputs.rows
         logits = self.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows,
-                                       obs=inputs.obs)
+                                       obs=inputs.obs, loop_steps=inputs.loop_steps)
         return segment_log_softmax(logits, rows, inputs.decisions)
 
     def forward(self, inputs: DecisionInputs) -> Tensor:
@@ -1061,14 +1141,15 @@ class HistoryActor(nn.Module):
         ``choice[i]``; ``log_prob[i]`` is the behaviour log-probability under
         this actor, which PPO stores.
         """
-        if self.config.private_hidden and greedy and inference_log_probs is None:
-            # The small initial fusion scale leaves distinct logits much closer
+        if ((self.config.private_hidden or self.config.candidate_router_rounds > 0)
+                and greedy and inference_log_probs is None):
+            # The small initial scorer scale leaves distinct logits much closer
             # than one ULP of the normalized log probabilities. Preserve their
             # order for greedy evaluation and still return the selected logp.
             rows = inputs.rows
             state = self.decision_states(encoded, inputs)
             logits = self.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows,
-                                           obs=inputs.obs)
+                                           obs=inputs.obs, loop_steps=inputs.loop_steps)
             choice = select_actions(logits, inputs.offsets)
             log_probs = segment_log_softmax(logits, rows, inputs.decisions)
             return choice, log_probs[inputs.offsets[:-1] + choice]
@@ -1251,6 +1332,7 @@ def with_negative_slope(actor: HistoryActor, critic: HistoryCritic, negative_slo
     new_actor, new_critic = HistoryActor(config), HistoryCritic(config)
     new_actor.load_state_dict(actor.state_dict())
     new_critic.load_state_dict(critic.state_dict())
+    new_actor.eval_loop_steps = actor.eval_loop_steps
     device = next(actor.parameters()).device
     return new_actor.to(device), new_critic.to(device)
 
@@ -1269,4 +1351,5 @@ def extend_actor(base: HistoryActor, config: HistoryPolicyConfig) -> HistoryActo
     added = actor.auxiliary_parameter_names() - base.auxiliary_parameter_names()
     if unexpected or set(missing) != added:
         raise ValueError(f"extended actor weights do not fit: missing {missing}, extra {unexpected}")
+    actor.eval_loop_steps = base.eval_loop_steps
     return actor.to(next(base.parameters()).device)

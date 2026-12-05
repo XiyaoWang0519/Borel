@@ -506,6 +506,8 @@ class Round:
             self.next_seat=choice.pop("next_seat")
             ranking=choice.pop("ranking",None)
             details={"ranking":ranking,"legal_count":choice.pop("legal_count")} if ranking else {}
+            if "predictions" in choice:
+                details["predictions"]=choice.pop("predictions")
             if "compatible_histories" in choice:
                 details["compatible_histories"]=choice.pop("compatible_histories")
                 details["reading_evidence"]=choice.pop("reading_evidence")

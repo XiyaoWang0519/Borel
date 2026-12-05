@@ -10,7 +10,7 @@ Updated November 29, 2026.
 |---|---|
 | [STATUS.md](STATUS.md) | Always first. 项目现状：在跑什么、模型多强、没弄清的事、下一步（大白话，每次改写而不是追加） |
 | [GLOSSARY.md](GLOSSARY.md) | A term in the status page or a report is unclear. 术语对照表 |
-| [topics/](topics/) | You need today's answer on one subject before opening dated reports: [history use](topics/history-use.md), [training speed](topics/speed.md), [action set and Botzone](topics/action-set-and-botzone.md) |
+| [topics/](topics/) | You need today's answer on one subject before opening dated reports: [history use](topics/history-use.md), [training speed](topics/speed.md), [action set and Botzone](topics/action-set-and-botzone.md), [deal luck and playing strength](topics/deal-luck-and-strength.md) |
 | [TRAINING.md](TRAINING.md) | Setting up, launching or checking a run, resuming, finding checkpoints, evaluating a checkpoint |
 | [DESIGN.md](DESIGN.md) | Changing what is trained or how it is evaluated: the research boundary and the current model |
 | [RULES.md](RULES.md) | Before any change under `cpp/`: the engine's acceptance standard |

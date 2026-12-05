@@ -580,6 +580,7 @@ def _worker_init(checkpoint: str, danlm_spec: str, device: str, slots: int,
             holder.agents.append(agent)
         slot_danlm.append({"danlm": holder})
     upload = Uploader(device)
+    # Deepcopy preserves the actor's evaluation loop-depth override as well as its weights.
     actor_dev = copy.deepcopy(policy.actor).to(device).eval()
     actor_dev.batched_private_attention = True
     if steer is not None:
@@ -819,10 +820,10 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
     if records_out is not None:
         records_out.extend(records)
     scores = arena.score_duplicate(records, len(deal_specs), seed, bootstrap_samples)
-    from eval.policies import load_policy
+    from eval.policies import checkpoint_path_from_spec, load_policy
 
     policy = load_policy(checkpoint)
-    path = Path(checkpoint)
+    path = checkpoint_path_from_spec(checkpoint)
     totals = {k: sum(s[k] for s in stats_list) for k in stats_list[0]}
     summary = {"mode": "duplicate", "checkpoint": checkpoint, "checkpoint_name": policy.name,
                "checkpoint_id": getattr(policy, "checkpoint_id", None),

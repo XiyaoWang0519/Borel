@@ -1,0 +1,17 @@
+{
+ "a": "u25792 (first 4,000 of the 20,000-deal set)",
+ "b": "u20212 (4,000-deal set)",
+ "note": "deals 0-3999 of both sets are the same deals (tribute kind matches on all 4,000); eval.paired refuses different deal-set sizes, so this pairing was done by hand with 5,000 whole-deal bootstrap samples, rng seed 0",
+ "score_a": 0.09575,
+ "score_b": 0.01875,
+ "score_diff": 0.077,
+ "score_diff_ci95": [
+  0.0325,
+  0.1211
+ ],
+ "round_win_diff": 0.003625,
+ "round_win_diff_ci95": [
+  -0.0069,
+  0.0141
+ ]
+}

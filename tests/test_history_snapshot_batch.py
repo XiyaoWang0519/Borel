@@ -20,8 +20,8 @@ from train.history_model import (DecisionInputs, HistoryPolicyConfig, PublicStre
 from train.history_ppo import (HistoryPPOConfig, HistoryTrainer, build_parser, config_from_args,
                                parse_arm_schedule, parse_resume_overrides)
 from train.history_snapshot_batch import (LAYOUT_FIELDS, SnapshotHeads, _head_values,
-                                          decoder_extra_arrays, merged_layout, merged_log_probs,
-                                          merged_sample, validate_actor)
+                                          decoder_extra_arrays, head_signature, merged_greedy,
+                                          merged_layout, merged_log_probs, merged_sample, validate_actor)
 from train.logs import TOKEN_DIM
 from test_history_rollout import make_env
 
@@ -601,7 +601,7 @@ class _DecoderStep(Step):
 
 
 def _merged_decoder(step, policies, device, heads=None, *, include_extra: bool = True,
-                    compact_kv: bool = False):
+                    compact_kv: bool = False, **forward_opts):
     from train.history_decoder import extract_stream_pos
 
     groups = step.groups()
@@ -636,8 +636,185 @@ def _merged_decoder(step, policies, device, heads=None, *, include_extra: bool =
             pos_seat=pos_seat, pos_round=pos_round,
             group_slots=(slots if include_extra else None),
             compact_kv=compact_kv,
+            **forward_opts,
         )
     return groups, layout, fields, log_probs
+
+
+def _router_players(identities, device, share_rounds, *, decoder=True):
+    cfg = HistoryPolicyConfig(
+        width=32, layers=1, heads=4, max_rounds=8, action_width=16,
+        fusion_width=24, critic_width=16, response_mode="auxiliary",
+        private_decoder_layers=2 if decoder else 0,
+        private_query_slots=4 if decoder else 1,
+        private_hidden=64 if decoder else 0, private_layers=3 if decoder else 2,
+        trunk_hidden=48 if decoder else 0,
+        private_obs_mode="card_counter_tribute" if decoder else "full",
+        candidate_afterstate=True, negative_slope=0.01,
+        candidate_router_rounds=3, candidate_router_width=32,
+        candidate_router_heads=4, candidate_router_slots=4,
+        candidate_share_rounds=share_rounds,
+    )
+    policies = {}
+    with torch.no_grad():
+        for i, ident in enumerate(identities):
+            actor = fresh_player(cfg, 80 + ident)[0].to(device)
+            if decoder:
+                actor.obs_mask_prob.fill_(i / max(len(identities) - 1, 1))
+                actor.trunk[-1].weight.normal_(std=0.05)
+                actor.private_decoder.reader_bias.normal_(std=0.2)
+                actor.private_decoder.query_round.weight.normal_(std=0.2)
+            # Exercise nontrivial trained logits and inter-round contributions.
+            actor.candidate_router.score_head[-1].weight.mul_(50.0)
+            actor.candidate_router.g_b.fill_(0.4)
+            actor.candidate_router.g_x.fill_(0.3)
+            policies[ident] = actor
+    return policies
+
+
+def _assert_router_reference(step, policies, groups, layout, fields, result, device,
+                             *, include_extra=True):
+    logp, logits = result
+    expected_lp, expected_logits, choices, chosen_lp = [], [], [], []
+    with torch.no_grad():
+        for group in groups:
+            actor = policies[group.identity]
+            inp = (step.inputs_with_round(group, device) if include_extra
+                   else step.inputs(group, device))
+            expected_lp.append(actor.candidate_log_probs(inp))
+            expected_logits.append(actor.candidate_logits(
+                actor.decision_states(None, inp), inp.cand, inp.offsets,
+                rows=inp.rows, obs=inp.obs,
+            ))
+            choice, lp = actor.act(inp, greedy=True)
+            choices.append(choice)
+            chosen_lp.append(lp)
+    torch.testing.assert_close(logp, torch.cat(expected_lp), atol=3e-5, rtol=0)
+    torch.testing.assert_close(logits, torch.cat(expected_logits), atol=3e-5, rtol=0)
+    choice, lp = merged_greedy(logp, logits, layout, fields)
+    assert torch.equal(choice, torch.cat(choices))
+    torch.testing.assert_close(lp, torch.cat(chosen_lp), atol=3e-5, rtol=0)
+
+
+@pytest.mark.parametrize("share_rounds", [False, True])
+@pytest.mark.parametrize("include_extra", [False, True])
+def test_merged_router_matches_each_identity(device, share_rounds, include_extra):
+    step = _DecoderStep([(1, 7, 4), (3, 3, 1)], seed=37, zero_prefix_rows=(0,))
+    # Active identities appear in reverse slot order, with an inactive slot gap.
+    policies = _router_players((3, 2, 1), device, share_rounds)
+    heads = SnapshotHeads(capacity=2)
+    for ident, actor in policies.items():
+        heads.slot(ident, actor)
+    groups, layout, fields, result = _merged_decoder(
+        step, policies, device, heads, include_extra=include_extra,
+        compact_kv=include_extra, return_logits=True,
+    )
+    assert layout.slots == 3
+    ends = np.cumsum([step.counts[g.rows].sum() for g in groups]).tolist()
+    assert layout.group_cands == list(zip([0, *ends[:-1]], ends))
+    _assert_router_reference(step, policies, groups, layout, fields, result, device,
+                             include_extra=include_extra)
+    if share_rounds:
+        # Snapshot inference always uses full configured depth, even if a
+        # resident actor has an evaluation-only loop-depth override.
+        for actor in policies.values():
+            actor.eval_loop_steps = 1
+        *_, fixed = _merged_decoder(
+            step, policies, device, heads, include_extra=include_extra,
+            compact_kv=include_extra, return_logits=True,
+        )
+        for before, after in zip(result, fixed):
+            assert torch.equal(before, after)
+
+
+@pytest.mark.parametrize("share_rounds", [False, True])
+def test_merged_router_extreme_skew_without_candidate_padding(device, share_rounds, monkeypatch):
+    import train.history_snapshot_batch as snapshot
+
+    step = _DecoderStep([(1, 1, 1), (2, 2, 1)], seed=22)
+    step.counts = np.where(step.identities == 1, 1, 300)
+    step.offsets = np.concatenate(([0], np.cumsum(step.counts)))
+    step.cand = np.random.default_rng(23).integers(
+        0, 2, size=(int(step.offsets[-1]), ACT_DIM), dtype=np.uint8,
+    )
+    policies = _router_players((1, 2), device, share_rounds)
+    original_pad, original_run = snapshot._pad, snapshot.run_candidate_board_router_params
+    seen = []
+
+    def row_only_pad(values, index, size):
+        assert size in (2, 4)  # streams or rows, never S * Cm == 1200
+        return original_pad(values, index, size)
+
+    def ragged_run(params, state, actions, rows, **kwargs):
+        seen.append((len(state), len(actions)))
+        assert kwargs["loop_steps"] is None
+        return original_run(params, state, actions, rows, **kwargs)
+
+    monkeypatch.setattr(snapshot, "_pad", row_only_pad)
+    monkeypatch.setattr(snapshot, "run_candidate_board_router_params", ragged_run)
+    groups, layout, fields, result = _merged_decoder(
+        step, policies, device, return_logits=True,
+    )
+    assert layout.group_cands == [(0, 1), (1, 601)]
+    assert seen == [(1, 1), (2, 600)]
+    _assert_router_reference(step, policies, groups, layout, fields, result, device)
+
+
+@pytest.mark.parametrize("share_rounds", [False, True])
+def test_merged_router_head_invalidation_and_single_group(device, share_rounds):
+    policies = _router_players((1,), device, share_rounds, decoder=False)
+    actor = policies[1]
+    heads = SnapshotHeads()
+    slot = heads.slot(1, actor)
+    params = dict(actor.candidate_router.named_parameters())
+    assert {k[3:] for k in heads.tensors if k.startswith("cr.")} == set(params)
+    changes = ["g_b", "score_head.2.weight",
+               ("shared_round" if share_rounds else "rounds.0") + ".q_proj_b.weight"]
+    if share_rounds:
+        changes.append("alpha_b")
+    for name in changes:
+        before = head_signature(actor)
+        writes = heads.writes
+        with torch.no_grad():
+            params[name].add_(0.2)
+        assert head_signature(actor) != before
+        assert heads.slot(1, actor) == slot
+        assert heads.writes == writes + 1
+        assert torch.equal(heads.tensors[f"cr.{name}"][slot], params[name])
+        heads.slot(1, actor)
+        assert heads.writes == writes + 1
+    # Also cover the old non-decoder row-side path and single identity layout.
+    step = Step([(1, 4, 2)], seed=37)
+    groups, layout, fields, lp = merged(step, policies, device, heads)
+    assert layout.group_cands == [(0, len(fields["cand_row"]))]
+    torch.testing.assert_close(lp, reference(step, policies, groups, device), atol=3e-5, rtol=0)
+
+
+@pytest.mark.parametrize("malformation", ["norm", "linear", "gate", "activation", "dtype", "hook"])
+def test_merged_router_validation_rejects_malformed_module(malformation):
+    actor = _router_players((1,), "cpu", False)[1]
+    router = actor.candidate_router
+    if malformation == "norm":
+        router.coda_norm.eps = 1e-3
+    elif malformation == "linear":
+        router.rounds[0].q_proj_b = torch.nn.Linear(32, 31)
+    elif malformation == "gate":
+        router.g_b = torch.nn.Parameter(torch.zeros(1, 32))
+    elif malformation == "activation":
+        router.score_head[1] = torch.nn.ReLU()
+    elif malformation == "dtype":
+        router.score_head.double()
+    else:
+        router.score_head.register_forward_hook(lambda *args: None)
+    with pytest.raises(ValueError, match="candidate router|forward hooks"):
+        validate_actor(actor)
+
+
+def test_merged_router_rejects_factor_scorer_input():
+    step = _DecoderStep([(1, 3, 1)], seed=31)
+    policies = _router_players((1,), "cpu", False)
+    with pytest.raises(ValueError, match="factor_scorer_input applies only to the legacy fusion scorer"):
+        _merged_decoder(step, policies, "cpu", factor_scorer_input=True)
 
 
 def test_compact_snapshot_kv_long_prefix_slot_gap_and_shared_streams(device, monkeypatch):

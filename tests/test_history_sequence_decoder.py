@@ -168,16 +168,6 @@ def test_config_and_path_validations(tmp_path):
             {},
             dict(width=32, heads=4, layers=1, max_rounds=16, private_decoder_layers=1),
         )
-    with pytest.raises(ValueError):
-        NumpyHistoryActor(
-            {},
-            dict(width=32, heads=4, layers=1, max_rounds=16, private_obs_mode="private_only"),
-        )
-    with pytest.raises(ValueError):
-        NumpyHistoryActor(
-            {},
-            dict(width=32, heads=4, layers=1, max_rounds=16, private_obs_mode="card_counter"),
-        )
     env = gd.VecEnv(num_envs=1, num_threads=1, seed=1, log_public_actions=True, log_env_limit=1)
     collector = HistoryCollector(
         env,

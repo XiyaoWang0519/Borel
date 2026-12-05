@@ -61,6 +61,7 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 |---|---|
 | `test_history_model.py`, `test_history_decoder.py`, `test_public_history.py` | Actor/critic contracts, private decoder, public tokens |
 | `test_history_candidate_features.py` §, `test_history_negative_slope.py` § | Opt-in scorer inputs, leaky unit and norms (the patterns for a new option) |
+| `test_history_candidate_router.py`, `test_history_candidate_router_integration.py` | `CandidateBoardRouter` core math, `segment_softmax_nd`, unpadded snapshots, random-`K` PPO parity, rejections and `loop=K:` eval |
 | `test_history_aux.py`, `test_history_lead_head.py` §, `test_history_response.py`, `test_history_response_vectorized.py` | Auxiliary heads and their labels |
 | `test_history_private_fusion.py`, `test_history_private_sdpa.py`, `test_history_qk_norm.py` | Private attention variants and its CUDA workaround |
 | `test_history_sequence_decoder.py` | The decoder through caches, masking, PPO and evaluation together |

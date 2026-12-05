@@ -11,7 +11,9 @@ and every layer runs as one batched matrix multiply over the slots:
   feed-forward, layer norms) and candidate-side layers (action tower, fusion
   head) use a slot-padded layout ``[slots, rows or candidates, features]``
   with ``baddbmm`` against the stacked weights. Padded positions are zero
-  inputs whose outputs are never read back.
+  inputs whose outputs are never read back. Candidate router actors keep the
+  row-side layout but run the action tower and router on real candidates only,
+  one identity at a time.
 * Attention reads each row's own public memory (the identity's
   ``cache.encode`` output, copied into one zero-padded ``[streams, T, width]``
   tensor). Key/value projections are folded into the query and the output:
@@ -56,6 +58,12 @@ from train.history_decoder import (
 )
 from train.history_activation import activate, module_slope
 from train.history_candidates import afterstate_features, candidate_context
+from train.history_candidate_router import (
+    router_parameter_dict,
+    router_parameters,
+    run_candidate_board_router_params,
+    validate_router,
+)
 from train.history_model import HistoryActor, segment_log_softmax
 
 # Per-slot tensor names and the order of the uploaded layout fields.
@@ -88,10 +96,14 @@ def head_parameters(actor: HistoryActor) -> tuple[Tensor, ...]:
     cfg = actor.config
     private_params = tuple(actor.private.parameters())
     a0, a1 = actor.action_tower[0], actor.action_tower[2]
-    u0, u1 = tuple(actor.fusion[0].children())[0::3 if cfg.hidden_norm else 2]
-    u2 = actor.fusion[1]
+    if cfg.candidate_router_rounds > 0:
+        scorer_params = router_parameters(actor.candidate_router)
+    else:
+        u0, u1 = tuple(actor.fusion[0].children())[0::3 if cfg.hidden_norm else 2]
+        u2 = actor.fusion[1]
+        scorer_norms = tuple(p for n in _scorer_norms(actor) for p in (n.weight, n.bias))
+        scorer_params = (u0.weight, u0.bias, u1.weight, u1.bias, u2.weight, u2.bias, *scorer_norms)
     f0, f1 = actor.feed_forward[0], actor.feed_forward[2]
-    scorer_norms = tuple(p for n in _scorer_norms(actor) for p in (n.weight, n.bias))
     if cfg.private_decoder_layers == 0 and cfg.private_obs_mode == "full":
         return (*private_params, actor.seat.weight,
                 actor.q_proj.weight, actor.q_proj.bias, actor.kv_proj.weight, actor.kv_proj.bias,
@@ -100,7 +112,7 @@ def head_parameters(actor: HistoryActor) -> tuple[Tensor, ...]:
                 f0.weight, f0.bias, f1.weight, f1.bias,
                 actor.output_norm.weight, actor.output_norm.bias,
                 a0.weight, a0.bias, a1.weight, a1.bias,
-                u0.weight, u0.bias, u1.weight, u1.bias, u2.weight, u2.bias, *scorer_norms)
+                *scorer_params)
     params: list[Tensor] = [*private_params, actor.seat.weight]
     if cfg.private_hidden:
         for module in (actor.query_proj, actor.trunk_norm, actor.trunk, actor.state_norm):
@@ -136,7 +148,7 @@ def head_parameters(actor: HistoryActor) -> tuple[Tensor, ...]:
         f0.weight, f0.bias, f1.weight, f1.bias,
         actor.output_norm.weight, actor.output_norm.bias,
         a0.weight, a0.bias, a1.weight, a1.bias,
-        u0.weight, u0.bias, u1.weight, u1.bias, u2.weight, u2.bias, *scorer_norms,
+        *scorer_params,
     ))
     if cfg.private_obs_mode != "full":
         params.append(actor.obs_mask_prob)
@@ -224,14 +236,26 @@ def validate_actor(actor: HistoryActor) -> None:
     slope = config.negative_slope
     _mlp_linears(actor.private, config.private_layers if config.private_hidden else 2, slope)
     _mlp_linears(actor.action_tower, 2, slope)
-    _mlp_linears(actor.fusion[0], 2, slope, config.hidden_norm)
+    if config.candidate_router_rounds > 0:
+        validate_router(
+            actor.candidate_router, state_width=config.state_width,
+            action_width=config.action_width, width=config.candidate_router_width,
+            heads=config.candidate_router_heads, slots=config.candidate_router_slots,
+            rounds=config.candidate_router_rounds, share_rounds=config.candidate_share_rounds,
+            negative_slope=slope, eps=actor.attention_norm.eps,
+        )
+        scorer_norms = ()
+    else:
+        _mlp_linears(actor.fusion[0], 2, slope, config.hidden_norm)
+        scorer_norms = _scorer_norms(actor)
     feed = list(actor.feed_forward.children())
     if (len(feed) != 3 or not isinstance(feed[0], nn.Linear) or module_slope(feed[1]) != slope
-            or not isinstance(feed[2], nn.Linear) or not isinstance(actor.fusion[1], nn.Linear)):
+            or not isinstance(feed[2], nn.Linear)
+            or (config.candidate_router_rounds == 0 and not isinstance(actor.fusion[1], nn.Linear))):
         raise ValueError("merged snapshot inference requires the standard history actor head")
     norms = [(actor.attention_norm, config.width), (actor.output_norm, config.width),
-             *((n, config.fusion_width) for n in _scorer_norms(actor))]
-    if any(n.eps != actor.attention_norm.eps for n in _scorer_norms(actor)):
+             *((n, config.fusion_width) for n in scorer_norms)]
+    if any(n.eps != actor.attention_norm.eps for n in scorer_norms):
         raise ValueError("stacked snapshot weights need one layer norm epsilon")
     if config.private_hidden:
         width, state_width = config.width, config.state_width
@@ -269,8 +293,6 @@ def _head_values(actor: HistoryActor) -> dict[str, Tensor]:
     slope = cfg.negative_slope
     private = _mlp_linears(actor.private, cfg.private_layers if cfg.private_hidden else 2, slope)
     a0, a1 = _mlp_linears(actor.action_tower, 2, slope)
-    u0, u1 = _mlp_linears(actor.fusion[0], 2, slope, cfg.hidden_norm)
-    u2 = actor.fusion[1]
     f0, f1 = actor.feed_forward[0], actor.feed_forward[2]
     linear = lambda layer, name: {f"{name}_w": layer.weight.t(), f"{name}_b": layer.bias[None]}
     norm = lambda layer, name: {f"{name}_w": layer.weight[None], f"{name}_b": layer.bias[None]}
@@ -280,10 +302,16 @@ def _head_values(actor: HistoryActor) -> dict[str, Tensor]:
         **linear(f0, "f0"), **linear(f1, "f1"),
         "n2_w": actor.output_norm.weight[None], "n2_b": actor.output_norm.bias[None],
         **linear(a0, "a0"), **linear(a1, "a1"),
-        **linear(u0, "u0"), **linear(u1, "u1"), **linear(u2, "u2"),
     }
-    for index, layer in enumerate(_scorer_norms(actor)):
-        values.update(norm(layer, f"un{index}"))
+    if cfg.candidate_router_rounds > 0:
+        values.update({f"cr.{name}": param
+                       for name, param in router_parameter_dict(actor.candidate_router).items()})
+    else:
+        u0, u1 = _mlp_linears(actor.fusion[0], 2, slope, cfg.hidden_norm)
+        u2 = actor.fusion[1]
+        values.update({**linear(u0, "u0"), **linear(u1, "u1"), **linear(u2, "u2")})
+        for index, layer in enumerate(_scorer_norms(actor)):
+            values.update(norm(layer, f"un{index}"))
     for index, layer in enumerate(private):
         values.update(linear(layer, f"p{index}"))
     if cfg.private_hidden:
@@ -488,15 +516,19 @@ class MergedLayout:
     length: int                 # T: longest public prefix + BOS
     streams: int
     identity_streams: bool      # every row reads its own stream, in row order
+    group_cands: list[tuple[int, int]]     # [begin, end) of each identity's real candidates
 
 
 def merged_layout(groups, slots: list[int], prefix: np.ndarray, obs: np.ndarray,
                   seat: np.ndarray, cand: np.ndarray, offsets: np.ndarray,
-                  counts: np.ndarray, env_id: np.ndarray, match_id: np.ndarray
+                  counts: np.ndarray, env_id: np.ndarray, match_id: np.ndarray,
+                  *, padded_candidates: bool = True,
                   ) -> MergedLayout:
     """Index arrays placing every snapshot group's rows and candidates into the
     slot-padded layout. ``groups`` are the collector's per-identity groups in
-    identity order and ``slots`` their ``SnapshotHeads`` slots."""
+    identity order and ``slots`` their ``SnapshotHeads`` slots.
+    ``padded_candidates=False`` omits the legacy ``[S, Cm]`` candidate scatter
+    arrays used only by the padded legacy fusion scorer."""
     from train.history_rollout import ragged_index
     rows = np.concatenate([g.rows for g in groups])
     n = len(rows)
@@ -517,8 +549,9 @@ def merged_layout(groups, slots: list[int], prefix: np.ndarray, obs: np.ndarray,
         seat_pad[row_pad] = slot * 4 + seat_rows
         uniform_base = row_numbers * K
         uniform_width = np.full(n, K, np.int64)
-        cand_pad = slot * Cm + candidate_numbers
+        cand_pad = slot * Cm + candidate_numbers if padded_candidates else np.empty(0, np.int64)
         group_rows = [(0, n)]
+        group_cands = [(0, len(cand_row))]
         draws = [(0, n * K)]
     else:
         sizes = np.asarray([len(g.rows) for g in groups], np.int64)
@@ -527,8 +560,8 @@ def merged_layout(groups, slots: list[int], prefix: np.ndarray, obs: np.ndarray,
         row_ends = np.cumsum(sizes)
         row_starts = row_ends - sizes
         M = int(sizes.max())
-        group_cands = np.add.reduceat(row_counts, row_starts)
-        Cm = int(group_cands.max())
+        group_cands_arr = np.add.reduceat(row_counts, row_starts)
+        Cm = int(group_cands_arr.max())
         K = int(widths.max())
         # Build the row/candidate scatter indices once across all identities.
         # The old per-identity repeat/arange calls cost more than this arithmetic
@@ -542,12 +575,17 @@ def merged_layout(groups, slots: list[int], prefix: np.ndarray, obs: np.ndarray,
         draw_starts = draw_ends - draws_per_group
         uniform_width = np.repeat(widths, sizes)
         uniform_base = np.repeat(draw_starts, sizes) + uniform_width * row_local
-        cand_starts = np.cumsum(group_cands) - group_cands
-        cand_pad = candidate_numbers + np.repeat(slot_ids * Cm - cand_starts, group_cands)
+        cand_starts = np.cumsum(group_cands_arr) - group_cands_arr
+        cand_pad = (candidate_numbers + np.repeat(slot_ids * Cm - cand_starts, group_cands_arr)
+                    if padded_candidates else np.empty(0, np.int64))
+        group_cands = list(zip(cand_starts.tolist(), (cand_starts + group_cands_arr).tolist()))
         group_rows = list(zip(row_starts.tolist(), row_ends.tolist()))
         draws = list(zip(draw_starts.tolist(), draw_ends.tolist()))
-    cand_state_pad = np.zeros(S * Cm, np.int64)
-    cand_state_pad[cand_pad] = row_pad[cand_row]
+    if padded_candidates:
+        cand_state_pad = np.zeros(S * Cm, np.int64)
+        cand_state_pad[cand_pad] = row_pad[cand_row]
+    else:
+        cand_state_pad = np.empty(0, np.int64)
     group_streams = []
     stream = np.empty(n, np.int64)
     stream_base = 0
@@ -572,7 +610,7 @@ def merged_layout(groups, slots: list[int], prefix: np.ndarray, obs: np.ndarray,
               row_pad, seat_pad, stream, cand_pad, cand_state_pad, cand_row,
               cand_row * K + local_cand, uniform_base, uniform_width - 1)
     return MergedLayout(rows, group_rows, group_streams, arrays, draws, S, M, Cm, K, length,
-                        stream_base, bool(np.array_equal(stream, row_numbers)))
+                        stream_base, bool(np.array_equal(stream, row_numbers)), group_cands)
 
 
 def _linear(x: Tensor, tensors: dict[str, Tensor], name: str, slots: int) -> Tensor:
@@ -800,6 +838,8 @@ def merged_log_probs(
     zero beyond each stream's length.
     """
     tensors, cfg = heads.tensors, heads.config
+    if cfg.candidate_router_rounds > 0 and factor_scorer_input:
+        raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
     S, M, Cm = layout.slots, layout.rows_per_slot, layout.cands_per_slot
     width, heads_n = cfg.width, cfg.heads
     depth = width // heads_n
@@ -845,12 +885,43 @@ def merged_log_probs(
         state = _norm(query + attended, tensors, "n1", S, heads.eps)
         hidden = _linear(activate(_linear(state, tensors, "f0", S), slope), tensors, "f1", S)
         state = _norm(state + hidden, tensors, "n2", S, heads.eps)
-    # Candidates, [S, Cm, features].
+    # Real candidate features, shared by both scorer paths.
     actions = fields["cand"].float()
     if cfg.candidate_afterstate:
         # The same exact-integer features as HistoryActor.candidate_features.
         actions = torch.cat((actions, afterstate_features(fields["obs"], fields["cand"],
                                                           fields["cand_row"])), dim=-1)
+    if cfg.candidate_router_rounds > 0:
+        # Only the row-side forward is padded. Frozen identities always use
+        # the configured depth and process exactly their real candidates.
+        state_rows = state.reshape(S * M, cfg.state_width)[fields["row_pad"]]
+        slots_seq = (group_slots if group_slots is not None else
+                     [int((fields["row_pad"][begin] // M).item())
+                      for begin, _ in layout.group_rows])
+        router_keys = [k[3:] for k in tensors if k.startswith("cr.")]
+        parts = []
+        for slot, (r_begin, r_end), (c_begin, c_end) in zip(
+                slots_seq, layout.group_rows, layout.group_cands):
+            if r_end <= r_begin or c_end <= c_begin:
+                continue
+            act_g = actions[c_begin:c_end]
+            act_g = activate(torch.addmm(tensors["a0_b"][slot], act_g,
+                                         tensors["a0_w"][slot]), slope)
+            act_g = activate(torch.addmm(tensors["a1_b"][slot], act_g,
+                                         tensors["a1_w"][slot]), slope)
+            params_g = {k: tensors[f"cr.{k}"][slot] for k in router_keys}
+            rows_g = fields["cand_row"][c_begin:c_end] - r_begin
+            parts.append(run_candidate_board_router_params(
+                params_g, state_rows[r_begin:r_end], act_g, rows_g,
+                width=cfg.candidate_router_width, heads=cfg.candidate_router_heads,
+                slots=cfg.candidate_router_slots, rounds=cfg.candidate_router_rounds,
+                share_rounds=cfg.candidate_share_rounds, negative_slope=slope,
+                eps=heads.eps, loop_steps=None, return_features=False,
+            ))
+        logits = torch.cat(parts, dim=0) if parts else state_rows.new_empty(0)
+        log_probs = segment_log_softmax(logits, fields["cand_row"], rows)
+        return (log_probs, logits) if return_logits else log_probs
+    # Legacy fusion scorer: [S, Cm, features].
     actions = _pad(actions, fields["cand_pad"], S * Cm).view(S, Cm, -1)
     actions = activate(_linear(actions, tensors, "a0", S), slope)
     actions = activate(_linear(actions, tensors, "a1", S), slope)

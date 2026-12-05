@@ -1,0 +1,230 @@
+{
+  "protocol": "DanLM v1, greedy duplicate; shared first 4000 deals except separate 16000. Intervals resample complete deals 5000 times, seed 0. Array order: mean, lower 95%, upper 95%.",
+  "main_gain_per_100M_decisions": {
+    "u2232_to_u5332": [
+      0.1511727609942036,
+      0.12797694052419353,
+      0.17498385521673387
+    ],
+    "u5332_to_u8809": [
+      0.05661155562446074,
+      0.03537947945736042,
+      0.07701804660537101
+    ],
+    "u8809_to_u16740": [
+      0.0314324128494003,
+      0.022677271382052035,
+      0.040788786391144104
+    ],
+    "u16740_to_u20212": [
+      0.032796288415583595,
+      0.011919555576166252,
+      0.05279268537248883
+    ],
+    "u20212_to_u25792": [
+      0.02105603508624552,
+      0.008782178270346804,
+      0.03363752877840428
+    ],
+    "u8809_to_u25792": [
+      0.02830194049748278,
+      0.02404541849409152,
+      0.03278336184947011
+    ]
+  },
+  "slope_differences": {
+    "last_minus_early": [
+      -0.1301167259079581,
+      -0.15693667968968764,
+      -0.10317405919447595
+    ],
+    "last_minus_immediately_preceding": [
+      -0.011740253329338082,
+      -0.04004733231637762,
+      0.016920241831024058
+    ]
+  },
+  "main_u25792_deals_4000_through_19999": {
+    "levels_per_round": [
+      0.092375,
+      0.07365625,
+      0.11047031249999999
+    ],
+    "win_rate": [
+      0.5104375,
+      0.5061875,
+      0.51459375
+    ]
+  },
+  "leg_outcome_counts_same_8000_legs": {
+    "u20212": {
+      "-3": 1854,
+      "-2": 783,
+      "-1": 1335,
+      "1": 1289,
+      "2": 893,
+      "3": 1846
+    },
+    "u25792": {
+      "-3": 1684,
+      "-2": 787,
+      "-1": 1472,
+      "1": 1217,
+      "2": 873,
+      "3": 1967
+    }
+  },
+  "unmasked_u6200_minus_its_u4588": [
+    0.1105,
+    0.063125,
+    0.15600312499999996
+  ],
+  "unmasked_minus_main": {
+    "u4588": {
+      "a": "u4588.slim.pt@d849247bafbd23fd/history",
+      "b": "u4588.slim.pt@d5b2c2752dcfaac6/history",
+      "kind": "danlm_duplicate",
+      "identity": {
+        "danlm": "ckpts/DanLM_v1/dansformer_v1_best_eval.pt",
+        "seed": 2026111001,
+        "deals": 4000,
+        "tribute_fraction": 0.5,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e"
+      },
+      "deal_set_verified": true,
+      "deals": 4000,
+      "common_deals": 4000,
+      "seed": 0,
+      "bootstrap_samples": 5000,
+      "a_levels_per_round": -0.435625,
+      "b_levels_per_round": -0.4105,
+      "difference": {
+        "mean": -0.025125,
+        "standard_error": 0.023904772915377882,
+        "normal_95_ci": [
+          -0.07197749397274919,
+          0.021727493972749194
+        ],
+        "bootstrap_95_ci": [
+          -0.07125312499999999,
+          0.022253124999999953
+        ]
+      },
+      "unpaired_standard_error": 0.026420191785398613,
+      "score_correlation": 0.18136831956120508,
+      "round_win_rate_difference": {
+        "mean": 0.0065,
+        "standard_error": 0.005659389955964195,
+        "normal_95_ci": [
+          -0.004592200488157544,
+          0.017592200488157544
+        ],
+        "bootstrap_95_ci": [
+          -0.004625,
+          0.017628124999999953
+        ]
+      },
+      "deals_with_different_score": 3154,
+      "excluded": {
+        "a_only": [],
+        "b_only": [],
+        "both": [],
+        "reasons": {}
+      },
+      "difference_bound_if_excluded_scored": [
+        -0.025125,
+        -0.025125
+      ],
+      "reading": "difference is A - B in net levels per round on deals both runs scored; the bootstrap resamples whole deals, the normal interval uses the per-deal standard error of the paired differences"
+    },
+    "u6200": {
+      "a": "u6200.slim.pt@25f252a47c83b89d/history",
+      "b": "masked-u6200.slim.pt@3bd9a087e9e48412/history",
+      "kind": "danlm_duplicate",
+      "identity": {
+        "danlm": "ckpts/DanLM_v1/dansformer_v1_best_eval.pt",
+        "seed": 2026111001,
+        "deals": 4000,
+        "tribute_fraction": 0.5,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e"
+      },
+      "deal_set_verified": true,
+      "deals": 4000,
+      "common_deals": 4000,
+      "seed": 0,
+      "bootstrap_samples": 5000,
+      "a_levels_per_round": -0.325125,
+      "b_levels_per_round": -0.313625,
+      "difference": {
+        "mean": -0.0115,
+        "standard_error": 0.023796318069996086,
+        "normal_95_ci": [
+          -0.05813992638185202,
+          0.03513992638185201
+        ],
+        "bootstrap_95_ci": [
+          -0.05787812499999999,
+          0.03363437499999986
+        ]
+      },
+      "unpaired_standard_error": 0.026340329851421193,
+      "score_correlation": 0.18383704989471056,
+      "round_win_rate_difference": {
+        "mean": -0.004875,
+        "standard_error": 0.005627952741163005,
+        "normal_95_ci": [
+          -0.015905584679372965,
+          0.006155584679372964
+        ],
+        "bootstrap_95_ci": [
+          -0.016003124999999986,
+          0.005875
+        ]
+      },
+      "deals_with_different_score": 3136,
+      "excluded": {
+        "a_only": [],
+        "b_only": [],
+        "both": [],
+        "reasons": {}
+      },
+      "difference_bound_if_excluded_scored": [
+        -0.0115,
+        -0.0115
+      ],
+      "reading": "difference is A - B in net levels per round on deals both runs scored; the bootstrap resamples whole deals, the normal interval uses the per-deal standard error of the paired differences"
+    }
+  },
+  "unmasked_minus_main_difference_in_gain_u4588_to_u6200": [
+    0.013625,
+    -0.05175312499999998,
+    0.0780062499999999
+  ],
+  "main_u6200_checkpoint": {
+    "full": "masked-u6200.pt",
+    "full_sha256": "3caf141874f9122ba636c329dc7002674643eabe0ed07b2977f59ad74041874c",
+    "slim": "masked-u6200.slim.pt",
+    "slim_sha256": "14bb003f6ed10e3b436a12bbfe14cbb820bdc9e2d8e73b273d5a49252e27fe7d",
+    "checkpoint_id": "3bd9a087e9e48412ebd064660ce1267a1bac1cbedb228f8c2ab993e26c4e2be5",
+    "dropped": [
+      "population"
+    ],
+    "updates": 6200,
+    "decisions": 406323200,
+    "lineage": "history_ppo-2026112001-d75b1877",
+    "full_bytes": 840920618,
+    "slim_bytes": 101610595
+  },
+  "same_early_training_window": {
+    "main": {
+      "start": 4389,
+      "end": 4588,
+      "seconds_per_update": 9.684584161507706
+    },
+    "unmasked": {
+      "start": 4389,
+      "end": 4588,
+      "seconds_per_update": 4.885320642266334
+    }
+  }
+}

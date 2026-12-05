@@ -4,7 +4,7 @@ The end-to-end test plays games through the local judge and checks that the
 bot's play at every decision equals the torch ``HistoryPolicy`` run on the
 referee's true state and stream.
 """
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import json
 import random
 
@@ -27,10 +27,29 @@ SMALL = HistoryPolicyConfig(width=32, layers=2, heads=4, action_width=24, fusion
                             aux_heads="next,belief,outcome")
 
 
-@pytest.fixture(scope="module")
-def player(tmp_path_factory):
+# The decoder actor of the Nov 30, 2026 run, at test size: private trunk and
+# multi-slot decoder, leaky units, hidden norms, masked observation,
+# candidate afterstate and context.
+DECODER = HistoryPolicyConfig(width=32, layers=2, heads=4, action_width=24, fusion_width=24,
+                              critic_width=16, critic_layers=1, response_mode="auxiliary",
+                              aux_heads="next,belief,outcome,lead", private_hidden=40,
+                              private_layers=3, trunk_hidden=48, private_decoder_layers=2,
+                              private_query_slots=3, private_obs_mode="card_counter_tribute",
+                              negative_slope=0.01, hidden_norm=True,
+                              candidate_afterstate=True, candidate_context=True)
+
+
+@pytest.fixture(scope="module", params=["single_reader", "decoder"])
+def player(request, tmp_path_factory):
     torch.set_num_threads(1)
-    actor, critic = fresh_player(SMALL, seed=11)
+    actor, critic = fresh_player(SMALL if request.param == "single_reader" else DECODER, seed=11)
+    if request.param == "decoder":
+        # Fresh init zeroes the trunk's last layer and shrinks the scorer's, which
+        # would hide the decoder from the logits; spread every weight instead.
+        generator = torch.Generator().manual_seed(5)
+        with torch.no_grad():
+            for parameter in actor.parameters():
+                parameter.add_(torch.randn(parameter.shape, generator=generator) * 0.1)
     root = tmp_path_factory.mktemp("botzone")
     path = root / "small.pt"
     save_history_checkpoint(path, checkpoint_payload(actor, critic, lineage="test", seed=11))
@@ -141,16 +160,38 @@ def test_numpy_actor_matches_torch(player):
                 match_index=torch.zeros(1, dtype=torch.long),
                 prefix=torch.tensor([stream.prefix]), obs=torch.as_tensor(obs[None]),
                 seat=torch.tensor([seat]), cand=torch.as_tensor(cand),
-                offsets=torch.tensor([0, len(actions)]))
+                offsets=torch.tensor([0, len(actions)]),
+                round_index=torch.tensor([int(state.round_index)]))
             with torch.no_grad():
                 state_t = actor.decision_states(None, inputs)
-                expected = actor.candidate_logits(state_t, inputs.cand, inputs.offsets).numpy()
+                expected = actor.candidate_logits(state_t, inputs.cand, inputs.offsets,
+                                                  obs=inputs.obs).numpy()
             tokens, rounds, phases = stream.arrays()
-            got = numpy_actor.logits(tokens, rounds, phases, obs, seat, cand)
+            got = numpy_actor.logits(tokens, rounds, phases, obs, seat, cand,
+                                     int(state.round_index))
             np.testing.assert_allclose(got, expected, atol=2e-5, rtol=1e-4)
             compared += 1
         apply_and_observe(engine, state, actions[rng.randrange(len(actions))], (Listener(),))
     assert compared >= 20
+
+
+@pytest.mark.parametrize("option", [
+    {"negative_slope": 0.01}, {"hidden_norm": True}, {"candidate_afterstate": True},
+    {"candidate_context": True}, {"private_obs_mode": "private_only"},
+    {"private_obs_mode": "card_counter"}], ids=lambda o: "-".join(o))
+def test_numpy_single_reader_options_match_torch(option, tmp_path):
+    torch.set_num_threads(1)
+    actor, critic = fresh_player(replace(SMALL, **option), seed=11)
+    generator = torch.Generator().manual_seed(5)
+    with torch.no_grad():
+        for parameter in actor.parameters():
+            parameter.add_(torch.randn(parameter.shape, generator=generator) * 0.1)
+        if "private_obs_mode" in option:
+            actor.obs_mask_prob.fill_(1.0)
+    path, weights = tmp_path / "small.pt", tmp_path / "small.npz"
+    save_history_checkpoint(path, checkpoint_payload(actor, critic, lineage="test", seed=11))
+    export(path, weights)
+    test_numpy_actor_matches_torch((actor, path, weights))
 
 
 # ---- reconstruction ----------------------------------------------------------------
@@ -328,7 +369,7 @@ def test_single_file_package_uses_versioned_weights(player, tmp_path):
 
 def test_export_rejects_unsupported_architecture(tmp_path):
     from test_history_eval import make_checkpoint  # only this test needs a checkpoint
-    ckpt, actor = make_checkpoint(tmp_path, candidate_afterstate=True)
+    ckpt, actor = make_checkpoint(tmp_path, style_input=True)
     with pytest.raises(ValueError) as numpy_error:
         NumpyHistoryActor({}, asdict(actor.config))
     destination = tmp_path / "bad.npz"

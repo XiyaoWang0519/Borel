@@ -495,7 +495,7 @@ the configuration with an error:
 | `train/history_snapshot_batch.py` | One merged call over the stacked weights of all snapshot seats. Used by the current recipe |
 | `train/history_inference.py`, `train/history_paged_cache.py`, `train/history_paged_attention*.py`, `SlabHistoryCache` in `eval/danlm/batched_arena.py` | Incremental history encoders over cached keys and values. The current recipe uses the paged cache; the last is for evaluation |
 | `train/history_cuda_graphs.py` | Captured decision path, opt-in. Refuses this architecture |
-| `eval/botzone/numpy_actor.py` | NumPy copy for Botzone. Refuses this architecture, so this model cannot run there yet |
+| `eval/botzone/numpy_actor.py` | NumPy copy for Botzone; implements this architecture since Dec 4, 2026 |
 
 The checklist for changing the actor is in [train/README.md](../train/README.md).
 

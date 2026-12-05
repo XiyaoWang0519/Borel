@@ -71,7 +71,7 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, workers: int = 1,
                   tribute_fraction: float = 0.5, *, weights: str | None = None,
                   deal_offset: int = 0, torch_threads: int = 1, chunk: int = 4,
                   bootstrap_samples: int = 2000) -> dict:
-    from eval.policies import load_policy
+    from eval.policies import checkpoint_path_from_spec, load_policy
     from infra.history_artifacts import sha256, source_identity
 
     deal_specs = generate_deals(deal_offset + deals, seed, tribute_fraction)[deal_offset:]
@@ -92,7 +92,7 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, workers: int = 1,
             records = [r for group in pool.map(_run_deals, jobs) for r in group]
     elapsed = time.monotonic() - started
     policy = load_policy(checkpoint)
-    path = Path(checkpoint)
+    path = checkpoint_path_from_spec(checkpoint)
     weights_path = Path(weights) if weights else default_weights_path()
     declared = sum(r["divergences"]["counts"].get("danlm_declared_wild", 0) for r in records)
     summary = {"mode": "duplicate", "checkpoint": checkpoint, "checkpoint_name": policy.name,
@@ -119,12 +119,16 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, workers: int = 1,
     if deal_offset:
         summary["deal_set_note"] = (f"deals {deal_offset}..{deal_offset + deals - 1} of the "
                                     "seed's sequence; per_deal 'deal' indices are relative")
+    eval_loop_steps = getattr(getattr(policy, "actor", None), "eval_loop_steps", None)
+    if eval_loop_steps is not None:
+        summary["eval_loop_steps"] = int(eval_loop_steps)
     return summary
 
 
 # -- shards ------------------------------------------------------------------
 
-_SAME = ("checkpoint_sha256", "danlm_weights_sha256", "seed", "tribute_fraction", "source_sha256")
+_SAME = ("checkpoint_sha256", "eval_loop_steps", "danlm_weights_sha256",
+         "seed", "tribute_fraction", "source_sha256")
 
 
 def merge(reports: list[dict], bootstrap_samples: int = 2000) -> dict:

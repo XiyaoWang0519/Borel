@@ -14,6 +14,7 @@ import torch
 
 from eval.history_policy import HistoryPolicy, apply_and_observe, load_history_policy
 from play.server import PlayServer, RANKS, reading_label
+from play.ttigd_predictions import decision_predictions
 
 
 def card_ids(names: list[str]) -> list[int]:
@@ -176,13 +177,14 @@ def choose(snapshot: dict, policy: HistoryPolicy, *, top_k: int = 0, with_next_s
     if top_k:
         with torch.inference_mode():
             inputs = policy.decision_inputs(engine, state, options)
-            logp = policy.actor.candidate_log_probs(inputs)
+            logp, predictions = decision_predictions(policy, inputs, chosen, state.order[0])
             if not torch.isfinite(logp).all():
                 raise ValueError("Non-finite candidate log probabilities")
             ranked = logp.argsort(descending=True, stable=True)[:top_k].tolist()
             result["ranking"] = [dict(describe(i), probability=logp[i].exp().item(),
                                       chosen=i == chosen) for i in ranked]
             result["legal_count"] = len(options)
+            result["predictions"] = predictions
     if with_next_seat:
         engine.apply(state, options[chosen])
         result["next_seat"] = int(state.to_move) if state.phase == gd.Phase.Play else None

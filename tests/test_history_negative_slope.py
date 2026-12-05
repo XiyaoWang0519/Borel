@@ -16,7 +16,6 @@ from torch.nn import functional as F
 
 import tests.test_history_large_trunk as large_trunk
 import tests.test_history_snapshot_batch as snapshot_batch
-from eval.botzone.numpy_actor import NumpyHistoryActor
 from train.history_activation import activate, activation_module, module_slope
 from train.history_config import build_parser, config_from_args, parse_resume_overrides
 from train.history_model import HistoryPolicyConfig, config_record, fresh_player
@@ -90,7 +89,7 @@ def test_hidden_norm_sits_before_every_scorer_and_critic_activation(base):
     assert abs(float(small.pow(2).mean()) - 1.0) < 0.05 and abs(float(large.pow(2).mean()) - 1.0) < 0.05
 
 
-def test_cli_and_botzone_boundary():
+def test_cli_options():
     args = build_parser().parse_args(["--output", "x", "--negative-slope", str(SLOPE),
                                       "--hidden-norm"])
     config = config_from_args(args)
@@ -101,10 +100,6 @@ def test_cli_and_botzone_boundary():
     assert parse_resume_overrides([f"negative_slope={SLOPE}"]) == {"negative_slope": SLOPE}
     with pytest.raises(ValueError):          # new parameters: never switched on by a resume
         parse_resume_overrides(["hidden_norm=true"])
-    for unsupported in ({"negative_slope": SLOPE}, {"hidden_norm": True}):
-        with pytest.raises(ValueError, match="ReLU hidden units only"):
-            NumpyHistoryActor({}, {"width": 32, "heads": 4, "layers": 1, "max_rounds": 16,
-                                   **unsupported})
 
 
 def test_scalar_and_cached_batched_play_match_with_fix(tmp_path, monkeypatch):

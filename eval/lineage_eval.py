@@ -22,11 +22,11 @@ import torch
 
 from eval.batched import EvalConfig, play_duplicate_batch
 from eval.duplicate import deal_set_sha256, generate_deals, summarize_duplicates
-from eval.policies import load_policy
+from eval.policies import checkpoint_path_from_spec, load_policy
 from infra.history_artifacts import sha256, source_identity
 
 
-def evaluate(candidate_path: Path, baseline_path: Path, deals: int, seed: int,
+def evaluate(candidate_path: str | Path, baseline_path: str | Path, deals: int, seed: int,
              device: str = "cpu", batch_size: int = 512) -> dict:
     candidate = load_policy(str(candidate_path), device)
     baseline = load_policy(str(baseline_path), device, margin=0.0)
@@ -38,8 +38,10 @@ def evaluate(candidate_path: Path, baseline_path: Path, deals: int, seed: int,
     scores = play_duplicate_batch(deal_specs, (candidate, candidate),
                                   (baseline, baseline), seed, config)
     summary = summarize_duplicates(scores, seed, 2000)
-    return dict(candidate=str(candidate_path), candidate_sha256=sha256(candidate_path),
-                baseline=str(baseline_path), baseline_sha256=sha256(baseline_path),
+    return dict(candidate=str(candidate_path),
+                candidate_sha256=sha256(checkpoint_path_from_spec(str(candidate_path))),
+                baseline=str(baseline_path),
+                baseline_sha256=sha256(checkpoint_path_from_spec(str(baseline_path))),
                 deals=deals, seed=seed, deal_set_sha256=deal_set_sha256(deal_specs),
                 excluded_deals=0, duplicates=summary,
                 mean_net_levels_per_round=summary["mean_net_levels_per_round"],
@@ -52,8 +54,8 @@ def evaluate(candidate_path: Path, baseline_path: Path, deals: int, seed: int,
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--candidate", type=Path, required=True)
-    parser.add_argument("--baseline", type=Path, required=True)
+    parser.add_argument("--candidate", required=True)
+    parser.add_argument("--baseline", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--deals", type=int, default=2000)
     parser.add_argument("--seed", type=int, default=2026100301)
@@ -69,7 +71,7 @@ def main(argv=None) -> int:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     ci = report["bootstrap_95_ci"]
-    print(f"{args.candidate.name} vs {args.baseline.name}: {report['mean_net_levels_per_round']:+.3f} "
+    print(f"{args.candidate} vs {args.baseline}: {report['mean_net_levels_per_round']:+.3f} "
           f"[{ci[0]:+.3f}, {ci[1]:+.3f}] over {args.deals} deals")
     return 0
 

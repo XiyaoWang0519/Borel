@@ -1,0 +1,22 @@
+{
+ "seats": [
+  "bot",
+  "greedy",
+  "bot",
+  "greedy"
+ ],
+ "games": 100,
+ "seed": 20261204,
+ "weights": ".work/botzone-2026-12-04/u25792.npz",
+ "team_a_levels_per_round": 2.92,
+ "team_a_round_wins": 99,
+ "illegal": [],
+ "counts": {
+  "decisions": 7686,
+  "resist": 16,
+  "agree_same": 3300,
+  "max_ms": 112
+ },
+ "note_samples": [],
+ "elapsed_seconds": 32.7
+}

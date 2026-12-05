@@ -53,6 +53,31 @@ def _validate_aux_heads(spec: str) -> None:
         raise ValueError(f"unknown auxiliary heads {sorted(unknown)}; choose from {_AUX_HEADS}")
 
 
+def parse_loop_steps(spec: str) -> tuple[tuple[int, float], ...]:
+    """Parse comma-separated K:weight pairs into a normalized depth distribution."""
+    if not spec.strip():
+        return ()
+    steps = []
+    seen = set()
+    for item in spec.split(","):
+        count, sep, raw_weight = item.partition(":")
+        try:
+            k = int(count)
+            weight = float(raw_weight)
+        except ValueError as exc:
+            raise ValueError("candidate_loop_steps takes K:weight pairs") from exc
+        if not sep or k < 1 or k > 255 or not math.isfinite(weight) or weight <= 0:
+            raise ValueError("candidate_loop_steps requires 1 <= K <= 255 and finite positive weights")
+        if k in seen:
+            raise ValueError("candidate_loop_steps must not repeat K")
+        seen.add(k)
+        steps.append((k, weight))
+    # Scale first so even large finite weights cannot overflow their sum.
+    scale = max(weight for _, weight in steps)
+    total = math.fsum(weight / scale for _, weight in steps)
+    return tuple((k, (weight / scale) / total) for k, weight in steps)
+
+
 @dataclass
 class HistoryPPOConfig:
     # architecture (HistoryPolicyConfig)
@@ -215,6 +240,14 @@ class HistoryPPOConfig:
     # each adds parameters, so only for a run from random initialization.
     candidate_afterstate: bool = False
     candidate_context: bool = False
+    # Candidate-board router replaces the legacy scorer when rounds > 0.
+    candidate_router_rounds: int = 0
+    candidate_router_width: int = 256
+    candidate_router_heads: int = 8
+    candidate_router_slots: int = 8
+    candidate_share_rounds: bool = False
+    # Learner-only depth sampling schedule for shared rounds; empty uses fixed depth.
+    candidate_loop_steps: str = ""
     critic_seat_identity: bool = False
     action_width: int = 128
     fusion_width: int = 128
@@ -227,6 +260,32 @@ class HistoryPPOConfig:
             if (isinstance(value, numbers.Real) and not isinstance(value, (bool, int))
                     and not math.isfinite(value)):  # Real also covers NumPy scalars
                 raise ValueError(f"{field.name} must be finite")
+        if self.candidate_router_rounds < 0:
+            raise ValueError("candidate_router_rounds must not be negative")
+        if min(self.candidate_router_width, self.candidate_router_heads,
+               self.candidate_router_slots) < 1:
+            raise ValueError("candidate_router_width, candidate_router_heads and "
+                             "candidate_router_slots must be positive")
+        if self.candidate_router_width % self.candidate_router_heads:
+            raise ValueError("candidate_router_width must be divisible by candidate_router_heads")
+        if self.candidate_share_rounds and not self.candidate_router_rounds:
+            raise ValueError("candidate_share_rounds requires candidate_router_rounds > 0")
+        parse_loop_steps(self.candidate_loop_steps)
+        if self.candidate_loop_steps and not (self.candidate_router_rounds > 0
+                                              and self.candidate_share_rounds):
+            raise ValueError("candidate_loop_steps requires candidate_router_rounds > 0 "
+                             "and candidate_share_rounds")
+        if self.candidate_router_rounds > 0:
+            if self.candidate_context:
+                raise ValueError("candidate_router replaces candidate_context; disable candidate_context")
+            if self.response_mode == "explicit":
+                raise ValueError("candidate_router does not support explicit response_mode")
+            if self.factor_scorer_input:
+                raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
+            if self.rollout_private_graphs:
+                raise ValueError("rollout_private_graphs does not support candidate_router")
+            if self.rollout_decision_graphs:
+                raise ValueError("rollout_decision_graphs does not support candidate_router")
         if self.rollout_graph_budget_mb < 1 or self.rollout_graph_policy_budget_mb < 1:
             raise ValueError('rollout graph memory budget must be positive')
         if self.rollout_triton_min_batch < 1:
@@ -365,29 +424,36 @@ class HistoryPPOConfig:
     # Stored architecture contract: only these fields reconstruct the actor/critic.
     def policy_config(self) -> HistoryPolicyConfig:
         from train.history_model import HistoryPolicyConfig
-        return HistoryPolicyConfig(width=self.width, layers=self.layers, heads=self.heads,
-                                   window=self.window, max_rounds=self.max_rounds,
-                                   response_mode=self.response_mode,
-                                   aux_heads=self.aux_heads,
-                                   private_qk_norm=self.private_qk_norm,
-                                   private_fusion=self.private_fusion,
-                                   private_decoder_layers=self.private_decoder_layers,
-                                   private_query_slots=self.private_query_slots,
-                                   private_obs_mode=self.private_obs_mode,
-                                   private_hidden=self.private_hidden,
-                                   private_layers=self.private_layers,
-                                   trunk_hidden=self.trunk_hidden,
-                                   negative_slope=self.negative_slope,
-                                   hidden_norm=self.hidden_norm,
-                                   candidate_afterstate=self.candidate_afterstate,
-                                   candidate_context=self.candidate_context,
-                                   critic_seat_identity=self.critic_seat_identity,
-                                   action_width=self.action_width,
-                                   fusion_width=self.fusion_width,
-                                   critic_width=self.critic_width,
-                                   critic_layers=self.critic_layers,
-                                   style_input=bool(self.habit_pack)
-                                   and self.habit_view == "oracle")
+        kwargs = dict(width=self.width, layers=self.layers, heads=self.heads,
+                      window=self.window, max_rounds=self.max_rounds,
+                      response_mode=self.response_mode,
+                      aux_heads=self.aux_heads,
+                      private_qk_norm=self.private_qk_norm,
+                      private_fusion=self.private_fusion,
+                      private_decoder_layers=self.private_decoder_layers,
+                      private_query_slots=self.private_query_slots,
+                      private_obs_mode=self.private_obs_mode,
+                      private_hidden=self.private_hidden,
+                      private_layers=self.private_layers,
+                      trunk_hidden=self.trunk_hidden,
+                      negative_slope=self.negative_slope,
+                      hidden_norm=self.hidden_norm,
+                      candidate_afterstate=self.candidate_afterstate,
+                      candidate_context=self.candidate_context,
+                      critic_seat_identity=self.critic_seat_identity,
+                      action_width=self.action_width,
+                      fusion_width=self.fusion_width,
+                      critic_width=self.critic_width,
+                      critic_layers=self.critic_layers,
+                      style_input=bool(self.habit_pack)
+                      and self.habit_view == "oracle")
+        if self.candidate_router_rounds > 0:
+            kwargs.update(candidate_router_rounds=self.candidate_router_rounds,
+                          candidate_router_width=self.candidate_router_width,
+                          candidate_router_heads=self.candidate_router_heads,
+                          candidate_router_slots=self.candidate_router_slots,
+                          candidate_share_rounds=self.candidate_share_rounds)
+        return HistoryPolicyConfig(**kwargs)
 
     def action_config(self):
         import gd
@@ -461,7 +527,7 @@ RESUME_OVERRIDES = frozenset({"num_envs", "num_threads", "minibatch_matches", "t
                               # Changes the function and the dynamics (no parameter is added):
                               # every hidden unit switches from ReLU to the given leaky slope,
                               # or canonical move generation switches wild-card enumeration.
-                              "negative_slope", "wild_usage"})
+                              "negative_slope", "wild_usage", "candidate_loop_steps"})
 
 
 def parse_resume_overrides(items: list[str] | None) -> dict[str, Any]:
@@ -551,6 +617,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--candidate-context", action="store_true",
                         help="give every candidate the element-wise maximum of its decision's "
                              "candidate features (new parameters: random initialization only)")
+    parser.add_argument("--candidate-router-rounds", type=int, default=0,
+                        help="candidate-board interaction rounds (0: legacy scorer)")
+    parser.add_argument("--candidate-router-width", type=int, default=256,
+                        help="candidate-board interaction width")
+    parser.add_argument("--candidate-router-heads", type=int, default=8,
+                        help="attention heads per candidate-board interaction")
+    parser.add_argument("--candidate-router-slots", type=int, default=8,
+                        help="global board slots per decision")
+    parser.add_argument("--candidate-share-rounds", action="store_true",
+                        help="share candidate-board interaction weights between rounds")
+    parser.add_argument("--candidate-loop-steps", default="",
+                        help="learner depth sampling for shared rounds: comma-separated "
+                             "K:weight pairs (empty: fixed depth)")
     parser.add_argument("--critic-seat-identity", action="store_true",
                         help="tell the critic which other seats are frozen snapshots and how "
                              "old they are (new parameters: random initialization only)")

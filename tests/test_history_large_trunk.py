@@ -6,7 +6,6 @@ import pytest
 import torch
 
 from eval.batched import EvalConfig, play_duplicate_batch
-from eval.botzone.numpy_actor import NumpyHistoryActor
 from eval.duplicate import generate_deals, play_duplicate_teams
 from eval.history_policy import load_history_policy
 from eval.private_attention_audit import capture
@@ -70,8 +69,7 @@ def test_invalid_large_combinations(field, value):
 
 
 @pytest.mark.parametrize("use", [PrivateDecisionGraphs, PublicHistoryCache,
-                                 lambda actor: capture(actor, None),
-                                 lambda actor: NumpyHistoryActor({}, config_record(actor.config))])
+                                 lambda actor: capture(actor, None)])
 def test_unsupported_large_paths_reject(use):
     actor, _ = fresh_player(HistoryPolicyConfig(**SMALL), 17)
     with pytest.raises(ValueError, match="private_hidden|single-layer reader|requires HistoryBelief"):

@@ -86,10 +86,31 @@ PYTHONPATH=python:. .work/external/danlm-venv/bin/python -m play.ttigd_live \
 ```
 
 Add `--overlay` to show up to four legal plays, their policy softmax probabilities,
-and a check beside the chosen play. The panel follows the game window, passes
+and a check beside the chosen play. A transparent panel follows the game window and anchors predictions beside the four avatars. The bottom strip marks the selected play in amber with a checked 已选 label and displays its physical cards next to our own avatar. The panel passes
 clicks through, and keeps the latest decision visible between turns. Probabilities
 use the complete legal set as the denominator. The live player picks greedily.
 Rankings are also saved in the decision rows of `events.jsonl`.
+
+For u18476 the overlay also shows estimated team win probability and expected
+net levels before the play. The outcome head regresses the round return. Its
+win percentage uses a checkpoint-specific logistic calibration on 384 independent
+four-seat greedy self-play deals. On 192 separate deals (3,263 observer decisions
+before the first finisher) the equally deal-weighted Brier score was 0.190
+(constant 50% gives 0.250). In the 20–40% bin the mean estimate was 30%
+and the observed win frequency was 43%. Ranked opponents may play differently.
+After the first finisher the panel reports the team that secured first place.
+Other checkpoints require a matching actor digest for a calibrated percentage.
+
+Each opponent's tag gives its most likely first response and the joint probability
+of that seat and action. For a seat with under 1% total response probability it shows
+the seat total instead. Each avatar has its own next-trick lead estimate; the bottom
+strip shows round end when that outcome exceeds 50%. The holdings
+tag for each other seat shows a complete estimated hand in bottom-aligned rank columns, with jokers and the level rank first, as in the game. All three
+hands are allocated together from the unseen copies, matching public hand sizes
+and minimizing squared deviation from the model’s expected face counts. The JSONL `predictions` field contains
+the full distributions. These display fields are computed from the same actor
+observation as the policy. Reproduce the calibration with
+`python -m play.ttigd_calibrate --checkpoint PATH --raw observations.csv --output mapping.json`.
 
 On the supported table skin the adapter recognizes the multiplier prompt
 and presses 不加倍. When it identifies an own-seat tribute or return prompt,

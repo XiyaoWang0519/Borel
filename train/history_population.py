@@ -61,7 +61,7 @@ def _clone_tensor_cpu(tensor: torch.Tensor | None) -> torch.Tensor | None:
 
 
 def freeze_decision_inputs(inputs: DecisionInputs) -> DecisionInputs:
-    """Clone ``DecisionInputs`` to CPU, trim streams to ``max_prefix``, and clear mask overrides."""
+    """Clone probe inputs to CPU, trim streams, and clear mask/depth overrides."""
     max_prefix = int(inputs.prefix.max().item()) if inputs.decisions else 0
     s = inputs.streams
     streams = StreamBatch(
@@ -90,6 +90,7 @@ def freeze_decision_inputs(inputs: DecisionInputs) -> DecisionInputs:
         style=_clone_tensor_cpu(inputs.style),
         round_index=_clone_tensor_cpu(inputs.round_index),
         obs_mask_prob=None,
+        loop_steps=None,
     )
 
 
@@ -128,13 +129,14 @@ def decision_inputs_on_device(inputs: DecisionInputs, device) -> DecisionInputs:
         style=move(inputs.style),
         round_index=move(inputs.round_index),
         obs_mask_prob=None,
+        loop_steps=move(inputs.loop_steps),
     )
 
 
 def serialize_decision_inputs(inputs: DecisionInputs) -> dict[str, Any]:
     """Serialize ``DecisionInputs`` into a plain dict of CPU tensors and Python primitives."""
     s = inputs.streams
-    return {
+    payload = {
         "streams": {
             "tokens": _clone_tensor_cpu(s.tokens),
             "rounds": _clone_tensor_cpu(s.rounds),
@@ -156,6 +158,9 @@ def serialize_decision_inputs(inputs: DecisionInputs) -> dict[str, Any]:
         "style": _clone_tensor_cpu(inputs.style),
         "round_index": _clone_tensor_cpu(inputs.round_index),
     }
+    if inputs.loop_steps is not None:
+        payload["loop_steps"] = _clone_tensor_cpu(inputs.loop_steps)
+    return payload
 
 
 def deserialize_decision_inputs(payload: dict[str, Any]) -> DecisionInputs:
@@ -185,6 +190,7 @@ def deserialize_decision_inputs(payload: dict[str, Any]) -> DecisionInputs:
         style=_clone_tensor_cpu(payload.get("style")),
         round_index=_clone_tensor_cpu(payload.get("round_index")),
         obs_mask_prob=None,
+        loop_steps=_clone_tensor_cpu(payload.get("loop_steps")),
     )
 
 

@@ -40,10 +40,20 @@ class HistoryPolicy:
     needs_history = True
 
     def __init__(self, actor: Any, name: str = "history", device: str = "cpu",
-                 sample: bool = False, heuristic_tribute: bool = True) -> None:
+                 sample: bool = False, heuristic_tribute: bool = True,
+                 loop_steps: int | None = None) -> None:
         import torch
 
+        if loop_steps is not None:
+            if (not isinstance(loop_steps, int) or isinstance(loop_steps, bool)
+                    or loop_steps < 1):
+                raise ValueError("loop_steps must be a positive integer")
+            if not (getattr(actor.config, "candidate_router_rounds", 0) > 0
+                    and getattr(actor.config, "candidate_share_rounds", False)):
+                raise ValueError("loop_steps override requires a shared-round candidate_router actor")
         self.actor = actor.to(device).eval()
+        if loop_steps is not None:
+            self.actor.eval_loop_steps = int(loop_steps)
         self.name = name
         self.device = torch.device(device)
         self.sample = bool(sample)
@@ -185,14 +195,15 @@ class HistoryPolicy:
 
 
 def load_history_policy(path: str | Path, device: str = "cpu", margin: float = 0.0,
-                        sample: bool = False, temperature: float | None = None) -> HistoryPolicy:
+                        sample: bool = False, temperature: float | None = None,
+                        loop_steps: int | None = None) -> HistoryPolicy:
     """``load_policy`` branch for ``stage == "history_ppo"`` checkpoints."""
     from train.ckpt import load_checkpoint
 
     _validate_history_sampling(margin, temperature)
     path = Path(path)
     return load_history_policy_payload(path, load_checkpoint(path, device), device,
-                                       margin, sample, temperature)
+                                       margin, sample, temperature, loop_steps=loop_steps)
 
 
 def _validate_history_sampling(margin: float, temperature: float | None) -> None:
@@ -204,7 +215,8 @@ def _validate_history_sampling(margin: float, temperature: float | None) -> None
 
 def load_history_policy_payload(path: str | Path, payload: dict[str, Any], device: str = "cpu",
                                 margin: float = 0.0, sample: bool = False,
-                                temperature: float | None = None) -> HistoryPolicy:
+                                temperature: float | None = None,
+                                loop_steps: int | None = None) -> HistoryPolicy:
     """Adapt a loaded history checkpoint without opening its path again."""
     from train.history_model import load_history_checkpoint_payload
 
@@ -222,8 +234,11 @@ def load_history_policy_payload(path: str | Path, payload: dict[str, Any], devic
         name += "/tribute=learned"
     if sample:
         name += "/sample"
+    if loop_steps is not None:
+        name += f"/loop={loop_steps}"
     policy = HistoryPolicy(actor, name=name, device=device, sample=sample,
-                           heuristic_tribute=tribute_policy == "heuristic")
+                           heuristic_tribute=tribute_policy == "heuristic",
+                           loop_steps=loop_steps)
     policy.checkpoint_id = digest
     policy.training_seed = payload.get("seed")
     policy.stage = payload["stage"]

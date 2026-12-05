@@ -462,9 +462,11 @@ therefore still needs that setup or new code. Background: [play-support review](
 
 ## 10. Other
 
-- **Botzone.** `eval.botzone.export` and the NumPy player both call `validate_architecture` (`eval/botzone/numpy_actor.py`), which refuses
-  wide decision paths, sequence decoders, masked observations, leaky ReLU, hidden norms, afterstate and context inputs. Both the large
-  and new-recipe lines are refused; the old main line loads. Verified here with u7316 and m7 u73780. See
+- **Botzone.** `eval.botzone.export` and the NumPy player both call `validate_architecture` (`eval/botzone/numpy_actor.py`). Since Dec 4, 2026
+  the NumPy player implements the decoder actor of the current run (private trunk and decoder, masked observation, leaky units, hidden
+  norms, afterstate and context inputs) as well as the old single-reader one; checked against torch on u25792 (120 decisions, all argmaxes
+  equal, largest logit difference 4.6e-5). It still refuses windowed, style-input and explicit-response actors. Export with
+  `python -m eval.botzone.export CHECKPOINT OUT.npz`, package with `python -m eval.botzone.pack --single-file`. See
   [action-set-and-botzone](topics/action-set-and-botzone.md).
 - **Play server.** [play/README.md](../play/README.md). It binds `0.0.0.0` unless `--host` is given, and its default checkpoint is an
   October one; pass `--checkpoint`.

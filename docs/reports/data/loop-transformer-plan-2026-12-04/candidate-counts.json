@@ -1,0 +1,85 @@
+{
+ "note": "Legal-candidate counts per decision under trained policies. Two independent sources.",
+ "u25792_selfplay": {
+  "method": "cand_counts.py (in this folder): eval.lineage_eval with candidate == baseline, greedy, 300 duplicate deals, seed 7, CPU, batch 256; counts read from the offsets passed to HistoryActor.candidate_outputs. Decisions of all four seats.",
+  "checkpoint": "11-30 line u25792 (slim copy)",
+  "checkpoint_id": "413a335e904de88ed4e1d7abf8d3c3aa0eed351751edfcfec127065559395a42",
+  "tree": "commit b37644c with uncommitted changes outside train/ and eval/",
+  "measured": "2026-12-04",
+  "decisions": 41916,
+  "mean": 46.03745586410917,
+  "max": 4132,
+  "quantiles": {
+   "50": 8.0,
+   "75": 23.0,
+   "90": 90.0,
+   "95": 216.25,
+   "99": 717.8499999999985,
+   "99.9": 1960.3400000000256
+  },
+  "share_le": {
+   "1": 0.010926615135031969,
+   "2": 0.18971275885103542,
+   "4": 0.3216910010497185,
+   "8": 0.5233323790438019,
+   "16": 0.6819830136463403,
+   "32": 0.8017940643191144,
+   "64": 0.8766580780608837,
+   "128": 0.9236091230079206,
+   "256": 0.9575341158507491
+  },
+  "cand_share_from_decisions_gt": {
+   "16": 0.9131194078268917,
+   "32": 0.8537621793164347,
+   "64": 0.779761269333256,
+   "128": 0.6869699322072896,
+   "256": 0.5525359821651589
+  },
+  "sum_c": 1929706,
+  "sum_c2": 1043411902.0,
+  "sum_c2_share_from_gt": {
+   "32": 0.9960248143690429,
+   "64": 0.9895538741899458,
+   "128": 0.9733303559728802,
+   "256": 0.926152605838303
+  },
+  "share_decisions_gt_256": 0.0424658841492509,
+  "pairs_per_candidate_row": 540.7102957652617
+ },
+ "u20212_hf_profile": {
+  "method": "Summed from collection_candidate_stats in the training log of the HF 2x RTX PRO 6000 profile run that resumed the 11-30 line at u20212 (one log file; the 35 updates that carry the field).",
+  "source": ".work/hf-bench-2026-12-04/dl/results/rtx-pro-6000x2-graphs2/graphprof/metrics.jsonl (local, not in the repository)",
+  "updates": [
+   20223,
+   20257
+  ],
+  "learner": {
+   "decisions": 180423,
+   "candidates": 8338267,
+   "mean": 46.215100070390136,
+   "max": 5008,
+   "decisions_gt_100": 15938,
+   "share_decisions_gt_100": 0.0883368528402698,
+   "share_candidates_from_decisions_gt_100": 0.7350322315176523
+  },
+  "snapshot": {
+   "decisions": 97250,
+   "candidates": 4645993,
+   "mean": 47.773706940874035,
+   "max": 4472,
+   "decisions_gt_100": 8836,
+   "share_decisions_gt_100": 0.09085861182519281,
+   "share_candidates_from_decisions_gt_100": 0.7394767921518608
+  },
+  "snapshot_merged_batch_padding": {
+   "what": "train/history_snapshot_batch.py pads rows and candidates per identity slot; padded positions are computed",
+   "real_rows": 97250,
+   "padded_rows": 351298,
+   "row_ratio": 3.612318766066838,
+   "real_candidates": 4645993,
+   "padded_candidates": 53267113,
+   "candidate_ratio": 11.465172891995318,
+   "padded_candidates_over_learner_candidates": 6.388271447772061
+  }
+ }
+}

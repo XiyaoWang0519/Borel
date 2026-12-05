@@ -8,6 +8,7 @@ from eval.history_events import apply_and_observe
 from eval.tribute import generate_tribute_deals
 from play.server import PlayServer, RANKS
 from play.wechat import choose, choose_visible, table_sequence
+from play.ttigd_predictions import hidden_card_estimates
 from types import SimpleNamespace
 
 
@@ -22,6 +23,22 @@ class CapturePolicy:
         self.observation = state.observation(0)
         self.candidates = [a.as_tuple() for a in actions]
         return 0
+
+
+def test_displayed_holdings_use_unseen_copies_and_public_seat_totals():
+    logits = np.zeros((54, 3))
+    logits[5, 0] = 3
+    counts = np.zeros(54)
+    counts[[5, 13, 19]] = [2, 1, 1]
+    holdings = hidden_card_estimates(logits, counts, np.array([1, 0, 3]))
+    assert holdings[1] == {"cards_left": 0, "expected": {}, "projected_cards": []}
+    for seat in holdings:
+        assert len(seat["projected_cards"]) == seat["cards_left"]
+        assert sum(seat["expected"].values()) == pytest.approx(seat["cards_left"], abs=1e-5)
+    for i, n in enumerate(counts):
+        assert sum(seat["projected_cards"].count(gd.card_str(i)) for seat in holdings) == n
+        assert sum(seat["expected"].get(gd.card_str(i), 0) for seat in holdings) == pytest.approx(n)
+    assert holdings[0]["expected"][gd.card_str(5)] > holdings[0]["expected"][gd.card_str(13)]
 
 
 def test_visible_transcript_matches_real_deal():
