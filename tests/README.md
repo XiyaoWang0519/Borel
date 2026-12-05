@@ -72,7 +72,7 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 | Files | Covers |
 |---|---|
 | `test_history_config.py`, `test_advantages.py` | Config and CLI; advantage estimation |
-| `test_history_ppo.py`, `test_history_ddp.py` | End-to-end update, resume, multi-rank |
+| `test_history_ppo.py`, `test_history_ddp.py`, `test_history_microbatch.py` | End-to-end update, resume, multi-rank, learner microbatch gradient accumulation |
 | `test_history_shared_reduce.py` | `--ddp-backend ipc` group planning; on CUDA, 4 ranks agree bitwise with each other and with the host sum |
 | `test_history_rollout.py`, `test_history_public_batch.py`, `test_history_batch_grouping.py` | Event store, prefixes, privacy, learner batches |
 | `test_history_population.py`, `test_history_population_filter.py` | Snapshot opponents, archive, behaviour probe |
@@ -129,4 +129,4 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 | `test_candidate_union.py` ‡ | Legacy Stage B candidate pruning with one short PPO update |
 | `test_belief_probe.py`, `test_belief_model.py`, `test_styled_collection.py` | Offline belief probes and round logs |
 | `test_belief_collection.py` ‡ | One check of the old (schema 1) round-log file layout, read as raw arrays, not through the probe's loader |
-| `test_engine_digest.py`, `test_cpu_budget.py`, `test_node_local.py`, `test_velocity_scripts.py` | Engine digest, CPU planning, cluster staging guards |
+| `test_engine_digest.py`, `test_cpu_budget.py`, `test_node_local.py`, `test_velocity_scripts.py`, `test_velocity_dynamic_gpu.py` | Engine digest, CPU planning, cluster staging guards, dynamic 1/2/3-GPU SLURM planner |

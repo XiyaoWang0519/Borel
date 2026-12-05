@@ -190,6 +190,9 @@ class HistoryPPOConfig:
     value_coef: float = 1.0
     epochs: int = 2
     minibatch_matches: int = 4
+    # Split each minibatch into match microbatches of this size to bound learner
+    # memory while keeping the same global minibatch and optimizer step (0: off).
+    microbatch_matches: int = 0
     gamma: float = 1.0
     gae_lambda: float = 0.95
     grad_clip: float = 10.0
@@ -370,6 +373,8 @@ class HistoryPPOConfig:
                self.checkpoint_updates) <= 0:
             raise ValueError("environment, step, epoch, minibatch and checkpoint counts "
                              "must be positive")
+        if self.microbatch_matches < 0:
+            raise ValueError("microbatch_matches must not be negative")
         if not 0 < self.gamma <= 1 or not 0 <= self.gae_lambda <= 1:
             raise ValueError("gamma must be in (0, 1] and gae_lambda in [0, 1]")
         if self.lr <= 0 or self.clip <= 0 or self.entropy < 0:
@@ -506,7 +511,8 @@ def parse_arm_schedule(schedule: str) -> list[tuple[int, bool]]:
 # float-order noise), plus snapshot_updates,
 # which changes dynamics.
 # Resume contract: stored configuration wins except for these explicit overrides.
-RESUME_OVERRIDES = frozenset({"num_envs", "num_threads", "minibatch_matches", "torch_threads",
+RESUME_OVERRIDES = frozenset({"num_envs", "num_threads", "minibatch_matches", "microbatch_matches",
+                              "torch_threads",
                               "checkpoint_updates", "ddp_global_minibatch",
                               "rollout_graph_budget_mb", "rollout_graph_policy_budget_mb",
                               "rollout_triton_min_batch", "snapshot_updates",
@@ -658,6 +664,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--value-coef", type=float, default=1.0)
     parser.add_argument("--epochs", type=int, default=2)
     parser.add_argument("--minibatch-matches", type=int, default=4)
+    parser.add_argument("--microbatch-matches", type=int, default=0,
+                        help="split each minibatch into match microbatches of at most this size "
+                             "to bound learner memory while keeping the same global minibatch and "
+                             "optimizer step (0: disabled)")
     parser.add_argument("--gamma", type=float, default=1.0)
     parser.add_argument("--gae-lambda", type=float, default=0.95)
     parser.add_argument("--grad-clip", type=float, default=10.0)

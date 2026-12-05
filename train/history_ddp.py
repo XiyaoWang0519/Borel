@@ -245,13 +245,9 @@ class HistoryDDPTrainer(HistoryTrainer):
         if rows is None:
             return None
         try:
-            terms = self.minibatch_loss(rows)
+            return self._accumulate_chunks(rows, scale=scale)
         finally:
             self.advantage_moments = None
-        (scale * terms["policy_total"]).backward()
-        (scale * terms["value_total"]).backward()
-        self.learn_mark("backward")
-        return terms
 
     def update(self) -> dict[str, Any]:
         line = super().update()

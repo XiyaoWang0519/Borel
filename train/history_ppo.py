@@ -1003,13 +1003,55 @@ class HistoryTrainer:
         """One epoch's minibatch rows; ``None`` is a step without local data."""
         return self.minibatches()
 
+    def _accumulate_chunks(self, rows: np.ndarray, scale: float = 1.0) -> dict[str, torch.Tensor]:
+        """Forward and backward over ``rows``, splitting into match microbatches when configured."""
+        chunks = self.buffer.match_chunks(rows, self.config.microbatch_matches)
+        if len(chunks) == 1:
+            terms = self.minibatch_loss(rows)
+            if scale == 1.0:
+                terms["policy_total"].backward()
+                terms["value_total"].backward()
+            else:
+                (scale * terms["policy_total"]).backward()
+                (scale * terms["value_total"]).backward()
+            self.learn_mark("backward")
+            return terms
+        # Keep advantage normalization over the full minibatch when single-process
+        # microbatching runs (DDP sets advantage_moments across ranks beforehand).
+        own_moments = self.advantage_moments is None
+        if own_moments and self.config.normalize_advantages and len(rows) > 1:
+            advantage = self.buffer.advantage[rows].astype(np.float64)
+            self.advantage_moments = (float(advantage.mean()), float(advantage.std(ddof=1)))
+        total_rows = float(len(rows))
+        combined: dict[str, torch.Tensor] = {}
+        try:
+            for chunk in chunks:
+                weight = float(len(chunk)) / total_rows
+                terms = self.minibatch_loss(chunk)
+                ((scale * weight) * terms["policy_total"]).backward()
+                ((scale * weight) * terms["value_total"]).backward()
+                self.learn_mark("backward")
+                for key, value in terms.items():
+                    if key in ("policy_total", "value_total"):
+                        continue
+                    detached = value.detach()
+                    if key == "ratio_deviation":
+                        combined[key] = (torch.maximum(combined[key], detached)
+                                         if key in combined else detached)
+                    elif key == "aux_coefficient":
+                        combined[key] = detached
+                    else:
+                        combined[key] = (combined[key] + weight * detached
+                                         if key in combined else weight * detached)
+        finally:
+            if own_moments:
+                self.advantage_moments = None
+        return combined
+
     def backward_minibatch(self, rows: np.ndarray | None) -> dict[str, torch.Tensor] | None:
         """Loss terms of ``rows`` with their gradients accumulated."""
-        terms = self.minibatch_loss(rows)
-        terms["policy_total"].backward()
-        terms["value_total"].backward()
-        self.learn_mark("backward")
-        return terms
+        assert rows is not None
+        return self._accumulate_chunks(rows, scale=1.0)
 
     def reduce_gradients(self, real: bool) -> int:
         """Number of minibatches in the gradient about to be applied (0 skips the step)."""

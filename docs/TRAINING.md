@@ -147,10 +147,14 @@ distinguishable legal play (`full_face_multisets_v2`, [details](topics/action-se
 ## 4. Where we run
 
 - A university SLURM cluster ("Velocity") with one usable node of NVIDIA L40S cards (48 GB). Four cards exist; the scheduler gives out
-  **three**, and another user holds one long-term, so plan on one 2-GPU job at a time ([topics/speed.md](topics/speed.md)). A job may
-  run at most 24 hours and a user's GPUs × remaining minutes is capped at 2,880, so two GPUs get a full 24 hours ([run
-  record](reports/from-scratch-run-2026-11-27.md), section 7). The job resubmits itself after each slice. CUDA MPS lets the four
-  processes on a card compute at the same time instead of taking turns. Queue waits of a day have happened.
+  **three**, and another user often holds one, so jobs normally use 2 GPUs but can dynamically adapt between **1, 2, or 3 GPUs** across
+  slices ([topics/speed.md](topics/speed.md)). A job may run at most 24 hours and a user's GPUs × remaining minutes is capped at 2,880, so
+  3 GPUs get at most **16 hours**, while 2 GPUs and 1 GPU get **24 hours** ([run record](reports/from-scratch-run-2026-11-27.md), section
+  7). `scripts/velocity/dynamic_gpu.py` picks 1/2/3-GPU layouts (`world_size=4/8/9`, keeping ~65,536 decisions/update and 63–64 global
+  minibatch matches, using `--microbatch-matches 8` on 1 GPU to stay safely under 48 GB), checks whether a running 1-GPU slice can safely
+  upgrade when idle GPUs/CPUs exist with no competing queued jobs, and can run from login-node cron (`adjust-queue`) to downgrade a stuck
+  pending job to currently free GPUs/CPUs. The job resubmits itself after each slice. CUDA MPS lets the processes on a card compute at the
+  same time instead of taking turns. Queue waits of a day have happened.
 - **Paid GPU rental is paused.** Renting anything (RunPod, Vast, Colab) needs the owner's explicit approval for that rental, whatever an
   old report says.
 - Choosing hardware: measure the real workload with long histories, snapshots and the intended process count; parameter counts and GPU

@@ -443,6 +443,16 @@ class SequenceRolloutBuffer:
             picked = [keys[i] for i in order[begin:begin + max(1, int(matches_per_batch))]]
             yield np.concatenate([groups[key] for key in picked])
 
+    def match_chunks(self, rows: np.ndarray, matches_per_chunk: int) -> list[np.ndarray]:
+        """Split ``rows`` into chunks of at most ``matches_per_chunk`` whole matches."""
+        if matches_per_chunk <= 0 or rows.size == 0:
+            return [rows]
+        keys, index = self._group_rows(rows)
+        if len(keys) <= matches_per_chunk:
+            return [rows]
+        return [rows[(index >= start) & (index < start + matches_per_chunk)]
+                for start in range(0, len(keys), matches_per_chunk)]
+
     def next_iteration(self) -> set[tuple[int, int]]:
         """Discard completed trajectories, carry rows of rounds still in progress
         and return the ``(env, match)`` keys those rows still cite."""

@@ -30,4 +30,5 @@ guide: [docs/TRAINING.md](../docs/TRAINING.md).
 | `velocity/gz_job_lib.sh` | Functions shared by `gz_job_env.sh` and `build_shm_env.sh` | sourced only |
 | `velocity/build_shm_env.sh` | Builds the node-local environment or source tree | `build_shm_env.sh env` or `build_shm_env.sh src ARCHIVE\|DIR NAME` |
 | `velocity/shm_stage.sh` | Compatibility name for older kits; sources `gz_job_env.sh` | sourced only |
+| `velocity/dynamic_gpu.py` | Dynamic 1/2/3-GPU SLURM planner (`layout`, `plan-next`, `check-upgrade`, `adjust-queue`); stdlib only | called by `train-auto.sbatch` and login-node cron |
 | `velocity/requirements-velocity.txt` | Pinned package set of the cluster environment | read by `build_shm_env.sh` |
