@@ -15,7 +15,15 @@ trained on (a wild card declared at a lower rank), and its play here is not
 comparable with earlier results
 ([review, last section](../docs/reports/play-support-review-2026-11-29.md)).
 
+To play the strongest model instead, download `u33728.slim.pt` from the
+[`models` release](https://github.com/XiyaoWang0519/GuanZero/releases/tag/models)
+and pass it with `CHECKPOINT`; m7 is there too, as `m7-u73780.slim.pt`
+([list](../README.md#checkpoints)).
+
 ```sh
+gh release download models -p u33728.slim.pt -D .work/models
+CHECKPOINT=.work/models/u33728.slim.pt play/share.sh
+
 play/share.sh            # local + LAN link
 play/share.sh --public   # also a temporary https://*.trycloudflare.com link
 ```

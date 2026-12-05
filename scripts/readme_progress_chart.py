@@ -1,7 +1,8 @@
-"""Draw docs/assets/progress-linear-2026-12-03.svg, the README strength chart.
+"""Draw docs/assets/progress-linear-2026-12-05.svg, the README strength chart.
 
 The numbers are the tables of docs/reports/strength-summary-2026-11-29.md and,
-for the November 30 run, docs/reports/greedy-fresh-u16740-2026-12-03.md.
+for the November 30 run, the greedy-fresh-u*.md reports through
+docs/reports/greedy-fresh-u33728-2026-12-05.md.
 GitHub caches images by name: give a changed chart a new file name.
 """
 from __future__ import annotations
@@ -21,9 +22,11 @@ MAIN = [
 WIDE = [(32.5, -2.294), (260, -1.923), (1300, -1.009), (1734, -0.766), (2332, -0.476)]
 NEW = [(32.5, -0.993), (300.7, -0.440), (354.2, -0.331), (479.5, -0.276)]
 NOV30 = [(146.3, -0.655), (300.7, -0.411), (341.3, -0.359), (349.4, -0.348), (577.0, -0.219),
-         (1097.0, -0.056)]
+         (1097.0, -0.056), (1325, 0.019), (1690, 0.093), (1812, 0.124),
+         (1877, 0.089), (2040, 0.113), (2210, 0.198)]
 
 X0, X1, Y0, Y1 = 76, 820, 110, 370
+YTOP = 0.4  # value at the top of the plot
 XMAX = 16000
 
 
@@ -32,7 +35,7 @@ def px(x: float) -> float:
 
 
 def py(y: float) -> float:
-    return Y0 + (0 - y) / 2.4 * (Y1 - Y0)
+    return Y0 + (YTOP - y) / (YTOP + 2.4) * (Y1 - Y0)
 
 
 def series(points: list[tuple[float, float]], cls: str) -> list[str]:
@@ -55,7 +58,7 @@ def main() -> None:
         '<desc id="d">Net levels per round on duplicate deals, 0 is equal strength, against self-play decisions. '
         'Main line: −2.05 at 172M to −0.13 at 12.8B and −0.15 at 15.4B. Wider decision network: −2.29 at 33M to −0.48 at 2.33B. '
         'New recipe: −0.99 at 33M, −0.44 at 301M, −0.33 at 354M and −0.28 at 479M. '
-        'November 30 run: −0.66 at 146M, −0.22 at 577M and −0.06 at 1.10B.</desc>',
+        'November 30 run: −0.66 at 146M, −0.22 at 577M, −0.06 at 1.10B, +0.09 at 1.69B and +0.20 at 2.21B.</desc>',
         '<style>.bg{fill:#fbf8f3}.ink{fill:#1d1a16}.ink2{fill:#5b5650}.mute{fill:#8a847b}'
         '.grid{stroke:#e7e1d7;stroke-width:1}.axis{stroke:#bdb5a8;stroke-width:1}.ref{stroke:#5b5650;stroke-width:1.5}'
         '.ln{stroke-width:2.25;fill:none;stroke-linejoin:round;stroke-linecap:round}'
@@ -64,7 +67,7 @@ def main() -> None:
         'text{font-family:ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}'
         '.serif{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}</style>',
         '<rect class="bg" width="880" height="434" rx="14"/>',
-        f'<text class="ink serif" x="{X0}" y="34" font-size="19">Closing the gap to the strongest published agent</text>',
+        f'<text class="ink serif" x="{X0}" y="34" font-size="19">Against the strongest published Guandan agent</text>',
         f'<text class="ink2" x="{X0}" y="54" font-size="12.5">Net levels per round on duplicate deals · policy alone, no search</text>',
     ]
     for x, cls, name in ((76, "d", "November 30 run"), (236, "c", "new recipe (November 27)"),
@@ -72,27 +75,25 @@ def main() -> None:
         s.append(f'<line class="ln {cls}" x1="{x}" x2="{x + 26}" y1="78" y2="78"/>'
                  f'<circle class="dot {cls}f" cx="{x + 13}" cy="78" r="4"/>'
                  f'<text class="ink2" x="{x + 34}" y="82" font-size="12">{name}</text>')
-    for y in (-0.5, -1.0, -1.5, -2.0):
+    for y in (-0.5, -1.0, -1.5, -2.0):  # 0 is drawn below as the reference line
         s.append(f'<line class="grid" x1="{X0}" x2="{X1}" y1="{py(y):.1f}" y2="{py(y):.1f}"/>'
                  f'<text class="mute" x="{X0 - 10}" y="{py(y) + 4:.1f}" font-size="11.5" text-anchor="end">{y:.1f}</text>'.replace(">-", ">−"))
-    s.append(f'<line class="ref" x1="{X0}" x2="{X1}" y1="{Y0}" y2="{Y0}"/>'
-             f'<text class="mute" x="{X0 - 10}" y="{Y0 + 4}" font-size="11.5" text-anchor="end">0</text>'
-             f'<text class="ink2" x="{X0}" y="{Y0 - 7}" font-size="12">equal strength</text>')
+    z = py(0)
+    s.append(f'<line class="ref" x1="{X0}" x2="{X1}" y1="{z:.1f}" y2="{z:.1f}"/>'
+             f'<text class="mute" x="{X0 - 10}" y="{z + 4:.1f}" font-size="11.5" text-anchor="end">0</text>'
+             f'<text class="ink2" x="{X1}" y="{z - 7:.1f}" font-size="12" text-anchor="end">equal strength</text>')
     s.append(f'<line class="axis" x1="{X0}" x2="{X1}" y1="{Y1}" y2="{Y1}"/>')
     for x, t in [(0, "0")] + [(1000 * b, f"{b}B") for b in range(2, 17, 2)]:
         s.append(f'<line class="axis" x1="{px(x):.1f}" x2="{px(x):.1f}" y1="{Y1}" y2="{Y1 + 5}"/>'
                  f'<text class="mute" x="{px(x):.1f}" y="{Y1 + 20}" font-size="11.5" text-anchor="middle">{t}</text>')
     s.append(f'<text class="ink2" x="{X1}" y="{Y1 + 46}" font-size="12" text-anchor="end">self-play decisions</text>')
-    # u16740's level, against the main line's best checkpoint (12.8B decisions).
-    y = py(-0.056)
-    s.append(f'<line class="gap" x1="{px(1097.0) + 8:.1f}" x2="{px(12809.0) - 7:.1f}" y1="{y:.1f}" y2="{y:.1f}"/>'
-             f'<text class="df" x="{px(6950):.1f}" y="{Y0 - 7}" font-size="12.5" text-anchor="middle" '
-             f'font-weight="600">past the main line&#8217;s best with 12× fewer decisions</text>')
+    # The November 30 run is clearly ahead of the reference agent from u25792 (1.69B) on.
+    s.append(f'<text class="df" x="{px(2210.0) + 14:.1f}" y="{py(0.198) + 4:.1f}" font-size="12.5" '
+             f'font-weight="600">+0.20 · ahead of the reference agent from 1.69B decisions on</text>')
     s += series(MAIN, "a") + series(WIDE, "b") + series(NEW, "c") + series(NOV30, "d")
     s += [
         label(*NEW[0], 12, 4, "−0.99", cls="cf"),
         label(*NEW[-1], 12, 8, "−0.28", cls="cf"),
-        label(*NOV30[-1], 8, 18, "−0.06", cls="df"),
         label(*WIDE[-1], -8, -6, "−0.48", "end", cls="bf"),
         label(*WIDE[0], 12, 4, "−2.29", cls="bf"),
         label(12809.0, -0.131, 0, 28, "−0.13", "middle"),

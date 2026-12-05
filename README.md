@@ -6,7 +6,7 @@
 No human games, no imitation, no hand-written play strategy.</i></p>
 
 <p align="center">
-  <img src="docs/assets/stats-2026-12-03.svg" alt="12x fewer self-play decisions than our earlier best checkpoint, and stronger than it; −0.06 levels per round against the strongest published agent, up from −2.05; 49% of rounds won; +0.15 levels per round head-to-head against our earlier best" width="100%">
+  <img src="docs/assets/stats-2026-12-05.svg" alt="12x fewer self-play decisions than our earlier best checkpoint, and stronger than it; +0.20 levels per round against the strongest published agent, up from −2.05; 52.8% of rounds won; +0.15 levels per round head-to-head against our earlier best" width="100%">
 </p>
 
 ## The game
@@ -22,27 +22,27 @@ For an AI it combines three hard problems at once:
 ## Where it stands
 
 <p align="center">
-  <img src="docs/assets/progress-linear-2026-12-03.svg" alt="Net levels per round against the strongest published Guandan agent against self-play decisions. November 30 run: −0.66 at 146M, −0.22 at 577M and −0.06 at 1.10B. New recipe: −0.99 at 33M to −0.28 at 479M. Wider decision network: −2.29 at 33M to −0.48 at 2.33B. Main line: −2.05 at 172M to −0.13 at 12.8B" width="100%">
+  <img src="docs/assets/progress-linear-2026-12-05.svg" alt="Net levels per round against the strongest published Guandan agent against self-play decisions. November 30 run: −0.66 at 146M, −0.22 at 577M, −0.06 at 1.10B, +0.09 at 1.69B and +0.20 at 2.21B. New recipe: −0.99 at 33M to −0.28 at 479M. Wider decision network: −2.29 at 33M to −0.48 at 2.33B. Main line: −2.05 at 172M to −0.13 at 12.8B" width="100%">
 </p>
 
 Measured against the strongest published Guandan agent on duplicate deals, where every deal is replayed with the teams swapped. Four training runs, each from random weights:
 
 | Run | Policy size | Best checkpoint | Net levels per round | Rounds won |
 |---|---:|---|---:|---:|
-| **November 30 run** (training) | 6.9M | 1.10B decisions | **−0.06** [−0.09, −0.02] | 48.6% |
+| **November 30 run** (training) | 6.9M | 2.21B decisions | **+0.20** [+0.18, +0.21] | 52.8% |
 | Main line | 1.5M | 12.8B decisions | −0.13 | 47.1% |
 | New recipe | 6.8M | 479M decisions | −0.28 | 45.5% |
 | Wider decision network | 6.6M | 2.33B decisions | −0.48 | 39.3% |
 
-- **The November 30 run is our strongest player.** After 1.10B decisions it is within 0.06 levels per round of the reference agent, and it beats the main line's best checkpoint head-to-head by **+0.145** levels per round [0.109, 0.181] over 4,000 duplicate deals, with twelve times fewer decisions behind it.
-- **It is still climbing.** On the same 4,000 deals it gained +0.163 levels per round [0.118, 0.212] between 577M and 1.10B decisions. Training continues to 36,000 updates.
+- **The November 30 run is our strongest player, and it beats the reference agent.** At 2.21B decisions it wins **+0.198** levels per round [+0.182, +0.214] and 52.8% of rounds over 20,000 duplicate deals; it has been clearly ahead since 1.69B. Already at 1.10B it beat the main line's best checkpoint head-to-head by **+0.145** levels per round [0.109, 0.181] over 4,000 duplicate deals, with twelve times fewer decisions behind it.
+- **It is still climbing.** On the same 20,000 deals it gained +0.085 levels per round [0.064, 0.105] between 2.04B and 2.21B decisions. Training continues to 36,000 updates.
 - **What it changed from the new recipe.** It plays the full set of legal moves, predicts who leads the next trick from the first update, and past snapshots in its opponent pool play their best move instead of sampling.
 - **The main line** closed the gap from −2.05 to −0.13 and levelled off after about 8.5B decisions.
 - **Test-time search** adds about +0.3 levels per round on early checkpoints and +0.08 at 4.84B decisions: the stronger the policy, the less search adds.
 
-The November 30 run is scored under today's rules on its own 4,000-deal set; the older rows were measured before the November 29 rule update. The head-to-head match puts both players on the same deals.
+The November 30 run is scored under today's rules on its own deal set; the older rows were measured before the November 29 rule update. The head-to-head match puts both players on the same deals.
 
-Sources: [November 30 run at 1.10B](docs/reports/greedy-fresh-u16740-2026-12-03.md), [head-to-head with the main line](docs/reports/h2h-u16740-u195450-2026-12-03.md), [launch record](docs/reports/greedy-fresh-run-2026-11-30.md), [November summary](docs/reports/strength-summary-2026-11-29.md), [wider network](docs/reports/large-vs-old-2332M-2026-11-27.md), [new recipe](docs/reports/from-scratch-run-2026-11-27.md).
+Sources: [November 30 run at 2.21B](docs/reports/greedy-fresh-u33728-2026-12-05.md), [at 1.10B](docs/reports/greedy-fresh-u16740-2026-12-03.md), [head-to-head with the main line](docs/reports/h2h-u16740-u195450-2026-12-03.md), [launch record](docs/reports/greedy-fresh-run-2026-11-30.md), [November summary](docs/reports/strength-summary-2026-11-29.md), [wider network](docs/reports/large-vs-old-2332M-2026-11-27.md), [new recipe](docs/reports/from-scratch-run-2026-11-27.md).
 
 ## How it learns
 
@@ -58,7 +58,7 @@ Sources: [November 30 run at 1.10B](docs/reports/greedy-fresh-u16740-2026-12-03.
 
 ## Open questions
 
-1. **What makes the new recipe so much more sample-efficient, and how far does it go?** Its changes were switched on together. The November 30 run has passed the main line's best; where it levels off is open.
+1. **What makes the new recipe so much more sample-efficient, and how far does it go?** Its changes were switched on together. The November 30 run has passed the main line's best and the reference agent; where it levels off is open.
 2. **Why did the main line stop improving?** It is not loss of plasticity, and it is not running in circles: fifteen head-to-head pairings of six checkpoints fit a single strength rating each ([diagnostics](docs/reports/plateau-diagnostics-2026-11-27.md)). Single-decision replays of real games place part of the remaining gap in choosing which kind of combination to lead late in a round ([replay review](docs/reports/decision-replay-review-2026-11-29.md)).
 3. **Can an agent learn its opponents' habits within a match?** The main line hardly uses earlier rounds ([ablation](docs/reports/history-ablation-2026-09-29.md)). The wider network's play does respond to them, about eight times as strongly ([check](docs/reports/large-vs-old-1300M-2026-11-23.md)). Whether that wins games is open, and so is how much there is to win: knowing the opponent's style is worth little for one isolated decision ([value study](docs/reports/history-habit-value-2026-10-17.md)).
 4. **How should search and learning fit together in a hidden-information team game?** Search gains shrink as the policy improves, and sampling hidden hands from the learned belief head is not yet better than sampling uniformly ([distillation plan](docs/reports/search-distillation-plan-2026-10-06.md)).
@@ -128,5 +128,19 @@ python -m pytest -q tests           # Python suites and oracle cross-checks
 ```
 
 To play a match in the browser against a local checkpoint, see [play/README.md](play/README.md).
+
+## Checkpoints
+
+Inference copies (weights without the stored opponent pool) are on the [`models` release](https://github.com/XiyaoWang0519/GuanZero/releases/tag/models). `u33728` is the strongest; load any of them with `CHECKPOINT=path play/share.sh`, or score one with `scripts/eval_danlm.sh CHECKPOINT OUTPUT`.
+
+| File | Run | Self-play decisions | vs reference agent |
+|---|---|---:|---:|
+| `u33728.slim.pt` | November 30 run | 2.21B | **+0.198** [+0.182, +0.214] |
+| `u16740.slim.pt` | November 30 run | 1.10B | −0.056 [−0.09, −0.02] |
+| `u195450.slim.pt` | main line, best | 12.8B | −0.131 |
+| `u234993.slim.pt` | main line, last | 15.4B | −0.154 |
+| `m7-u73780.slim.pt` | main line, October milestone | 4.84B | −0.33 |
+
+The three main-line checkpoints were trained and scored before the November 29, 2026 legal-play change. Today's code still loads them, but they meet plays they never trained on and score lower; to reproduce their numbers, check out commit `0fe5b3d`, the last one before that change.
 
 The rules are specified in [docs/RULES.md](docs/RULES.md), the system design in [docs/DESIGN.md](docs/DESIGN.md), and training entry points in [docs/TRAINING.md](docs/TRAINING.md).
