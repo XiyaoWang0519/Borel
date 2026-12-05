@@ -52,7 +52,7 @@ Sources: [November 30 run at 2.21B](docs/reports/greedy-fresh-u33728-2026-12-05.
 
 - **Engine.** `gd_core`, a C++20 rules engine specified line by line in [RULES.md](docs/RULES.md).
 - **Model.** A 6.9M-parameter Transformer that reads the whole match as a token stream, with auxiliary heads for the next move, the hidden hands, the round outcome and who leads the next trick.
-- **What the new recipe changed.** Every candidate play shows the cards it would leave behind, candidates are scored in view of each other, the scoring layers keep nearly all their units active, and the training-time critic knows which seats are past snapshots.
+- **What the new recipe changed.** Every candidate play shows the cards it would leave behind, each candidate is scored together with a summary of all the others, the scoring layers keep nearly all their units active, and the training-time critic knows which seats are past snapshots.
 - **Training.** PPO against the current network and its own past snapshots. The only scripted part is a fixed tribute rule between rounds.
 - **Search.** When someone is close to going out or the policy is unsure, the agent samples hidden hands and compares its best moves by rollouts.
 
