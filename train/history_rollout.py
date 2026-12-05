@@ -750,6 +750,7 @@ class HistoryCollector:
                  prefill_learner_cache: bool = False, triton_paged_attention: bool = False,
                  decoder_kv_cache: bool = False, compact_snapshot_kv: bool = False,
                  factor_scorer_input: bool = False,
+                 candidate_router_triton: bool = False,
                  snapshot_greedy: bool = False,
                  decision_graphs: bool = False,
                  candidate_loop_steps: Sequence[tuple[int, float]] = ()) -> None:
@@ -835,7 +836,17 @@ class HistoryCollector:
         self.decoder_kv_cache = decoder_kv_cache
         self.compact_snapshot_kv = compact_snapshot_kv
         self.factor_scorer_input = bool(factor_scorer_input)
+        self.candidate_router_triton = bool(candidate_router_triton)
         self.snapshot_greedy = bool(snapshot_greedy)
+        if self.candidate_router_triton:
+            if actor.config.candidate_router_rounds == 0:
+                raise ValueError("candidate_router_triton requires candidate_router_rounds > 0")
+            from train.history_candidate_router import require_router_triton
+            require_router_triton(
+                self.device, actor.bos.dtype,
+                actor.config.candidate_router_slots,
+                actor.config.candidate_router_width // actor.config.candidate_router_heads,
+            )
         if triton_paged_attention:
             from train.history_paged_attention import require_triton
             if not paged_cache:
@@ -1175,12 +1186,15 @@ class HistoryCollector:
                 pos_seat=pos_seat, pos_round=pos_round, group_slots=plan.slots,
                 compact_kv=self.compact_snapshot_kv,
                 factor_scorer_input=self.factor_scorer_input,
+                candidate_router_triton=self.candidate_router_triton,
                 return_logits=self.snapshot_greedy,
             )
         else:
             log_probs = merged_log_probs(
                 self.snapshot_heads, layout, fields, memory,
+                group_slots=plan.slots,
                 factor_scorer_input=self.factor_scorer_input,
+                candidate_router_triton=self.candidate_router_triton,
                 return_logits=self.snapshot_greedy,
             )
         if self.snapshot_greedy:

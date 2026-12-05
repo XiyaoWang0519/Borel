@@ -295,6 +295,14 @@ class HistoryTrainer:
         self.actor.wide_private_projection = config.rollout_wide_projection
         self.actor.batched_match_attention = config.learner_batched_attention
         self.actor.factor_scorer_input = config.factor_scorer_input
+        if config.candidate_router_triton:
+            from train.history_candidate_router import require_router_triton
+            require_router_triton(
+                self.device, self.actor.bos.dtype,
+                self.actor.config.candidate_router_slots,
+                self.actor.config.candidate_router_width // self.actor.config.candidate_router_heads,
+            )
+            self.actor.candidate_router_triton = True
         self.critic = critic.to(self.device).train()
         critic_lr = config.critic_lr if config.critic_lr is not None else config.lr
         self.actor_optimizer = torch.optim.Adam(self.actor.parameters(), lr=config.lr)
@@ -448,6 +456,10 @@ class HistoryTrainer:
         self.buffer = SequenceRolloutBuffer()
         self.rollout_actor = (self.actor if self.rollout_device == self.device else
                               copy.deepcopy(self.actor).to(self.rollout_device).requires_grad_(False))
+        if self.rollout_device != self.device:
+            self.rollout_actor.candidate_router_triton = (
+                config.candidate_router_triton and self.rollout_device.type == "cuda"
+            )
         self.rollout_snapshots: dict[int, Any] = {}
         self.collector = self.make_collector()
         self.apply_obs_mask_schedule()
@@ -492,6 +504,10 @@ class HistoryTrainer:
                                 decoder_kv_cache=config.rollout_decoder_kv_cache,
                                 compact_snapshot_kv=config.rollout_compact_snapshot_kv,
                                 factor_scorer_input=config.factor_scorer_input,
+                                candidate_router_triton=(
+                                    config.candidate_router_triton
+                                    and self.rollout_device.type == "cuda"
+                                ),
                                 snapshot_greedy=config.snapshot_greedy,
                                 round_streams=config.habit_round,
                                 row_style=(self.population.style
@@ -679,6 +695,7 @@ class HistoryTrainer:
                           "learner_length_groups": self.config.learner_length_groups,
                           "learner_chosen_response": self.config.learner_chosen_response,
                           "factor_scorer_input": self.actor.factor_scorer_input,
+                          "candidate_router_triton": self.actor.candidate_router_triton,
                           "rollout_graph_budget_mb": self.config.rollout_graph_budget_mb,
                           "rollout_graph_policy_budget_mb": self.config.rollout_graph_policy_budget_mb,
                           "rollout_triton_cache": self.collector.triton_cache,

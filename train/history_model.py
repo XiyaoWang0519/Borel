@@ -464,6 +464,7 @@ class HistoryActor(nn.Module):
         # projections; likewise the response head when it reads every candidate.
         # Same weights and FP32 math; summation order may differ.
         self.factor_scorer_input = False
+        self.candidate_router_triton = False
         self.eval_loop_steps: int | None = None
         width = config.width
         state_width = config.state_width
@@ -1026,11 +1027,13 @@ class HistoryActor(nn.Module):
             need_response = mode != "none" and predict
             need_features = lead_rows is not None or need_response
             if need_features:
-                logits, x_out = self.candidate_router(state, actions, rows, loop_steps=steps,
-                                                      return_features=True)
+                logits, x_out = self.candidate_router(
+                    state, actions, rows, loop_steps=steps, return_features=True,
+                    offsets=offsets, use_triton=self.candidate_router_triton)
             else:
-                logits = self.candidate_router(state, actions, rows, loop_steps=steps,
-                                               return_features=False)
+                logits = self.candidate_router(
+                    state, actions, rows, loop_steps=steps, return_features=False,
+                    offsets=offsets, use_triton=self.candidate_router_triton)
                 x_out = None
             if lead_rows is not None:
                 lead_out.append(self.lead_head(x_out[lead_rows]))

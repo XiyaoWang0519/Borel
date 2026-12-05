@@ -11,8 +11,12 @@ from torch.nn import functional as F
 from train.history_candidate_router import (
     CandidateBoardRound,
     CandidateBoardRouter,
+    feedback_attention,
+    report_attention,
+    require_router_triton,
     router_parameter_dict,
     router_parameters,
+    router_triton_available,
     run_candidate_board_router_params,
     segment_softmax_nd,
     validate_router,
@@ -337,3 +341,98 @@ def test_validate_router_and_reject_incompatible_modules(share_rounds):
 def test_invalid_round_dimensions(dims):
     with pytest.raises(ValueError):
         CandidateBoardRound(*dims)
+
+
+def test_triton_router_rejects_cpu_and_bad_dtype():
+    with pytest.raises(RuntimeError, match="NVIDIA CUDA"):
+        require_router_triton(torch.device("cpu"), torch.float32, 8, 32)
+    router = CandidateBoardRouter(**SMALL)
+    with pytest.raises(RuntimeError, match="NVIDIA CUDA"):
+        router(*_sample(), use_triton=True)
+
+
+@pytest.mark.skipif(not router_triton_available(torch.device("cuda"), torch.float32, 8, 32),
+                    reason="NVIDIA CUDA + Triton unavailable")
+@pytest.mark.parametrize("counts,slots,heads,depth", [
+    ((4, 0, 7, 1), 3, 4, 24),
+    ((1, 0, 5000, 17), 8, 8, 32),
+    ((12, 64, 65, 0, 3), 8, 8, 48),
+])
+def test_triton_report_and_feedback_forward_backward_parity(counts, slots, heads, depth):
+    device = torch.device("cuda")
+    torch.manual_seed(91)
+    n = len(counts)
+    offsets = torch.cat((torch.zeros(1, dtype=torch.long),
+                         torch.tensor(counts, dtype=torch.long).cumsum(0))).to(device)
+    rows = torch.repeat_interleave(
+        torch.arange(n, device=device), torch.tensor(counts, device=device))
+    c = int(rows.numel())
+
+    # Test both contiguous and sliced strided K/V layouts (as produced by fused kv_proj).
+    q_b = torch.randn(n, slots, heads, depth, device=device, requires_grad=True)
+    kv_x = torch.randn(c, 2, heads, depth, device=device, requires_grad=True)
+    q_b_ref = q_b.detach().clone().requires_grad_()
+    kv_x_ref = kv_x.detach().clone().requires_grad_()
+
+    out_tri = report_attention(q_b, kv_x[:, 0], kv_x[:, 1], rows, n,
+                               offsets=offsets, use_triton=True)
+    out_ref = report_attention(q_b_ref, kv_x_ref[:, 0], kv_x_ref[:, 1], rows, n,
+                               offsets=offsets, use_triton=False)
+    torch.testing.assert_close(out_tri, out_ref, atol=2e-5, rtol=2e-5)
+
+    up_r = torch.randn_like(out_tri)
+    (out_tri * up_r).sum().backward()
+    (out_ref * up_r).sum().backward()
+    torch.testing.assert_close(q_b.grad, q_b_ref.grad, atol=3e-5, rtol=3e-5)
+    torch.testing.assert_close(kv_x.grad, kv_x_ref.grad, atol=3e-5, rtol=3e-5)
+
+    q_x = torch.randn(c, heads, depth, device=device, requires_grad=True)
+    kv_b = torch.randn(n, slots, 2, heads, depth, device=device, requires_grad=True)
+    q_x_ref = q_x.detach().clone().requires_grad_()
+    kv_b_ref = kv_b.detach().clone().requires_grad_()
+
+    fb_tri = feedback_attention(q_x, kv_b[:, :, 0], kv_b[:, :, 1], rows,
+                                offsets=offsets, use_triton=True)
+    fb_ref = feedback_attention(q_x_ref, kv_b_ref[:, :, 0], kv_b_ref[:, :, 1], rows,
+                                offsets=offsets, use_triton=False)
+    torch.testing.assert_close(fb_tri, fb_ref, atol=2e-5, rtol=2e-5)
+
+    up_f = torch.randn_like(fb_tri)
+    (fb_tri * up_f).sum().backward()
+    (fb_ref * up_f).sum().backward()
+    torch.testing.assert_close(q_x.grad, q_x_ref.grad, atol=3e-5, rtol=3e-5)
+    torch.testing.assert_close(kv_b.grad, kv_b_ref.grad, atol=3e-5, rtol=3e-5)
+
+
+@pytest.mark.skipif(not router_triton_available(torch.device("cuda"), torch.float32, 8, 32),
+                    reason="NVIDIA CUDA + Triton unavailable")
+@pytest.mark.parametrize("share_rounds", [False, True])
+def test_triton_full_router_forward_backward_and_shuffled_rows(share_rounds):
+    device = torch.device("cuda")
+    torch.manual_seed(17)
+    router_tri = CandidateBoardRouter(64, 32, width=256, heads=8, slots=8, rounds=4,
+                                      share_rounds=share_rounds, negative_slope=0.01).to(device)
+    router_ref = copy.deepcopy(router_tri)
+
+    # Shuffled/interleaved rows with an empty decision, plus mixed loop depths.
+    state, actions, rows = _sample(device)
+    state = torch.randn(len(state), 64, device=device, requires_grad=True)
+    actions = torch.randn(len(actions), 32, device=device, requires_grad=True)
+    state_ref = state.detach().clone().requires_grad_()
+    actions_ref = actions.detach().clone().requires_grad_()
+    loop_steps = torch.tensor([2, 4, 3, 2, 4], dtype=torch.uint8, device=device) if share_rounds else None
+
+    l_tri, f_tri = router_tri(state, actions, rows, loop_steps=loop_steps,
+                              return_features=True, use_triton=True)
+    l_ref, f_ref = router_ref(state_ref, actions_ref, rows, loop_steps=loop_steps,
+                              return_features=True, use_triton=False)
+    torch.testing.assert_close(l_tri, l_ref, atol=2e-5, rtol=2e-5)
+    torch.testing.assert_close(f_tri, f_ref, atol=2e-5, rtol=2e-5)
+
+    up_l, up_f = torch.randn_like(l_tri), torch.randn_like(f_tri)
+    (l_tri.mul(up_l).sum() + f_tri.mul(up_f).sum()).backward()
+    (l_ref.mul(up_l).sum() + f_ref.mul(up_f).sum()).backward()
+    torch.testing.assert_close(state.grad, state_ref.grad, atol=3e-5, rtol=3e-5)
+    torch.testing.assert_close(actions.grad, actions_ref.grad, atol=3e-5, rtol=3e-5)
+    for p_tri, p_ref in zip(router_tri.parameters(), router_ref.parameters()):
+        torch.testing.assert_close(p_tri.grad, p_ref.grad, atol=5e-5, rtol=5e-5)

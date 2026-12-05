@@ -6,6 +6,7 @@ share the entire routing computation.
 """
 from __future__ import annotations
 
+import importlib.util
 import math
 from typing import Callable
 
@@ -14,6 +15,67 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 
 from train.history_activation import activate, activation_module, check_slope, module_slope
+
+TRITON_MAX_SLOTS = 64
+TRITON_MAX_DEPTH = 128
+
+
+def require_router_triton(device: torch.device, dtype: torch.dtype,
+                          slots: int, depth: int) -> None:
+    """Fail closed when Triton router attention is requested on an unsupported host."""
+    if device.type != "cuda" or torch.version.hip is not None:
+        raise RuntimeError("candidate_router_triton requires NVIDIA CUDA")
+    if dtype != torch.float32:
+        raise ValueError("candidate_router_triton requires FP32")
+    if not (1 <= slots <= TRITON_MAX_SLOTS) or not (1 <= depth <= TRITON_MAX_DEPTH):
+        raise ValueError(
+            f"candidate_router_triton requires 1 <= slots <= {TRITON_MAX_SLOTS} and "
+            f"1 <= depth <= {TRITON_MAX_DEPTH}"
+        )
+    if importlib.util.find_spec("triton") is None:
+        raise RuntimeError("candidate_router_triton requires the CUDA environment's Triton")
+
+
+def router_triton_available(device: torch.device, dtype: torch.dtype,
+                            slots: int, depth: int) -> bool:
+    try:
+        require_router_triton(device, dtype, slots, depth)
+        return True
+    except (RuntimeError, ValueError):
+        return False
+
+
+def report_attention(q_b: Tensor, k_x: Tensor, v_x: Tensor, rows: Tensor, n: int, *,
+                     offsets: Tensor | None = None, use_triton: bool = False) -> Tensor:
+    """Candidates -> board-slot attention ``[n, slots, heads, d]``."""
+    slots, heads, d = q_b.shape[1], q_b.shape[2], q_b.shape[3]
+    if use_triton:
+        if offsets is None:
+            raise ValueError("Triton report_attention requires contiguous decision offsets")
+        require_router_triton(q_b.device, q_b.dtype, slots, d)
+        from train.history_candidate_router_kernel import triton_report_attention
+        return triton_report_attention(q_b, k_x, v_x, offsets)
+    scale = d ** -0.5
+    scores_r = (k_x[:, None, :, :] * q_b[rows]).sum(-1) * scale
+    attn_r = segment_softmax_nd(scores_r, rows, n)
+    return k_x.new_zeros((n, slots, heads, d)).index_add(
+        0, rows, attn_r[..., None] * v_x[:, None, :, :])
+
+
+def feedback_attention(q_x: Tensor, k_b: Tensor, v_b: Tensor, rows: Tensor, *,
+                       offsets: Tensor | None = None, use_triton: bool = False) -> Tensor:
+    """Board-slot -> candidates attention ``[c, heads, d]``."""
+    slots, d = k_b.shape[1], k_b.shape[3]
+    if use_triton:
+        if offsets is None:
+            raise ValueError("Triton feedback_attention requires contiguous decision offsets")
+        require_router_triton(q_x.device, q_x.dtype, slots, d)
+        from train.history_candidate_router_kernel import triton_feedback_attention
+        return triton_feedback_attention(q_x, k_b, v_b, offsets)
+    scale = d ** -0.5
+    scores_f = (q_x[:, None, :, :] * k_b[rows]).sum(-1) * scale
+    attn_f = F.softmax(scores_f, dim=1)
+    return (attn_f[..., None] * v_b[rows]).sum(1)
 
 
 def segment_softmax_nd(scores: Tensor, rows: Tensor, count: int) -> Tensor:
@@ -40,6 +102,18 @@ _Layer = Callable[[str, Tensor], Tensor]
 
 def _module_layer(module: nn.Module) -> _Layer:
     def apply(name: str, x: Tensor) -> Tensor:
+        if name == "kv_proj_x":
+            k, v = module.k_proj_x, module.v_proj_x
+            return F.linear(x, torch.cat((k.weight, v.weight), dim=0),
+                            torch.cat((k.bias, v.bias), dim=0))
+        if name == "qkv_proj_sa":
+            q, k, v = module.q_proj_sa, module.k_proj_sa, module.v_proj_sa
+            return F.linear(x, torch.cat((q.weight, k.weight, v.weight), dim=0),
+                            torch.cat((q.bias, k.bias, v.bias), dim=0))
+        if name == "kv_proj_b":
+            k, v = module.k_proj_b, module.v_proj_b
+            return F.linear(x, torch.cat((k.weight, v.weight), dim=0),
+                            torch.cat((k.bias, v.bias), dim=0))
         return getattr(module, name)(x)
     return apply
 
@@ -47,6 +121,32 @@ def _module_layer(module: nn.Module) -> _Layer:
 def _parameter_layer(params: dict[str, Tensor], prefix: str, eps: float,
                      negative_slope: float) -> _Layer:
     def apply(name: str, x: Tensor) -> Tensor:
+        if name == "kv_proj_x":
+            return F.linear(
+                x,
+                torch.cat((params[prefix + "k_proj_x.weight"],
+                           params[prefix + "v_proj_x.weight"]), dim=0),
+                torch.cat((params[prefix + "k_proj_x.bias"],
+                           params[prefix + "v_proj_x.bias"]), dim=0),
+            )
+        if name == "qkv_proj_sa":
+            return F.linear(
+                x,
+                torch.cat((params[prefix + "q_proj_sa.weight"],
+                           params[prefix + "k_proj_sa.weight"],
+                           params[prefix + "v_proj_sa.weight"]), dim=0),
+                torch.cat((params[prefix + "q_proj_sa.bias"],
+                           params[prefix + "k_proj_sa.bias"],
+                           params[prefix + "v_proj_sa.bias"]), dim=0),
+            )
+        if name == "kv_proj_b":
+            return F.linear(
+                x,
+                torch.cat((params[prefix + "k_proj_b.weight"],
+                           params[prefix + "v_proj_b.weight"]), dim=0),
+                torch.cat((params[prefix + "k_proj_b.bias"],
+                           params[prefix + "v_proj_b.bias"]), dim=0),
+            )
         key = prefix + name
         if name in ("board_ffn", "cand_ffn", "score_head"):
             hidden = F.linear(x, params[key + ".0.weight"], params[key + ".0.bias"])
@@ -61,7 +161,9 @@ def _parameter_layer(params: dict[str, Tensor], prefix: str, eps: float,
 
 def _round_forward(layer: _Layer, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tensor,
                    rows: Tensor, n: int, g_b: Tensor, g_x: Tensor, *,
-                   width: int, heads: int, slots: int) -> tuple[Tensor, Tensor]:
+                   width: int, heads: int, slots: int,
+                   offsets: Tensor | None = None,
+                   use_triton: bool = False) -> tuple[Tensor, Tensor]:
     d = width // heads
     scale = d ** -0.5
     c = x.shape[0]
@@ -69,21 +171,19 @@ def _round_forward(layer: _Layer, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tens
     # Candidates report to the board: softmax across ragged candidate sets.
     b1, x1 = layer("ln_b1", b_in), layer("ln_x1", x_in)
     q_b = layer("q_norm_b", layer("q_proj_b", b1).view(n, slots, heads, d))
-    k_x = layer("k_norm_x", layer("k_proj_x", x1).view(c, heads, d))
-    v_x = layer("v_proj_x", x1).view(c, heads, d)
-    scores_r = (k_x[:, None, :, :] * q_b[rows]).sum(-1) * scale
-    attn_r = segment_softmax_nd(scores_r, rows, n)
-    agg_b = x.new_zeros((n, slots, heads, d)).index_add(
-        0, rows, attn_r[..., None] * v_x[:, None, :, :]).reshape(n, slots, width)
+    kv_x = layer("kv_proj_x", x1).view(c, 2, heads, d)
+    k_x = layer("k_norm_x", kv_x[:, 0])
+    v_x = kv_x[:, 1]
+    agg_b = report_attention(q_b, k_x, v_x, rows, n,
+                             offsets=offsets, use_triton=use_triton).reshape(n, slots, width)
     b_mid = b_in + layer("out_proj_b", agg_b)
 
     # Unmasked board self-attention, using explicit FP32 attention math.
     bsa = layer("ln_b_sa", b_mid)
-    q_sa = layer("q_norm_sa", layer("q_proj_sa", bsa).view(
-        n, slots, heads, d)).transpose(1, 2)
-    k_sa = layer("k_norm_sa", layer("k_proj_sa", bsa).view(
-        n, slots, heads, d)).transpose(1, 2)
-    v_sa = layer("v_proj_sa", bsa).view(n, slots, heads, d).transpose(1, 2)
+    qkv_sa = layer("qkv_proj_sa", bsa).view(n, slots, 3, heads, d)
+    q_sa = layer("q_norm_sa", qkv_sa[:, :, 0]).transpose(1, 2)
+    k_sa = layer("k_norm_sa", qkv_sa[:, :, 1]).transpose(1, 2)
+    v_sa = qkv_sa[:, :, 2].transpose(1, 2)
     sa_scores = torch.matmul(q_sa.float(), k_sa.float().transpose(-2, -1)) * scale
     sa_attn = F.softmax(sa_scores, dim=-1)
     sa_out = torch.matmul(sa_attn, v_sa.float()).transpose(1, 2).reshape(
@@ -95,11 +195,11 @@ def _round_forward(layer: _Layer, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tens
     # Feedback must read the gated board, including on the final round.
     x2, b3 = layer("ln_x2", x_in), layer("ln_b3", b_next)
     q_x = layer("q_norm_x", layer("q_proj_x", x2).view(c, heads, d))
-    k_b = layer("k_norm_b", layer("k_proj_b", b3).view(n, slots, heads, d))
-    v_b = layer("v_proj_b", b3).view(n, slots, heads, d)
-    scores_f = (q_x[:, None, :, :] * k_b[rows]).sum(-1) * scale
-    attn_f = F.softmax(scores_f, dim=1)
-    agg_x = (attn_f[..., None] * v_b[rows]).sum(1).reshape(c, width)
+    kv_b = layer("kv_proj_b", b3).view(n, slots, 2, heads, d)
+    k_b = layer("k_norm_b", kv_b[:, :, 0])
+    v_b = kv_b[:, :, 1]
+    agg_x = feedback_attention(q_x, k_b, v_b, rows,
+                               offsets=offsets, use_triton=use_triton).reshape(c, width)
     x_mid = x_in + layer("out_proj_x", agg_x)
     x_new = x_mid + layer("cand_ffn", layer("ln_x3", x_mid))
     x_next = x + g_x.view(1, width) * (x_new - x_in)
@@ -160,9 +260,12 @@ class CandidateBoardRound(nn.Module):
                                       nn.Linear(width * 4, width))
 
     def forward(self, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tensor,
-                rows: Tensor, n: int, g_b: Tensor, g_x: Tensor) -> tuple[Tensor, Tensor]:
+                rows: Tensor, n: int, g_b: Tensor, g_x: Tensor, *,
+                offsets: Tensor | None = None,
+                use_triton: bool = False) -> tuple[Tensor, Tensor]:
         return _round_forward(_module_layer(self), b, x, b_in, x_in, rows, n, g_b, g_x,
-                              width=self.width, heads=self.heads, slots=self.slots)
+                              width=self.width, heads=self.heads, slots=self.slots,
+                              offsets=offsets, use_triton=use_triton)
 
 
 def _loop_schedule(loop_steps: Tensor | int | None, n: int, rounds: int,
@@ -192,21 +295,26 @@ def _loop_schedule(loop_steps: Tensor | int | None, n: int, rounds: int,
     return high, k_vec if low != high else None
 
 
-_Round = Callable[[int, Tensor, Tensor, Tensor, Tensor, Tensor, int, Tensor, Tensor],
-                  tuple[Tensor, Tensor]]
+_Round = Callable[..., tuple[Tensor, Tensor]]
 
 
 def _router_forward(layer: _Layer, round_step: _Round, state: Tensor, actions: Tensor,
-                    rows: Tensor, *, width: int, slots: int, rounds: int,
+                    rows: Tensor, *, width: int, heads: int, slots: int, rounds: int,
                     share_rounds: bool, g_b: Tensor, g_x: Tensor,
                     alpha_b: Tensor | None, alpha_x: Tensor | None,
                     loop_steps: Tensor | int | None,
-                    return_features: bool) -> Tensor | tuple[Tensor, Tensor]:
+                    return_features: bool,
+                    offsets: Tensor | None = None,
+                    use_triton: bool = False) -> Tensor | tuple[Tensor, Tensor]:
+    if use_triton:
+        require_router_triton(state.device, state.dtype, slots, width // heads)
     n, c = state.shape[0], actions.shape[0]
     steps, k_vec = _loop_schedule(loop_steps, n, rounds, share_rounds, state.device)
     board_0 = layer("board_in_proj", state).view(n, slots, width)
     cand_0 = layer("cand_in_proj", actions) + layer("state_to_cand", state)[rows]
 
+    cand_order: Tensor | None = None
+    offsets_use: Tensor | None = None
     if k_vec is not None and c:
         order = torch.argsort(k_vec, descending=True, stable=True)
         inv_order = torch.argsort(order)
@@ -226,10 +334,24 @@ def _router_forward(layer: _Layer, round_step: _Round, state: Tensor, actions: T
             cand_ends = torch.cat((rows.new_zeros(1),
                                   torch.bincount(sorted_rows, minlength=n).cumsum(0)))
             active_c = cand_ends[active_n]
+            if use_triton:
+                offsets_use = cand_ends
         sizes = torch.stack((active_n, active_c), dim=1).tolist()
     else:
         sorted_rows = rows
         sizes = [(n, c)] * steps
+        if use_triton and c:
+            if offsets is not None:
+                offsets_use = offsets
+            elif c <= 1 or bool((rows[1:] >= rows[:-1]).all()):
+                offsets_use = torch.cat((rows.new_zeros(1),
+                                         torch.bincount(rows, minlength=n).cumsum(0)))
+            else:
+                cand_order = torch.argsort(rows, stable=True)
+                sorted_rows = rows[cand_order]
+                cand_0 = cand_0[cand_order]
+                offsets_use = torch.cat((rows.new_zeros(1),
+                                         torch.bincount(sorted_rows, minlength=n).cumsum(0)))
 
     b, x = board_0, cand_0
     if c:
@@ -247,11 +369,14 @@ def _router_forward(layer: _Layer, round_step: _Round, state: Tensor, actions: T
             else:
                 b_in, x_in = b_act, x_act
             rows_act = sorted_rows[:c_t] if c_t < c else sorted_rows
+            off_act = (offsets_use[:n_t + 1] if (offsets_use is not None and n_t < n)
+                       else offsets_use)
             b_next, x_next = round_step(t, b_act, x_act, b_in, x_in,
-                                        rows_act, n_t, g_b[idx], g_x[idx])
+                                        rows_act, n_t, g_b[idx], g_x[idx],
+                                        offsets=off_act, use_triton=use_triton)
             b = torch.cat((b_next, b[n_t:]), dim=0) if n_t < n else b_next
             x = torch.cat((x_next, x[c_t:]), dim=0) if c_t < c else x_next
-        if k_vec is not None:
+        if cand_order is not None:
             x = x[torch.argsort(cand_order)]
 
     x_out = layer("coda_norm", x)
@@ -274,6 +399,8 @@ class CandidateBoardRouter(nn.Module):
         self.num_rounds = rounds
         self.share_rounds = bool(share_rounds)
         self.negative_slope = check_slope(negative_slope)
+        # Runtime backend switch only: weights and checkpoints stay identical.
+        self.use_triton = False
 
         self.board_in_proj = nn.Linear(state_width, slots * width)
         self.cand_in_proj = nn.Linear(action_width, width)
@@ -305,16 +432,22 @@ class CandidateBoardRouter(nn.Module):
 
     def forward(self, state: Tensor, actions: Tensor, rows: Tensor, *,
                 loop_steps: Tensor | int | None = None,
-                return_features: bool = False) -> Tensor | tuple[Tensor, Tensor]:
-        def step(t: int, *args) -> tuple[Tensor, Tensor]:
+                return_features: bool = False,
+                offsets: Tensor | None = None,
+                use_triton: bool | None = None) -> Tensor | tuple[Tensor, Tensor]:
+        triton_on = self.use_triton if use_triton is None else bool(use_triton)
+
+        def step(t: int, *args, **kwargs) -> tuple[Tensor, Tensor]:
             mod = self.shared_round if self.share_rounds else self.rounds[t]
-            return mod(*args)
+            return mod(*args, **kwargs)
 
         return _router_forward(_module_layer(self), step, state, actions, rows,
-                               width=self.width, slots=self.slots, rounds=self.num_rounds,
-                               share_rounds=self.share_rounds, g_b=self.g_b, g_x=self.g_x,
-                               alpha_b=self.alpha_b, alpha_x=self.alpha_x, loop_steps=loop_steps,
-                               return_features=return_features)
+                               width=self.width, heads=self.heads, slots=self.slots,
+                               rounds=self.num_rounds, share_rounds=self.share_rounds,
+                               g_b=self.g_b, g_x=self.g_x, alpha_b=self.alpha_b,
+                               alpha_x=self.alpha_x, loop_steps=loop_steps,
+                               return_features=return_features,
+                               offsets=offsets, use_triton=triton_on)
 
 
 def router_parameter_dict(router: CandidateBoardRouter) -> dict[str, Tensor]:
@@ -332,18 +465,21 @@ def run_candidate_board_router_params(
     width: int, heads: int, slots: int, rounds: int, share_rounds: bool,
     negative_slope: float, eps: float = 1e-5,
     loop_steps: Tensor | int | None = None, return_features: bool = False,
+    offsets: Tensor | None = None, use_triton: bool = False,
 ) -> Tensor | tuple[Tensor, Tensor]:
     """Stateless router forward over one snapshot's flat parameter dictionary."""
-    def step(t: int, *args) -> tuple[Tensor, Tensor]:
+    def step(t: int, *args, **kwargs) -> tuple[Tensor, Tensor]:
         prefix = "shared_round." if share_rounds else f"rounds.{t}."
         return _round_forward(_parameter_layer(params, prefix, eps, negative_slope),
-                              *args, width=width, heads=heads, slots=slots)
+                              *args, width=width, heads=heads, slots=slots, **kwargs)
 
     return _router_forward(_parameter_layer(params, "", eps, negative_slope), step,
-                           state, actions, rows, width=width, slots=slots, rounds=rounds,
-                           share_rounds=share_rounds, g_b=params["g_b"], g_x=params["g_x"],
-                           alpha_b=params.get("alpha_b"), alpha_x=params.get("alpha_x"),
-                           loop_steps=loop_steps, return_features=return_features)
+                           state, actions, rows, width=width, heads=heads, slots=slots,
+                           rounds=rounds, share_rounds=share_rounds, g_b=params["g_b"],
+                           g_x=params["g_x"], alpha_b=params.get("alpha_b"),
+                           alpha_x=params.get("alpha_x"), loop_steps=loop_steps,
+                           return_features=return_features,
+                           offsets=offsets, use_triton=use_triton)
 
 
 def validate_router(router: CandidateBoardRouter, *, state_width: int,

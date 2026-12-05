@@ -23,8 +23,10 @@ from torch.nn import functional as F
 
 from eval.batched import gather
 from train.history_candidate_router import (
-    CandidateBoardRouter, router_parameter_dict, run_candidate_board_router_params,
+    CandidateBoardRouter, router_parameter_dict, router_triton_available,
+    run_candidate_board_router_params,
 )
+from train.history_snapshot_batch import MergedLayout, SnapshotHeads, _merged_candidate_router
 from train.history_candidates import candidate_context, seat_features
 from train.history_inference import BatchedHistoryCache
 from train.history_model import (
@@ -276,19 +278,71 @@ def snapshot_benchmark(data: Batch, args: argparse.Namespace, device: torch.devi
             run_candidate_board_router_params(p, state, act, rows, width=256,
                                               heads=8, slots=8, rounds=4,
                                               share_rounds=False, negative_slope=SLOPE)
+
+    # Also benchmark the real batched unpadded snapshot path (_merged_candidate_router).
+    S = len(groups)
+    M_rows = max(len(b["counts"]) for b in groups)
+    cfg = HistoryPolicyConfig(
+        private_hidden=sw, trunk_hidden=max(sw, 1024), private_decoder_layers=3,
+        action_width=aw, candidate_router_rounds=4,
+        candidate_router_width=256, candidate_router_heads=8, candidate_router_slots=8,
+        negative_slope=SLOPE,
+    )
+    heads = SnapshotHeads(capacity=S)
+    heads.config, heads.eps = cfg, 1e-5
+    heads.tensors = {f"cr.{k}": torch.stack([p[k] for p in params], dim=0) for k in params[0]}
+    # Identity action_tower stubs so _merged_candidate_router reads the captured action embeddings.
+    eye_w = torch.eye(aw, device=device).unsqueeze(0).expand(S, aw, aw).contiguous()
+    zero_b = torch.zeros((S, 1, aw), device=device)
+    heads.tensors.update(a0_w=eye_w, a0_b=zero_b, a1_w=eye_w, a1_b=zero_b)
+    row_pad_list, cand_row_list, state_pad = [], [], torch.zeros((S, M_rows, sw), device=device)
+    group_rows, group_cands, row_base, cand_base = [], [], 0, 0
+    for slot, b in enumerate(groups):
+        n_g = len(b["counts"])
+        c_g = len(b["actions"])
+        state_pad[slot, :n_g].copy_(b["state"].to(device))
+        row_pad_list.append(torch.arange(n_g, dtype=torch.long, device=device) + slot * M_rows)
+        cand_row_list.append(b["rows"].to(device) + row_base)
+        group_rows.append((row_base, row_base + n_g))
+        group_cands.append((cand_base, cand_base + c_g))
+        row_base += n_g
+        cand_base += c_g
+    batched_actions = torch.cat([b["actions"].to(device) for b in groups], dim=0)
+    batched_fields = {"row_pad": torch.cat(row_pad_list), "cand_row": torch.cat(cand_row_list)}
+    batched_layout = MergedLayout(
+        rows=np.arange(row_base, dtype=np.int64), group_rows=group_rows, group_streams=[],
+        arrays=(), draws=[], slots=S, rows_per_slot=M_rows, cands_per_slot=cm,
+        table_width=1, length=1, streams=1, identity_streams=True, group_cands=group_cands,
+    )
+    use_triton = router_triton_available(device, torch.float32, 8, 32)
     out = {"identities": len(groups), "decisions_by_identity": [len(b["counts"]) for b in groups],
            "candidates_by_identity": real, "real_cands": sum(real),
            "padded_cands": len(groups) * cm, "padding_ratio": len(groups) * cm / sum(real),
            "numel_per_identity": count_parameters(modules[0]),
-           "method": "same per-identity stateless kernel; padded dummy segments vs ragged, "
-                     "not fused identity batching"}
-    for key, layout in (("snapshot_padded", padded), ("snapshot_unpadded", unpadded)):
+           "method": "per-identity stateless loop (padded vs unpadded) plus real batched "
+                     "_merged_candidate_router"}
+    for key, fn in (
+        ("snapshot_padded", lambda: run(padded)),
+        ("snapshot_unpadded", lambda: run(unpadded)),
+        ("snapshot_batched_eager", lambda: _merged_candidate_router(
+            heads, batched_layout, batched_fields, state_pad, batched_actions,
+            list(range(S)), use_triton=False)),
+        *(
+            (("snapshot_batched_triton", lambda: _merged_candidate_router(
+                heads, batched_layout, batched_fields, state_pad, batched_actions,
+                list(range(S)), use_triton=True)),)
+            if use_triton else ()
+        ),
+    ):
         for _ in range(args.warmup):
-            measure(lambda: run(layout), lambda: None, device, False)
-        out[key] = summarize([measure(lambda: run(layout), lambda: None, device, False)
+            measure(fn, lambda: None, device, False)
+        out[key] = summarize([measure(fn, lambda: None, device, False)
                               for _ in range(args.repeats)])
     out["unpadded_speedup"] = (out["snapshot_padded"]["median_ms"] /
                                out["snapshot_unpadded"]["median_ms"])
+    best_key = "snapshot_batched_triton" if use_triton else "snapshot_batched_eager"
+    out["batched_speedup_vs_loop"] = (out["snapshot_unpadded"]["median_ms"] /
+                                      out[best_key]["median_ms"])
     return out
 
 
@@ -365,7 +419,19 @@ def main() -> None:
         router = CandidateBoardRouter(sw, aw, width=width, rounds=rounds,
                                       share_rounds=shared, negative_slope=SLOPE).to(device)
         name = f"router_{'loop' if shared else 'optA'}_D{width}_R{rounds}"
-        record(name, router, lambda b: router(b["state"], b["actions"], b["rows"]))
+        record(name, router, lambda b: router(b["state"], b["actions"], b["rows"],
+                                              offsets=b["offsets"], use_triton=False))
+        if router_triton_available(device, torch.float32, 8, width // 8):
+            with torch.no_grad():
+                b0 = batches[0]
+                ref0 = router(b0["state"], b0["actions"], b0["rows"],
+                              offsets=b0["offsets"], use_triton=False)
+                tri0 = router(b0["state"], b0["actions"], b0["rows"],
+                              offsets=b0["offsets"], use_triton=True)
+                torch.testing.assert_close(tri0, ref0, atol=3e-5, rtol=3e-5)
+            record(f"{name}_triton", router,
+                   lambda b: router(b["state"], b["actions"], b["rows"],
+                                    offsets=b["offsets"], use_triton=True))
         del router
     for width in (512, 1024):
         critic = HistoryCritic(HistoryPolicyConfig(critic_width=width, critic_layers=3,
@@ -404,9 +470,12 @@ def main() -> None:
     snapshot = results["snapshot"] = snapshot_benchmark(data, args, device)
     print(f"Snapshot: {snapshot['real_cands']:,} real / {snapshot['padded_cands']:,} padded "
           f"({snapshot['padding_ratio']:.2f}x); "
-          f"{snapshot['snapshot_padded']['median_ms']:.3f} -> "
-          f"{snapshot['snapshot_unpadded']['median_ms']:.3f} ms "
-          f"({snapshot['unpadded_speedup']:.2f}x speedup)", flush=True)
+          f"loop {snapshot['snapshot_padded']['median_ms']:.3f} -> "
+          f"{snapshot['snapshot_unpadded']['median_ms']:.3f} ms, "
+          f"batched {snapshot['snapshot_batched_eager']['median_ms']:.3f} ms"
+          + (f", triton {snapshot['snapshot_batched_triton']['median_ms']:.3f} ms"
+             if "snapshot_batched_triton" in snapshot else "")
+          + f" ({snapshot['batched_speedup_vs_loop']:.2f}x vs loop)", flush=True)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(results, indent=2) + "\n")

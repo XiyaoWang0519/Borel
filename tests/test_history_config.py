@@ -123,17 +123,19 @@ def test_candidate_router_cli_and_defaults():
     assert defaults.candidate_router_slots == 8
     assert defaults.candidate_share_rounds is False
     assert defaults.candidate_loop_steps == ""
+    assert defaults.candidate_router_triton is False
 
     config = config_from_args(build_parser().parse_args([
         "--output", "kit", "--candidate-router-rounds", "4",
         "--candidate-router-width", "384", "--candidate-router-heads", "12",
         "--candidate-router-slots", "6", "--candidate-share-rounds",
-        "--candidate-loop-steps", "2:15,3:25,4:60",
+        "--candidate-loop-steps", "2:15,3:25,4:60", "--candidate-router-triton",
     ]))
     assert config == HistoryPPOConfig(
         candidate_router_rounds=4, candidate_router_width=384,
         candidate_router_heads=12, candidate_router_slots=6,
-        candidate_share_rounds=True, candidate_loop_steps="2:15,3:25,4:60")
+        candidate_share_rounds=True, candidate_loop_steps="2:15,3:25,4:60",
+        candidate_router_triton=True)
 
 
 def test_candidate_router_policy_config_forwarding(monkeypatch):
@@ -152,6 +154,7 @@ def test_candidate_router_policy_config_forwarding(monkeypatch):
     }
     assert {key: kwargs[key] for key in router_fields} == router_fields
     assert "candidate_loop_steps" not in kwargs
+    assert "candidate_router_triton" not in kwargs
     assert not router_fields.keys() & HistoryPPOConfig().policy_config().keys()
 
 
@@ -190,6 +193,7 @@ def test_parse_loop_steps_invalid(spec):
      "candidate_share_rounds"),
     ({"candidate_router_rounds": 4, "candidate_share_rounds": True,
       "candidate_loop_steps": "2:nan"}, "candidate_loop_steps"),
+    ({"candidate_router_triton": True}, "candidate_router_triton"),
 ])
 def test_candidate_router_config_validation(overrides, message):
     with pytest.raises(ValueError, match=message):
@@ -216,10 +220,12 @@ def test_candidate_router_supports_merged_snapshots():
 
 
 def test_candidate_loop_steps_resume_override():
-    overrides = parse_resume_overrides(["candidate-loop-steps=2:1,4:3"])
-    assert overrides == {"candidate_loop_steps": "2:1,4:3"}
+    overrides = parse_resume_overrides(["candidate-loop-steps=2:1,4:3",
+                                        "candidate-router-triton=true"])
+    assert overrides == {"candidate_loop_steps": "2:1,4:3", "candidate_router_triton": True}
     saved = asdict(HistoryPPOConfig(candidate_router_rounds=4, candidate_share_rounds=True))
-    assert HistoryPPOConfig.from_payload(saved, **overrides).candidate_loop_steps == "2:1,4:3"
+    resumed = HistoryPPOConfig.from_payload(saved, **overrides)
+    assert resumed.candidate_loop_steps == "2:1,4:3" and resumed.candidate_router_triton is True
     saved["candidate_share_rounds"] = False
     with pytest.raises(ValueError, match="candidate_share_rounds"):
         HistoryPPOConfig.from_payload(saved, **overrides)

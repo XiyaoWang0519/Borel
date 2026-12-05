@@ -738,26 +738,101 @@ def test_merged_router_extreme_skew_without_candidate_padding(device, share_roun
         0, 2, size=(int(step.offsets[-1]), ACT_DIM), dtype=np.uint8,
     )
     policies = _router_players((1, 2), device, share_rounds)
-    original_pad, original_run = snapshot._pad, snapshot.run_candidate_board_router_params
-    seen = []
+    original_pad = snapshot._pad
+    original_plan = snapshot._plan_candidate_buckets
+    original_report = snapshot.report_attention
+    planned = []
+    report_calls = []
 
     def row_only_pad(values, index, size):
         assert size in (2, 4)  # streams or rows, never S * Cm == 1200
         return original_pad(values, index, size)
 
-    def ragged_run(params, state, actions, rows, **kwargs):
-        seen.append((len(state), len(actions)))
-        assert kwargs["loop_steps"] is None
-        return original_run(params, state, actions, rows, **kwargs)
+    def track_plan(*args, **kwargs):
+        buckets = original_plan(*args, **kwargs)
+        planned.append([(bk.slots, bk.padded_rows) for bk in buckets])
+        return buckets
+
+    def track_report(q_b, k_x, v_x, rows, n, **kwargs):
+        report_calls.append((n, len(k_x)))
+        return original_report(q_b, k_x, v_x, rows, n, **kwargs)
 
     monkeypatch.setattr(snapshot, "_pad", row_only_pad)
-    monkeypatch.setattr(snapshot, "run_candidate_board_router_params", ragged_run)
+    monkeypatch.setattr(snapshot, "_plan_candidate_buckets", track_plan)
+    monkeypatch.setattr(snapshot, "report_attention", track_report)
     groups, layout, fields, result = _merged_decoder(
         step, policies, device, return_logits=True,
     )
     assert layout.group_cands == [(0, 1), (1, 601)]
-    assert seen == [(1, 1), (2, 600)]
+    # Extreme 1 vs 600 skew isolates both identities with zero candidate padding.
+    assert planned == [[((0,), 1), ((1,), 600)]]
+    # Cross-attention runs once per round across all identities without padding.
+    assert report_calls == [(3, 601)] * policies[1].config.candidate_router_rounds
     _assert_router_reference(step, policies, groups, layout, fields, result, device)
+
+
+@pytest.mark.parametrize("share_rounds", [False, True])
+def test_merged_router_multi_bucket_batching_and_triton(device, share_rounds):
+    import train.history_snapshot_batch as snapshot
+    from train.history_candidate_router import router_triton_available
+
+    # 8 identities spanning small, medium, and one large outlier: exercises multi-slot
+    # baddbmm buckets alongside an isolated single-slot outlier bucket.
+    counts_by_id = [2, 3, 5, 7, 11, 19, 25, 220]
+    spec = [(ident, 1, 1) for ident in range(1, len(counts_by_id) + 1)]
+    step = _DecoderStep(spec, seed=53)
+    step.counts = np.asarray(counts_by_id, dtype=np.int64)
+    step.offsets = np.concatenate(([0], np.cumsum(step.counts)))
+    step.cand = np.random.default_rng(54).integers(
+        0, 2, size=(int(step.offsets[-1]), ACT_DIM), dtype=np.uint8,
+    )
+    policies = _router_players(tuple(range(1, len(counts_by_id) + 1)), device, share_rounds)
+    groups, layout, fields, result = _merged_decoder(
+        step, policies, device, return_logits=True,
+    )
+    buckets = snapshot._plan_candidate_buckets(
+        list(range(len(counts_by_id))), layout.group_cands, torch.device(device),
+    )
+    assert 2 <= len(buckets) <= 4
+    assert sum(bk.padded_rows for bk in buckets) < 1.5 * sum(counts_by_id)
+    _assert_router_reference(step, policies, groups, layout, fields, result, device)
+
+    if router_triton_available(torch.device(device), torch.float32, 3, 8):
+        from train.history_decoder import extract_stream_pos
+
+        heads2 = SnapshotHeads(capacity=len(policies))
+        slots = [heads2.slot(g.identity, policies[g.identity]) for g in groups]
+        memory = torch.zeros((layout.streams, layout.length, policies[1].config.width),
+                             device=device)
+        pos_seat = torch.zeros((layout.streams, layout.length), dtype=torch.uint8, device=device)
+        pos_round = torch.zeros((layout.streams, layout.length), dtype=torch.uint8, device=device)
+        for g, (s0, s1) in zip(groups, layout.group_streams):
+            sb = StreamBatch.from_streams(g.streams, device)
+            enc = policies[g.identity].encode_batch(sb)
+            span = enc.shape[1]
+            memory[s0:s1, :span].copy_(enc)
+            ps, pr = extract_stream_pos(sb, span, policies[1].config.max_rounds, torch.device(device))
+            pos_seat[s0:s1, :span].copy_(ps[:, :span].to(torch.uint8))
+            pos_round[s0:s1, :span].copy_(pr[:, :span].to(torch.uint8))
+        triton_res = merged_log_probs(
+            heads2, layout, fields, memory,
+            pos_seat=pos_seat, pos_round=pos_round, group_slots=slots,
+            candidate_router_triton=True, return_logits=True,
+        )
+        for a, b in zip(triton_res, result):
+            torch.testing.assert_close(a, b, atol=3e-5, rtol=0)
+
+
+def test_plan_candidate_buckets_matches_real_skew_distribution():
+    import train.history_snapshot_batch as snapshot
+
+    counts = [1, 2, 3, 4, 5, 6, 8, 8, 9, 9, 13, 21, 33, 36, 432]
+    ends = np.cumsum(counts).tolist()
+    group_cands = list(zip([0, *ends[:-1]], ends))
+    buckets = snapshot._plan_candidate_buckets(list(range(len(counts))), group_cands, torch.device("cpu"))
+    assert len(buckets) <= 3
+    assert sum(bk.padded_rows for bk in buckets) / sum(counts) < 1.25
+    assert buckets[-1].single and buckets[-1].width == 432
 
 
 @pytest.mark.parametrize("share_rounds", [False, True])

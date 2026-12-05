@@ -37,6 +37,7 @@ players, kept so old checkpoints load and CI runs.
 | `history_activation.py` | prod | ReLU or leaky ReLU, shared by actor, critic and fast paths |
 | `history_candidates.py` | prod | Extra candidate-scorer inputs (afterstate, context) and the critic's seat inputs |
 | `history_candidate_router.py` | opt-in | Multi-round ISAB candidate/board interaction head (`--candidate-router-rounds`) and optional shared-round Loop mode (`--candidate-share-rounds`) |
+| `history_candidate_router_kernel.py` | opt-in | Pure-FP32 Triton report/feedback forward and backward kernels (`--candidate-router-triton`, CUDA only) |
 | `history_aux.py` | prod | Auxiliary prediction heads and their labels and losses |
 | `history_response.py` | prod | Labels for the opponent-response and next-trick-leader heads, from public events |
 | `public_history.py` | prod | Public event tokens, `TOKEN_SCHEMA_VERSION`, per-match streams |

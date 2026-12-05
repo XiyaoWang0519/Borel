@@ -136,6 +136,8 @@ class HistoryPPOConfig:
     # materialization. The auxiliary response head over every candidate gets
     # the same split. Same weights and FP32 math; summation order differs.
     factor_scorer_input: bool = False
+    # Fused FP32 Triton report/feedback attention for candidate_router (CUDA only).
+    candidate_router_triton: bool = False
     rollout_graph_budget_mb: int = 512
     rollout_graph_policy_budget_mb: int = 128  # per-policy cap inside the total budget
     rollout_triton_cache: bool = False  # lossless KV update/packing; requires Triton
@@ -275,6 +277,8 @@ class HistoryPPOConfig:
                                               and self.candidate_share_rounds):
             raise ValueError("candidate_loop_steps requires candidate_router_rounds > 0 "
                              "and candidate_share_rounds")
+        if self.candidate_router_triton and not self.candidate_router_rounds:
+            raise ValueError("candidate_router_triton requires candidate_router_rounds > 0")
         if self.candidate_router_rounds > 0:
             if self.candidate_context:
                 raise ValueError("candidate_router replaces candidate_context; disable candidate_context")
@@ -447,6 +451,8 @@ class HistoryPPOConfig:
                       critic_layers=self.critic_layers,
                       style_input=bool(self.habit_pack)
                       and self.habit_view == "oracle")
+        if self.candidate_router_triton and not self.candidate_router_rounds:
+            raise ValueError("candidate_router_triton requires candidate_router_rounds > 0")
         if self.candidate_router_rounds > 0:
             kwargs.update(candidate_router_rounds=self.candidate_router_rounds,
                           candidate_router_width=self.candidate_router_width,
@@ -517,7 +523,7 @@ RESUME_OVERRIDES = frozenset({"num_envs", "num_threads", "minibatch_matches", "t
                               "rollout_triton_paged_attention", "rollout_decoder_kv_cache",
                               "rollout_compact_snapshot_kv",
                               "learner_length_groups", "learner_chosen_response",
-                              "factor_scorer_input",
+                              "factor_scorer_input", "candidate_router_triton",
                               "rollout_page_span", "rollout_prefill_learner_cache",
                               "profile_learn",
                               "aux_heads", "aux_coef", "aux_warmup_updates",
@@ -717,6 +723,9 @@ def build_parser() -> argparse.ArgumentParser:
                              "all-candidate response head) into per-decision and per-candidate "
                              "halves so shared state/context columns are projected once per "
                              "decision (FP32; summation order differs)")
+    parser.add_argument("--candidate-router-triton", action="store_true",
+                        help="fused FP32 Triton report/feedback attention for candidate_router "
+                             "on NVIDIA CUDA (no 4D candidate expansion; deterministic)")
     parser.add_argument("--rollout-graph-budget-mb", type=int, default=512)
     parser.add_argument("--rollout-graph-policy-budget-mb", type=int, default=128,
                         help="per-policy private-graph cap within the total budget")
