@@ -552,16 +552,16 @@ def test_forked_search_cache_refuses_route_a():
 
 # ---- collector, all sampling caches ------------------------------------------------------
 
-def collector_players(device, ids=(0, 1, 2, 3), **extra):
-    config = HistoryPolicyConfig(width=32, layers=1, heads=4, action_width=16, fusion_width=24,
+def collector_players(device, ids=(0, 1, 2, 3), heads=4, **extra):
+    config = HistoryPolicyConfig(width=32, layers=1, heads=heads, action_width=16, fusion_width=24,
                                  critic_width=16, critic_layers=1, max_rounds=4,
                                  private_decoder_layers=1, round_summary_tokens=4, **extra)
     return {i: fresh_player(config, 40 + i)[0].to(device) for i in ids}
 
 
 @lru_cache(maxsize=None)
-def collect(device, arm, steps=480, router=False):
-    players = collector_players(device, **(ROUTER if router else {}))
+def collect(device, arm, steps=480, router=False, heads=4):
+    players = collector_players(device, heads=heads, **(ROUTER if router else {}))
     kwargs = dict(ARMS[arm])
     collector = rollout.HistoryCollector(
         make_env(6, 23), players[0], rollout.MatchEventStore(), rollout.SequenceRolloutBuffer(),
@@ -617,7 +617,9 @@ def test_collector_arms_match_the_plain_kv_cache(device, arm):
 def test_triton_paged_attention_arm_matches():
     pytest.importorskip("triton")
     ARMS["paged-triton"] = dict(kv_cache=True, paged_cache=True, triton_paged_attention=True)
-    assert_same_collection(collect("cuda", "kv-cache"), collect("cuda", "paged-triton"),
+    # Triton paged attention supports head depth in (16, 32, 64, 128); width=32, heads=2 -> depth=16.
+    assert_same_collection(collect("cuda", "kv-cache", heads=2),
+                           collect("cuda", "paged-triton", heads=2),
                            float_atol=2e-5)
 
 
