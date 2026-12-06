@@ -237,8 +237,9 @@ def run(*, checkpoint: str | None, device: str, output_dir: str, num_envs: int,
                                  allow_engine_change=allow_engine_change)
         trainer.config.steps_per_update = steps    # scratch trainer only; nothing is saved
     else:
-        trainer = HistoryTrainer(fresh_config(width, layers, num_envs, steps, seed),
-                                 output_dir, device=device)
+        cfg = fresh_config(width, layers, num_envs, steps, seed)
+        cfg.tf32 = tf32
+        trainer = HistoryTrainer(cfg, output_dir, device=device)
     history, reached = advance(trainer, target_prefix, max_collections)
     advanced = time.perf_counter()
 
@@ -250,6 +251,7 @@ def run(*, checkpoint: str | None, device: str, output_dir: str, num_envs: int,
     if not batches:
         raise RuntimeError("the last collection finished no round; raise --steps or --num-envs")
     recorder = Recorder(trainer)
+    precision_record = float32_precision_record(tf32, trainer.device)
     try:
         captured = [recorder.capture(lambda rows=rows: _full(trainer, rows)) for rows in batches]
         _zero(trainer)
@@ -298,7 +300,7 @@ def run(*, checkpoint: str | None, device: str, output_dir: str, num_envs: int,
         measured=dict(minibatches=len(batches), rows=int(len(learn_rows)),
                       mean_prefix=float(prefix.mean()), max_prefix=int(prefix.max())),
         warmup=warmup, repeats=repeats,
-        float32_precision=float32_precision_record(tf32, trainer.device),
+        float32_precision=precision_record,
         full_ms={k.split(".", 1)[1]: v for k, v in totals.items() if k.startswith("full.")},
         full_forward_backward_ms=full_fb, regions=regions, minibatch_detail=per_batch,
         seconds=dict(advance=advanced - started, measure=time.perf_counter() - advanced),
