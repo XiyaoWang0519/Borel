@@ -1,6 +1,6 @@
 """Lossless packing for the small, mixed-dtype history inference transfers."""
 import os
-from typing import Sequence
+from typing import Any, Sequence
 
 import numpy as np
 import torch
@@ -21,18 +21,82 @@ def _byte_view(tensor: torch.Tensor) -> torch.Tensor:
     return flat.view(torch.uint8)
 
 
-def runtime_settings(device: str | torch.device) -> dict[str, bool]:
+# NVIDIA libraries read this variable themselves: "0" disables TF32 Tensor Core
+# math in cuBLAS/cuDNN whatever the framework asks for. Any other value is not a
+# documented switch, so it can only make the recorded precision ambiguous.
+TF32_OVERRIDE_ENV = "NVIDIA_TF32_OVERRIDE"
+
+
+def _tf32_override() -> str | None:
+    raw = os.environ.get(TF32_OVERRIDE_ENV)
+    return None if raw is None or not raw.strip() else raw.strip()
+
+
+def configure_float32_precision(tf32: bool) -> dict[str, Any]:
+    """Set this process's FP32 matmul/convolution precision from the explicit flag.
+
+    ``tf32=False`` (the default) is IEEE FP32 everywhere: cuBLAS matmuls,
+    cuDNN convolutions and ``torch.get_float32_matmul_precision() == "highest"``.
+    ``tf32=True`` lets CUDA matmuls and cuDNN use TF32 Tensor Cores. Triton
+    kernels pin their own ``input_precision`` and are not affected. On CPU
+    nothing changes numerically either way.
+
+    The environment may never disagree with the flag (fail closed):
+    ``NVIDIA_TF32_OVERRIDE=0`` with ``tf32=True`` would silently keep FP32, and
+    any other value with ``tf32=False`` would leave the effective precision up
+    to the libraries. Returns ``float32_precision_record()`` after setting.
+    """
+    override = _tf32_override()
+    if override is not None:
+        if tf32 and override == "0":
+            raise RuntimeError(
+                f"--tf32 is on but {TF32_OVERRIDE_ENV}=0 forces IEEE FP32 in cuBLAS/cuDNN; "
+                f"unset {TF32_OVERRIDE_ENV} (or set it to 1) to use TF32, or drop --tf32")
+        if not tf32 and override != "0":
+            raise RuntimeError(
+                f"{TF32_OVERRIDE_ENV}={override!r} with --tf32 off: the effective FP32 "
+                f"precision would not be the recorded one; unset it, set it to 0, or pass --tf32")
+    torch.backends.cuda.matmul.allow_tf32 = bool(tf32)
+    torch.backends.cudnn.allow_tf32 = bool(tf32)
+    torch.set_float32_matmul_precision("high" if tf32 else "highest")
+    return float32_precision_record(tf32)
+
+
+def float32_precision_record(tf32: bool | None = None,
+                             device: str | torch.device = "cuda") -> dict[str, Any]:
+    """What FP32 math on ``device`` uses now: the settings and their effective result.
+
+    ``effective`` is ``"tf32"`` only for a CUDA device whose cuBLAS matmuls may use
+    TF32 (``allow_tf32`` and an environment that does not force it off), else
+    ``"ieee"``. ``requested`` is the configured flag (``None``: not configured here).
+    """
+    override = _tf32_override()
+    matmul = bool(torch.backends.cuda.matmul.allow_tf32)
+    cudnn = bool(torch.backends.cudnn.allow_tf32)
+    cuda = torch.device(device).type == "cuda"
+    effective = "tf32" if cuda and matmul and override != "0" else "ieee"
+    return dict(requested=None if tf32 is None else bool(tf32), effective=effective,
+                tf32_matmul=matmul, tf32_cudnn=cudnn,
+                float32_matmul_precision=torch.get_float32_matmul_precision(),
+                nvidia_tf32_override=override)
+
+
+def runtime_settings(device: str | torch.device) -> dict[str, Any]:
     """Report live numerics and the effective default upload setting.
 
     The upload flag is captured at module import; reading the environment again
     here could report a setting different from the one used by existing callers.
     Explicit ``upload_arrays`` overrides remain local to that individual call.
     """
+    precision = float32_precision_record(device=device)
     return dict(pinned_upload=torch.device(device).type == "cuda" and _PINNED_CUDA_UPLOAD,
                 deterministic_algorithms=torch.are_deterministic_algorithms_enabled(),
                 deterministic_warn_only=torch.is_deterministic_algorithms_warn_only_enabled(),
-                tf32_matmul=torch.backends.cuda.matmul.allow_tf32,
-                tf32_cudnn=torch.backends.cudnn.allow_tf32)
+                tf32_matmul=precision["tf32_matmul"],
+                tf32_cudnn=precision["tf32_cudnn"],
+                float32_matmul_precision=precision["float32_matmul_precision"],
+                nvidia_tf32_override=precision["nvidia_tf32_override"],
+                float32_precision=precision["effective"])
 
 
 def upload_arrays(arrays: Sequence[np.ndarray], device: str | torch.device, *,

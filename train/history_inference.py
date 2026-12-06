@@ -165,13 +165,16 @@ class BatchedHistoryCache:
     @torch.no_grad()
     def encode(self, keys: list[tuple[int, int]], streams: list[PublicStream], *,
                preuploaded_lengths: Tensor | None = None,
-               host_lengths: tuple[int, ...] | None = None
+               host_lengths: tuple[int, ...] | None = None,
+               decoder_kv: bool = True
                ) -> tuple[StreamBatch, Tensor]:
         """Encode streams, optionally reusing an already uploaded lengths tensor.
 
         The caller must have uploaded ``host_lengths`` unchanged, in stream
         order. Host values and tensor metadata are checked without a CUDA read;
         the returned metadata shares the supplied tensor's storage.
+        ``decoder_kv=False`` skips gathering cached private-decoder K/V (paged
+        pools that store it) for a caller that reads it straight from the pages.
         """
         if not keys or len(keys) != len(streams) or len(set(keys)) != len(keys):
             raise ValueError("one distinct match key per public stream required")
@@ -188,7 +191,8 @@ class BatchedHistoryCache:
         entries = self._extend(keys, streams, targets)
         # Power-of-two shapes reduce allocator churn without truncating history.
         size = self._memory_size(max(targets))
-        memory, pos_seat, pos_round, decoder_kv = self._gather_outputs(entries, size)
+        memory, pos_seat, pos_round, decoder_kv = self._gather_outputs(
+            entries, size, decoder_kv=decoder_kv)
         device = memory.device
         metadata = StreamBatch(torch.empty(len(entries), 0, TOKEN_DIM, dtype=torch.uint8, device=device),
                                torch.empty(len(entries), 0, dtype=torch.long, device=device),
@@ -260,7 +264,7 @@ class BatchedHistoryCache:
             pos_round[i, :entry.length].copy_(entry.pos_round[:entry.length])
         return pos_seat, pos_round
 
-    def _gather_outputs(self, entries: list[Entry], size: int
+    def _gather_outputs(self, entries: list[Entry], size: int, *, decoder_kv: bool = True
                         ) -> tuple[Tensor, Tensor | None, Tensor | None, Tensor | None]:
         memory = self._gather_memory(entries, size)
         if not self._track_pos:

@@ -17,18 +17,23 @@ def test_runtime_settings_use_imported_upload_flag_and_current_numerics(monkeypa
     assert runtime_settings("cpu")["pinned_upload"] is False
     original = (torch.are_deterministic_algorithms_enabled(),
                 torch.is_deterministic_algorithms_warn_only_enabled(),
-                torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32)
+                torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32,
+                torch.get_float32_matmul_precision())
     try:
         torch.use_deterministic_algorithms(enabled, warn_only=enabled)
         torch.backends.cuda.matmul.allow_tf32 = not enabled
         torch.backends.cudnn.allow_tf32 = enabled
+        monkeypatch.delenv("NVIDIA_TF32_OVERRIDE", raising=False)
         assert runtime_settings(torch.device("cpu")) == dict(
             pinned_upload=False, deterministic_algorithms=enabled,
-            deterministic_warn_only=enabled, tf32_matmul=not enabled, tf32_cudnn=enabled)
+            deterministic_warn_only=enabled, tf32_matmul=not enabled, tf32_cudnn=enabled,
+            float32_matmul_precision=torch.get_float32_matmul_precision(),
+            nvidia_tf32_override=None, float32_precision="ieee")
     finally:
         torch.use_deterministic_algorithms(original[0], warn_only=original[1])
         torch.backends.cuda.matmul.allow_tf32 = original[2]
         torch.backends.cudnn.allow_tf32 = original[3]
+        torch.set_float32_matmul_precision(original[4])
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda"])

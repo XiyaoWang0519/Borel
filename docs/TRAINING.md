@@ -163,6 +163,22 @@ distinguishable legal play (`full_face_multisets_v2`, [details](topics/action-se
   checkpoint-recorded flag and verified on a trained `router4` checkpoint (job 23810 remains pure FP32); BF16/FP8 remain off.
   Measurements and settled decisions are in [topics/speed.md](topics/speed.md) and
   [speed-diag-router4-2026-12-05](reports/speed-diag-router4-2026-12-05.md).
+- `--tf32` (implemented December 6, 2026; default off, resume key `tf32`) sets `torch.backends.cuda.matmul.allow_tf32`,
+  `torch.backends.cudnn.allow_tf32` and `torch.set_float32_matmul_precision("high")`; off sets them to IEEE (`"highest"`). The
+  Triton kernels keep `input_precision="ieee"` either way. The flag and `NVIDIA_TF32_OVERRIDE` must agree: `--tf32` with
+  `NVIDIA_TF32_OVERRIDE=0`, or the flag off with the variable set to anything but `0`, refuses to start; a job that turns on
+  `--tf32` must drop `NVIDIA_TF32_OVERRIDE=0` from its environment. Data-parallel ranks must all report the same precision.
+  The effective precision is printed at start, stored as `float32_precision` in `manifest.json` and the checkpoint, and logged per
+  update. Gate before use: `python -m bench.tf32_check --checkpoint CKPT --device cuda` on a trained `router4` checkpoint
+  (first-choice flips, total variation, one-step gradient difference against the FP32 run-to-run floor).
+- `--rollout-snapshot-decoder-kv-cache` (implemented December 6, 2026; default off, resume key) stores the private decoder's
+  projected key/value in the snapshot seats' paged pool, as `--rollout-decoder-kv-cache` does for the learner. Requires
+  `--rollout-paged-cache` and a private decoder; same function up to FP32 summation order; opponent sampling and population
+  rotation are unchanged. Memory: a pool page costs `(2 × (layers + decoder_layers) + 1) × width × 4` bytes per token instead of
+  `(2 × layers + 1) × width × 4`; for the router4 recipe (width 128, 4 layers, 3 decoder layers) 7,680 instead of 4,608 bytes,
+  +67% on the snapshot pool only. Estimated at about 130,000 resident snapshot tokens per process, that is roughly +0.4 GB per
+  process (+1.6 GB per card at 4 processes); read the real figure from the collection cache metrics (`pool_reserved_bytes`)
+  before turning it on in a 1-GPU layout.
 
 ## 5. Package and launch
 

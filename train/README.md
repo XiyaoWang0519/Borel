@@ -60,7 +60,7 @@ floating-point summation order). Background: [docs/topics/speed.md](../docs/topi
 | File | Status | What it is |
 |---|---|---|
 | `history_inference.py` | prod | **"cache" 2**, batched KV (attention key/value) cache: one set of tensors per policy and match. Base class of 3 and 4; also used by `eval.batched` and search |
-| `history_paged_cache.py` | prod | **"cache" 3**, the same computation stored in pages of one shared pool (`--rollout-paged-cache`) |
+| `history_paged_cache.py` | prod | **"cache" 3**, the same computation stored in pages of one shared pool (`--rollout-paged-cache`). With `--rollout-decoder-kv-cache` (learner) or `--rollout-snapshot-decoder-kv-cache` (snapshot seats, opt-in) the pages also hold each private-decoder layer's projected key/value, written once per token instead of re-projected at every decision |
 | `history_triton_cache.py` | opt-in | **"cache" 4**, non-paged cache whose copies are Triton GPU kernels (`--rollout-triton-cache`); cannot be combined with the paged cache |
 | `history_cache.py` | test only | **"cache" 1**, single-environment reference cache for the old offline history tower in `belief_model.py`; only tests import it |
 | `history_paged_attention.py` | prod | Backend choice for attention read straight from the pages (`--rollout-triton-paged-attention`) |
@@ -120,8 +120,9 @@ others, such as `wild_usage`, `snapshot_updates` or `snapshot_greedy`, change tr
   `progress`, `rng`. `ckpt.save_checkpoint` adds `schema_version`.
 - `HistoryTrainer.payload` (`history_ppo.py`) fills those and adds `population`,
   `run_identity`, `resume_count`, `source_changes`, `config_changes`; the RNG record
-  gains `sampler` and `sampler_device`. Only when used: `habit`, `habit_init`,
-  `init_checkpoint`.
+  gains `sampler` and `sampler_device`, and `float32_precision` records the requested
+  and effective FP32 matmul precision (`--tf32`, `history_transfers.float32_precision_record`).
+  Only when used: `habit`, `habit_init`, `init_checkpoint`.
 - An averaged checkpoint carries `averaged_from`.
 - Contents are tensors, NumPy arrays and primitive values. No project class is pickled:
   classes are rebuilt by today's constructors, so parameter names, constructor defaults

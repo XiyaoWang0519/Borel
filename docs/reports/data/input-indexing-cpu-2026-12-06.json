@@ -1,0 +1,137 @@
+{
+ "description": "CPU before/after of HistoryCollector._plan (input_indexing), bench/history_input_indexing.py; 'before' = commit 617c8d5 worktree, 'after' = this change. Same fingerprint = bitwise-identical uploaded arrays.",
+ "date": "2026-12-06",
+ "base_commit": "617c8d5",
+ "identities_8": {
+  "before": [
+   {
+    "envs": 128,
+    "identities": 8,
+    "warmup": 40,
+    "steps": 64,
+    "seed": 5,
+    "plan_ms_median": 6.234308499983854,
+    "plan_ms_mean": 6.4452083437522845,
+    "plan_ms_p90": 7.2755798000116565,
+    "plan_seconds_total": 0.4124933340001462,
+    "rows_per_step": 128.0,
+    "host_arrays": 1472,
+    "fingerprint": "5524e6318f765e62792957f8b52754aa928eec74a951b4151a2907385cac9625",
+    "torch": "2.14.0+cpu"
+   },
+   {
+    "envs": 128,
+    "identities": 8,
+    "warmup": 40,
+    "steps": 64,
+    "seed": 5,
+    "plan_ms_median": 6.144309999967845,
+    "plan_ms_mean": 6.462972484399643,
+    "plan_ms_p90": 8.016228600035902,
+    "plan_seconds_total": 0.41363023900157714,
+    "rows_per_step": 128.0,
+    "host_arrays": 1472,
+    "fingerprint": "5524e6318f765e62792957f8b52754aa928eec74a951b4151a2907385cac9625",
+    "torch": "2.14.0+cpu"
+   },
+   {
+    "envs": 128,
+    "identities": 8,
+    "warmup": 40,
+    "steps": 64,
+    "seed": 5,
+    "plan_ms_median": 6.1916779999364735,
+    "plan_ms_mean": 6.3222534062497004,
+    "plan_ms_p90": 7.187901999918722,
+    "plan_seconds_total": 0.40462421799998083,
+    "rows_per_step": 128.0,
+    "host_arrays": 1472,
+    "fingerprint": "5524e6318f765e62792957f8b52754aa928eec74a951b4151a2907385cac9625",
+    "torch": "2.14.0+cpu"
+   }
+  ],
+  "after": [
+   {
+    "envs": 128,
+    "identities": 8,
+    "warmup": 40,
+    "steps": 64,
+    "seed": 5,
+    "plan_ms_median": 1.0350605000439828,
+    "plan_ms_mean": 1.261614093756691,
+    "plan_ms_p90": 1.83432020003238,
+    "plan_seconds_total": 0.08074330200042823,
+    "rows_per_step": 128.0,
+    "host_arrays": 1472,
+    "fingerprint": "5524e6318f765e62792957f8b52754aa928eec74a951b4151a2907385cac9625",
+    "torch": "2.14.0+cpu"
+   },
+   {
+    "envs": 128,
+    "identities": 8,
+    "warmup": 40,
+    "steps": 64,
+    "seed": 5,
+    "plan_ms_median": 1.1519505000023855,
+    "plan_ms_mean": 1.2889879375030944,
+    "plan_ms_p90": 1.855049999903713,
+    "plan_seconds_total": 0.08249522800019804,
+    "rows_per_step": 128.0,
+    "host_arrays": 1472,
+    "fingerprint": "5524e6318f765e62792957f8b52754aa928eec74a951b4151a2907385cac9625",
+    "torch": "2.14.0+cpu"
+   },
+   {
+    "envs": 128,
+    "identities": 8,
+    "warmup": 40,
+    "steps": 64,
+    "seed": 5,
+    "plan_ms_median": 0.9823599998526333,
+    "plan_ms_mean": 1.2032123437322184,
+    "plan_ms_p90": 1.8623007000314828,
+    "plan_seconds_total": 0.07700558999886198,
+    "rows_per_step": 128.0,
+    "host_arrays": 1472,
+    "fingerprint": "5524e6318f765e62792957f8b52754aa928eec74a951b4151a2907385cac9625",
+    "torch": "2.14.0+cpu"
+   }
+  ]
+ },
+ "identities_16": {
+  "before": [
+   {
+    "envs": 128,
+    "identities": 16,
+    "warmup": 40,
+    "steps": 64,
+    "seed": 5,
+    "plan_ms_median": 9.909357500077931,
+    "plan_ms_mean": 10.1396082187577,
+    "plan_ms_p90": 12.049639399992886,
+    "plan_seconds_total": 0.6489349260004929,
+    "rows_per_step": 128.0,
+    "host_arrays": 1472,
+    "fingerprint": "110e17cbf698f9f4fb64b5a0ae9893518f0175633ddf0d76054c4414178e7d79",
+    "torch": "2.14.0+cpu"
+   }
+  ],
+  "after": [
+   {
+    "envs": 128,
+    "identities": 16,
+    "warmup": 40,
+    "steps": 64,
+    "seed": 5,
+    "plan_ms_median": 1.1935809999386038,
+    "plan_ms_mean": 1.4552255937623215,
+    "plan_ms_p90": 2.243072700048288,
+    "plan_seconds_total": 0.09313443800078858,
+    "rows_per_step": 128.0,
+    "host_arrays": 1472,
+    "fingerprint": "110e17cbf698f9f4fb64b5a0ae9893518f0175633ddf0d76054c4414178e7d79",
+    "torch": "2.14.0+cpu"
+   }
+  ]
+ }
+}

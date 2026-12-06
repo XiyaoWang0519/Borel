@@ -68,8 +68,11 @@ PAGE_TOKENS = 64
 class KVPagePool:
     """Token-major page storage: per layer ``[rows, 2, heads, depth]`` keys and
     values, plus ``[rows, width]`` top-layer memory; ``rows = pages * page_tokens``.
-    Learner pools may additionally store the private decoder's public-memory
-    projections in ``[rows, decoder_layers, 2, heads, depth]``.
+    A pool may additionally store the private decoder's public-memory
+    projections (``kv_proj`` and ``k_norm``) in ``[rows, decoder_layers, 2, heads,
+    depth]``: the learner's pool with ``rollout_decoder_kv_cache``, the snapshot
+    identities' shared pool with ``rollout_snapshot_decoder_kv_cache``. Each page's
+    projections are those of the identity whose cache owns the page.
     """
 
     def __init__(self, layers: int, heads: int, width: int, device, dtype=torch.float32, *,
@@ -195,6 +198,32 @@ class KVPagePool:
         self.free.extend(pages)
 
 
+class PagedDecoderKV:
+    """Lazy per-layer view of a pool's cached private-decoder K/V for some streams.
+
+    ``self[layer]`` gathers that layer's rows only and returns ``(k, v)``, each
+    ``[streams, size, heads, depth]`` (``k`` already through ``k_norm``), so the
+    merged snapshot decoder holds one layer's projections at a time, as it does
+    when it projects them from ``memory`` itself.
+    """
+
+    def __init__(self, pool: KVPagePool, rows: Tensor, streams: int, size: int) -> None:
+        if pool.decoder_kv is None or rows.numel() != streams * size:
+            raise ValueError("decoder K/V rows need a pool that stores them, one per position")
+        self.pool, self.rows, self.streams, self.size = pool, rows, int(streams), int(size)
+
+    def __len__(self) -> int:
+        return self.pool.decoder_layers
+
+    def __getitem__(self, layer: int) -> tuple[Tensor, Tensor]:
+        if not 0 <= layer < self.pool.decoder_layers:
+            raise IndexError(layer)
+        packed = self.pool.decoder_kv[:, layer].index_select(0, self.rows)
+        k, v = packed.view(self.streams, self.size, 2, self.pool.heads,
+                           self.pool.depth).unbind(2)
+        return k, v
+
+
 @dataclass
 class PagedEntry:
     stream: PublicStream
@@ -312,7 +341,7 @@ class PagedHistoryCache(BatchedHistoryCache):
         rows = self._rows(table, lengths, torch.arange(size, device=self.pool.device))
         return torch.index_select(self.pool.memory, 0, rows.view(-1)).view(len(entries), size, self.pool.width)
 
-    def _gather_outputs(self, entries: list[PagedEntry], size: int
+    def _gather_outputs(self, entries: list[PagedEntry], size: int, *, decoder_kv: bool = True
                         ) -> tuple[Tensor, Tensor | None, Tensor | None, Tensor | None]:
         table, lengths = upload_arrays(
             (self._page_table(entries, size), np.asarray([e.length for e in entries], np.int64)),
@@ -323,11 +352,22 @@ class PagedHistoryCache(BatchedHistoryCache):
             return memory, None, None, None
         pos_seat = torch.index_select(self.pool.pos_seat, 0, rows).view(len(entries), size)
         pos_round = torch.index_select(self.pool.pos_round, 0, rows).view(len(entries), size)
-        decoder_kv = None
-        if self.pool.decoder_kv is not None:
+        cached = None
+        if decoder_kv and self.pool.decoder_kv is not None:
             packed = self.pool.decoder_kv.index_select(0, rows).unflatten(0, (len(entries), size))
-            decoder_kv = packed.permute(2, 3, 0, 4, 1, 5)
-        return memory, pos_seat, pos_round, decoder_kv
+            cached = packed.permute(2, 3, 0, 4, 1, 5)
+        return memory, pos_seat, pos_round, cached
+
+    def decoder_kv_rows(self, entries: list[PagedEntry], size: int) -> "PagedDecoderKV":
+        """The cached decoder K/V of ``entries`` (any caches on this pool), read one
+        layer at a time: ``size`` positions per entry, zero rows past its length."""
+        if self.pool.decoder_kv is None:
+            raise ValueError("this page pool stores no decoder K/V")
+        table, lengths = upload_arrays(
+            (self._page_table(entries, size), np.asarray([e.length for e in entries], np.int64)),
+            self.pool.device)
+        rows = self._rows(table, lengths, torch.arange(size, device=self.pool.device)).view(-1)
+        return PagedDecoderKV(self.pool, rows, len(entries), size)
 
     def _append(self, entries: list[PagedEntry], counts: list[int]) -> None:
         if self.attention_backend == "triton" and torch.is_grad_enabled():
@@ -438,8 +478,8 @@ class PagedHistoryCache(BatchedHistoryCache):
 # ---- merged snapshot encoding ----------------------------------------------------
 
 def merged_encode(parts: list[tuple[PagedHistoryCache, list[tuple[int, int]], list[PublicStream], int]],
-                  heads, size: int, *, return_pos: bool = False
-                  ) -> Tensor | tuple[Tensor, Tensor | None, Tensor | None]:
+                  heads, size: int, *, return_pos: bool = False,
+                  return_decoder_kv: bool = False):
     """Encode several frozen identities' streams in ONE append pass per chunk.
 
     ``parts`` are ``(cache, keys, streams, slot)`` per identity, in identity
@@ -450,8 +490,10 @@ def merged_encode(parts: list[tuple[PagedHistoryCache, list[tuple[int, int]], li
     matrix multiply over the identities' slots, attention as one SDPA over all
     rows. Returns ``[sum of streams, size, width]`` memory in part order, zero
     past each stream's length (or ``(memory, pos_seat, pos_round)`` when
-    ``return_pos=True``). Same function as ``cache.encode`` per part,
-    with FP32 reduction-order differences (acceptance tier 2).
+    ``return_pos=True``, plus a ``PagedDecoderKV`` with ``return_decoder_kv=True``).
+    Same function as ``cache.encode`` per part, with FP32 reduction-order
+    differences (acceptance tier 2). A pool that stores decoder K/V gets each new
+    position's projections from its identity's stacked decoder weights.
     """
     if not parts:
         raise ValueError("nothing to encode")
@@ -461,8 +503,10 @@ def merged_encode(parts: list[tuple[PagedHistoryCache, list[tuple[int, int]], li
     if backend == "triton" and torch.is_grad_enabled():
         raise RuntimeError("experimental merged attention requires torch.no_grad()")
     pool, chunk = parts[0][0].pool, parts[0][0].chunk_size
-    if pool.decoder_layers:
-        raise ValueError("merged snapshot encoders must use a separate pool from learner decoder K/V")
+    if pool.decoder_layers and pool.decoder_layers != heads.config.private_decoder_layers:
+        raise ValueError("the pool's decoder K/V layers differ from the stacked decoder")
+    if return_decoder_kv and (not return_pos or pool.decoder_kv is None):
+        raise ValueError("decoder K/V comes with positions, from a pool that stores it")
     entries, targets, slots, owners = [], [], [], []
     for cache, keys, streams, slot in parts:
         if cache.pool is not pool or cache.chunk_size != chunk:
@@ -486,7 +530,10 @@ def merged_encode(parts: list[tuple[PagedHistoryCache, list[tuple[int, int]], li
         for i, count in zip(short, counts):
             owners[i].encoded_tokens += count
     if return_pos:
-        return parts[0][0]._gather_outputs(entries, size)[:3]
+        outputs = parts[0][0]._gather_outputs(entries, size, decoder_kv=False)[:3]
+        if return_decoder_kv:
+            return (*outputs, parts[0][0].decoder_kv_rows(entries, size))
+        return outputs
     return parts[0][0]._gather_memory(entries, size)
 
 
@@ -608,6 +655,18 @@ def _merged_append(cache: PagedHistoryCache, entries: list[PagedEntry], counts: 
         state = state + hidden.view(R, width, W)
     state = _norm(flat(state), tensors, "e_out", S, eps).view(R, width, W)
     pool.memory[write_rows_d] = state[write_pad_d, write_slot_d]
+    if pool.decoder_kv is not None:
+        # PrivateDecoderLayer.project_kv of the new positions, per identity's slot:
+        # kv_proj over the slot-padded final state, then k_norm with that slot's
+        # affine weights. Padding rows are projected but never written.
+        row_slot = write_pad_d // M
+        for index in range(pool.decoder_layers):
+            kv = _linear(flat(state), tensors, f"d{index}_kv", S).view(R, width, 2, H, depth)
+            k_raw, v = kv[write_pad_d, write_slot_d].unbind(1)
+            k = torch.addcmul(tensors[f"d{index}_kn_b"][row_slot],
+                              F.layer_norm(k_raw, (depth,), eps=eps),
+                              tensors[f"d{index}_kn_w"][row_slot])
+            pool.decoder_kv[write_rows_d, index] = torch.stack((k, v), dim=1)
     if track_pos:
         pool.pos_seat[write_rows_d] = uploaded[13][write_pad_d, write_slot_d]
         pool.pos_round[write_rows_d] = uploaded[14][write_pad_d, write_slot_d]

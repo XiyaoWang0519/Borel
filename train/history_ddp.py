@@ -9,7 +9,8 @@ gradient and applies the same Adam step, so parameters stay identical across
 ranks; ``update`` verifies this with a parameter checksum. Snapshots are taken
 at the same updates on every rank and are therefore identical too.
 
-Nothing else changes: full canonical candidates, full public history, FP32,
+Nothing else changes: full canonical candidates, full public history, FP32
+(TF32 matmuls only with ``--tf32``, identical on every rank),
 reward/GAE semantics and match-pinned own-lineage snapshots. The effective batch
 per update is ``world_size`` times larger, so this changes training dynamics and
 needs a development-curve A/B before it is used as evidence. ``world_size == 1``
@@ -105,6 +106,7 @@ class HistoryDDPTrainer(HistoryTrainer):
             from train.history_shared_reduce import SharedGpuReducer
             numel = sum(p.numel() for p in self.parameters_all()) + 1
             self.shared_reducer = SharedGpuReducer(numel, self.device, self.rank, self.world_size)
+        self.check_precision()
         config = self.config
         shared = [self.lineage]
         dist.broadcast_object_list(shared, src=0)
@@ -137,6 +139,20 @@ class HistoryDDPTrainer(HistoryTrainer):
 
     def parameters_all(self) -> list[torch.nn.Parameter]:
         return [*self.actor.parameters(), *self.critic.parameters()]
+
+    def check_precision(self) -> None:
+        """Every rank runs the same FP32 precision: one rank's environment cannot
+        quietly differ from the others' (the ``tf32`` flag itself is shared)."""
+        record = self.float32_precision
+        override = record["nvidia_tf32_override"]
+        local = torch.tensor([record["effective"] == "tf32", record["tf32_matmul"],
+                              -1 if override is None else override == "0"], dtype=torch.long)
+        high, low = local.clone(), local.clone()
+        dist.all_reduce(high, op=dist.ReduceOp.MAX)
+        dist.all_reduce(low, op=dist.ReduceOp.MIN)
+        if not torch.equal(high, low):
+            raise RuntimeError(f"data-parallel ranks run different FP32 precisions "
+                               f"(this rank: {record})")
 
     def check_synchronized(self) -> None:
         local = torch.stack([p.detach().double().sum() for p in self.parameters_all()]).cpu()

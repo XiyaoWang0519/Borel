@@ -65,7 +65,7 @@ from train.history_response import (LEAD_SCHEMA, RESPONSE_SCHEMA, next_leader_la
                                     opponent_response_labels)
 from train.history_aux import (belief_loss, lead_loss, next_token_loss, outcome_loss,
                                round_outcomes)
-from train.history_transfers import runtime_settings
+from train.history_transfers import configure_float32_precision, runtime_settings
 from train.public_history import TOKEN_DIM
 
 
@@ -252,6 +252,12 @@ class HistoryTrainer:
         self.rollout_device = torch.device(config.rollout_device or self.device)
         if self.rollout_device.type == 'cuda' and not torch.cuda.is_available():
             raise RuntimeError('CUDA rollout requested but CUDA is unavailable')
+        # Process-wide FP32 precision from the explicit (possibly resumed) flag,
+        # before any model computation; fails closed on NVIDIA_TF32_OVERRIDE
+        # conflicts. Recorded in the manifest, every checkpoint and the log.
+        configure_float32_precision(config.tf32)
+        self.float32_precision = self.precision_record()
+        print(json.dumps({"float32_precision": self.float32_precision}), flush=True)
         self.run_identity = dict(engine_digest=engine_digest(), source=source_identity(),
                                  token_schema=TOKEN_SCHEMA_VERSION)
         # A lineage may continue under newer trainer source only on request, and
@@ -502,6 +508,7 @@ class HistoryTrainer:
                                 page_span=config.rollout_page_span,
                                 triton_paged_attention=config.rollout_triton_paged_attention,
                                 decoder_kv_cache=config.rollout_decoder_kv_cache,
+                                snapshot_decoder_kv_cache=config.rollout_snapshot_decoder_kv_cache,
                                 compact_snapshot_kv=config.rollout_compact_snapshot_kv,
                                 factor_scorer_input=config.factor_scorer_input,
                                 candidate_router_triton=(
@@ -632,6 +639,14 @@ class HistoryTrainer:
                                      "rollout_session": getattr(self, "resume_count", 0),
                                      **event}) + "\n")
 
+    def precision_record(self) -> dict[str, Any]:
+        """Configured and effective FP32 precision of the learner and rollout devices."""
+        from train.history_transfers import float32_precision_record
+        record = float32_precision_record(self.config.tf32, self.device)
+        record["rollout_effective"] = float32_precision_record(
+            self.config.tf32, self.rollout_device)["effective"]
+        return record
+
     # -- manifest ---------------------------------------------------------------
 
     def write_manifest(self) -> None:
@@ -684,6 +699,7 @@ class HistoryTrainer:
                            "behavior_probe_rows": self.config.population_behavior_probe_rows,
                            "behavior_probe_seed": self.config.population_behavior_probe_seed,
                            "guaranteed_learner_seats": 1},
+            "float32_precision": self.precision_record(),
             "inference": {**runtime_settings(self.rollout_device),
                           "causal_sdpa": self.rollout_actor.causal_sdpa,
                           "rollout_kv_cache": self.collector.kv_cache,
@@ -705,6 +721,8 @@ class HistoryTrainer:
                           "rollout_page_span": self.collector.page_span,
                           "rollout_triton_paged_attention": self.collector.triton_paged_attention,
                           "rollout_decoder_kv_cache": self.collector.decoder_kv_cache,
+                          "rollout_snapshot_decoder_kv_cache":
+                              self.collector.snapshot_decoder_kv_cache,
                           "rollout_compact_snapshot_kv": self.collector.compact_snapshot_kv,
                           "rollout_prefill_learner_cache":
                               self.collector.prefill_learner_cache,
@@ -1352,6 +1370,8 @@ class HistoryTrainer:
             "cuda_reserved_bytes": torch.cuda.memory_reserved(self.device) if self.device.type == "cuda" else 0,
             "cuda_inactive_split_peak_bytes": torch.cuda.memory_stats(self.device).get("inactive_split_bytes.all.peak", 0) if self.device.type == "cuda" else 0,
             "cuda_allocation_retries": torch.cuda.memory_stats(self.device).get("num_alloc_retries", 0) if self.device.type == "cuda" else 0,
+            # Live reading: in-process code that flips the global flags shows here.
+            "float32_precision": self.precision_record()["effective"],
         }
         line.update(stats)
         if obs_mask_prob is not None:
@@ -1398,7 +1418,8 @@ class HistoryTrainer:
             payload.update(init_checkpoint=self.init_checkpoint)
         payload.update(population=self.population.state_dict(), run_identity=self.run_identity,
                        resume_count=self.resume_count, source_changes=self.source_changes,
-                       config_changes=self.config_changes)
+                       config_changes=self.config_changes,
+                       float32_precision=self.precision_record())
         return payload
 
     def save(self, path: str | Path | None = None) -> Path:

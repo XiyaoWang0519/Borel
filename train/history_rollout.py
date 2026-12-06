@@ -759,6 +759,7 @@ class HistoryCollector:
                  row_style: Callable[[int, int], int] | None = None,
                  prefill_learner_cache: bool = False, triton_paged_attention: bool = False,
                  decoder_kv_cache: bool = False, compact_snapshot_kv: bool = False,
+                 snapshot_decoder_kv_cache: bool = False,
                  factor_scorer_input: bool = False,
                  candidate_router_triton: bool = False,
                  snapshot_greedy: bool = False,
@@ -844,6 +845,9 @@ class HistoryCollector:
         self.page_span = bool(page_span)
         self.triton_paged_attention = triton_paged_attention
         self.decoder_kv_cache = decoder_kv_cache
+        # The snapshot identities' shared pool also stores their decoders' K/V
+        # projections, appended with each new public position (opt-in).
+        self.snapshot_decoder_kv_cache = bool(snapshot_decoder_kv_cache)
         self.compact_snapshot_kv = compact_snapshot_kv
         self.factor_scorer_input = bool(factor_scorer_input)
         self.candidate_router_triton = bool(candidate_router_triton)
@@ -862,7 +866,8 @@ class HistoryCollector:
             if not paged_cache:
                 raise ValueError("Triton paged attention requires a paged cache")
             require_triton(self.device, actor.bos.dtype, actor.config.width // actor.config.heads)
-        if decoder_kv_cache and not (paged_cache and actor.private_decoder is not None):
+        if (decoder_kv_cache or snapshot_decoder_kv_cache) and not (
+                paged_cache and actor.private_decoder is not None):
             raise ValueError("decoder K/V cache requires a paged cache and private decoder")
         if compact_snapshot_kv and actor.private_decoder is None:
             raise ValueError("compact snapshot K/V requires a private decoder")
@@ -1018,8 +1023,9 @@ class HistoryCollector:
                 from train.history_paged_cache import KVPagePool, PagedHistoryCache
                 name = "learner_pool" if int(identity) == LEARNER else "kv_pool"
                 if getattr(self, name) is None:
-                    layers = actor.config.private_decoder_layers if (
-                        identity == LEARNER and self.decoder_kv_cache) else 0
+                    cached = (self.decoder_kv_cache if int(identity) == LEARNER
+                              else self.snapshot_decoder_kv_cache)
+                    layers = actor.config.private_decoder_layers if cached else 0
                     setattr(self, name, KVPagePool.for_actor(actor, decoder_layers=layers))
                 cache = PagedHistoryCache(actor, getattr(self, name), page_span=self.page_span,
                                           attention_backend="triton" if self.triton_paged_attention else None)
@@ -1121,10 +1127,12 @@ class HistoryCollector:
 
     @torch.no_grad()
     def _encode_streams(self, group: _PolicyBatch, actor: HistoryActor,
-                        uploaded_prefix: torch.Tensor, prefix: np.ndarray
+                        uploaded_prefix: torch.Tensor, prefix: np.ndarray,
+                        decoder_kv: bool = True
                         ) -> tuple[StreamBatch, torch.Tensor | None]:
         """A group's public streams: ``(metadata, encoded)`` through the KV cache,
-        or the raw ``StreamBatch`` and ``None`` without it."""
+        or the raw ``StreamBatch`` and ``None`` without it. ``decoder_kv=False``
+        leaves cached decoder K/V in the pages (the merged step reads it there)."""
         if not self.kv_cache:
             return StreamBatch.from_streams(group.streams, self.device), None
         lengths_hint = {}
@@ -1136,6 +1144,8 @@ class HistoryCollector:
             if host_lengths == tuple(stream.prefix for stream in group.streams):
                 lengths_hint = dict(preuploaded_lengths=uploaded_prefix,
                                     host_lengths=host_lengths)
+        if not decoder_kv:
+            lengths_hint["decoder_kv"] = False
         return self._cache(group.identity, actor).encode(group.keys, group.streams,
                                                          **lengths_hint)
 
@@ -1149,13 +1159,21 @@ class HistoryCollector:
         layout, groups, actors = plan.layout, plan.merged, plan.merged_actors
         width = self.actor.config.width
         need_pos = self.actor.config.private_decoder_layers > 0
+        # Snapshot decoder K/V cached in the shared pool (snapshot_decoder_kv_cache):
+        # read per layer from the pages instead of projected from memory each step.
+        cached_kv = need_pos and self.kv_cache and self.paged_cache and self.snapshot_decoder_kv_cache
+        decoder_kv = None
         memory = None
         pos_seat = pos_round = None
         if self.batch_snapshot_encoder and self.kv_cache:
             from train.history_paged_cache import merged_encode
             parts = [(self._cache(group.identity, actor), group.keys, group.streams, slot)
                      for group, actor, slot in zip(groups, actors, plan.slots)]
-            if need_pos:
+            if cached_kv:
+                memory, pos_seat, pos_round, decoder_kv = merged_encode(
+                    parts, self.snapshot_heads, layout.length, return_pos=True,
+                    return_decoder_kv=True)
+            elif need_pos:
                 memory, pos_seat, pos_round = merged_encode(
                     parts, self.snapshot_heads, layout.length, return_pos=True
                 )
@@ -1168,7 +1186,7 @@ class HistoryCollector:
         for group, actor, (begin, end), (first, last) in zip(
                 groups, actors, layout.group_rows, layout.group_streams):
             stream_batch, encoded = self._encode_streams(group, actor, fields["prefix"][begin:end],
-                                                         prefix)
+                                                         prefix, decoder_kv=not cached_kv)
             if encoded is None:
                 encoded = actor.encode_batch(stream_batch)
             if encoded.dtype != torch.float32 or encoded.shape[0] != last - first:
@@ -1190,11 +1208,19 @@ class HistoryCollector:
                 pos_round[first:last, :span].copy_(pr_g[:, :span].to(torch.uint8))
             del encoded
             mark("public_cache_or_collation", "snapshot")
+        if cached_kv and decoder_kv is None:
+            # Per-identity encodes: every snapshot cache shares kv_pool, so one
+            # page gather covers all streams, in layout (identity) order.
+            cache = self.caches[groups[0].identity]
+            entries = [self.caches[group.identity].entries[key]
+                       for group in groups for key in group.keys]
+            decoder_kv = cache.decoder_kv_rows(entries, memory.shape[1])
+            mark("public_cache_or_collation", "snapshot")
         if need_pos:
             log_probs = merged_log_probs(
                 self.snapshot_heads, layout, fields, memory,
                 pos_seat=pos_seat, pos_round=pos_round, group_slots=plan.slots,
-                compact_kv=self.compact_snapshot_kv,
+                compact_kv=self.compact_snapshot_kv, decoder_kv=decoder_kv,
                 factor_scorer_input=self.factor_scorer_input,
                 candidate_router_triton=self.candidate_router_triton,
                 return_logits=self.snapshot_greedy,
@@ -1295,12 +1321,17 @@ class HistoryCollector:
             if self.batch_snapshot_policies and identity != LEARNER:
                 plan.merged.append(group)
                 continue
-            index = {key: i for i, key in enumerate(unique)}
+            if group.one_decision_per_stream:
+                # Distinct keys keep first-row order: row i reads stream i.
+                match_index = np.arange(len(keys), dtype=np.int64)
+            else:
+                index = {key: i for i, key in enumerate(unique)}
+                match_index = np.asarray([index[k] for k in keys], np.int64)
             src = ragged_index(r.offsets[rows], r.counts[rows])
             local = np.concatenate(([0], np.cumsum(r.counts[rows])))
             plan.groups.append(group)
             plan.host_fields.extend((
-                np.asarray([index[k] for k in keys], np.int64), r.prefix[rows],
+                match_index, r.prefix[rows],
                 r.obs[rows].astype(np.uint8), r.seat[rows], r.cand[src].astype(np.uint8),
                 local, np.repeat(np.arange(len(rows), dtype=np.int64), r.counts[rows]),
                 r.round_index[rows]))
@@ -1310,6 +1341,10 @@ class HistoryCollector:
             )
             if self.snapshot_heads is None:
                 self.snapshot_heads = SnapshotHeads(encoder=self.batch_snapshot_encoder)
+            if self._frozen_stack is not None and self.snapshot_heads not in self._frozen_caches:
+                # Check each slot's weights once per frozen collection, not per step.
+                self._frozen_stack.enter_context(self.snapshot_heads.frozen_interval())
+                self._frozen_caches.add(self.snapshot_heads)
             plan.merged_actors = [self.resolve_policy(g.identity) for g in plan.merged]
             plan.slots = [self.snapshot_heads.slot(g.identity, actor)
                           for g, actor in zip(plan.merged, plan.merged_actors)]

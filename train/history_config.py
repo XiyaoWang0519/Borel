@@ -146,6 +146,12 @@ class HistoryPPOConfig:
     rollout_paged_cache: bool = False
     rollout_triton_paged_attention: bool = False  # NVIDIA FP32 public encoder attention
     rollout_decoder_kv_cache: bool = False        # learner rollout decoder projections
+    # The same for the frozen snapshot seats: their shared page pool also stores
+    # each position's private-decoder K/V (kv_proj + k_norm, all decoder layers),
+    # appended once per new public token instead of reprojected over the whole
+    # history at every step. FP32, snapshot seats' reduction order only (tier 2);
+    # seat assignment and sampling are unchanged. More pool memory (see TRAINING.md).
+    rollout_snapshot_decoder_kv_cache: bool = False
     rollout_compact_snapshot_kv: bool = False     # project occupied snapshot streams
     # Paged cache: pad attention keys and the decision memory to the next 64-token
     # page instead of the next power of two. Tier 2 (FP32 reduction shapes change).
@@ -176,6 +182,12 @@ class HistoryPPOConfig:
     # reserved memory only ratchets upward.
     rollout_trim_cuda_cache: bool | None = None
     rollout_device: str | None = None  # None shares the learner device
+    # FP32 matmul precision of the whole process (train.history_transfers.
+    # configure_float32_precision): False is IEEE FP32 (cuBLAS/cuDNN TF32 off,
+    # matmul precision "highest"); True lets CUDA matmuls use TF32 Tensor Cores.
+    # Triton kernels keep their own input_precision. NVIDIA_TF32_OVERRIDE must
+    # agree with it or the trainer refuses to start. Changes the numerics on CUDA.
+    tf32: bool = False
     # learner
     lr: float = 3e-4
     critic_lr: float | None = None       # None: same as lr
@@ -344,7 +356,8 @@ class HistoryPPOConfig:
                              "rollout_private_graphs")
         if self.rollout_triton_paged_attention and not self.rollout_paged_cache:
             raise ValueError("Triton paged attention requires rollout_paged_cache")
-        if self.rollout_decoder_kv_cache and not (self.rollout_paged_cache and self.private_decoder_layers):
+        if ((self.rollout_decoder_kv_cache or self.rollout_snapshot_decoder_kv_cache)
+                and not (self.rollout_paged_cache and self.private_decoder_layers)):
             raise ValueError("decoder K/V cache requires rollout_paged_cache and a private decoder")
         if self.rollout_compact_snapshot_kv and not (self.private_decoder_layers and
                 (self.batch_snapshot_policies or self.batch_snapshot_policies_schedule)):
@@ -505,7 +518,8 @@ def parse_arm_schedule(schedule: str) -> list[tuple[int, bool]]:
 # (Triton copies: same attention inputs; paged pool: bitwise on CPU, but SDPA reads
 # strided K/V views, so tier 2 on CUDA for learner seats too until the CUDA gate says
 # otherwise; private graphs replay the same kernels; page-padded spans and the
-# batched learner cache prefill are tier 2), the learn-phase profile (timing only),
+# batched learner cache prefill are tier 2; decoder K/V pages, learner's or the
+# snapshot seats', are tier 2), the learn-phase profile (timing only),
 # the learner's length-grouped
 # encode and chosen-only auxiliary response head (tier 2: same loss, learner
 # float-order noise), plus snapshot_updates,
@@ -527,6 +541,7 @@ RESUME_OVERRIDES = frozenset({"num_envs", "num_threads", "minibatch_matches", "m
                               "rollout_trim_cuda_cache", "rollout_paged_cache",
                               "rollout_triton_cache", "batch_snapshot_encoder",
                               "rollout_triton_paged_attention", "rollout_decoder_kv_cache",
+                              "rollout_snapshot_decoder_kv_cache",
                               "rollout_compact_snapshot_kv",
                               "learner_length_groups", "learner_chosen_response",
                               "factor_scorer_input", "candidate_router_triton",
@@ -536,6 +551,9 @@ RESUME_OVERRIDES = frozenset({"num_envs", "num_threads", "minibatch_matches", "m
                               "obs_mask_warmup_updates",
                               "rollout_private_graphs", "rollout_decision_graphs",
                               "lr_final", "lr_decay_start", "lr_decay_updates",
+                              # FP32 matmul precision on CUDA (IEEE or TF32): same weights,
+                              # different rounding in every matmul from the switch on.
+                              "tf32",
                               # Changes the function and the dynamics (no parameter is added):
                               # every hidden unit switches from ReLU to the given leaky slope,
                               # or canonical move generation switches wild-card enumeration.
@@ -745,6 +763,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="read public encoder K/V directly from pages with Triton on NVIDIA CUDA")
     parser.add_argument("--rollout-decoder-kv-cache", action="store_true",
                         help="cache the learner decoder's K/V alongside public rollout pages")
+    parser.add_argument("--rollout-snapshot-decoder-kv-cache", action="store_true",
+                        help="cache the snapshot seats' decoder K/V in their shared rollout "
+                             "pages too (FP32; snapshot seats' reduction order differs)")
     parser.add_argument("--rollout-compact-snapshot-kv", action="store_true",
                         help="project only occupied snapshot streams in the merged decoder")
     parser.add_argument("--rollout-paged-cache", action="store_true",
@@ -775,6 +796,11 @@ def build_parser() -> argparse.ArgumentParser:
                              "before profiling starts (resident snapshots and histories "
                              "need ~25 updates to reach steady state after a resume)")
     parser.add_argument("--rollout-device", choices=("cpu", "cuda"), default=None)
+    parser.add_argument("--tf32", action="store_true",
+                        help="let CUDA FP32 matmuls (cuBLAS) and cuDNN use TF32 Tensor Cores "
+                             "(default: IEEE FP32). Recorded in the checkpoint and manifest; "
+                             "Triton kernels are unaffected; refused if NVIDIA_TF32_OVERRIDE "
+                             "disagrees")
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--resume", default=None)
     parser.add_argument("--allow-source-change", action="store_true",
