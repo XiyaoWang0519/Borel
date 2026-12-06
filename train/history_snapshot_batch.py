@@ -48,6 +48,7 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 
 from train.history_decoder import (
+    MAX_SUMMARY_ROUND,
     PrivateCrossDecoder,
     PrivateDecoderLayer,
     REL_SEAT_BUCKETS,
@@ -69,6 +70,10 @@ from train.history_candidate_router import (
     validate_router,
 )
 from train.history_model import HistoryActor, segment_log_softmax
+from train.history_round_summary import summarize_stacked
+
+# Stacked round-summarizer weights are stored under this prefix (``encoder=True``).
+SUMMARIZER_PREFIX = "rs_"
 
 # Per-slot tensor names and the order of the uploaded layout fields.
 LAYOUT_FIELDS = ("obs", "seat", "prefix", "cand", "row_pad", "seat_pad", "stream",
@@ -167,6 +172,11 @@ def head_signature(actor: HistoryActor) -> tuple:
                  for t in head_parameters(actor))
 
 
+def step_buckets(config) -> int:
+    """Relative step buckets of the private decoder: one more for round-summary actors."""
+    return REL_STEP_BUCKETS + int(config.round_summary_tokens > 0)
+
+
 def _validate_decoder(actor: HistoryActor, eps: float) -> None:
     config = actor.config
     dec = actor.private_decoder
@@ -209,6 +219,9 @@ def _validate_decoder(actor: HistoryActor, eps: float) -> None:
                     layer.rel_step_proj, layer.out_proj):
             if not isinstance(lin, nn.Linear) or lin.bias is None:
                 raise ValueError("merged snapshot inference requires biased decoder linears")
+        if (layer.step_buckets != step_buckets(config)
+                or layer.rel_step_proj.out_features != config.heads * layer.step_buckets):
+            raise ValueError("decoder step buckets do not match actor.config")
         ffn_children = list(layer.ffn.children()) if isinstance(layer.ffn, nn.Sequential) else []
         if (len(ffn_children) != 3 or not isinstance(ffn_children[0], nn.Linear)
                 or ffn_children[0].bias is None
@@ -374,6 +387,9 @@ def encoder_parameters(actor: HistoryActor) -> tuple[Tensor, ...]:
                    attention.in_proj_bias, attention.out_proj.weight, attention.out_proj.bias,
                    layer.norm2.weight, layer.norm2.bias, layer.linear1.weight, layer.linear1.bias,
                    layer.linear2.weight, layer.linear2.bias]
+    if actor.round_summarizer is not None:
+        # Round summaries are produced by the encoder side of the actor.
+        result += list(actor.round_summarizer.parameter_tensors())
     return tuple(result)
 
 
@@ -384,6 +400,12 @@ def validate_encoder(actor: HistoryActor) -> None:
     width = actor.config.width
     norms = [actor.stream_norm] + [n for layer in actor.stream.layers
                                    for n in (layer.norm1, layer.norm2)]
+    summarizer = actor.round_summarizer
+    if summarizer is not None and (
+            summarizer.tokens != actor.config.round_summary_tokens
+            or len(summarizer.layers) != actor.config.round_summary_layers
+            or summarizer.negative_slope != actor.config.negative_slope):
+        raise ValueError("round summarizer does not match actor.config")
     if (actor.stream.norm is not None
             or any(module_slope(layer.activation) != actor.config.negative_slope
                    for layer in actor.stream.layers)
@@ -409,6 +431,9 @@ def _encoder_values(actor: HistoryActor) -> dict[str, Tensor]:
                        **norm(layer.norm2, f"e{index}_n2"),
                        **linear(layer.linear1, f"e{index}_l1"),
                        **linear(layer.linear2, f"e{index}_l2")})
+    if actor.round_summarizer is not None:
+        values.update({f"{SUMMARIZER_PREFIX}{name}": value
+                       for name, value in actor.round_summarizer.values().items()})
     return values
 
 
@@ -575,12 +600,16 @@ def merged_layout(groups, slots: list[int], prefix: np.ndarray, obs: np.ndarray,
                   seat: np.ndarray, cand: np.ndarray, offsets: np.ndarray,
                   counts: np.ndarray, env_id: np.ndarray, match_id: np.ndarray,
                   *, padded_candidates: bool = True,
+                  context_prefix: np.ndarray | None = None,
                   ) -> MergedLayout:
     """Index arrays placing every snapshot group's rows and candidates into the
     slot-padded layout. ``groups`` are the collector's per-identity groups in
     identity order and ``slots`` their ``SnapshotHeads`` slots.
     ``padded_candidates=False`` omits the legacy ``[S, Cm]`` candidate scatter
-    arrays used only by the padded legacy fusion scorer."""
+    arrays used only by the padded legacy fusion scorer. ``context_prefix``
+    (round-summary actors, one entry per step row): the positions each decision
+    reads of its compact context; the memory length follows it instead of the
+    streams' public prefixes."""
     from train.history_rollout import ragged_index
     rows = np.concatenate([g.rows for g in groups])
     n = len(rows)
@@ -656,7 +685,10 @@ def merged_layout(groups, slots: list[int], prefix: np.ndarray, obs: np.ndarray,
         stream_base += len(group.keys)
     local_cand = candidate_numbers - (np.cumsum(row_counts) - row_counts)[cand_row]
     src = ragged_index(offsets[rows], row_counts)
-    length = max(int(p) for g in groups for p in (s.prefix for s in g.streams)) + 1
+    if context_prefix is not None:
+        length = int(np.max(context_prefix[rows])) + 1
+    else:
+        length = max(int(p) for g in groups for p in (s.prefix for s in g.streams)) + 1
     arrays = (obs[rows].astype(np.uint8, copy=False), seat_rows, prefix[rows],
               cand[src].astype(np.uint8, copy=False),
               row_pad, seat_pad, stream, cand_pad, cand_state_pad, cand_row,
@@ -679,12 +711,51 @@ def _pad(values: Tensor, index: Tensor, size: int) -> Tensor:
     return out.index_copy_(0, index, values)
 
 
+def _slot_layout(slots: Sequence[int]) -> tuple[np.ndarray, int, int]:
+    """Row ``i`` of slot ``s`` sits at ``s * M + rank``: ``(padded index, S, M)``."""
+    seen: dict[int, int] = {}
+    rank = np.empty(len(slots), np.int64)
+    for i, slot in enumerate(slots):
+        rank[i] = seen.get(int(slot), 0)
+        seen[int(slot)] = int(rank[i]) + 1
+    M = max(seen.values())
+    S = max(int(s) for s in slots) + 1
+    return np.asarray(slots, np.int64) * M + rank, S, M
+
+
+def merged_summarize(heads: SnapshotHeads, slots: Sequence[int], memory: Tensor,
+                     lengths: Tensor, pos_seat: Tensor, round_ids: Tensor) -> Tensor:
+    """Round summaries of finished rounds of several identities in one batched call.
+
+    Entry ``i`` (encoded by the identity in slot ``slots[i]``) is ``memory[i]``
+    ``[T + 1, width]`` with ``lengths[i]`` events, ``pos_seat[i]`` and 0-based round
+    ``round_ids[i]``; returns ``[entries, K, width]``. The same function as that identity's
+    ``RoundSummarizer`` (``summarize_stacked``), padded to ``[S, M]`` entries per slot.
+    """
+    cfg = heads.config
+    if not heads.encoder or cfg.round_summary_tokens <= 0:
+        raise ValueError("merged summaries need stacked round-summarizer weights")
+    index_host, S, M = _slot_layout(slots)
+    device = memory.device
+    index = torch.as_tensor(index_host, device=device)
+    pad = lambda x: _pad(x, index, S * M).view(S, M, *x.shape[1:])
+    values = {name[len(SUMMARIZER_PREFIX):]: tensor
+              for name, tensor in heads.tensors.items() if name.startswith(SUMMARIZER_PREFIX)}
+    out = summarize_stacked(values, pad(memory), pad(lengths), pad(pos_seat.long()),
+                            pad(round_ids), heads=cfg.heads, tokens=cfg.round_summary_tokens,
+                            layers=cfg.round_summary_layers, slope=cfg.negative_slope)
+    return out.reshape(S * M, *out.shape[2:])[index]
+
+
 def decoder_extra_arrays(
     layout: MergedLayout,
     slots: Sequence[int],
     round_index: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Build ``(round_rows, stream_pad)`` host arrays for merged decoder inference."""
+    effective: np.ndarray | None = None,
+) -> tuple[np.ndarray, ...]:
+    """Build ``(round_rows, stream_pad)`` host arrays for merged decoder inference;
+    with ``effective`` (round-summary actors: the context positions every step row
+    reads) also ``eff_rows``, last."""
     round_rows = np.ascontiguousarray(round_index[layout.rows], dtype=np.int64)
     stream_slot = np.empty(layout.streams, dtype=np.int64)
     local_idx = np.empty(layout.streams, dtype=np.int64)
@@ -698,6 +769,8 @@ def decoder_extra_arrays(
         seen[s] = start + count
     ms = max(seen.values(), default=1)
     stream_pad = np.ascontiguousarray(stream_slot * ms + local_idx, dtype=np.int64)
+    if effective is not None:
+        return round_rows, stream_pad, np.ascontiguousarray(effective[layout.rows], dtype=np.int64)
     return round_rows, stream_pad
 
 
@@ -783,10 +856,22 @@ def _merged_decode_states(
         own_ps = ps_all[stream_idx]
         own_pr = pr_all[stream_idx]
 
-    round_idx = infer_decision_rounds(
-        fields.get("round_index"), pr_all, stream_idx, fields["prefix"]
-    )
-    my_round = round_idx.to(device=memory.device, dtype=torch.long).clamp(0, cfg.max_rounds - 1)
+    summary = cfg.round_summary_tokens > 0
+    if summary:
+        # Compact contexts: summaries of finished rounds, then the current round's events.
+        if "eff_prefix" not in fields or fields.get("round_index") is None:
+            raise ValueError("round-summary snapshot inference needs round_index and eff_prefix")
+        prefix = fields["eff_prefix"]
+        raw_round = fields["round_index"].to(device=memory.device, dtype=torch.long)
+        bucket_round = raw_round.clamp(0, MAX_SUMMARY_ROUND)
+    else:
+        prefix = fields["prefix"]
+        raw_round = infer_decision_rounds(fields.get("round_index"), pr_all, stream_idx, prefix)
+        raw_round = raw_round.to(device=memory.device, dtype=torch.long)
+        bucket_round = None
+    my_round = raw_round.clamp(0, cfg.max_rounds - 1)
+    if bucket_round is None:
+        bucket_round = my_round
     row_pad = fields["row_pad"]
     q_round_rows = tensors["d_qround"][row_pad // M, my_round]
     q_round_emb = _pad(q_round_rows, row_pad, S * M).view(S, M, width)
@@ -802,10 +887,11 @@ def _merged_decode_states(
     allowed, seat_b, round_b, step_b = _compute_rel_buckets(
         own_ps,
         own_pr,
-        fields["prefix"][:, None],
+        prefix[:, None],
         fields["seat"][:, None],
-        my_round[:, None],
+        bucket_round[:, None],
         cfg.max_rounds,
+        summary,
     )
     allowed_q = allowed[:, None, :].expand(rows, k_slots, seq_len)
     seat_q = seat_b[:, None, :].expand(rows, k_slots, seq_len)
@@ -859,7 +945,7 @@ def _merged_decode_states(
         rr = (_linear(q_in, tensors, f"d{idx}_rr", S)
               .view(S * M, k_slots, heads_n, max_rounds_p1)[row_pad].permute(0, 2, 1, 3))
         rt = (_linear(q_in, tensors, f"d{idx}_rt", S)
-              .view(S * M, k_slots, heads_n, REL_STEP_BUCKETS)[row_pad].permute(0, 2, 1, 3))
+              .view(S * M, k_slots, heads_n, step_buckets(cfg))[row_pad].permute(0, 2, 1, 3))
 
         attn_bias = _gather_attn_bias(rs, rr, rt, allowed_q, seat_q, round_q, step_q)
         mask = torch.where(has_any[:, None], attn_bias, 0.0)

@@ -32,7 +32,8 @@ players, kept so old checkpoints load and CI runs.
 | File | Status | What it is |
 |---|---|---|
 | `history_model.py` | prod | **Reference forward pass**: `HistoryPolicyConfig`, `DecisionInputs`, actor, critic, checkpoint read/write |
-| `history_decoder.py` | prod | Multi-layer private cross-attention decoder; observation masking (`--private-obs-mode`) |
+| `history_decoder.py` | prod | Multi-layer private cross-attention decoder; observation masking (`--private-obs-mode`); the extra step bucket for round summaries |
+| `history_round_summary.py` | opt-in | **Route A** (`--round-summary-tokens`): the `RoundSummarizer`, the host planner and reference forward that cut a match into rounds, and the pieces the caches share (`RoundStreamView`, `extend_round_items`). See [Route A](#route-a-round-summaries) |
 | `history_attention.py` | prod | Causal and private attention calls (SDPA, PyTorch's attention kernel) |
 | `history_activation.py` | prod | ReLU or leaky ReLU, shared by actor, critic and fast paths |
 | `history_candidates.py` | prod | Extra candidate-scorer inputs (afterstate, context) and the critic's seat inputs |
@@ -61,13 +62,13 @@ floating-point summation order). Background: [docs/topics/speed.md](../docs/topi
 |---|---|---|
 | `history_inference.py` | prod | **"cache" 2**, batched KV (attention key/value) cache: one set of tensors per policy and match. Base class of 3 and 4; also used by `eval.batched` and search |
 | `history_paged_cache.py` | prod | **"cache" 3**, the same computation stored in pages of one shared pool (`--rollout-paged-cache`). With `--rollout-decoder-kv-cache` (learner) or `--rollout-snapshot-decoder-kv-cache` (snapshot seats, opt-in) the pages also hold each private-decoder layer's projected key/value, written once per token instead of re-projected at every decision |
-| `history_triton_cache.py` | opt-in | **"cache" 4**, non-paged cache whose copies are Triton GPU kernels (`--rollout-triton-cache`); cannot be combined with the paged cache |
+| `history_triton_cache.py` | opt-in | **"cache" 4**, non-paged cache whose copies are Triton GPU kernels (`--rollout-triton-cache`); cannot be combined with the paged cache; refuses round summaries |
 | `history_cache.py` | test only | **"cache" 1**, single-environment reference cache for the old offline history tower in `belief_model.py`; only tests import it |
 | `history_paged_attention.py` | prod | Backend choice for attention read straight from the pages (`--rollout-triton-paged-attention`) |
 | `history_paged_attention_kernel.py` | prod | The Triton kernel behind it (CUDA only) |
 | `history_snapshot_batch.py` | prod | One merged actor call over the stacked weights of all snapshot opponents (`--batch-snapshot-policies`) |
-| `history_cuda_graphs.py` | opt-in | CUDA graph capture of the decision path (`--rollout-private-graphs`); refuses the current architecture |
-| `history_decision_graphs.py` | opt-in | Bucketed CUDA graphs of the learner's decision forward, private decoder included (`--rollout-decision-graphs`); measured slower under MPS (docs/reports/speed-hf-rtx6000-2026-12-04.md) |
+| `history_cuda_graphs.py` | opt-in | CUDA graph capture of the decision path (`--rollout-private-graphs`); refuses the current architecture and round summaries |
+| `history_decision_graphs.py` | opt-in | Bucketed CUDA graphs of the learner's decision forward, private decoder included (`--rollout-decision-graphs`); measured slower under MPS (docs/reports/speed-hf-rtx6000-2026-12-04.md); refuses round summaries |
 | `history_transfers.py` | prod | Packs mixed-dtype arrays into one host/GPU copy |
 
 ### Legacy MLP
@@ -178,6 +179,7 @@ Steps, in order:
    | `history_cuda_graphs.py` | Pass the input through the captured graph, or reject in `PrivateDecisionGraphs.__init__` / config validation |
    | `history_inference.py`, `history_paged_cache.py` (`_append`, `_merged_append`), `SlabHistoryCache` in `eval/danlm/batched_arena.py` | Only if the public stream **encoder** changes: each has its own incremental append. `history_triton_cache.py` reuses the base append |
    | `history_paged_attention.py`, `history_paged_attention_kernel.py` | Only if the encoder's **attention** itself changes: they recompute it straight from the cache pages (FP32, head depths in `DEPTHS`). `require_triton` refuses what they do not support |
+   | Route A, `round_summary_tokens > 0` (all of the above) | Implemented in the reference forward, `BatchedHistoryCache`, `PagedHistoryCache` (page span, decoder K/V pages), the merged snapshot encoder and its decoder K/V, the collector and the learner; the DanLM `SlabHistoryCache` serves round 0 only. Rejected by the Triton cache, both CUDA-graph classes, the forked search cache, the NumPy Botzone actor, `habit_pack`, learner cache prefill and per-round habit streams |
    | `eval/botzone/numpy_actor.py` | Pure NumPy copy for Botzone. Reject in `validate_architecture` (called at export and at load) what it does not implement; if it does implement it, check `POLICY_PREFIXES` in `eval/botzone/export.py`. It implements the current decoder architecture (Dec 4, 2026); `tests/test_botzone.py` checks it against torch |
 
 6. **Callers of the scorer.** Check these when `candidate_logits` / `candidate_outputs`
@@ -197,6 +199,49 @@ Steps, in order:
    cached and merged paths match the reference; fast paths match the learner. CUDA
    cases skip on a CPU host, so a green local run does not check them.
 8. Update [docs/TRAINING.md](../docs/TRAINING.md) if the recipe or a flag changes.
+
+## Route A: round summaries
+
+`--round-summary-tokens K` (a positive multiple of 4, 4 recommended; default 0 = off) turns the
+private decoder's whole-match memory into **the current round as raw events plus K summary vectors
+per finished round**. Design and measurement plan:
+[docs/reports/route-a-round-summary-plan-2026-12-06.md](../docs/reports/route-a-round-summary-plan-2026-12-06.md).
+A decision of round `r` that has seen `p` events of its round reads
+
+```
+[BOS, Z_{r-n} .. Z_{r-1} (K vectors each), H_r[1..p]]      n = min(r, --max-rounds)
+```
+
+`H_r` is the causal encoding of round `r` alone (positions restart at BOS each round); `Z_k` is the
+`RoundSummarizer` of `H_k`: K/4 queries per seat, attending only through seat biases relative to
+the query's own seat, so rotating the seats of a round rotates its summaries (tested to 1e-6). The
+decoder's visibility rule is unchanged (`position <= prefix`), with the *effective* prefix
+`n*K + p`. Everything is built from public events only.
+
+Rules every caller must follow:
+
+- **`DecisionInputs.round_index` is required** and is never inferred: the first decision of a
+  round has no event of that round yet, so the last token names the wrong round. `prefix` stays the
+  public prefix (`mask_public_obs` reads it); the effective prefix travels in
+  `StreamBatch.context_prefix`. Rounds above 253 are rejected.
+- **Caches encode the current round only.** `BatchedHistoryCache.encode` and `merged_encode` take
+  `decision_rounds` / `rounds`; when a match enters a new round the cache summarizes the finished
+  round in one batch, stores `Z` (paged: `PagedEntry.sum_pages`, ring slot `k % max_rounds`) and drops
+  the old round's pages, so the pool holds at most the summary ring plus one round per match. They
+  return compact contexts `[BOS, summaries, current events]`.
+- **The learner and every uncached caller** use the reference forward (`decode_round_states`):
+  rounds are cut once per (match, round) however many decisions read them, encoded, and summarized
+  with gradients; the next-event head reads the raw positions of the rounds a decision actually sees.
+- Merged snapshot inference stacks the summarizer's weights per identity (`SnapshotHeads`,
+  `rs_*` tensors); `merged_summarize` and the per-identity decoder K/V projection of the summary rows
+  reuse the same stacked code (`summarize_stacked`).
+
+Boundaries: not in `RESUME_OVERRIDES` (a fresh-lineage choice), omitted from `config_record` at 0
+(old checkpoints load unchanged, same-seed weights and outputs bit for bit), and rejected by the
+Triton cache, CUDA graphs, decision graphs, the forked search cache, the NumPy Botzone actor,
+`habit_pack` and learner cache prefill. The DanLM arena serves a route A actor in round 0 only
+(a DanLM game is one round). `bench/round_summary_probe.py` asks whether a trained actor reads its
+summaries (swap/zero flips, attention mass); acceptance is `tests/test_history_round_summary.py`.
 
 ## Source identity
 

@@ -35,6 +35,13 @@ OBS_KEEP_SLICES = {"private_only": PRIVATE_OBS_KEEP_SLICES,
 REL_SEAT_BUCKETS = 5
 REL_STEP_EXACT = 32
 REL_STEP_BUCKETS = 39
+# Round-summary decoders (``round_summary_tokens > 0``) add one dedicated step
+# bucket, index ``REL_STEP_BUCKETS``, for the summary tokens of finished rounds.
+SUMMARY_STEP_BUCKET = REL_STEP_BUCKETS
+# In that mode ``pos_round`` stores the true 1-based round number (``round + 1``,
+# at most ``POS_ROUND_LIMIT``) instead of a value clipped to ``max_rounds``.
+POS_ROUND_LIMIT = 254
+MAX_SUMMARY_ROUND = POS_ROUND_LIMIT - 1
 
 
 def private_obs_keep_mask(
@@ -103,7 +110,8 @@ def compute_stream_pos_arrays(
     """Return ``(pos_seat_events, pos_round_events)`` as ``uint8 [K]`` arrays.
 
     Values are 1-based (``1..4`` for seat, ``1..max_rounds`` for round) so ``0``
-    remains reserved for BOS and padding.
+    remains reserved for BOS and padding. ``max_rounds`` is the clip bound: a
+    round-summary actor passes ``POS_ROUND_LIMIT`` to keep the true round.
     """
     if max_rounds < 1:
         raise ValueError("max_rounds must be positive")
@@ -200,11 +208,18 @@ def _compute_rel_buckets(
     seat: Tensor,
     my_round: Tensor,
     max_rounds: int,
+    summary: bool = False,
 ) -> tuple[Tensor, Tensor, Tensor, Tensor]:
     """Compute ``(allowed, seat_bucket, round_bucket, step_bucket)`` via broadcasting.
 
     ``pos_seat`` / ``pos_round`` have trailing dim ``S``; ``prefix`` / ``seat`` /
     ``my_round`` have trailing dim ``1``.
+
+    ``summary`` (round-summary decoders): ``pos_round`` is the true 1-based round
+    and ``my_round`` the true 0-based decision round, so a valid position with
+    ``pos_round <= my_round`` is the summary of an earlier round and takes the
+    dedicated step bucket; the current round's raw events (``pos_round ==
+    my_round + 1``) and BOS (not ``valid_event``) are unchanged.
     """
     seq_len = pos_seat.shape[-1]
     positions = torch.arange(seq_len, device=pos_seat.device, dtype=torch.long)
@@ -231,6 +246,9 @@ def _compute_rel_buckets(
     )
     raw_step = torch.where(delta < REL_STEP_EXACT, delta + 1, coarse)
     step_bucket = torch.where(valid_event, raw_step, 0)
+    if summary:
+        is_summary = valid_event & (pos_round <= my_round)
+        step_bucket = torch.where(is_summary, SUMMARY_STEP_BUCKET, step_bucket)
     return allowed, seat_bucket, round_bucket, step_bucket
 
 
@@ -275,13 +293,14 @@ class PrivateDecoderLayer(nn.Module):
     """Pre-LN cross-attention with relative seat/round/step bias + Pre-LN ReLU FFN."""
 
     def __init__(self, width: int, heads: int, max_rounds: int,
-                 negative_slope: float = 0.0) -> None:
+                 negative_slope: float = 0.0, step_buckets: int = REL_STEP_BUCKETS) -> None:
         super().__init__()
         self.negative_slope = check_slope(negative_slope)
         self.width = width
         self.heads = heads
         self.depth = width // heads
         self.max_rounds = max_rounds
+        self.step_buckets = step_buckets
         self.q_ln = nn.LayerNorm(width)
         self.q_proj = nn.Linear(width, width)
         self.kv_proj = nn.Linear(width, 2 * width)
@@ -289,7 +308,7 @@ class PrivateDecoderLayer(nn.Module):
         self.k_norm = nn.LayerNorm(self.depth)
         self.rel_seat_proj = nn.Linear(width, heads * REL_SEAT_BUCKETS)
         self.rel_round_proj = nn.Linear(width, heads * (max_rounds + 1))
-        self.rel_step_proj = nn.Linear(width, heads * REL_STEP_BUCKETS)
+        self.rel_step_proj = nn.Linear(width, heads * step_buckets)
         self.out_proj = nn.Linear(width, width)
         self.ffn_ln = nn.LayerNorm(width)
         self.ffn = nn.Sequential(
@@ -322,7 +341,7 @@ class PrivateDecoderLayer(nn.Module):
             n, k_slots, self.heads, self.max_rounds + 1
         )
         rel_step = project(self.rel_step_proj, q_in).view(
-            n, k_slots, self.heads, REL_STEP_BUCKETS
+            n, k_slots, self.heads, self.step_buckets
         )
         return q, rel_seat, rel_round, rel_step
 
@@ -350,6 +369,7 @@ class PrivateCrossDecoder(nn.Module):
         max_rounds: int = 16,
         query_slots: int = 1,
         negative_slope: float = 0.0,
+        summary_bucket: bool = False,
     ) -> None:
         super().__init__()
         if width <= 0 or heads <= 0 or width % heads != 0:
@@ -361,6 +381,9 @@ class PrivateCrossDecoder(nn.Module):
         self.depth = width // heads
         self.max_rounds = max_rounds
         self.query_slots = query_slots
+        # Round-summary actors: one extra step bucket for finished-round summaries.
+        self.summary_bucket = bool(summary_bucket)
+        step_buckets = REL_STEP_BUCKETS + int(self.summary_bucket)
 
         self.reader_bias = nn.Parameter(torch.zeros(width))
         self.query_round = nn.Embedding(max_rounds, width)
@@ -372,7 +395,7 @@ class PrivateCrossDecoder(nn.Module):
             self.slot_embeddings = None
             self.slot_proj = None
         self.layers = nn.ModuleList(
-            [PrivateDecoderLayer(width, heads, max_rounds, negative_slope)
+            [PrivateDecoderLayer(width, heads, max_rounds, negative_slope, step_buckets)
              for _ in range(layers)]
         )
 
@@ -425,10 +448,13 @@ class PrivateCrossDecoder(nn.Module):
         if encoded.ndim != 3 or encoded.shape[2] != self.width:
             raise ValueError(f"encoded must have shape [B, S, {self.width}]")
         n = len(query)
-        my_round = round_index.to(device=query.device, dtype=torch.long).clamp(
-            0, self.max_rounds - 1
-        )
+        raw_round = round_index.to(device=query.device, dtype=torch.long)
+        my_round = raw_round.clamp(0, self.max_rounds - 1)
         base = attention_norm(query + self.reader_bias) + self.query_round(my_round)
+        if self.summary_bucket:
+            # The summary test compares true round numbers (see _compute_rel_buckets);
+            # the query embedding above keeps the clamped one.
+            my_round = raw_round.clamp(0, MAX_SUMMARY_ROUND)
         if n == 0:
             if self.slot_proj is None:
                 return base
@@ -506,7 +532,8 @@ class PrivateCrossDecoder(nn.Module):
             raise ValueError("one_decision_per_stream requires one stream per decision")
         project = _wide_project if wide_private_projection else _project_independent
         allowed, seat_b, round_b, step_b = _compute_rel_buckets(
-            pos_seat, pos_round, prefix[:, None], seat[:, None], my_round[:, None], self.max_rounds
+            pos_seat, pos_round, prefix[:, None], seat[:, None], my_round[:, None], self.max_rounds,
+            self.summary_bucket,
         )
         k_slots = self.query_slots
         allowed_q = allowed[:, None, :].expand(n, k_slots, seq_len)
@@ -571,6 +598,7 @@ class PrivateCrossDecoder(nn.Module):
             vis_seat[:, :, None],
             vis_round[:, :, None],
             self.max_rounds,
+            self.summary_bucket,
         )
         k_slots = self.query_slots
         q_rows = slots * k_slots
@@ -642,6 +670,7 @@ class PrivateCrossDecoder(nn.Module):
                 seat[rows, None],
                 my_round[rows, None],
                 self.max_rounds,
+                self.summary_bucket,
             )
             q_rows = r_count * k_slots
             allowed_q = allowed[:, None, :].expand(r_count, k_slots, seq_len).reshape(
@@ -662,7 +691,7 @@ class PrivateCrossDecoder(nn.Module):
                 q_sdpa = q.reshape(1, q_rows, self.heads, self.depth).transpose(1, 2)
                 rs = r_seat.reshape(1, q_rows, self.heads, REL_SEAT_BUCKETS).transpose(1, 2)
                 rr = r_round.reshape(1, q_rows, self.heads, self.max_rounds + 1).transpose(1, 2)
-                rt = r_step.reshape(1, q_rows, self.heads, REL_STEP_BUCKETS).transpose(1, 2)
+                rt = r_step.reshape(1, q_rows, self.heads, layer.step_buckets).transpose(1, 2)
                 attn_bias = _gather_attn_bias(rs, rr, rt, allowed_q, seat_q, round_q, step_q)
                 mask = attn_bias if q_sdpa.dtype == torch.float32 else attn_bias.to(q_sdpa.dtype)
                 out = private_sdpa(

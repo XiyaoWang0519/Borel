@@ -80,6 +80,8 @@ def capture(args: argparse.Namespace, device: torch.device) -> dict:
     actor, critic, payload = load_history_checkpoint(checkpoint, device)
     actor.eval()
     del critic, payload
+    if actor.config.round_summary_tokens > 0:
+        raise ValueError("the candidate-router benchmark does not support round summaries")
     env = gd.VecEnv(args.num_envs, 1, args.seed, log_public_actions=True,
                     actions=gd.ActionConfig.full())
     env.reset()

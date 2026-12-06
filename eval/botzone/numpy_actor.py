@@ -78,6 +78,9 @@ def validate_architecture(config: dict) -> None:
     afterstate and candidate context)."""
     if int(config.get("candidate_router_rounds", 0)) > 0:
         raise ValueError("candidate_router is not supported by the NumPy Botzone actor")
+    if int(config.get("round_summary_tokens", 0)) > 0:
+        raise ValueError("round summaries (round_summary_tokens > 0) are not supported by the "
+                         "NumPy Botzone actor")
     if config.get("window", 0):
         raise ValueError("only the full-history actor (window 0) is supported")
     if config.get("response_mode", "none") == "explicit":

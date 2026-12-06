@@ -108,6 +108,8 @@ def _branch_cache(search, base, policies):
     search and is encoded incrementally across calls."""
     from train.history_inference import BatchedHistoryCache, ForkedHistoryCache
 
+    if base.actor.config.round_summary_tokens > 0:
+        raise ValueError("branch search over a round-summary actor is not supported")
     root = getattr(search, "_rollout_cache", None)
     if root is None or root.actor is not base.actor:
         root = BatchedHistoryCache(base.actor)

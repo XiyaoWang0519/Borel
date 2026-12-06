@@ -57,6 +57,7 @@ from train.history_model import (extend_actor, with_negative_slope, STAGE, TOKEN
                                  HistoryActor, HistoryCritic, HistoryPolicyConfig,
                                  checkpoint_payload, config_record, count_parameters,
                                  fresh_player, load_history_checkpoint, save_history_checkpoint)
+from train.history_round_summary import RoundNextTargets
 from train.history_rollout import (CollectStats, HistoryCollector, MatchEventStore,
                                    SequenceRolloutBuffer, _PhaseTimer)
 from train.history_population import (HOUSE_ACTION_SET, HistoryPopulation, behavior_fingerprint,
@@ -941,6 +942,15 @@ class HistoryTrainer:
             s = inputs.streams
             parts = []
             for encoded, group in encoded_streams:
+                if isinstance(group, RoundNextTargets):
+                    # Round-summary actor: every encoded round predicts its own events
+                    # (position s of a round has seen that round's first s events);
+                    # ``valid`` is cut to the events some decision of the minibatch reads.
+                    logits = self.actor.next_logits(encoded[:, :group.tokens.shape[1]])
+                    parts.append((logits.reshape(-1, logits.shape[-1]),
+                                  group.tokens.reshape(-1, group.tokens.shape[-1]),
+                                  group.valid.reshape(-1)))
+                    continue
                 # Positions up to each match's longest cited prefix count (the tokens
                 # some decision of the minibatch read), so the loss is the same set
                 # of positions whether or not the learner encodes in length groups.

@@ -246,6 +246,10 @@ class SlabHistoryCache:
         self.actor, self.slots, self.upload = actor, slots, upload
         cfg = actor.config
         self.track_pos = cfg.private_decoder_layers > 0
+        # A round-summary actor (route A) is served for round 0 only: its context there is
+        # BOS and the round's own events, exactly the whole-stream encoding this cache
+        # keeps (``encode`` marks the contexts; later rounds raise in ``_queue_ours``).
+        self.summary = cfg.round_summary_tokens > 0
         self.lengths = np.zeros(slots, np.int64)          # encoded positions, BOS included
         self.owner: list = [None] * slots
         self.capacity = 0
@@ -329,14 +333,15 @@ class SlabHistoryCache:
         meta = StreamBatch(torch.empty(len(slots), 0, TOKEN_DIM, dtype=torch.uint8, device=device),
                            torch.empty(len(slots), 0, dtype=torch.long, device=device),
                            torch.empty(len(slots), 0, dtype=torch.long, device=device),
-                           lengths_t, pos_seat=pos_seat, pos_round=pos_round)
+                           lengths_t, pos_seat=pos_seat, pos_round=pos_round,
+                           context_prefix=lengths_t if self.summary else None)
         return meta, memory
 
     def _append(self, slots: list[int], streams: list[Any], targets: list[int]) -> None:
         import torch
         import torch.nn.functional as F
         from train.history_attention import finish, project
-        from train.history_decoder import compute_stream_pos_arrays
+        from train.history_decoder import POS_ROUND_LIMIT, compute_stream_pos_arrays
         from train.history_inference import bucket
         from train.public_history import TOKEN_DIM
 
@@ -365,9 +370,9 @@ class SlabHistoryCache:
                 rounds[i, offset:offset + count] = stream.rounds[begin:end]
                 phases[i, offset:offset + count] = stream.phases[begin:end]
                 if self.track_pos:
-                    ps, pr = compute_stream_pos_arrays(tokens[i, offset:offset + count],
-                                                       rounds[i, offset:offset + count],
-                                                       cfg.max_rounds)
+                    ps, pr = compute_stream_pos_arrays(
+                        tokens[i, offset:offset + count], rounds[i, offset:offset + count],
+                        POS_ROUND_LIMIT if self.summary else cfg.max_rounds)
                     ps_arr[i, offset:offset + count] = ps
                     pr_arr[i, offset:offset + count] = pr
         valid = np.arange(width)[None] < counts[:, None]
@@ -617,6 +622,9 @@ def _queue_ours(requests: list[_Request]):
     from train.history_model import DecisionInputs
 
     policies = [r.payload[0] for r in requests]
+    if actor.config.round_summary_tokens > 0 and any(r.payload[7] for r in requests):
+        raise ValueError("the DanLM arena serves a round-summary actor in round 0 only; "
+                         "a decision of a later round needs the summaries of the finished rounds")
     streams = [p.stream for p in policies]
     slots = [p.slot for p in policies]
     sizes = [len(r.payload[3]) for r in requests]

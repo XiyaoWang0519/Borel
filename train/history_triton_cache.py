@@ -182,6 +182,9 @@ class TritonHistoryCache(BatchedHistoryCache):
         # uploaded, plus the cache-wide pointer table (8 * (2L + 1) bytes per
         # column) after a registry change. Packed K/V has exactly the eager
         # path's size, so capping it only forced eager copies.
+        if actor.config.round_summary_tokens > 0:
+            raise ValueError("the Triton cache does not support round summaries "
+                             "(round_summary_tokens > 0)")
         super().__init__(actor, chunk_size)
         if enabled and actor.bos.device.type == "cuda" and triton is None:
             raise RuntimeError("Triton is required when the CUDA Triton KV cache is enabled")
