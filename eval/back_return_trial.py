@@ -48,6 +48,9 @@ def wave(policy: HistoryPolicy, info: ReturnInfo, jobs: Sequence[tuple[gd.DealSp
          threads: int) -> list[int]:
     """A job contains an original four-hand deal, the face to return and play seed."""
     n = len(jobs)
+    if policy.actor.config.round_summary_tokens > 0:
+        raise ValueError("the back-return trial reads a round's full stream; round-summary "
+                         "actors are not supported")
     env = gd.VecEnv(n, threads, log_public_actions=True, stop_at_round_end=True)
     env.reset([j[0] for j in jobs])
     store = MatchEventStore()

@@ -14,8 +14,9 @@ from torch import Tensor
 from torch.nn import functional as F
 
 from train.history_attention import finish, project, validate
-from train.history_decoder import compute_stream_pos_arrays
+from train.history_decoder import POS_ROUND_LIMIT, compute_stream_pos_arrays
 from train.history_model import HistoryActor, StreamBatch, sinusoidal
+from train.history_round_summary import RoundStreamView, extend_round_items
 from train.history_transfers import upload_arrays
 from train.public_history import TOKEN_DIM, PublicStream
 
@@ -35,6 +36,14 @@ class Entry:
     memory: Tensor
     pos_seat: Tensor | None = None
     pos_round: Tensor | None = None
+    # Round-summary caches (``round_summary_tokens > 0``): the entry holds only the
+    # events of ``round``, which start at ``start`` in the match; ``stream`` is then a
+    # ``RoundStreamView``. ``sums`` ``[max_rounds * K, width]`` are the summaries of the
+    # finished rounds (round k in slot ``k % max_rounds``), ``sum_round`` their 1-based round.
+    round: int = 0
+    start: int = 0
+    sums: Tensor | None = None
+    sum_round: Tensor | None = None
 
 
 class BatchedHistoryCache:
@@ -44,6 +53,13 @@ class BatchedHistoryCache:
         validate(actor.stream)
         self.actor = actor
         self._track_pos = actor.config.private_decoder_layers > 0
+        # Round summaries (train/history_round_summary.py): entries span one round.
+        self._summary_tokens = actor.config.round_summary_tokens
+        self._pos_limit = POS_ROUND_LIMIT if self._summary_tokens else actor.config.max_rounds
+        if self._summary_tokens:
+            tokens = self._summary_tokens
+            self._summary_seat = (torch.arange(tokens, device=actor.bos.device)
+                                  // (tokens // 4) + 1).to(torch.uint8)
         self.chunk_size = chunk_size
         self.entries: dict[tuple[int, int], Entry] = {}
         self.signature = self._signature()
@@ -113,7 +129,8 @@ class BatchedHistoryCache:
     @property
     def bytes(self) -> int:
         entry_bytes = sum(t.numel() * t.element_size() for e in self.entries.values()
-                          for t in (*e.keys, *e.values, e.memory, e.pos_seat, e.pos_round)
+                          for t in (*e.keys, *e.values, e.memory, e.pos_seat, e.pos_round,
+                                    e.sums, e.sum_round)
                           if t is not None)
         position_bytes = (sum(t.numel() * t.element_size() for t in self._position_cache[1:])
                           if self._position_cache is not None else 0)
@@ -137,18 +154,7 @@ class BatchedHistoryCache:
             old = None
         if old is not None and old.capacity >= size:
             return old
-        capacity = bucket(size)
-        cfg, prototype = self.actor.config, self.actor.bos
-        shape = (cfg.heads, capacity, cfg.width // cfg.heads)
-        pos_seat = (torch.zeros(capacity, dtype=torch.uint8, device=prototype.device)
-                    if self._track_pos else None)
-        pos_round = (torch.zeros(capacity, dtype=torch.uint8, device=prototype.device)
-                     if self._track_pos else None)
-        result = Entry(stream, stream.generation, 0, capacity,
-                       [prototype.new_zeros(shape) for _ in range(cfg.layers)],
-                       [prototype.new_zeros(shape) for _ in range(cfg.layers)],
-                       prototype.new_zeros(capacity, cfg.width),
-                       pos_seat=pos_seat, pos_round=pos_round)
+        result = self._allocate(stream, bucket(size))
         if old is not None:
             result.length = old.length
             for target, source in zip(result.keys + result.values, old.keys + old.values):
@@ -162,11 +168,132 @@ class BatchedHistoryCache:
         self.entries[key] = result
         return result
 
+    def _allocate(self, stream, capacity: int) -> Entry:
+        """An empty entry (no BOS yet) of ``capacity`` positions for ``stream``."""
+        cfg, prototype = self.actor.config, self.actor.bos
+        shape = (cfg.heads, capacity, cfg.width // cfg.heads)
+        pos_seat = (torch.zeros(capacity, dtype=torch.uint8, device=prototype.device)
+                    if self._track_pos else None)
+        pos_round = (torch.zeros(capacity, dtype=torch.uint8, device=prototype.device)
+                     if self._track_pos else None)
+        return Entry(stream, stream.generation, 0, capacity,
+                     [prototype.new_zeros(shape) for _ in range(cfg.layers)],
+                     [prototype.new_zeros(shape) for _ in range(cfg.layers)],
+                     prototype.new_zeros(capacity, cfg.width),
+                     pos_seat=pos_seat, pos_round=pos_round)
+
+    def _grow_entry(self, entry: Entry, capacity: int) -> None:
+        """Reallocate ``entry`` (in place) to ``capacity`` positions, keeping what it holds."""
+        bigger = self._allocate(entry.stream, capacity)
+        n = entry.length
+        for target, source in zip(bigger.keys + bigger.values, entry.keys + entry.values):
+            target[:, :n].copy_(source[:, :n])
+        bigger.memory[:n].copy_(entry.memory[:n])
+        if self._track_pos:
+            bigger.pos_seat[:n].copy_(entry.pos_seat[:n])
+            bigger.pos_round[:n].copy_(entry.pos_round[:n])
+        entry.capacity, entry.keys, entry.values = capacity, bigger.keys, bigger.values
+        entry.memory, entry.pos_seat, entry.pos_round = bigger.memory, bigger.pos_seat, bigger.pos_round
+
+    # -- round summaries ---------------------------------------------------------
+
+    def _drop_entry(self, entry) -> None:
+        """Release what an entry owns outside itself (nothing here; pages in the paged cache)."""
+
+    def _round_entry(self, key: tuple[int, int], stream: PublicStream, round_index: int):
+        """The match's entry if it can continue to ``round_index``, else a fresh round 0."""
+        old = self.entries.get(key)
+        if old is not None:
+            usable = (old.stream.stream is stream and old.generation == stream.generation
+                      and old.round <= round_index and old.start <= stream.prefix
+                      and (old.round < round_index
+                           or old.length <= stream.prefix - old.start + 1))
+            if usable:
+                return old
+            self._drop_entry(old)
+        entry = self._fresh_round_entry(RoundStreamView(stream, 0, 0))
+        self.entries[key] = entry
+        self.rebuilds += 1
+        return entry
+
+    def _fresh_round_entry(self, view: RoundStreamView) -> Entry:
+        return self._allocate(view, bucket(1))
+
+    def _roll_many(self, keys: list[tuple[int, int]], entries: list[Entry], summaries: Tensor,
+                   ends: list[int]) -> list[Entry]:
+        """Store the summaries of the entries' finished rounds and start their next
+        rounds (``ends[i]``: first event of the next round). The old round's K/V is dropped."""
+        cfg, K, R = self.actor.config, self._summary_tokens, self.actor.config.max_rounds
+        rolled = []
+        for key, entry, z, end in zip(keys, entries, summaries, ends):
+            fresh = self._allocate(RoundStreamView(entry.stream.stream, entry.round + 1, end),
+                                   bucket(1))
+            fresh.round, fresh.start = entry.round + 1, end
+            fresh.sums = (entry.sums if entry.sums is not None
+                          else self.actor.bos.new_zeros(R * K, cfg.width))
+            fresh.sum_round = (entry.sum_round if entry.sum_round is not None
+                               else torch.zeros(R * K, dtype=torch.uint8,
+                                                device=self.actor.bos.device))
+            slot = (entry.round % R) * K
+            fresh.sums[slot:slot + K] = z
+            fresh.sum_round[slot:slot + K] = entry.round + 1
+            self.entries[key] = fresh
+            rolled.append(fresh)
+        return rolled
+
+    def _summarize(self, entries: list[Entry], rounds: list[int]) -> Tensor:
+        """``[len(entries), K, width]`` summaries of the entries' fully encoded rounds."""
+        size = max(e.length for e in entries)
+        memory, pos_seat, _, _ = self._gather_outputs(entries, size, decoder_kv=False)
+        lengths, ids = upload_arrays((np.asarray([e.length - 1 for e in entries], np.int64),
+                                      np.asarray(rounds, np.int64)), memory.device)
+        return self.actor.round_summarizer(memory, lengths, pos_seat.long(), ids)
+
+    def _extend_rounds(self, keys, streams, rounds) -> list[Entry]:
+        def append(items, entries, counts):
+            self._append(entries, counts)
+            self.appends += 1
+        return extend_round_items(
+            [self] * len(keys), keys, streams, rounds, self.chunk_size, append,
+            lambda items, entries, rds: self._summarize(entries, rds),
+            lambda items, entries, z, ends: self._roll_many([keys[i] for i in items], entries,
+                                                            z, ends))
+
+    def _effective_prefix(self, entry) -> int:
+        """Positions of the entry's compact context a decision reads: its summaries, then the
+        events of the current round it has seen."""
+        return min(entry.round, self.actor.config.max_rounds) * self._summary_tokens + entry.length - 1
+
+    def _gather_context(self, entries: list[Entry], size: int, *, decoder_kv: bool = True
+                        ) -> tuple[Tensor, Tensor | None, Tensor | None, Tensor | None]:
+        """Compact contexts ``[BOS, summaries of the finished rounds (oldest first),
+        events of the current round]`` of the entries, zero-padded to ``size``."""
+        cfg, K, R = self.actor.config, self._summary_tokens, self.actor.config.max_rounds
+        device = self.actor.bos.device
+        memory = self.actor.bos.new_zeros(len(entries), size, cfg.width)
+        pos_seat = torch.zeros((len(entries), size), dtype=torch.uint8, device=device)
+        pos_round = torch.zeros_like(pos_seat)
+        for i, entry in enumerate(entries):
+            past, local = min(entry.round, R) * K, entry.length - 1
+            memory[i, :1] = entry.memory[:1]
+            if past:
+                # Slot of round k is k % R; after R rounds the oldest comes first by rotation.
+                shift = ((entry.round - R) % R) * K if entry.round > R else 0
+                order = ((lambda t: torch.cat((t[shift:], t[:shift]))) if shift else (lambda t: t[:past]))
+                memory[i, 1:1 + past] = order(entry.sums)
+                pos_seat[i, 1:1 + past] = self._summary_seat.repeat(past // K)
+                pos_round[i, 1:1 + past] = order(entry.sum_round)
+            memory[i, 1 + past:1 + past + local] = entry.memory[1:entry.length]
+            pos_seat[i, 1 + past:1 + past + local] = entry.pos_seat[1:entry.length]
+            pos_round[i, 1 + past:1 + past + local] = entry.pos_round[1:entry.length]
+        return memory, pos_seat, pos_round, None
+
     @torch.no_grad()
     def encode(self, keys: list[tuple[int, int]], streams: list[PublicStream], *,
                preuploaded_lengths: Tensor | None = None,
                host_lengths: tuple[int, ...] | None = None,
-               decoder_kv: bool = True
+               decoder_kv: bool = True,
+               decision_rounds: list[int] | None = None
                ) -> tuple[StreamBatch, Tensor]:
         """Encode streams, optionally reusing an already uploaded lengths tensor.
 
@@ -175,9 +302,20 @@ class BatchedHistoryCache:
         the returned metadata shares the supplied tensor's storage.
         ``decoder_kv=False`` skips gathering cached private-decoder K/V (paged
         pools that store it) for a caller that reads it straight from the pages.
+
+        A round-summary actor needs ``decision_rounds`` (the 0-based round of each
+        stream's next decision) and returns compact contexts instead: each memory row is
+        ``[BOS, summaries of the finished rounds, events of the decision's round]`` and
+        ``StreamBatch.context_prefix`` the positions the decision reads (see
+        ``train.history_round_summary``). Uploaded lengths do not apply to it.
         """
         if not keys or len(keys) != len(streams) or len(set(keys)) != len(keys):
             raise ValueError("one distinct match key per public stream required")
+        if self._summary_tokens:
+            return self._encode_rounds(keys, streams, decision_rounds, preuploaded_lengths,
+                                       host_lengths, decoder_kv)
+        if decision_rounds is not None:
+            raise ValueError("decision rounds belong to a round-summary actor")
         targets = [s.prefix + 1 for s in streams]
         if preuploaded_lengths is not None:
             if host_lengths != tuple(n - 1 for n in targets):
@@ -202,6 +340,25 @@ class BatchedHistoryCache:
                                pos_seat=pos_seat, pos_round=pos_round, decoder_kv=decoder_kv)
         return metadata, memory
 
+    def _encode_rounds(self, keys, streams, rounds, preuploaded_lengths, host_lengths,
+                       decoder_kv: bool) -> tuple[StreamBatch, Tensor]:
+        if rounds is None or len(rounds) != len(keys):
+            raise ValueError("a round-summary cache needs the decision round of every stream")
+        if preuploaded_lengths is not None or host_lengths is not None:
+            raise ValueError("round-summary contexts have their own lengths; none can be supplied")
+        self.refresh_weights()
+        entries = self._extend_rounds(keys, streams, rounds)
+        effective = np.asarray([self._effective_prefix(e) for e in entries], np.int64)
+        memory, pos_seat, pos_round, kv = self._gather_context(
+            entries, self._memory_size(int(effective.max()) + 1), decoder_kv=decoder_kv)
+        device = memory.device
+        (context_prefix,) = upload_arrays((effective,), device)
+        empty = torch.empty(len(entries), 0, dtype=torch.long, device=device)
+        return StreamBatch(torch.empty(len(entries), 0, TOKEN_DIM, dtype=torch.uint8, device=device),
+                           empty, empty.clone(), context_prefix, pos_seat=pos_seat,
+                           pos_round=pos_round, decoder_kv=kv,
+                           context_prefix=context_prefix), memory
+
     def _extend(self, keys: list[tuple[int, int]], streams: list[PublicStream],
                 targets: list[int]) -> list[Entry]:
         """The streams' entries, encoded up to ``targets`` positions (BOS included)."""
@@ -215,7 +372,8 @@ class BatchedHistoryCache:
         return entries
 
     @torch.no_grad()
-    def prefill(self, keys: list[tuple[int, int]], streams: list[PublicStream]) -> int:
+    def prefill(self, keys: list[tuple[int, int]], streams: list[PublicStream],
+                decision_rounds: list[int] | None = None) -> int:
         """Bring the streams' entries up to date without building the padded
         memory ``encode`` returns. Returns the number of append passes.
 
@@ -230,7 +388,13 @@ class BatchedHistoryCache:
         if not keys:
             return 0
         before = self.appends
-        self._extend(keys, streams, [s.prefix + 1 for s in streams])
+        if self._summary_tokens:
+            if decision_rounds is None or len(decision_rounds) != len(keys):
+                raise ValueError("a round-summary cache needs the decision round of every stream")
+            self.refresh_weights()
+            self._extend_rounds(keys, streams, decision_rounds)
+        else:
+            self._extend(keys, streams, [s.prefix + 1 for s in streams])
         return self.appends - before
 
     def _memory_size(self, longest: int) -> int:
@@ -304,6 +468,9 @@ class BatchedHistoryCache:
         batch, width = len(entries), max(counts)
         starts = [e.length for e in entries]
         ends = [s + n for s, n in zip(starts, counts)]
+        for entry, end in zip(entries, ends):
+            if entry.capacity < end:       # round-summary entries start small and grow
+                self._grow_entry(entry, bucket(end))
         capacity = bucket(max(ends))
         # Upload only new raw events, not the complete historical prefix.
         tokens = np.zeros((batch, width, TOKEN_DIM), np.uint8)
@@ -324,7 +491,7 @@ class BatchedHistoryCache:
                     ps, pr = compute_stream_pos_arrays(
                         tokens[i, offset:offset+count],
                         rounds[i, offset:offset+count],
-                        cfg.max_rounds,
+                        self._pos_limit,
                     )
                     ps_arr[i, offset:offset+count] = ps
                     pr_arr[i, offset:offset+count] = pr
@@ -376,6 +543,8 @@ class ForkedHistoryCache:
 
     def __init__(self, root: BatchedHistoryCache, root_key: tuple[int, int],
                  streams: list[PublicStream]) -> None:
+        if root._summary_tokens:
+            raise ValueError("branch search over a round-summary actor is not supported")
         source = root.entries[root_key]
         events = source.length - 1
         if events < 0:

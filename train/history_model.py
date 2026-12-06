@@ -51,6 +51,7 @@ from train.history_aux import (HIDDEN_SEATS, NEXT_LOGITS, NUM_CARDS, canonical_a
 from train.history_attention import private_sdpa
 from train.history_decoder import (PRIVATE_OBS_MODES, PrivateCrossDecoder, extract_stream_pos,
                                    infer_decision_rounds, mask_public_obs)
+from train.history_round_summary import RoundSummarizer, decode_round_states
 
 STAGE = "history_ppo"
 PLAY_PHASE = int(gd.Phase.Play)
@@ -127,6 +128,13 @@ class HistoryPolicyConfig:
     candidate_router_heads: int = 8
     candidate_router_slots: int = 8
     candidate_share_rounds: bool = False
+    # Route A (train/history_round_summary.py): with K > 0 (a multiple of 4) the
+    # private decoder reads the current round as raw events and every finished
+    # round as K seat summaries from a seat-equivariant ``RoundSummarizer`` of
+    # ``round_summary_layers`` layers, instead of the whole match as one stream.
+    # Both are recorded in checkpoints only when K > 0 (``config_record``).
+    round_summary_tokens: int = 0
+    round_summary_layers: int = 2
 
     def __post_init__(self) -> None:
         check_slope(self.negative_slope)
@@ -187,6 +195,14 @@ class HistoryPolicyConfig:
                 raise ValueError("candidate_router replaces candidate_context; disable candidate_context")
             if self.response_mode == "explicit":
                 raise ValueError("candidate_router does not support explicit response_mode")
+        if self.round_summary_tokens < 0 or self.round_summary_tokens % 4:
+            raise ValueError("round_summary_tokens must be 0 (off) or a positive multiple of 4")
+        if self.round_summary_tokens > 0:
+            if self.private_decoder_layers < 1 or self.window:
+                raise ValueError("round_summary_tokens > 0 requires private_decoder_layers >= 1 "
+                                 "and window == 0")
+            if self.round_summary_layers < 1:
+                raise ValueError("round_summary_layers must be at least 1")
 
     @property
     def aux_head_names(self) -> tuple[str, ...]:
@@ -221,8 +237,8 @@ def config_record(config: HistoryPolicyConfig) -> dict[str, Any]:
     ``aux_heads`` when empty, without ``private_qk_norm`` when "none",
     without ``private_fusion`` when "sum", and without sequence-decoder
     and decision-trunk fields when at their defaults. Omit the router
-    fields when disabled, so every legacy checkpoint keeps its exact
-    architecture record."""
+    and round-summary fields when disabled, so every legacy checkpoint keeps
+    its exact architecture record."""
     record = asdict(config)
     if not record["style_input"]:
         del record["style_input"]
@@ -253,6 +269,8 @@ def config_record(config: HistoryPolicyConfig) -> dict[str, Any]:
             del record[name]
     elif not config.candidate_share_rounds:
         del record["candidate_share_rounds"]
+    if config.round_summary_tokens == 0:
+        del record["round_summary_tokens"], record["round_summary_layers"]
     return record
 
 
@@ -266,6 +284,11 @@ class StreamBatch:
     pos_seat: Tensor | None = None    # optional cached uint8/int64 [B, S]
     pos_round: Tensor | None = None   # optional cached uint8/int64 [B, S]
     decoder_kv: Tensor | None = None  # frozen rollout only: [layers, 2, B, heads, S, depth]
+    # Round-summary caches only: the streams are compact contexts [BOS, summaries,
+    # current-round events] and this int64 [B] is the number of those positions each
+    # decision of the stream may read (``DecisionInputs.prefix`` stays the public
+    # prefix, which the observation mask hashes).
+    context_prefix: Tensor | None = None
 
     @staticmethod
     def host_arrays(streams: list[tuple[np.ndarray, np.ndarray, np.ndarray]]
@@ -572,9 +595,21 @@ class HistoryActor(nn.Module):
                     config.max_rounds,
                     config.private_query_slots,
                     negative_slope=slope,
+                    summary_bucket=config.round_summary_tokens > 0,
                 )
         else:
             self.private_decoder = None
+        # Route A: after the private decoder and before the lead head (which stays
+        # last), from its own seed, so a round-summary actor never disturbs the
+        # draws of the modules above or of the critic created after the actor.
+        if config.round_summary_tokens > 0:
+            with torch.random.fork_rng(devices=[]):
+                torch.manual_seed(0x52534D59)
+                self.round_summarizer = RoundSummarizer(
+                    width, config.heads, config.round_summary_tokens, config.round_summary_layers,
+                    config.max_rounds, negative_slope=slope)
+        else:
+            self.round_summarizer = None
         if config.private_obs_mode != "full":
             self.register_buffer("obs_mask_prob", torch.tensor(1.0, dtype=torch.float32))
         else:
@@ -806,6 +841,8 @@ class HistoryActor(nn.Module):
     def _decode_decision_states(self, query: Tensor, encoded: Tensor | None,
                                 inputs: DecisionInputs, collect: list | None = None) -> Tensor:
         """Decode ``[n, width]`` base states through ``self.private_decoder``."""
+        if self.round_summarizer is not None:
+            return decode_round_states(self, query, encoded, inputs, collect)
         if encoded is None and inputs.match_groups is not None:
             s = inputs.streams
             parts, rows = [], []

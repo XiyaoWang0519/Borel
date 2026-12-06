@@ -106,6 +106,11 @@ class HistoryPPOConfig:
     # Multi-layer relative-position private cross-decoder and public obs masking.
     private_decoder_layers: int = 0
     private_query_slots: int = 1
+    # Route A (train/history_round_summary.py): the current round's full event stream
+    # plus K summary vectors per earlier round (0: whole-match history). A positive
+    # multiple of 4; a fresh-lineage architecture choice, never changed on resume.
+    round_summary_tokens: int = 0
+    round_summary_layers: int = 2
     private_obs_mode: str = "full"
     obs_mask_warmup_updates: int = 0
     init_checkpoint: str = ""
@@ -337,6 +342,20 @@ class HistoryPPOConfig:
                 self.window or self.private_qk_norm != "none" or self.private_fusion != "sum"):
             raise ValueError("private_decoder_layers requires window=0, private_qk_norm='none', "
                              "and private_fusion='sum'")
+        if self.round_summary_tokens < 0 or self.round_summary_tokens % 4:
+            raise ValueError("round_summary_tokens must be 0 or a positive multiple of 4")
+        if self.round_summary_tokens > 0:
+            if self.private_decoder_layers < 1:
+                raise ValueError("round_summary_tokens > 0 requires private_decoder_layers >= 1")
+            if self.round_summary_layers < 1:
+                raise ValueError("round_summary_layers must be positive")
+            for enabled, name in ((self.rollout_decision_graphs, "rollout_decision_graphs"),
+                                  (self.rollout_triton_cache, "rollout_triton_cache"),
+                                  (self.rollout_prefill_learner_cache,
+                                   "rollout_prefill_learner_cache"),
+                                  (self.habit_pack, "habit_pack")):
+                if enabled:
+                    raise ValueError(f"round_summary_tokens > 0 does not support {name}")
         if self.obs_mask_warmup_updates < 0:
             raise ValueError("obs_mask_warmup_updates must not be negative")
         if self.obs_mask_warmup_updates > 0 and self.private_obs_mode == "full":
@@ -454,6 +473,8 @@ class HistoryPPOConfig:
                       private_fusion=self.private_fusion,
                       private_decoder_layers=self.private_decoder_layers,
                       private_query_slots=self.private_query_slots,
+                      round_summary_tokens=self.round_summary_tokens,
+                      round_summary_layers=self.round_summary_layers,
                       private_obs_mode=self.private_obs_mode,
                       private_hidden=self.private_hidden,
                       private_layers=self.private_layers,
@@ -628,6 +649,13 @@ def build_parser() -> argparse.ArgumentParser:
                         help="layers in the relative-position private cross-decoder (0: legacy)")
     parser.add_argument("--private-query-slots", type=int, default=1,
                         help="query slots per decision in PrivateCrossDecoder (1: single slot)")
+    parser.add_argument("--round-summary-tokens", type=int, default=0,
+                        help="route A: summary vectors per finished round (a positive multiple "
+                             "of 4, 4 recommended); the current round stays a raw event stream "
+                             "(0: whole-match history); needs --private-decoder-layers >= 1; "
+                             "fresh lineages only")
+    parser.add_argument("--round-summary-layers", type=int, default=2,
+                        help="layers of the round summarizer when --round-summary-tokens is positive")
     parser.add_argument("--private-hidden", type=int, default=0,
                         help="private decision width (0: legacy decision path)")
     parser.add_argument("--private-layers", type=int, default=2,

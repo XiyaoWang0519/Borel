@@ -144,6 +144,20 @@ distinguishable legal play (`full_face_multisets_v2`, [details](topics/action-se
 - `--init-checkpoint CKPT` starts a **new** lineage from a checkpoint of the identical architecture: weights, optimizer state and
   snapshot population carry over, with snapshot ages rebased to 0 or below. It cannot be combined with `--resume`.
 
+### Route A: round summaries (opt-in, fresh lineage only)
+
+`--round-summary-tokens 4 [--round-summary-layers 2]` with `--private-decoder-layers >= 1` makes the actor read the
+current round as raw events and every finished round as 4 per-seat summary vectors, instead of the whole match
+([design](reports/route-a-round-summary-plan-2026-12-06.md), [code map](../train/README.md#route-a-round-summaries)). It is an
+architecture choice: `--resume-set` refuses it, a resume keeps the checkpoint's value, and the default 0 leaves the model, its
+config record and old checkpoints unchanged. It runs with `--rollout-kv-cache`, `--rollout-paged-cache`, `--rollout-page-span`,
+`--rollout-decoder-kv-cache`, `--rollout-snapshot-decoder-kv-cache`, `--batch-snapshot-policies`, `--batch-snapshot-encoder`,
+`--candidate-router-rounds`, `--aux-heads` and `--tf32`; it is refused with `--rollout-triton-cache`, `--rollout-private-graphs`,
+`--rollout-decision-graphs`, `--rollout-prefill-learner-cache` and `--habit-pack`, and a checkpoint with summaries cannot be
+exported to Botzone. Matches are limited to 254 rounds. After a first checkpoint, `python -m bench.round_summary_probe --checkpoint
+CKPT` measures whether the actor reads its summaries. The CUDA variants (including `--rollout-triton-paged-attention`) have tests
+that skip on a CPU host; run them on a GPU before a real launch.
+
 ## 4. Where we run
 
 - A university SLURM cluster ("Velocity") with one usable node of NVIDIA L40S cards (48 GB). Four cards exist; the scheduler gives out

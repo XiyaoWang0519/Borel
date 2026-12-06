@@ -48,6 +48,8 @@ from train.advantages import compute_gae as _compute_gae
 from train.history_model import (HIDDEN_DIM, PLAY_PHASE, DecisionInputs, HistoryActor,
                                  StreamBatch)
 from train.public_history import PublicStream
+from train.history_decoder import POS_ROUND_LIMIT
+from train.history_round_summary import effective_prefixes
 from train.history_snapshot_batch import LAYOUT_FIELDS
 from train.history_transfers import download_tensors as _download_tensors, upload_arrays
 
@@ -788,6 +790,18 @@ class HistoryCollector:
             if factor_scorer_input:
                 raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
         self.set_candidate_loop_steps(candidate_loop_steps)
+        self.round_summary = actor.config.round_summary_tokens > 0
+        if self.round_summary:
+            for enabled, name in ((private_graphs, "private CUDA graphs"),
+                                  (decision_graphs, "decision graphs"),
+                                  (triton_cache, "Triton cache copies"),
+                                  (round_streams, "per-round habit streams"),
+                                  (prefill_learner_cache, "learner cache prefill")):
+                if enabled:
+                    raise ValueError(f"round summaries (round_summary_tokens > 0) do not support {name}")
+            if batch_snapshot_policies and not kv_cache:
+                raise ValueError("merged snapshot inference of a round-summary actor needs "
+                                 "the rollout KV cache")
         if kv_cache and actor.config.window:
             raise ValueError("rollout KV cache requires full history")
         if private_graphs and (not kv_cache or self.device.type != "cuda"):
@@ -1128,15 +1142,19 @@ class HistoryCollector:
     @torch.no_grad()
     def _encode_streams(self, group: _PolicyBatch, actor: HistoryActor,
                         uploaded_prefix: torch.Tensor, prefix: np.ndarray,
-                        decoder_kv: bool = True
+                        decoder_kv: bool = True, round_index: np.ndarray | None = None
                         ) -> tuple[StreamBatch, torch.Tensor | None]:
         """A group's public streams: ``(metadata, encoded)`` through the KV cache,
         or the raw ``StreamBatch`` and ``None`` without it. ``decoder_kv=False``
-        leaves cached decoder K/V in the pages (the merged step reads it there)."""
+        leaves cached decoder K/V in the pages (the merged step reads it there).
+        A round-summary actor's cache returns compact contexts and needs the
+        step's ``round_index`` (one decision per stream)."""
         if not self.kv_cache:
             return StreamBatch.from_streams(group.streams, self.device), None
         lengths_hint = {}
-        if self.reuse_cache_lengths and group.one_decision_per_stream:
+        if self.round_summary:
+            lengths_hint["decision_rounds"] = round_index[group.rows].tolist()
+        elif self.reuse_cache_lengths and group.one_decision_per_stream:
             # With distinct keys, insertion order makes decision rows and
             # streams identical. Check the original host values before reusing
             # the prefix upload as stream metadata.
@@ -1151,7 +1169,8 @@ class HistoryCollector:
 
     @torch.no_grad()
     def _merged_snapshot_step(self, plan: _StepPlan, fields: dict[str, torch.Tensor],
-                              prefix: np.ndarray, mark: _PhaseTimer):
+                              prefix: np.ndarray, mark: _PhaseTimer,
+                              round_index: np.ndarray | None = None):
         """Per-identity public encodes into one padded memory (or one merged
         encode), then one merged actor call and one Gumbel-max draw per row
         (uniforms per identity)."""
@@ -1165,18 +1184,22 @@ class HistoryCollector:
         decoder_kv = None
         memory = None
         pos_seat = pos_round = None
+        pos_limit = POS_ROUND_LIMIT if self.round_summary else self.actor.config.max_rounds
         if self.batch_snapshot_encoder and self.kv_cache:
             from train.history_paged_cache import merged_encode
             parts = [(self._cache(group.identity, actor), group.keys, group.streams, slot)
                      for group, actor, slot in zip(groups, actors, plan.slots)]
+            summary_rounds = ({"rounds": np.concatenate(
+                [round_index[group.rows] for group in groups]).tolist()}
+                if self.round_summary else {})
             if cached_kv:
                 memory, pos_seat, pos_round, decoder_kv = merged_encode(
                     parts, self.snapshot_heads, layout.length, return_pos=True,
-                    return_decoder_kv=True)
+                    return_decoder_kv=True, **summary_rounds)
             elif need_pos:
                 memory, pos_seat, pos_round = merged_encode(
-                    parts, self.snapshot_heads, layout.length, return_pos=True
-                )
+                    parts, self.snapshot_heads, layout.length, return_pos=True,
+                    **summary_rounds)
             else:
                 memory = merged_encode(parts, self.snapshot_heads, layout.length)
             mark("public_cache_or_collation", "snapshot")
@@ -1186,7 +1209,8 @@ class HistoryCollector:
         for group, actor, (begin, end), (first, last) in zip(
                 groups, actors, layout.group_rows, layout.group_streams):
             stream_batch, encoded = self._encode_streams(group, actor, fields["prefix"][begin:end],
-                                                         prefix, decoder_kv=not cached_kv)
+                                                         prefix, decoder_kv=not cached_kv,
+                                                         round_index=round_index)
             if encoded is None:
                 encoded = actor.encode_batch(stream_batch)
             if encoded.dtype != torch.float32 or encoded.shape[0] != last - first:
@@ -1202,7 +1226,7 @@ class HistoryCollector:
                     pos_round = torch.zeros((layout.streams, layout.length), dtype=torch.uint8,
                                             device=memory.device)
                 ps_g, pr_g = extract_stream_pos(
-                    stream_batch, encoded.shape[1], actor.config.max_rounds, memory.device
+                    stream_batch, encoded.shape[1], pos_limit, memory.device
                 )
                 pos_seat[first:last, :span].copy_(ps_g[:, :span].to(torch.uint8))
                 pos_round[first:last, :span].copy_(pr_g[:, :span].to(torch.uint8))
@@ -1214,7 +1238,8 @@ class HistoryCollector:
             cache = self.caches[groups[0].identity]
             entries = [self.caches[group.identity].entries[key]
                        for group in groups for key in group.keys]
-            decoder_kv = cache.decoder_kv_rows(entries, memory.shape[1])
+            decoder_kv = cache.decoder_kv_rows(entries, memory.shape[1],
+                                               **({"composed": True} if self.round_summary else {}))
             mark("public_cache_or_collation", "snapshot")
         if need_pos:
             log_probs = merged_log_probs(
@@ -1318,6 +1343,8 @@ class HistoryCollector:
                 streams = [self.store.stream(*k) for k in unique]
             group = _PolicyBatch(int(identity), rows, unique, streams,
                                  len(keys) == len(unique), int(r.counts[rows].max()))
+            if self.round_summary and not group.one_decision_per_stream:
+                raise ValueError("round summaries need one decision per match in a vector step")
             if self.batch_snapshot_policies and identity != LEARNER:
                 plan.merged.append(group)
                 continue
@@ -1348,14 +1375,24 @@ class HistoryCollector:
             plan.merged_actors = [self.resolve_policy(g.identity) for g in plan.merged]
             plan.slots = [self.snapshot_heads.slot(g.identity, actor)
                           for g, actor in zip(plan.merged, plan.merged_actors)]
+            effective = None
+            if self.round_summary:
+                # Positions of its compact context each snapshot decision reads.
+                effective = np.zeros(len(r.prefix), np.int64)
+                for group in plan.merged:
+                    effective[group.rows] = effective_prefixes(
+                        group.streams, r.round_index[group.rows], r.prefix[group.rows],
+                        self.actor.config.round_summary_tokens, self.actor.config.max_rounds)
             plan.layout = merged_layout(
                 plan.merged, plan.slots, r.prefix, r.obs, r.seat, r.cand,
                 r.offsets, r.counts, r.env_id, r.match_id,
                 padded_candidates=self.actor.config.candidate_router_rounds == 0,
+                context_prefix=effective,
             )
             plan.host_fields.extend(plan.layout.arrays)
             if self.actor.config.private_decoder_layers > 0:
-                plan.host_fields.extend(decoder_extra_arrays(plan.layout, plan.slots, r.round_index))
+                plan.host_fields.extend(decoder_extra_arrays(
+                    plan.layout, plan.slots, r.round_index, effective))
         return plan
 
     def _infer_group(self, group: _PolicyBatch, fields, r: _StepRows, stats: CollectStats,
@@ -1364,7 +1401,8 @@ class HistoryCollector:
         identity = group.identity
         label = "learner" if identity == LEARNER else "snapshot"
         actor = self.actor if identity == LEARNER else self.resolve_policy(identity)
-        stream_batch, encoded = self._encode_streams(group, actor, fields[1], r.prefix)
+        stream_batch, encoded = self._encode_streams(group, actor, fields[1], r.prefix,
+                                                     round_index=r.round_index)
         mark("public_cache_or_collation", label)
         inputs = DecisionInputs(
             streams=stream_batch,
@@ -1533,7 +1571,10 @@ class HistoryCollector:
                 extra_base = base + len(LAYOUT_FIELDS)
                 fields["round_index"] = uploaded[extra_base]
                 fields["stream_pad"] = uploaded[extra_base + 1]
-            downloads = self._merged_snapshot_step(plan, fields, rows.prefix, mark)
+                if self.round_summary:
+                    fields["eff_prefix"] = uploaded[extra_base + 2]
+            downloads = self._merged_snapshot_step(plan, fields, rows.prefix, mark,
+                                                   rows.round_index)
             pending.append((-1, plan.layout.rows, downloads))
             self._count_call(stats, "snapshot", plan.merged)
         self._apply_downloads(pending, rows, stats)
