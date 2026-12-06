@@ -19,6 +19,15 @@ def device(request):
     return request.param
 
 
+@pytest.fixture(autouse=True)
+def strict_fp32():
+    previous = (torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32)
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
+    yield
+    torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32 = previous
+
+
 def count_signatures(monkeypatch):
     calls = []
     original = snapshot_batch.head_signature
@@ -101,7 +110,9 @@ def test_frozen_collection_is_bitwise_the_unfrozen_one(device, decoder, monkeypa
     monkeypatch.setattr(rollout.HistoryCollector, "collect", frozen)
     fast, _ = snapshot_tests.run_collector(device, True, kv_cache=True, steps=48,
                                            policies=policies, **options)
-    snapshot_tests.assert_same_collection(plain, fast)
+    # Bitwise on CPU; allow 1-ULP CUDA paged-KV noise (as in test_history_paged_cache).
+    snapshot_tests.assert_same_collection(
+        plain, fast, float_atol=2e-6 if device == "cuda" else 0.0)
     assert 0 < len(calls) < unfrozen_calls / 4
 
 

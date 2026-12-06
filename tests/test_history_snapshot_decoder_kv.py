@@ -135,8 +135,10 @@ def test_cached_snapshot_decoder_matches_projection(device, players, encoder, mo
     plain, _ = collect(device, policies, cached=False, encoder=encoder)
     assert plain.kv_pool.decoder_layers == 0 and plain.kv_pool.decoder_kv is None
     # Tier 2 allows different snapshot choices; on these seeds the float noise
-    # flips none, so the rollouts (learner rows, sampler state) are identical.
-    snapshot_tests.assert_same_collection(plain, fast)
+    # flips none, so the rollouts (learner rows, sampler state) are identical
+    # (bitwise on CPU; 1-ULP CUDA paged-KV tolerance, as in test_history_paged_cache).
+    snapshot_tests.assert_same_collection(
+        plain, fast, float_atol=2e-6 if device == "cuda" else 0.0)
 
 
 @pytest.mark.parametrize("players", list(PLAYERS))
@@ -160,7 +162,8 @@ def test_per_identity_snapshot_path_reads_cached_kv(device, players, monkeypatch
     plain, _ = collect(device, policies, cached=False, merge=False)
     assert seen and not any(seen)
     monkeypatch.setattr(decoder_type, "forward", forward)
-    snapshot_tests.assert_same_collection(plain, fast)
+    snapshot_tests.assert_same_collection(
+        plain, fast, float_atol=2e-6 if device == "cuda" else 0.0)
     assert check_pages(fast) > 0
 
 
