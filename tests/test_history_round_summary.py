@@ -425,8 +425,9 @@ def walk(actor, caches, device="cpu", count=4, rounds=6, seed=0, steps=80, after
 def test_caches_reproduce_the_reference_over_six_rounds(device, kinds):
     actor = route_a_actor(7, device)
     caches = {kind: make_caches(actor, kind, device) for kind in kinds}
-    atol = 2e-6 if device == "cuda" else 0.0
-    # page_span pads memory to whole pages (tier 2 on the real positions); same kernels otherwise.
+    # Paged storage runs the same kernels as the batched cache (bitwise on the CPU). A page span
+    # narrows the attention width, so it is tier 2 (FP32 summation order) on every device.
+    atol = 1e-5 if kinds[1] == "page-span" else (2e-6 if device == "cuda" else 0.0)
     deviation = walk(actor, caches, device, twins=[kinds], float_atol=atol)
     print(f"max |cache - reference| {kinds} {device}: {deviation:.3e}")
     assert deviation < 2e-5
