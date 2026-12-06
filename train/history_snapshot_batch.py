@@ -37,6 +37,7 @@ unchanged; only the table they are added to carries float-order noise.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Sequence
 import weakref
@@ -430,6 +431,12 @@ class SnapshotHeads:
     unless ``encoder`` is set, which also stacks the public stream encoder for
     ``train.history_paged_cache.merged_encode``; the extra memory is
     ``bytes``. Collector-owned: never actor or checkpoint state.
+
+    Inside ``frozen_interval`` (the collector's frozen-weight collection) a slot
+    checked once is trusted for the rest of the interval, and every slot used in
+    it is checked again when it ends, as the public caches' ``frozen_weights``
+    does: walking every head parameter at every vector step cost more host time
+    than the rest of the step's input planning.
     """
 
     def __init__(self, capacity: int = 4, *, encoder: bool = False) -> None:
@@ -442,6 +449,8 @@ class SnapshotHeads:
         self.config = None
         self.slots: dict[int, _Slot] = {}
         self.writes = 0
+        # identity -> actor verified in the current frozen interval (None: no interval)
+        self._interval: dict[int, weakref.ref] | None = None
 
     @property
     def bytes(self) -> int:
@@ -460,14 +469,52 @@ class SnapshotHeads:
         used = {slot.index for slot in self.slots.values()}
         return next(i for i in range(len(used) + 1) if i not in used)
 
-    @torch.no_grad()
-    def slot(self, identity: int, actor: HistoryActor) -> int:
+    def _signature(self, actor: HistoryActor) -> tuple:
         signature = head_signature(actor)
         if self.encoder:
             signature += tuple((id(t), t._version, t.data_ptr(), t.dtype, t.device)
                                for t in encoder_parameters(actor))
+        return signature
+
+    @contextmanager
+    def frozen_interval(self):
+        """Trust each slot after its first check until the interval ends; then
+        check every slot used in it again. A change raises (the caller discards
+        that rollout) and drops the stale slot, so the next call rewrites it."""
+        if self._interval is not None:
+            raise RuntimeError("nested frozen snapshot-head intervals are unsupported")
+        self._interval = {}
+        failed = False
+        try:
+            yield self
+        except BaseException:
+            failed = True
+            raise
+        finally:
+            used, self._interval = self._interval, None
+            changed = []
+            for identity, ref in used.items():
+                record, actor = self.slots.get(identity), ref()
+                if (record is not None and actor is not None and record.actor() is actor
+                        and record.signature != self._signature(actor)):
+                    del self.slots[identity]
+                    changed.append(identity)
+            if changed and not failed:
+                raise RuntimeError(f"snapshot weights changed during frozen collection: "
+                                   f"identities {changed}")
+
+    @torch.no_grad()
+    def slot(self, identity: int, actor: HistoryActor) -> int:
         record = self.slots.get(int(identity))
+        if self._interval is not None:
+            verified = self._interval.get(int(identity))
+            if (verified is not None and verified() is actor and record is not None
+                    and record.actor() is actor):
+                return record.index
+        signature = self._signature(actor)
         if record is not None and record.actor() is actor and record.signature == signature:
+            if self._interval is not None:
+                self._interval[int(identity)] = weakref.ref(actor)
             return record.index
         validate_actor(actor)
         eps = actor.attention_norm.eps
@@ -492,6 +539,8 @@ class SnapshotHeads:
         self.config, self.eps = actor.config, eps
         self.slots[int(identity)] = _Slot(index, weakref.ref(actor), signature)
         self.writes += 1
+        if self._interval is not None:
+            self._interval[int(identity)] = weakref.ref(actor)
         return index
 
     def retain(self, identities) -> None:
@@ -693,8 +742,15 @@ def _merged_decode_states(
     pos_round: Tensor | None,
     group_slots: Sequence[int] | None,
     compact_kv: bool,
+    decoder_kv=None,
 ) -> Tensor:
-    """Stacked ``PrivateCrossDecoder`` forward across all active slots -> ``[S, M, width]``."""
+    """Stacked ``PrivateCrossDecoder`` forward across all active slots -> ``[S, M, width]``.
+
+    ``decoder_kv`` (optional; ``history_paged_cache.PagedDecoderKV``) supplies each
+    layer's cached ``(k, v)``, ``[streams, T, heads, depth]``, projected when the
+    positions were encoded, instead of projecting every position of ``memory``
+    again on every call. Same function; FP32 reduction-order noise only.
+    """
     tensors, cfg = heads.tensors, heads.config
     S, M = layout.slots, layout.rows_per_slot
     width, heads_n = cfg.width, cfg.heads
@@ -757,17 +813,25 @@ def _merged_decode_states(
     step_q = step_b[:, None, :].expand(rows, k_slots, seq_len)
     has_any = allowed_q.any(dim=-1, keepdim=True)
 
-    stream_pad, ms = _resolve_stream_pad(layout, group_slots, fields, memory.device)
-    # Amortize per-stream weight copies over longer prefixes.
-    compact = compact_kv and seq_len >= 64 and layout.streams < S * ms
-    if compact:
-        stream_slots = stream_pad // ms
+    if decoder_kv is not None:
+        if (len(decoder_kv) != cfg.private_decoder_layers
+                or (decoder_kv.streams, decoder_kv.size) != (layout.streams, seq_len)):
+            raise ValueError("cached decoder K/V does not match the merged layout")
+        compact = False
     else:
-        mem_pad = _pad(memory, stream_pad, S * ms).view(S, ms * seq_len, width)
+        stream_pad, ms = _resolve_stream_pad(layout, group_slots, fields, memory.device)
+        # Amortize per-stream weight copies over longer prefixes.
+        compact = compact_kv and seq_len >= 64 and layout.streams < S * ms
+        if compact:
+            stream_slots = stream_pad // ms
+        else:
+            mem_pad = _pad(memory, stream_pad, S * ms).view(S, ms * seq_len, width)
     max_rounds_p1 = cfg.max_rounds + 1
 
     for idx in range(cfg.private_decoder_layers):
-        if compact:
+        if decoder_kv is not None:
+            k_streams, v_streams = decoder_kv[idx]
+        elif compact:
             kv = torch.baddbmm(tensors[f"d{idx}_kv_b"][stream_slots], memory,
                                tensors[f"d{idx}_kv_w"][stream_slots])
             k_raw, v_raw = kv.view(layout.streams, seq_len, 2, heads_n, depth).unbind(2)
@@ -1161,6 +1225,7 @@ def merged_log_probs(
     factor_scorer_input: bool = False,
     candidate_router_triton: bool = False,
     return_logits: bool = False,
+    decoder_kv=None,
 ) -> Tensor | tuple[Tensor, Tensor]:
     """Log-probability of every snapshot candidate, ``[sum_k]``, in merged order.
 
@@ -1169,9 +1234,13 @@ def merged_log_probs(
 
     ``memory`` is ``[layout.streams, T, width]``: each identity's encoded
     public streams (as ``cache.encode`` or ``encode_batch`` return them),
-    zero beyond each stream's length.
+    zero beyond each stream's length. ``decoder_kv`` optionally supplies the
+    private decoder's cached per-layer key/value projections of that memory
+    (``rollout_snapshot_decoder_kv_cache``; see ``_merged_decode_states``).
     """
     tensors, cfg = heads.tensors, heads.config
+    if decoder_kv is not None and not cfg.private_decoder_layers:
+        raise ValueError("cached decoder K/V needs a private decoder")
     if cfg.candidate_router_rounds > 0 and factor_scorer_input:
         raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
     S, M, Cm = layout.slots, layout.rows_per_slot, layout.cands_per_slot
@@ -1194,7 +1263,8 @@ def merged_log_probs(
     query = query + tensors["seat"][:S].reshape(S * 4, width)[fields["seat_pad"]].view(S, M, width)
     if cfg.private_decoder_layers > 0:
         base_state = _merged_decode_states(
-            heads, layout, fields, memory, query, pos_seat, pos_round, group_slots, compact_kv
+            heads, layout, fields, memory, query, pos_seat, pos_round, group_slots, compact_kv,
+            decoder_kv=decoder_kv,
         )
         hidden = _linear(activate(_linear(base_state, tensors, "f0", S), slope), tensors, "f1", S)
         state = _norm(base_state + hidden, tensors, "n2", S, heads.eps)

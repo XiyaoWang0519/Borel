@@ -51,6 +51,7 @@ SWITCHABLE = frozenset({"rollout_paged_cache", "rollout_page_span", "rollout_tri
                         "learner_length_groups", "learner_chosen_response",
                         "rollout_trim_cuda_cache", "rollout_prefill_learner_cache",
                         "rollout_triton_paged_attention", "rollout_decoder_kv_cache",
+                        "rollout_snapshot_decoder_kv_cache",
                         "rollout_compact_snapshot_kv",
                         "profile_collection", "profile_learn"})
 
@@ -95,6 +96,7 @@ def switch(trainer, origin, settings: dict) -> None:
     collector.page_span = config.rollout_page_span
     collector.triton_paged_attention = config.rollout_triton_paged_attention
     collector.decoder_kv_cache = config.rollout_decoder_kv_cache
+    collector.snapshot_decoder_kv_cache = config.rollout_snapshot_decoder_kv_cache
     collector.compact_snapshot_kv = config.rollout_compact_snapshot_kv
     collector.triton_cache = config.rollout_triton_cache
     collector.triton_min_batch = config.rollout_triton_min_batch

@@ -49,7 +49,7 @@ def test_cold_start_source_boundary(tmp_path, monkeypatch):
     assert manifest["stage"] == "history_ppo" and manifest["token_schema"]["forced_bit"] is False
     assert len(manifest["engine_digest"]) == 64
     for name, value in history_ppo.runtime_settings(trainer.rollout_device).items():
-        assert manifest["inference"][name] is value
+        assert manifest["inference"][name] == value and type(manifest["inference"][name]) is type(value)
     assert manifest["inference"]["reuse_cache_lengths"] is trainer.collector.reuse_cache_lengths
     # An old-stage checkpoint is not a resume point.
     old = tmp_path / "old.pt"
@@ -372,7 +372,8 @@ def test_metrics_and_manifest_record_schema(tmp_path):
         collection_steps rollout_batch_snapshot_policies rollout_trim_cuda_cache cuda_trim
         cuda_trim_seconds snapshot_heads rollout_epsilon_pick_fraction
         rollout_behaviour_entropy cuda_allocated_bytes cuda_reserved_bytes
-        cuda_inactive_split_peak_bytes cuda_allocation_retries update_samples minibatches
+        cuda_inactive_split_peak_bytes cuda_allocation_retries float32_precision
+        update_samples minibatches
         policy_loss value_loss entropy approx_kl clip_fraction ratio_deviation actor_grad_norm
         encoder_grad_norm critic_grad_norm response_loss response_accuracy
         response_event_fraction behaviour_weight_mean behaviour_weight_cap_fraction aux_loss
@@ -388,5 +389,6 @@ def test_metrics_and_manifest_record_schema(tmp_path):
         stage lineage init teacher config model_config habit init_checkpoint engine_digest
         source source_changes config_changes engine_binary_sha256 token_schema reward
         response_prediction auxiliary_heads candidates wild_usage action_set seats population
-        inference resume parameters torch device rollout_device weight_transfer created
+        float32_precision inference resume parameters torch device rollout_device
+        weight_transfer created
     """.split())
