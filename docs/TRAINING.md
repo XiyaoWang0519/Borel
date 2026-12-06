@@ -159,8 +159,10 @@ distinguishable legal play (`full_face_multisets_v2`, [details](topics/action-se
   old report says.
 - Choosing hardware: measure the real workload with long histories, snapshots and the intended process count; parameter counts and GPU
   model names predict little. CPU speed decides collection speed (the same GPU with a faster CPU was 1.61 times faster overall). Compare
-  alternating warm runs on one host. FP32 is not negotiable. Measurements and settled decisions, including "do not pursue 10–20%", are
-  in [topics/speed.md](topics/speed.md).
+  alternating warm runs on one host. Precision policy (updated December 5, 2026): **TF32 is permitted** once implemented as an explicit
+  checkpoint-recorded flag and verified on a trained `router4` checkpoint (job 23810 remains pure FP32); BF16/FP8 remain off.
+  Measurements and settled decisions are in [topics/speed.md](topics/speed.md) and
+  [speed-diag-router4-2026-12-05](reports/speed-diag-router4-2026-12-05.md).
 
 ## 5. Package and launch
 
