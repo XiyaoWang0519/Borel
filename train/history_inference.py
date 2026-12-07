@@ -47,18 +47,27 @@ class Entry:
 
 
 class BatchedHistoryCache:
-    def __init__(self, actor: HistoryActor, chunk_size: int = 128) -> None:
+    def __init__(self, actor: HistoryActor, chunk_size: int = 128, *,
+                 device: str | torch.device | None = None) -> None:
         if actor.config.window or chunk_size < 1:
             raise ValueError("KV cache requires full history and a positive prefill chunk")
         validate(actor.stream)
         self.actor = actor
+        # Device and dtype of everything the cache stores. ``device`` differs from the
+        # actor's only for a merged-encoded snapshot cache (``merged_encode``), whose
+        # actor may stay on the CPU while stacked weights encode on ``device``.
+        self._prototype = actor.bos
+        if device is not None:
+            prototype = torch.empty(0, dtype=actor.bos.dtype, device=device)  # concrete index
+            if prototype.device != actor.bos.device:
+                self._prototype = prototype
         self._track_pos = actor.config.private_decoder_layers > 0
         # Round summaries (train/history_round_summary.py): entries span one round.
         self._summary_tokens = actor.config.round_summary_tokens
         self._pos_limit = POS_ROUND_LIMIT if self._summary_tokens else actor.config.max_rounds
         if self._summary_tokens:
             tokens = self._summary_tokens
-            self._summary_seat = (torch.arange(tokens, device=actor.bos.device)
+            self._summary_seat = (torch.arange(tokens, device=self._prototype.device)
                                   // (tokens // 4) + 1).to(torch.uint8)
         self.chunk_size = chunk_size
         self.entries: dict[tuple[int, int], Entry] = {}
@@ -91,6 +100,12 @@ class BatchedHistoryCache:
                                    parameter.device, parameter.dtype))
             stack.extend(reversed(tuple(module._modules.values())))
         return tuple(result)
+
+    def _require_actor_on_device(self) -> None:
+        """The cache's own encoder passes run the actor; it must sit on the cache device."""
+        if self._prototype is not self.actor.bos and self.actor.bos.device != self._prototype.device:
+            raise RuntimeError("this cache stores on another device than its actor; only "
+                               "merged_encode over stacked weights may extend it")
 
     def clear(self) -> None:
         self.entries.clear()
@@ -141,7 +156,7 @@ class BatchedHistoryCache:
         return entry_bytes + position_bytes
 
     def _position_buffers(self, capacity: int) -> tuple[Tensor, Tensor]:
-        prototype = self.actor.bos
+        prototype = self._prototype
         key = (capacity, self.actor.config.width, prototype.device, prototype.dtype)
         cached = self._position_cache
         if cached is None or cached[0] != key:
@@ -174,7 +189,7 @@ class BatchedHistoryCache:
 
     def _allocate(self, stream, capacity: int) -> Entry:
         """An empty entry (no BOS yet) of ``capacity`` positions for ``stream``."""
-        cfg, prototype = self.actor.config, self.actor.bos
+        cfg, prototype = self.actor.config, self._prototype
         shape = (cfg.heads, capacity, cfg.width // cfg.heads)
         pos_seat = (torch.zeros(capacity, dtype=torch.uint8, device=prototype.device)
                     if self._track_pos else None)
@@ -236,10 +251,10 @@ class BatchedHistoryCache:
                 RoundStreamView(entry.stream.stream, entry.round + 1, end), bucket(1))
             fresh.round, fresh.start = entry.round + 1, end
             fresh.sums = (entry.sums if entry.sums is not None
-                          else self.actor.bos.new_zeros(R * K, cfg.width))
+                          else self._prototype.new_zeros(R * K, cfg.width))
             fresh.sum_round = (entry.sum_round if entry.sum_round is not None
                                else torch.zeros(R * K, dtype=torch.uint8,
-                                                device=self.actor.bos.device))
+                                                device=self._prototype.device))
             slot = (entry.round % R) * K
             fresh.sums[slot:slot + K] = z
             fresh.sum_round[slot:slot + K] = entry.round + 1
@@ -249,6 +264,7 @@ class BatchedHistoryCache:
 
     def _summarize(self, entries: list[Entry], rounds: list[int]) -> Tensor:
         """``[len(entries), K, width]`` summaries of the entries' fully encoded rounds."""
+        self._require_actor_on_device()
         size = max(e.length for e in entries)
         memory, pos_seat, _, _ = self._gather_outputs(entries, size, decoder_kv=False)
         lengths, ids = upload_arrays((np.asarray([e.length - 1 for e in entries], np.int64),
@@ -282,8 +298,8 @@ class BatchedHistoryCache:
         """Compact contexts ``[BOS, summaries of the finished rounds (oldest first),
         events of the current round]`` of the entries, zero-padded to ``size``."""
         cfg, K, R = self.actor.config, self._summary_tokens, self.actor.config.max_rounds
-        device = self.actor.bos.device
-        memory = self.actor.bos.new_zeros(len(entries), size, cfg.width)
+        device = self._prototype.device
+        memory = self._prototype.new_zeros(len(entries), size, cfg.width)
         pos_seat = torch.zeros((len(entries), size), dtype=torch.uint8, device=device)
         pos_round = torch.zeros_like(pos_seat)
         for i, entry in enumerate(entries):
@@ -335,7 +351,7 @@ class BatchedHistoryCache:
                 raise ValueError("uploaded host lengths must match stream order and prefixes")
             if (preuploaded_lengths.shape != (len(streams),)
                     or preuploaded_lengths.dtype != torch.long
-                    or preuploaded_lengths.device != self.actor.bos.device):
+                    or preuploaded_lengths.device != self._prototype.device):
                 raise ValueError("uploaded lengths must be int64 [streams] on the actor device")
         elif host_lengths is not None:
             raise ValueError("host lengths require an uploaded lengths tensor")
@@ -421,7 +437,7 @@ class BatchedHistoryCache:
             # Padding in each cache stays zero. stack also keeps the returned
             # snapshot independent of later appends, including a single stream.
             return torch.stack([entry.memory[:size] for entry in entries])
-        memory = self.actor.bos.new_zeros(len(entries), size, self.actor.config.width)
+        memory = self._prototype.new_zeros(len(entries), size, self.actor.config.width)
         for i, entry in enumerate(entries):
             memory[i, :entry.length].copy_(entry.memory[:entry.length])
         return memory
@@ -433,7 +449,7 @@ class BatchedHistoryCache:
                 torch.stack([entry.pos_seat[:size] for entry in entries]),
                 torch.stack([entry.pos_round[:size] for entry in entries]),
             )
-        device = self.actor.bos.device
+        device = self._prototype.device
         pos_seat = torch.zeros((len(entries), size), dtype=torch.uint8, device=device)
         pos_round = torch.zeros((len(entries), size), dtype=torch.uint8, device=device)
         for i, entry in enumerate(entries):
@@ -476,6 +492,7 @@ class BatchedHistoryCache:
         return packed_k, packed_v
 
     def _append(self, entries: list[Entry], counts: list[int]) -> None:
+        self._require_actor_on_device()
         actor, cfg = self.actor, self.actor.config
         device, dtype = actor.bos.device, actor.bos.dtype
         batch, width = len(entries), max(counts)

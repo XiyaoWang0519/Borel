@@ -44,6 +44,23 @@ def snapshot_weights(model: HistoryActor) -> dict[str, torch.Tensor]:
     return {k: v for k, v in model.state_dict().items() if k not in skip}
 
 
+def copy_actor(actor: HistoryActor, device: str | torch.device | None = None) -> HistoryActor:
+    """A frozen deep copy of ``actor`` with its parameters and buffers on ``device``
+    (default: where they are). Each tensor is copied straight to ``device``, so a
+    CPU copy of a GPU actor never holds a second full copy on the GPU."""
+    if device is None:
+        return copy.deepcopy(actor).requires_grad_(False).train()
+    target = torch.device(device)
+    memo: dict[int, Any] = {}
+    for tensor in (*actor.parameters(), *actor.buffers()):
+        if id(tensor) in memo:
+            continue
+        moved = tensor.detach().to(target, copy=True)
+        memo[id(tensor)] = (torch.nn.Parameter(moved, requires_grad=False)
+                            if isinstance(tensor, torch.nn.Parameter) else moved)
+    return copy.deepcopy(actor, memo).to(target).requires_grad_(False).train()
+
+
 def weights_digest(state: dict[str, torch.Tensor]) -> str:
     digest = hashlib.sha256()
     for name, tensor in sorted(state.items()):
@@ -392,6 +409,7 @@ class HistoryPopulation:
         archive_filter: str = "thin",
         archive_min_tv: float = 0.05,
         archive_max_age_updates: int = 0,
+        snapshot_device: str | torch.device | None = None,
     ) -> None:
         if recent < 1 or not 0 <= snapshot_probability <= 1:
             raise ValueError("positive pool size and probability in [0, 1] required")
@@ -404,6 +422,11 @@ class HistoryPopulation:
         if archive_max_age_updates < 0:
             raise ValueError("archive_max_age_updates must be non-negative")
         self.actor, self.lineage = actor, lineage
+        # Where frozen snapshots live. ``None``: the learner's device (deep copies).
+        # The trainer passes ``"cpu"`` when every snapshot forward of the rollout
+        # runs from the collector's stacked copy (``SnapshotHeads``); then nothing
+        # here needs to hold a second copy of each snapshot on the GPU.
+        self.snapshot_device = torch.device(snapshot_device) if snapshot_device is not None else None
         self.recent, self.probability = recent, snapshot_probability
         self.archive_every, self.archive_size = archive_every, archive_size
         self.archive_share = archive_share
@@ -433,7 +456,7 @@ class HistoryPopulation:
     ) -> int:
         identity = self.next_id
         self.next_id += 1
-        model = copy.deepcopy(self.actor).requires_grad_(False).train()
+        model = copy_actor(self.actor, self.snapshot_device)
         self.models[identity] = model
         self.metadata[identity] = dict(
             identity=identity,
@@ -587,10 +610,7 @@ class HistoryPopulation:
         decisions = int(inputs.decisions)
         if decisions < 1:
             raise ValueError("behavior probe needs a positive decision count")
-        rebound = {
-            identity: behavior_fingerprint(self.resolve(identity), inputs)
-            for identity in self.archive
-        }
+        rebound = {identity: self.fingerprint(identity, inputs) for identity in self.archive}
         self.behaviors = rebound
         self.behavior_decisions = decisions
         self.behavior_probe = (
@@ -599,6 +619,20 @@ class HistoryPopulation:
             else freeze_decision_inputs(inputs)
         )
         self.behavior_probe_meta = copy.deepcopy(meta) if meta is not None else None
+
+    def fingerprint(self, identity: int, inputs: DecisionInputs) -> np.ndarray:
+        """``behavior_fingerprint`` of a resident snapshot, on the probe's device.
+        A snapshot kept elsewhere (``snapshot_device``) is copied there for this
+        call only, so the fingerprint is what it was with on-device snapshots."""
+        model = self.resolve(identity)
+        device = inputs.obs.device
+        if next(model.parameters()).device == device:
+            return behavior_fingerprint(model, inputs)
+        visitor = copy_actor(model, device)
+        try:
+            return behavior_fingerprint(visitor, inputs)
+        finally:
+            del visitor
 
     def needs_probe_rebind(
         self,
@@ -735,7 +769,7 @@ class HistoryPopulation:
                 or weights_digest(record["model"]) != meta["sha256"]
             ):
                 raise ValueError("population snapshot identity/digest mismatch")
-            model = copy.deepcopy(self.actor).requires_grad_(False).train()
+            model = copy_actor(self.actor, self.snapshot_device)
             # A snapshot saved before auxiliary heads were added lacks their
             # weights; snapshots only act, so those heads keep the copied values.
             missing, unexpected = model.load_state_dict(record["model"], strict=False)

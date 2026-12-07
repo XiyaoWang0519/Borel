@@ -437,6 +437,12 @@ def _encoder_values(actor: HistoryActor) -> dict[str, Tensor]:
     return values
 
 
+# Stacked slot capacity grows in steps of SLOT_STEP slots (24 identities: 24 slots,
+# 33: 36), not by doubling, and gives back a tail of SHRINK_SLACK or more unused slots.
+SLOT_STEP = 4
+SHRINK_SLACK = 8
+
+
 @dataclass
 class _Slot:
     index: int
@@ -455,7 +461,10 @@ class SnapshotHeads:
     driven by the collector's cache-pruning signal. Only the head is stacked
     unless ``encoder`` is set, which also stacks the public stream encoder for
     ``train.history_paged_cache.merged_encode``; the extra memory is
-    ``bytes``. Collector-owned: never actor or checkpoint state.
+    ``bytes``. Collector-owned: never actor or checkpoint state. With ``device``
+    the stacked copy lives there whatever device the source actors are on (the
+    trainer keeps fully merged snapshots on the CPU). Capacity grows in steps of
+    ``SLOT_STEP`` slots, one tensor at a time.
 
     Inside ``frozen_interval`` (the collector's frozen-weight collection) a slot
     checked once is trusted for the rest of the interval, and every slot used in
@@ -464,11 +473,16 @@ class SnapshotHeads:
     than the rest of the step's input planning.
     """
 
-    def __init__(self, capacity: int = 4, *, encoder: bool = False) -> None:
+    def __init__(self, capacity: int = 4, *, encoder: bool = False,
+                 device: str | torch.device | None = None) -> None:
         if capacity < 1:
             raise ValueError("slot capacity must be positive")
         self.capacity = capacity
         self.encoder = encoder
+        # Where the stacked copy lives. ``None``: the first written actor's device.
+        # An explicit device lets the source actors stay elsewhere (CPU-resident
+        # population snapshots): a slot write copies their values over.
+        self.device = torch.device(device) if device is not None else None
         self.tensors: dict[str, Tensor] | None = None
         self.eps: float | None = None
         self.config = None
@@ -482,13 +496,29 @@ class SnapshotHeads:
         return sum(t.numel() * t.element_size() for t in (self.tensors or {}).values())
 
     def _allocate(self, values: dict[str, Tensor], capacity: int) -> None:
-        old = self.tensors
-        self.tensors = {name: value.new_zeros((capacity, *value.shape))
-                        for name, value in values.items()}
-        if old is not None:
-            for name, tensor in old.items():
-                self.tensors[name][:len(tensor)].copy_(tensor)
+        """(Re)size every stacked tensor to ``capacity`` slots, keeping the
+        existing slots. One tensor at a time: the old copy of a tensor is
+        dropped as soon as the new one holds its slots, so a resize never keeps
+        two full stacked copies alive at once."""
+        device = self.device if self.device is not None else next(iter(values.values())).device
+        old = self.tensors if self.tensors is not None else {}
+        self.tensors = {}
+        for name, value in values.items():
+            tensor = torch.zeros((capacity, *value.shape), dtype=value.dtype, device=device)
+            previous = old.pop(name, None)
+            if previous is not None:
+                kept = min(len(previous), capacity)
+                tensor[:kept].copy_(previous[:kept])
+                del previous
+            self.tensors[name] = tensor
+        old.clear()
         self.capacity = capacity
+        self.device = device
+
+    @staticmethod
+    def _rounded(slots: int) -> int:
+        """Capacity for ``slots`` slots: the next multiple of ``SLOT_STEP``."""
+        return max(SLOT_STEP, -(-slots // SLOT_STEP) * SLOT_STEP)
 
     def _free_index(self) -> int:
         used = {slot.index for slot in self.slots.values()}
@@ -554,12 +584,16 @@ class SnapshotHeads:
         if self.encoder:
             values.update(_encoder_values(actor))
         index = record.index if record is not None else self._free_index()
-        if self.tensors is None or index >= self.capacity:
-            self._allocate(values, max(self.capacity, 2 * index, index + 1))
+        if self.tensors is None:
+            self._allocate(values, max(self.capacity, self._rounded(index + 1)))
+        elif index >= self.capacity:
+            self._allocate(values, self._rounded(index + 1))
+        if self.tensors.keys() != values.keys():
+            raise ValueError("stacked snapshot heads require one architecture")
         for name, value in values.items():
             target = self.tensors[name]
-            if target.shape[1:] != value.shape or target.device != value.device:
-                raise ValueError("stacked snapshot heads require one architecture and device")
+            if target.shape[1:] != value.shape or target.dtype != value.dtype:
+                raise ValueError("stacked snapshot heads require one architecture and dtype")
             target[index].copy_(value)
         self.config, self.eps = actor.config, eps
         self.slots[int(identity)] = _Slot(index, weakref.ref(actor), signature)
@@ -572,6 +606,16 @@ class SnapshotHeads:
         keep = {int(i) for i in identities}
         for identity in [i for i in self.slots if i not in keep]:
             del self.slots[identity]
+        if self.tensors is None:
+            return
+        # Give back a long unused tail. Slots keep their indices (only slots past
+        # the highest live one are cut), and the SHRINK_SLACK hysteresis against
+        # SLOT_STEP growth keeps the capacity from flipping on every step.
+        need = self._rounded(max((r.index for r in self.slots.values()), default=-1) + 1)
+        if self.capacity - need >= SHRINK_SLACK:
+            for name in list(self.tensors):
+                self.tensors[name] = self.tensors[name][:need].clone()
+            self.capacity = need
 
     def metrics(self) -> dict:
         return dict(bytes=self.bytes, capacity=self.capacity if self.tensors is not None else 0,

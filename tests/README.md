@@ -96,6 +96,7 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 | `test_history_snapshot_decoder_kv.py` | Snapshot seats' decoder K/V pages (`--rollout-snapshot-decoder-kv-cache`): cached against projected scoring for router and legacy scorers, pruning, invalidation, release, resume |
 | `test_history_input_indexing.py` | Snapshot-head slot checks once per frozen collection: bitwise-identical collection, a weight change still fails it |
 | `test_history_tf32.py` | `--tf32`: config, resume, checkpoint and manifest record, `NVIDIA_TF32_OVERRIDE` conflicts, the `bench.tf32_check` tool |
+| `test_history_snapshot_offload.py` | Population snapshots on the CPU under fully merged snapshot inference: stacked slot growth in steps of 4 and per-tensor resize, cross-device slots, the cache device guard, identical Route A + router rollouts, fingerprints, checkpoints, schedule arms and trainer resume (cross-device cases on CUDA only) |
 | `test_history_snapshot_greedy.py` | Snapshot seats playing their top candidate (`--snapshot-greedy`): both collector paths agree, the learner still samples, resume and manifest |
 | `test_history_devices.py`, `test_history_collect_profile.py` | Split rollout/learner devices; profiling changes nothing |
 | `test_paged_attention_integration.py` | Paged attention through the real cache and self-play (CUDA) |

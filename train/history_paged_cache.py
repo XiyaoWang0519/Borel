@@ -66,6 +66,11 @@ from train.public_history import TOKEN_DIM, PublicStream
 PAGE_TOKENS = 64
 
 
+def _concrete(device) -> torch.device:
+    """``device`` with its index filled in (``cuda`` -> ``cuda:0``), as tensors report it."""
+    return torch.empty(0, device=device).device
+
+
 class KVPagePool:
     """Token-major page storage: per layer ``[rows, 2, heads, depth]`` keys and
     values, plus ``[rows, width]`` top-layer memory; ``rows = pages * page_tokens``.
@@ -102,16 +107,21 @@ class KVPagePool:
         self._grow(pages)
 
     @classmethod
-    def for_actor(cls, actor: HistoryActor, **kwargs) -> "KVPagePool":
+    def for_actor(cls, actor: HistoryActor, *, device: str | torch.device | None = None,
+                  **kwargs) -> "KVPagePool":
+        """A pool for ``actor``'s architecture on ``device`` (default: the actor's)."""
         cfg, prototype = actor.config, actor.bos
         if "track_pos" not in kwargs and cfg.private_decoder_layers > 0:
             kwargs["track_pos"] = True
-        return cls(cfg.layers, cfg.heads, cfg.width, prototype.device, prototype.dtype, **kwargs)
+        return cls(cfg.layers, cfg.heads, cfg.width,
+                   _concrete(device) if device is not None else prototype.device,
+                   prototype.dtype, **kwargs)
 
-    def check(self, actor: HistoryActor) -> None:
+    def check(self, actor: HistoryActor, device: str | torch.device | None = None) -> None:
         cfg, prototype = actor.config, actor.bos
+        device = _concrete(device) if device is not None else prototype.device
         if ((cfg.layers, cfg.heads, cfg.width) != (self.layers, self.heads, self.width)
-                or prototype.device != self.device or prototype.dtype != self.dtype
+                or device != self.device or prototype.dtype != self.dtype
                 or (self.decoder_layers and self.decoder_layers != cfg.private_decoder_layers)
                 or (cfg.private_decoder_layers > 0 and not self.track_pos)):
             raise ValueError("a shared KV page pool needs one architecture, device and dtype")
@@ -248,13 +258,18 @@ class PagedHistoryCache(BatchedHistoryCache):
 
     def __init__(self, actor: HistoryActor, pool: KVPagePool | None = None,
                  chunk_size: int = 128, *, page_span: bool = False,
-                 attention_backend: str | None = None) -> None:
+                 attention_backend: str | None = None,
+                 device: str | torch.device | None = None) -> None:
+        # ``device`` (default: the actor's) holds the pages. A different device is
+        # for merged-encoded snapshot caches only (``merged_encode`` reads stacked
+        # weights there); this cache's own ``_append`` needs the actor on it.
         self._attention_backend = resolve_backend(attention_backend)
+        super().__init__(actor, chunk_size, device=device)
+        device = self._prototype.device
         if self._attention_backend == "triton":
-            require_triton(actor.bos.device, actor.bos.dtype, actor.config.width // actor.config.heads)
-        super().__init__(actor, chunk_size)
-        self.pool = pool if pool is not None else KVPagePool.for_actor(actor)
-        self.pool.check(actor)
+            require_triton(device, actor.bos.dtype, actor.config.width // actor.config.heads)
+        self.pool = pool if pool is not None else KVPagePool.for_actor(actor, device=device)
+        self.pool.check(actor, device)
         self.page_span = page_span
         self.attention_kernel_calls = 0  # cumulative actual prototype dispatches
 
@@ -349,6 +364,7 @@ class PagedHistoryCache(BatchedHistoryCache):
             if project_kv is not None:
                 project_kv(rows, flat)
             else:
+                self._require_actor_on_device()
                 for index, layer in enumerate(self.actor.private_decoder.layers):
                     keys, values = layer.project_kv(flat.unsqueeze(0))
                     pool.decoder_kv[rows, index] = torch.stack(
@@ -513,6 +529,7 @@ class PagedHistoryCache(BatchedHistoryCache):
     def _append(self, entries: list[PagedEntry], counts: list[int]) -> None:
         if self.attention_backend == "triton" and torch.is_grad_enabled():
             raise RuntimeError("experimental paged attention requires torch.no_grad()")
+        self._require_actor_on_device()
         actor, cfg, pool = self.actor, self.actor.config, self.pool
         device, dtype = actor.bos.device, actor.bos.dtype
         batch, width = len(entries), max(counts)

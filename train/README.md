@@ -66,7 +66,7 @@ floating-point summation order). Background: [docs/topics/speed.md](../docs/topi
 | `history_cache.py` | test only | **"cache" 1**, single-environment reference cache for the old offline history tower in `belief_model.py`; only tests import it |
 | `history_paged_attention.py` | prod | Backend choice for attention read straight from the pages (`--rollout-triton-paged-attention`) |
 | `history_paged_attention_kernel.py` | prod | The Triton kernel behind it (CUDA only) |
-| `history_snapshot_batch.py` | prod | One merged actor call over the stacked weights of all snapshot opponents (`--batch-snapshot-policies`) |
+| `history_snapshot_batch.py` | prod | One merged actor call over the stacked weights of all snapshot opponents (`--batch-snapshot-policies`). With `--batch-snapshot-encoder` too, the stacked copy (`SnapshotHeads`, grown 4 slots at a time) is the only one on the GPU: the trainer keeps population snapshots on the CPU (`HistoryPopulation(snapshot_device="cpu")`) |
 | `history_cuda_graphs.py` | opt-in | CUDA graph capture of the decision path (`--rollout-private-graphs`); refuses the current architecture and round summaries |
 | `history_decision_graphs.py` | opt-in | Bucketed CUDA graphs of the learner's decision forward, private decoder included (`--rollout-decision-graphs`); measured slower under MPS (docs/reports/speed-hf-rtx6000-2026-12-04.md); refuses round summaries |
 | `history_transfers.py` | prod | Packs mixed-dtype arrays into one host/GPU copy |

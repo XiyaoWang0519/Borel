@@ -1051,9 +1051,13 @@ class HistoryCollector:
                     cached = (self.decoder_kv_cache if int(identity) == LEARNER
                               else self.snapshot_decoder_kv_cache)
                     layers = actor.config.private_decoder_layers if cached else 0
-                    setattr(self, name, KVPagePool.for_actor(actor, decoder_layers=layers))
+                    setattr(self, name, KVPagePool.for_actor(actor, decoder_layers=layers,
+                                                             device=self.device))
+                # Pages live on the rollout device even when a merged-encoded
+                # snapshot's actor stays on the CPU (its stacked copy encodes).
                 cache = PagedHistoryCache(actor, getattr(self, name), page_span=self.page_span,
-                                          attention_backend="triton" if self.triton_paged_attention else None)
+                                          attention_backend="triton" if self.triton_paged_attention else None,
+                                          device=self.device)
             # Contiguous Triton cache; otherwise the standard batched Torch cache.
             elif self.triton_cache:
                 from train.history_triton_cache import TritonHistoryCache
@@ -1378,7 +1382,8 @@ class HistoryCollector:
                 SnapshotHeads, decoder_extra_arrays, merged_layout,
             )
             if self.snapshot_heads is None:
-                self.snapshot_heads = SnapshotHeads(encoder=self.batch_snapshot_encoder)
+                self.snapshot_heads = SnapshotHeads(encoder=self.batch_snapshot_encoder,
+                                                    device=self.device)
             if self._frozen_stack is not None and self.snapshot_heads not in self._frozen_caches:
                 # Check each slot's weights once per frozen collection, not per step.
                 self._frozen_stack.enter_context(self.snapshot_heads.frozen_interval())

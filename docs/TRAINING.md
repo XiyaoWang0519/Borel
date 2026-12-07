@@ -179,6 +179,11 @@ public events of the whole match before each learner decision; `mean_effective_p
 private decoder actually reads (`4 · min(round, max_rounds)` summaries plus the current round's events); the latter two are `null` without
 round summaries.
 
+With `--batch-snapshot-policies --batch-snapshot-encoder` on a GPU, frozen snapshots run only from the collector's stacked
+copy, so the trainer keeps the population's own snapshot copies on the CPU (checkpoints are unchanged); the stacked copy grows
+four slots at a time (24 resident snapshots: 24 slots). A schedule arm without merging copies the snapshots it runs to the
+GPU for that arm only.
+
 ## 4. Where we run
 
 - A university SLURM cluster ("Velocity") with one usable node of NVIDIA L40S cards (48 GB). Four cards exist; the scheduler gives out

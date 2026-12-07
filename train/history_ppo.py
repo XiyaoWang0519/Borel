@@ -336,6 +336,7 @@ class HistoryTrainer:
                 archive_filter=config.population_archive_filter,
                 archive_min_tv=config.population_archive_min_tv,
                 archive_max_age_updates=config.population_archive_max_age_updates,
+                snapshot_device=self.stacked_snapshot_device(),
             )
         self._probe_source_obj = None
         self._probe_device_inputs = None
@@ -752,14 +753,34 @@ class HistoryTrainer:
 
     # -- one iteration ----------------------------------------------------------
 
+    def stacked_snapshot_device(self) -> str | None:
+        """Where population snapshots live: ``"cpu"`` when merged snapshot inference
+        with the merged encoder is configured off the CPU, else ``None`` (the learner's
+        device). In that mode every snapshot forward runs from the collector's
+        stacked copy (``SnapshotHeads``), so on-device snapshot copies were a second,
+        unused copy of each one. Placement only: the stacked values are the same."""
+        cfg = self.config
+        merged = cfg.batch_snapshot_encoder and bool(cfg.batch_snapshot_policies
+                                                     or cfg.batch_snapshot_policies_schedule)
+        return "cpu" if merged and self.device.type != "cpu" else None
+
+    def snapshots_stacked(self) -> bool:
+        """Every snapshot forward of the next collection reads ``SnapshotHeads``."""
+        return bool(self.collector.batch_snapshot_policies and self.collector.batch_snapshot_encoder)
+
     def resolve_rollout_policy(self, identity: int):
-        if self.rollout_device == self.device:
-            return self.population.resolve(identity)
         if identity == 0:
             return self.rollout_actor
+        model = self.population.resolve(identity)
+        if self.snapshots_stacked():
+            return model    # the collector's SnapshotHeads copies it to the rollout device
+        if (self.rollout_device == self.device
+                and getattr(self.population, "snapshot_device", None) is None):
+            return model
+        # A snapshot run by its own module (schedule arm without merging, or a
+        # rollout device apart from the learner's) gets a copy on the rollout device.
         if identity not in self.rollout_snapshots:
-            self.rollout_snapshots[identity] = copy.deepcopy(
-                self.population.resolve(identity)).to(self.rollout_device)
+            self.rollout_snapshots[identity] = copy.deepcopy(model).to(self.rollout_device)
         return self.rollout_snapshots[identity]
 
     def collect(self):
@@ -768,9 +789,9 @@ class HistoryTrainer:
             # changes parameter versions, invalidating the public KV cache.
             self.rollout_actor.load_state_dict({k: v.detach().to(self.rollout_device)
                                                for k, v in self.actor.state_dict().items()})
-            for identity in list(self.rollout_snapshots):
-                if identity not in self.population.models:
-                    del self.rollout_snapshots[identity]
+        for identity in list(self.rollout_snapshots):
+            if identity not in self.population.models or self.snapshots_stacked():
+                del self.rollout_snapshots[identity]
         self.collector.policy_decisions.clear()
         with self.collector.frozen_weights():
             return self.collector.collect(self.config.steps_per_update,
