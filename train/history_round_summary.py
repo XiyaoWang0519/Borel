@@ -557,31 +557,40 @@ def extend_round_items(
         rounds: Sequence[int], chunk_size: int,
         append: Callable[[list[int], list, list[int]], None],
         summarize: Callable[[list[int], list, list[int]], Tensor],
-        roll: Callable[[list[int], list, Tensor, list[int]], list]) -> list:
+        roll: Callable[[list[int], list, Tensor, list[int], list], list]) -> list:
     """Entries (one per item) at their decision round, encoded up to their decision.
 
     Item ``i`` is a match of ``caches[i]`` whose next decision is in ``rounds[i]``. An
-    entry that is behind that round first encodes the rest of its active round, then
+    entry that is behind that round encodes the rest of its active round, then
     ``summarize(items, entries, rounds)`` -> ``[len(items), K, width]`` (one batched call
-    per wave) and ``roll(items, entries, summaries, round_ends)`` stores the summaries,
-    drops the round's storage and returns the entries at the next round. A new or reset
-    match replays rounds ``0 .. r-1`` the same way. ``append(items, entries, counts)``
-    encodes ``counts`` more positions of the entries, as the cache's ``_append`` (or a
-    merged pass over several caches) does. ``cache._round_entry`` makes or reuses an
-    entry; the rest of the storage is the caches' own.
+    per wave) and ``roll(items, entries, summaries, round_ends, nexts)`` stores the
+    summaries, drops the round's storage and returns the entries at the next round. A new
+    or reset match replays rounds ``0 .. r-1`` the same way. ``append(items, entries,
+    counts)`` encodes ``counts`` more positions of the entries (an item may appear twice),
+    as the cache's ``_append`` (or a merged pass over several caches) does.
+    ``cache._round_entry`` makes or reuses an entry; the rest of the storage is the caches'
+    own.
+
+    A round's events are encoded from that round's own BOS and never read a summary, so
+    each wave's append passes also carry the entries already at their decision round and,
+    for an item one round behind, the decision round's events in a fresh entry
+    (``cache._fresh_round_entry``), handed to ``roll`` as ``nexts[j]`` (else ``None``).
+    The common step, where some matches have just finished a round, is then one append
+    pass and one summarizer call instead of two passes.
     """
     for stream, r in zip(streams, rounds):
         check_decision_round(stream, int(r))
     entries = [cache._round_entry(key, stream, int(r))
                for cache, key, stream, r in zip(caches, keys, streams, rounds)]
 
-    def fill(indices: list[int], targets: dict[int, int]) -> None:
+    def fill(work: list[tuple[int, Any, int]]) -> None:
+        """Encode ``(item, entry, target length)`` units in chunked append passes."""
         while True:
-            short = [i for i in indices if entries[i].length < targets[i]]
+            short = [(i, e, n) for i, e, n in work if e.length < n]
             if not short:
                 return
-            append(short, [entries[i] for i in short],
-                   [min(chunk_size, targets[i] - entries[i].length) for i in short])
+            append([i for i, _, _ in short], [e for _, e, _ in short],
+                   [min(chunk_size, n - e.length) for _, e, n in short])
 
     while True:
         behind = [i for i, (e, r) in enumerate(zip(entries, rounds)) if e.round < int(r)]
@@ -589,10 +598,22 @@ def extend_round_items(
             break
         ends = [round_bounds(streams[i].rounds, streams[i].prefix, entries[i].round)[1]
                 for i in behind]
-        fill(behind, {i: end - entries[i].start + 1 for i, end in zip(behind, ends)})
+        work = [(i, entries[i], end - entries[i].start + 1) for i, end in zip(behind, ends)]
+        nexts = []
+        for i, end in zip(behind, ends):
+            nxt = None
+            if entries[i].round + 1 == int(rounds[i]):
+                nxt = caches[i]._fresh_round_entry(
+                    RoundStreamView(streams[i], entries[i].round + 1, end))
+                nxt.round, nxt.start = entries[i].round + 1, end
+                work.append((i, nxt, streams[i].prefix - end + 1))
+            nexts.append(nxt)
+        lagging = set(behind)
+        work += [(i, entries[i], streams[i].prefix - entries[i].start + 1)
+                 for i in range(len(entries)) if i not in lagging]
+        fill(work)
         z = summarize(behind, [entries[i] for i in behind], [entries[i].round for i in behind])
-        for i, entry in zip(behind, roll(behind, [entries[i] for i in behind], z, ends)):
+        for i, entry in zip(behind, roll(behind, [entries[i] for i in behind], z, ends, nexts)):
             entries[i] = entry
-    fill(list(range(len(entries))),
-         {i: streams[i].prefix - entries[i].start + 1 for i in range(len(entries))})
+    fill([(i, entries[i], streams[i].prefix - entries[i].start + 1) for i in range(len(entries))])
     return entries

@@ -16,7 +16,7 @@ from torch.nn import functional as F
 from train.history_attention import finish, project, validate
 from train.history_decoder import POS_ROUND_LIMIT, compute_stream_pos_arrays
 from train.history_model import HistoryActor, StreamBatch, sinusoidal
-from train.history_round_summary import RoundStreamView, extend_round_items
+from train.history_round_summary import RoundStreamView, extend_round_items, summarize_stacked
 from train.history_transfers import upload_arrays
 from train.public_history import TOKEN_DIM, PublicStream
 
@@ -62,6 +62,9 @@ class BatchedHistoryCache:
                                   // (tokens // 4) + 1).to(torch.uint8)
         self.chunk_size = chunk_size
         self.entries: dict[tuple[int, int], Entry] = {}
+        # Stacked round-summarizer weights (views of the parameters, built once per weight
+        # signature: ``clear`` drops them with the entries).
+        self._summary_values: dict[str, Tensor] | None = None
         self.signature = self._signature()
         self._frozen_signature: tuple | None = None
         self.encoded_tokens = 0
@@ -92,6 +95,7 @@ class BatchedHistoryCache:
     def clear(self) -> None:
         self.entries.clear()
         self._position_cache = None
+        self._summary_values = None
         self.signature = self._signature()
 
     def refresh_weights(self) -> None:
@@ -220,14 +224,16 @@ class BatchedHistoryCache:
         return self._allocate(view, bucket(1))
 
     def _roll_many(self, keys: list[tuple[int, int]], entries: list[Entry], summaries: Tensor,
-                   ends: list[int]) -> list[Entry]:
+                   ends: list[int], nexts: list[Entry | None] | None = None) -> list[Entry]:
         """Store the summaries of the entries' finished rounds and start their next
-        rounds (``ends[i]``: first event of the next round). The old round's K/V is dropped."""
+        rounds (``ends[i]``: first event of the next round). The old round's K/V is dropped.
+        ``nexts[i]``, if given, already holds the next round's events and becomes the entry."""
         cfg, K, R = self.actor.config, self._summary_tokens, self.actor.config.max_rounds
         rolled = []
-        for key, entry, z, end in zip(keys, entries, summaries, ends):
-            fresh = self._allocate(RoundStreamView(entry.stream.stream, entry.round + 1, end),
-                                   bucket(1))
+        for key, entry, z, end, nxt in zip(keys, entries, summaries, ends,
+                                           nexts or [None] * len(entries)):
+            fresh = nxt if nxt is not None else self._allocate(
+                RoundStreamView(entry.stream.stream, entry.round + 1, end), bucket(1))
             fresh.round, fresh.start = entry.round + 1, end
             fresh.sums = (entry.sums if entry.sums is not None
                           else self.actor.bos.new_zeros(R * K, cfg.width))
@@ -247,7 +253,14 @@ class BatchedHistoryCache:
         memory, pos_seat, _, _ = self._gather_outputs(entries, size, decoder_kv=False)
         lengths, ids = upload_arrays((np.asarray([e.length - 1 for e in entries], np.int64),
                                       np.asarray(rounds, np.int64)), memory.device)
-        return self.actor.round_summarizer(memory, lengths, pos_seat.long(), ids)
+        summarizer = self.actor.round_summarizer
+        if self._summary_values is None:
+            # The same weights RoundSummarizer.forward stacks on every call.
+            self._summary_values = {name: value[None] for name, value in summarizer.values().items()}
+        return summarize_stacked(self._summary_values, memory[None], lengths[None],
+                                 pos_seat.long()[None], ids[None], heads=summarizer.heads,
+                                 tokens=summarizer.tokens, layers=len(summarizer.layers),
+                                 slope=summarizer.negative_slope)[0]
 
     def _extend_rounds(self, keys, streams, rounds) -> list[Entry]:
         def append(items, entries, counts):
@@ -256,8 +269,8 @@ class BatchedHistoryCache:
         return extend_round_items(
             [self] * len(keys), keys, streams, rounds, self.chunk_size, append,
             lambda items, entries, rds: self._summarize(entries, rds),
-            lambda items, entries, z, ends: self._roll_many([keys[i] for i in items], entries,
-                                                            z, ends))
+            lambda items, entries, z, ends, nexts: self._roll_many(
+                [keys[i] for i in items], entries, z, ends, nexts))
 
     def _effective_prefix(self, entry) -> int:
         """Positions of the entry's compact context a decision reads: its summaries, then the

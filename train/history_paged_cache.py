@@ -354,20 +354,27 @@ class PagedHistoryCache(BatchedHistoryCache):
                     pool.decoder_kv[rows, index] = torch.stack(
                         (keys[0].transpose(0, 1), values[0].transpose(0, 1)), dim=1)
 
-    def _advance_entries(self, entries: list[PagedEntry], ends: list[int]) -> None:
-        """Start each entry's next round at ``ends[i]``, recycling the finished round's pages."""
-        for entry, end in zip(entries, ends):
+    def _advance_entries(self, entries: list[PagedEntry], ends: list[int],
+                         nexts: list[PagedEntry | None] | None = None) -> None:
+        """Start each entry's next round at ``ends[i]``, recycling the finished round's pages.
+        ``nexts[i]``, if given, already holds that round's events (``extend_round_items``):
+        its pages and length move into the entry, which keeps its summary pages."""
+        for entry, end, nxt in zip(entries, ends, nexts or [None] * len(entries)):
             self.pool.release(entry.pages)
-            entry.pages = []
-            entry.length = 0
             entry.round += 1
             entry.start = end
-            entry.stream = RoundStreamView(entry.stream.stream, entry.round, end)
+            if nxt is not None:
+                entry.pages, entry.length, entry.stream = nxt.pages, nxt.length, nxt.stream
+                nxt.pages = []
+            else:
+                entry.pages = []
+                entry.length = 0
+                entry.stream = RoundStreamView(entry.stream.stream, entry.round, end)
 
     def _roll_many(self, keys, entries: list[PagedEntry], summaries: Tensor,
-                   ends: list[int]) -> list[PagedEntry]:
+                   ends: list[int], nexts: list | None = None) -> list[PagedEntry]:
         self._store_summaries(entries, summaries)
-        self._advance_entries(entries, ends)
+        self._advance_entries(entries, ends, nexts)
         return entries
 
     def _context_rows(self, entries: list[PagedEntry], size: int) -> Tensor:
@@ -375,18 +382,34 @@ class PagedHistoryCache(BatchedHistoryCache):
         BOS, the finished rounds' summaries (oldest first), the current round's events;
         row 0 (the zero page) past each context."""
         P, K, R = self.pool.page_tokens, self._summary_tokens, self.actor.config.max_rounds
-        table = np.zeros((len(entries), size), np.int64)
-        for i, entry in enumerate(entries):
-            past, local = min(entry.round, R), entry.length - 1
-            positions = np.arange(entry.length)
-            rows = np.asarray(entry.pages, np.int64)[positions // P] * P + positions % P
-            table[i, 0] = rows[0]
-            if past:
-                slots = ((np.arange(entry.round - past, entry.round)[:, None] % R) * K
-                         + np.arange(K)).reshape(-1)
-                table[i, 1:1 + past * K] = (np.asarray(entry.sum_pages, np.int64)[slots // P] * P
-                                            + slots % P)
-            table[i, 1 + past * K:1 + past * K + local] = rows[1:]
+        B = len(entries)
+        length = np.fromiter((e.length for e in entries), np.int64, B)
+        round_ = np.fromiter((e.round for e in entries), np.int64, B)
+        past = np.minimum(round_, R)
+        table = np.zeros((B, size), np.int64)
+        # Events: position t of the round sits in the entry's own pages.
+        longest = int(length.max())
+        positions = np.arange(longest)
+        pages = self._page_table(entries, longest)
+        rows = pages[:, positions // P] * P + positions % P                      # [B, longest]
+        table[:, 0] = rows[:, 0]
+        local = positions[None, 1:] < length[:, None]                             # [B, longest-1]
+        dest = 1 + past[:, None] * K + positions[None, :-1]
+        b = np.broadcast_to(np.arange(B)[:, None], local.shape)
+        table[b[local], dest[local]] = rows[:, 1:][local]
+        # Summaries: round k of the last ``past`` finished rounds sits in slot (k % R) * K + q.
+        if past.any():
+            j = np.arange(R * K)
+            kround = round_[:, None] - past[:, None] + j[None] // K               # [B, R*K]
+            slots = (kround % R) * K + j[None] % K
+            seen = j[None] < past[:, None] * K
+            width = max(len(e.sum_pages) for e in entries)
+            sum_pages = np.zeros((B, max(width, 1)), np.int64)
+            for i, e in enumerate(entries):
+                sum_pages[i, :len(e.sum_pages)] = e.sum_pages
+            srows = np.take_along_axis(sum_pages, np.where(seen, slots // P, 0), 1) * P + slots % P
+            b = np.broadcast_to(np.arange(B)[:, None], seen.shape)
+            table[b[seen], (1 + j[None].repeat(B, 0))[seen]] = srows[seen]
         (rows_d,) = upload_arrays((table,), self.pool.device)
         return rows_d.view(-1)
 
@@ -400,8 +423,8 @@ class PagedHistoryCache(BatchedHistoryCache):
         return extend_round_items(
             [self] * len(keys), keys, streams, rounds, self.chunk_size, append,
             lambda items, entries, rds: self._summarize(entries, rds),
-            lambda items, entries, z, ends: self._roll_many([keys[i] for i in items], entries,
-                                                            z, ends))
+            lambda items, entries, z, ends, nexts: self._roll_many(
+                [keys[i] for i in items], entries, z, ends, nexts))
 
     def _page_table(self, entries: list[PagedEntry], capacity: int) -> np.ndarray:
         """``[len(entries), blocks]`` page ids covering ``capacity`` positions; 0 pads."""
@@ -707,13 +730,13 @@ def _merged_encode_rounds(parts, heads, size: int, rounds: list[int] | None,
                                       np.asarray(rds, np.int64)), pool.device)
         return merged_summarize(heads, [slots[i] for i in items], memory, lengths, pos_seat, ids)
 
-    def roll(items, entries, summaries, ends):
+    def roll(items, entries, summaries, ends, nexts):
         entry_slots = [slots[i] for i in items]
         cache0._store_summaries(
             entries, summaries,
             project_kv=lambda rows, flat: _merged_project_summary_kv(
                 pool, heads, rows, flat, entry_slots, K))
-        cache0._advance_entries(entries, ends)
+        cache0._advance_entries(entries, ends, nexts)
         return entries
 
     entries = extend_round_items(caches, keys, streams, [int(r) for r in rounds], chunk,
