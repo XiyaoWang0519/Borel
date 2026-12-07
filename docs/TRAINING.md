@@ -508,7 +508,8 @@ decisions over 600 rounds; on u16740's 4,000 standard deals the Linux run gave �
 differed in reward from the lockstep evaluation or from the same arena on the Mac. Four runners took 19.5 minutes from start to
 result (8–10.5 minutes of play each; about 1.1 s per round per runner core against 0.26 s on the Mac).
 Both workflows take up to 20 runners, GitHub's concurrent-job limit for this account (other workflows queue meanwhile).
-`danlm-eval-bplus-auto` checks Hugging Face hourly for a new B+ milestone and plays 4,000 deals on 20 runners. Its first run
+`danlm-eval-bplus-auto` checks Hugging Face hourly and, once training has at least doubled since the last evaluated
+checkpoint (u1984, then u3968 or later, ...), plays 4,000 deals on 20 runners. Its first run
 (u1984, 10 runners, December 7) took 15 minutes from start to result: about 1 minute of setup, 6–9 minutes of play
 (2.4 s per round per runner core for the 43M-parameter model), and 4.5 minutes in the merge job.
 The Mac lockstep evaluation above stays the reference when the two disagree: DanLM's engine lets a lone wild card be declared at

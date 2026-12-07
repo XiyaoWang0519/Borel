@@ -3,8 +3,8 @@
 # Runs hourly (and via manual workflow_dispatch); a run that finds no new milestone
 # exits after the ~10 s plan job:
 # 1. Checks the latest slim checkpoint published to HuggingFace by the training job.
-# 2. If a new milestone has been reached (first >= u1400, then ~100M decisions up to 1B,
-#    ~200M up to 3B, ~300M thereafter), fans out 4,000 standard duplicate deals across
+# 2. If a new milestone has been reached (first >= u1400, then each time training has at
+#    least doubled since the last evaluated checkpoint: u1984 -> >= u3968 -> ...), fans out 4,000 standard duplicate deals across
 #    20 free Linux runners (GitHub's concurrent-job limit for this account) using
 #    eval.danlm.pure_arena.
 # 3. Merges shards, saves the result JSON back to HuggingFace (and as a workflow
@@ -27,7 +27,7 @@ on:
         description: Parallel Linux runners (1 to 20)
         default: '20'
       force:
-        description: Force evaluation even if latest checkpoint was already evaluated or below milestone gap
+        description: Force evaluation even if latest checkpoint was already evaluated or below the next doubling
         type: boolean
         default: false
 
@@ -118,13 +118,6 @@ jobs:
           except Exception:
               pass
 
-          if upd < 15258:       # < 1.0B decisions: ~100M spacing (u1612, u3100, u4588, ...)
-              gap = 1350
-          elif upd < 45776:     # 1.0B..3.0B: ~200M spacing
-              gap = 2900
-          else:                 # >= 3.0B: ~300M spacing
-              gap = 4400
-
           if not force:
               if upd in evaluated:
                   print(f"u{upd} already evaluated; skipping.", file=sys.stderr)
@@ -134,8 +127,9 @@ jobs:
                   print(f"u{upd} ({dec/1e6:.1f}M) below initial u1400 threshold; waiting.", file=sys.stderr)
                   emit(False)
                   raise SystemExit(0)
-              if last_eval_upd > 0 and (upd - last_eval_upd) < gap:
-                  print(f"u{upd} too close to last eval u{last_eval_upd} (gap {upd - last_eval_upd} < {gap}); waiting.", file=sys.stderr)
+              # One evaluation per doubling of training: equal spacing on a log axis.
+              if last_eval_upd > 0 and upd < 2 * last_eval_upd:
+                  print(f"u{upd} below 2 x last eval u{last_eval_upd} (next at u{2 * last_eval_upd}); waiting.", file=sys.stderr)
                   emit(False)
                   raise SystemExit(0)
 
