@@ -8,9 +8,15 @@ engine heuristic, as in training.
 
 Every seat uses the same complete list of house actions, including lower declarations.
 
+At each of the human's play decisions the server also reads the checkpoint's
+own prediction heads from the human seat's observation, as if the model sat
+there: the probability of each legal play, who leads the next trick after
+each of them, the round outcome and a projected hand for every other seat.
+The browser shows them only when its AI view switch is on.
+
 Usage:
     PYTHONPATH=python:oracle:. .work/external/danlm-venv/bin/python -m play.server \
-        --checkpoint .work/velocity-milestones/m7-u73780.pt --port 18688
+        --checkpoint .work/velocity-greedy-fresh-2026-11-30/eval/u36000.slim.pt --port 18688
 """
 from __future__ import annotations
 
@@ -18,6 +24,7 @@ import argparse
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import math
 from pathlib import Path
 import random
 import secrets
@@ -30,6 +37,7 @@ import gd
 import numpy as np
 
 from eval.history_policy import HistoryPolicy, apply_and_observe, load_history_policy
+from play.ttigd_predictions import hidden_card_estimates
 
 HUMAN = 0
 PLAY = int(gd.Phase.Play)
@@ -46,6 +54,18 @@ SEQUENCES = ("Straight", "Tube", "Plate", "StraightFlush")
 WEB = Path(__file__).resolve().parent / "web"
 GAME_TTL = 6 * 3600          # idle games are dropped after six hours
 MAX_GAMES = 64
+FACE_ID = {gd.card_str(i): i for i in range(54)}
+CALIBRATIONS = [Path(__file__).resolve().parent / "ttigd_win_calibration.json",
+                *sorted((Path(__file__).resolve().parent / "calibration").glob("*.json"))]
+
+
+def win_mapping(checkpoint_id: str | None) -> dict | None:
+    """Logistic map from outcome score to win probability fitted for this checkpoint."""
+    for path in CALIBRATIONS:
+        data = json.loads(path.read_text()) if path.is_file() else {}
+        if checkpoint_id and data.get("checkpoint_id") == checkpoint_id:
+            return data
+    return None
 
 
 def card_power(card: int, level: int) -> int:
@@ -100,6 +120,8 @@ class Game:
         self.round_no = 1
         self.finished: list[int] = []
         self.trick: dict[int, dict] = {}
+        self.played: Counter = Counter()      # cards played this round, all seats
+        self.insight_cache: tuple[int, dict | None] | None = None
         self.last_result: dict | None = None
         self.touched = time.time()
         self.events.append({"kind": "round_start", "round": self.round_no, **self.level_info()})
@@ -136,6 +158,7 @@ class Game:
             "counts": [len(st.hand(s)) for s in range(4)],
             "finished": list(self.finished),
             "trick": {str(s): v for s, v in self.trick.items()},
+            "played": [self.played[c] for c in range(54)],
             "pending": pending,
             "result": self.last_result,
             "match_over": int(st.winner) >= 0,
@@ -168,6 +191,7 @@ class Game:
                      "left": len(st.hand(seat))}
             self.trick[seat] = {"pass": bool(action.is_pass), "cards": cards,
                                 "type": event["type"]}
+            self.played.update(cards)
             if not action.is_pass and len(st.hand(seat)) == 0:
                 self.finished.append(seat)
                 event["out"] = len(self.finished)
@@ -238,6 +262,7 @@ class Game:
         self.round_no += 1
         self.finished = []
         self.trick = {}
+        self.played = Counter()
         self.last_result = None
         self.events.append({"kind": "round_start", "round": self.round_no, **self.level_info()})
         if int(st.phase) == PLAY and self.round_no > 1:
@@ -315,6 +340,75 @@ class Game:
                  "type": "不出" if acts[i].is_pass else reading_label(acts[i], st.level),
                  "prob": float(prob[i])} for i in order]
 
+    def insight(self) -> dict | None:
+        """The model's view from the human seat at this decision, cached per decision.
+
+        ``plays`` holds every legal play in the model's preference order with
+        ``lead``: the probability that each absolute seat leads the next trick
+        after that play, then the round ending first. ``hands`` maps each
+        other seat to a projected hand as ``[card, confidence]`` pairs.
+        """
+        if not self.waiting_for_human() or int(self.state.phase) != PLAY:
+            return None
+        if self.insight_cache and self.insight_cache[0] == len(self.events):
+            return self.insight_cache[1]
+        import torch
+
+        from train.history_model import segment_log_softmax
+
+        st = self.state
+        acts = self.engine.legal_actions(st)
+        actor = self.model.actor
+        heads = actor.aux_head_names
+        with self.server.lock, torch.inference_mode():
+            inputs = self.model.decision_inputs(self.engine, st, acts)
+            feature = actor.decision_states(None, inputs)
+            lead: list = []
+            logits, _ = actor.candidate_outputs(
+                feature, inputs.cand, inputs.offsets, obs=inputs.obs, rows=inputs.rows,
+                lead_rows=(torch.arange(len(acts), device=feature.device)
+                           if "lead" in heads else None),
+                lead_out=lead)
+            logp = segment_log_softmax(logits, inputs.rows, inputs.decisions)
+            prob = logp.double().exp().cpu().numpy()
+            # Lead classes are relative to the observer (seat 0): self, next,
+            # partner, previous, round over; for seat 0 that is absolute order.
+            leads = lead[0].softmax(-1).double().cpu().numpy() if lead else None
+            value = actor.outcome_value(feature).item() if "outcome" in heads else None
+            beliefs = actor.belief_logits(feature)[0].cpu().numpy() if "belief" in heads else None
+            obs = inputs.obs[0].cpu().numpy()
+        prob = prob / prob.sum()
+        order = np.argsort(-prob, kind="stable")
+        out: dict = {"plays": [
+            {"cards": play_order(acts[i], st.level) if not acts[i].is_pass else [],
+             "pass": bool(acts[i].is_pass),
+             "type": "不出" if acts[i].is_pass else reading_label(acts[i], st.level),
+             "prob": float(prob[i]),
+             "lead": None if leads is None else [round(float(x), 4) for x in leads[i]]}
+            for i in order]}
+        if value is not None:
+            out["levels"] = value
+            mapping = self.server.win_mapping
+            if self.finished:
+                out["win"] = float(self.finished[0] % 2 == HUMAN % 2)
+                out["win_settled"] = True
+            elif mapping:
+                out["win"] = 1 / (1 + math.exp(-mapping["intercept"] - mapping["slope"] * value))
+        if beliefs is not None:
+            counts = obs[gd.OBS_UNSEEN:gd.OBS_UNSEEN + 108].reshape(2, 54).sum(0)
+            left = obs[gd.OBS_CARDS_LEFT:gd.OBS_CARDS_LEFT + 84].reshape(3, 28).argmax(1)
+            hands = hidden_card_estimates(beliefs, counts, left)
+            out["hands"] = {}
+            for rel, hand in enumerate(hands, start=1):
+                cards = []
+                for face, n in Counter(hand["projected_cards"]).items():
+                    conf = min(1.0, hand["expected"].get(face, 0.0) / n)
+                    cards += [[FACE_ID[face], round(conf, 3)]] * n
+                cards.sort(key=lambda c: (-card_power(c[0], st.level), c[0]))
+                out["hands"][str((HUMAN + rel) % 4)] = cards
+        self.insight_cache = (len(self.events), out)
+        return out
+
 
 class PlayServer:
     def __init__(self, checkpoint: str) -> None:
@@ -323,7 +417,8 @@ class PlayServer:
         torch.set_num_threads(max(1, min(4, torch.get_num_threads())))
         policy = load_history_policy(checkpoint, device="cpu")
         self.actor = policy.actor
-        self.model_name = Path(checkpoint).stem
+        self.model_name = Path(checkpoint).stem.removesuffix(".slim")
+        self.win_mapping = win_mapping(getattr(policy, "checkpoint_id", None))
         self.lock = threading.Lock()        # model inference
         self.games_lock = threading.Lock()  # game table and per-game moves
         self.games: dict[str, Game] = {}
@@ -415,6 +510,9 @@ def make_handler(server: PlayServer):
                     elif path == "/api/hint":
                         self.send_json({"hints": game.hints()})
                         return
+                    elif path == "/api/insight":
+                        self.send_json({"insight": game.insight(), "event_count": len(game.events)})
+                        return
                     else:
                         self.send_error(404)
                         return
@@ -430,7 +528,7 @@ def make_handler(server: PlayServer):
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--checkpoint", default=".work/velocity-milestones/m7-u73780.pt")
+    parser.add_argument("--checkpoint", default=".work/velocity-greedy-fresh-2026-11-30/eval/u36000.slim.pt")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=18688)
     args = parser.parse_args(argv)

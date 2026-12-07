@@ -220,3 +220,43 @@ def test_anti_tribute_red_jokers_are_public_holdings(third, dweller, flags):
     mirror = pe.State(hands, 5, [5, 5], 0, [0, 2, 1, 3])
     np.testing.assert_array_equal(obs[pe.OBS_KNOWN:pe.OBS_KNOWN + 3 * 54],
                                   pe.encode_observation(mirror, 0)[pe.OBS_KNOWN:pe.OBS_KNOWN + 3 * 54])
+
+
+def test_insight_reads_every_head_from_the_human_seat():
+    import threading
+    from collections import Counter
+
+    import torch
+
+    from train.history_model import HistoryPolicyConfig, fresh_player
+
+    torch.set_num_threads(1)
+    config = HistoryPolicyConfig(width=32, layers=2, heads=4, action_width=24, fusion_width=24,
+                                 critic_width=16, critic_layers=1, response_mode="auxiliary",
+                                 aux_heads="next,belief,outcome,lead")
+    actor, _ = fresh_player(config, seed=3)
+    server = PlayServer.__new__(PlayServer)
+    server.actor, server.lock = actor.eval(), threading.Lock()
+    server.win_mapping = {"intercept": 0.0, "slope": 1.0}
+    game = Game(server, seed=7)
+    view = game.view()
+    assert view["pending"]["kind"] == "play"
+    assert sum(view["played"]) == sum(len(e["cards"]) for e in game.events if e["kind"] == "play")
+    info = game.insight()
+    assert game.insight() is info  # one forward pass per decision
+    legal = game.engine.legal_actions(game.state)
+    assert len(info["plays"]) == len(legal)
+    assert sum(p["prob"] for p in info["plays"]) == pytest.approx(1.0)
+    assert all(len(p["lead"]) == 5 and sum(p["lead"]) == pytest.approx(1.0, abs=1e-3)
+               for p in info["plays"])
+    assert 0.0 < info["win"] < 1.0 and isinstance(info["levels"], float)
+    # Projected hands match public sizes and, with the human's hand, never
+    # exceed the two copies of any card left after the plays so far.
+    assert sorted(info["hands"]) == ["1", "2", "3"]
+    seen = Counter(game.state.hand(0)) + Counter({c: n for c, n in enumerate(view["played"])})
+    projected = Counter()
+    for seat, cards in info["hands"].items():
+        assert len(cards) == view["counts"][int(seat)]
+        assert all(0.0 <= conf <= 1.0 for _, conf in cards)
+        projected.update(card for card, _ in cards)
+    assert all(projected[c] + seen[c] == 2 for c in range(54))

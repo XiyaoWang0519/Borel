@@ -29,6 +29,9 @@ const S = {
   hints: null, hintIdx: -1, hintKey: -1,
   sfIdx: -1,
   log: [],
+  played: new Array(54).fill(0),   // cards played this round, every seat
+  insight: null, insightKey: -1,   // model view from this seat at the last decision
+  since: { 1: [], 2: [], 3: [] },  // cards each seat played after that view
 };
 
 // ---------- card helpers ----------
@@ -180,6 +183,7 @@ function renderHand() {
     });
     hand.appendChild(el);
   }
+  if (S.showInsight) renderSubject();
 }
 
 function setZone(seat, entry, fresh) {
@@ -229,6 +233,7 @@ function renderSnapshot(v) {
   S.view = v;
   renderLevels(v);
   syncHand(v.hand, v.round);
+  if (v.played) S.played = v.played.slice();
   for (const s of [1, 2, 3]) setCount(s, v.counts[s]);
   for (let s = 0; s < 4; s++) {
     const pos = v.finished.indexOf(s);
@@ -237,6 +242,8 @@ function renderSnapshot(v) {
   }
   renderHand();
   renderControls();
+  renderCounter();
+  renderInsight();
 }
 
 function renderControls() {
@@ -290,6 +297,10 @@ async function playEvents(events) {
     if (ev.kind === "round_start") {
       for (let s = 0; s < 4; s++) { setZone(s, null); setBadge(s, ""); }
       [1, 2, 3].forEach((s) => setCount(s, 27));
+      S.played.fill(0);
+      S.insight = null; S.insightKey = -1;
+      renderCounter();
+      renderInsight();
       renderLevels({ ...S.view, ...ev });
       logLine(`第 ${ev.round} 局 · 打 ${ev.level}（我方 ${ev.levels[0]} / 对方 ${ev.levels[1]}）`, "round-sep");
       toast(`第 ${ev.round} 局 · 打 ${ev.level}`, 1400);
@@ -310,11 +321,16 @@ async function playEvents(events) {
       if (ev.new_trick) for (let s = 0; s < 4; s++) setZone(s, null);
       setZone(ev.seat, ev, true);
       setCount(ev.seat, ev.left);
+      ev.cards.forEach((c) => { S.played[c]++; });
+      if (ev.seat !== HUMAN && ev.cards.length) S.since[ev.seat].push(...ev.cards);
+      renderCounter();
+      if (ev.seat !== HUMAN) renderGuess(ev.seat, ev.left);
       const who = SEAT_NAMES[ev.seat];
       if (ev.pass) logLine(`${who}：${ev.forced ? "要不起" : "不出"}`, ev.seat === HUMAN ? "me" : "");
       else logLine(`${who}：${ev.type} ${ev.cards.map(cardName).join(" ")}`, ev.seat === HUMAN ? "me" : "");
       if (ev.out) {
         setBadge(ev.seat, OUT_NAMES[ev.out]);
+        if (S.view && ev.out === 1) { S.view = { ...S.view, finished: [ev.seat] }; renderWin(); }
         logLine(`${who} ${OUT_NAMES[ev.out]}！`);
         toast(`${who} ${OUT_NAMES[ev.out]}！`, 1400);
       }
@@ -349,7 +365,7 @@ async function handle(data) {
     S.busy = false;
   }
   renderSnapshot(data);
-  refreshAI();
+  refreshInsight();
   if (data.result && (data.phase === PHASE_ROUND_END || data.match_over)) showResult(data);
 }
 
@@ -430,36 +446,222 @@ async function doHint() {
   toast(hint.type + (S.hintIdx === 0 ? "，再点提示换下一种" : ""), 1600);
 }
 
-// ---------- AI probability panel ----------
-S.showAI = localStorage.getItem("gz-ai") !== "0";
+// ---------- card counter ----------
+S.showCounter = localStorage.getItem("gz-counter") !== "0";
+
+// Columns in hand order: big joker, small joker, the level rank, then A down to 2.
+function counterRanks() {
+  const ranks = [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0].filter((r) => r !== S.level);
+  return [{ label: "大王", ids: [53] }, { label: "小王", ids: [52] },
+    { label: RANKS[S.level], ids: [0, 1, 2, 3].map((s) => S.level * 4 + s), level: true },
+    ...ranks.map((r) => ({ label: RANKS[r], ids: [0, 1, 2, 3].map((s) => r * 4 + s) }))];
+}
+
+function renderCounter() {
+  document.body.classList.toggle("counter-on", S.showCounter);
+  $("btn-counter").classList.toggle("on", S.showCounter);
+  const box = $("counter");
+  if (!S.showCounter || !S.view) { box.innerHTML = ""; return; }
+  const mine = new Array(54).fill(0);
+  S.hand.forEach((c) => { mine[c.id]++; });
+  const left = (id) => Math.max(0, 2 - S.played[id] - mine[id]);
+  const cells = counterRanks().map((col) => {
+    const n = col.ids.reduce((a, id) => a + left(id), 0);
+    const wild = col.level ? left(S.level * 4 + 1) : 0;
+    const cls = "cc" + (n === 0 ? " zero" : "") + (col.level ? " lvl" : "") + (col.ids[0] >= 52 ? " jk" : "");
+    const tip = col.level ? ` title="其中红桃（配）${wild} 张"` : "";
+    return `<div class="${cls}"${tip}><span class="cl">${col.label}</span><span class="cn">${n}</span>${col.level && wild ? `<span class="cw">配${wild}</span>` : ""}</div>`;
+  });
+  box.innerHTML = cells.join("");
+}
+
+// ---------- AI view (model predictions from this seat) ----------
+// Every number comes from the same checkpoint sitting in your seat, at your
+// latest play decision: its move probabilities, who it expects to lead the
+// next trick after each play, its round win estimate and a projected hand for
+// each other seat. Off by default so the table looks normal.
+S.showInsight = localStorage.getItem("gz-insight") === "1";
+const LEAD_NAMES = ["你", "下家", "队友", "上家"];
 
 function myPlayTurn() {
   const v = S.view;
   return !!(v && v.pending && v.pending.kind === "play" && !S.busy);
 }
 
-async function refreshAI() {
-  const panel = $("ai-panel");
-  panel.classList.toggle("hidden", !S.showAI);
-  document.body.classList.toggle("ai-open", S.showAI);
-  $("btn-ai").classList.toggle("on", S.showAI);
-  if (!S.showAI) return;
-  const body = $("ai-body");
-  if (!myPlayTurn()) {
-    body.innerHTML = `<div class="ai-empty">轮到你出牌时，这里显示 AI 在你这个位置上出每一手牌的概率。</div>`;
+const pct = (p) => (p < 0.005 ? "<1%" : p > 0.995 && p < 1 ? ">99%" : Math.round(p * 100) + "%");
+
+async function refreshInsight() {
+  document.body.classList.toggle("insight-on", S.showInsight);
+  $("btn-ai").classList.toggle("on", S.showInsight);
+  if (S.showInsight && myPlayTurn() && S.insightKey !== S.eventCount) {
+    const key = S.eventCount;
+    try {
+      const data = await api("/api/insight", { id: S.gameId });
+      if (key !== S.eventCount) return;
+      S.insight = data.insight;
+      S.insightKey = key;
+      S.since = { 1: [], 2: [], 3: [] };
+    } catch (e) { toast(e.message); }
+  }
+  renderInsight();
+}
+
+function guessCard(id, conf) {
+  const el = document.createElement("div");
+  el.className = "gcard" + (id === 53 || (id < 52 && (suitOf(id) & 1)) ? " red" : "") + (isWild(id) ? " wild" : "");
+  el.style.opacity = (0.3 + 0.7 * Math.min(1, conf)).toFixed(2);
+  el.textContent = id === 53 ? "大" : id === 52 ? "小" : RANKS[rankOf(id)] + SUITS[suitOf(id)];
+  el.title = `${cardName(id)}：把握 ${Math.round(conf * 100)}%`;
+  return el;
+}
+
+// The projected hand at the last decision, minus what that seat played since.
+function guessedHand(seat, count) {
+  const base = S.insight && S.insight.hands && S.insight.hands[String(seat)];
+  if (!base) return null;
+  const cards = base.map(([id, conf]) => ({ id, conf }));
+  for (const id of S.since[seat]) {
+    const i = cards.findIndex((c) => c.id === id);
+    if (i >= 0) cards.splice(i, 1);
+  }
+  // A play the projection missed leaves surplus cards: drop the least certain.
+  while (cards.length > count) {
+    let k = 0;
+    cards.forEach((c, i) => { if (c.conf < cards[k].conf) k = i; });
+    cards.splice(k, 1);
+  }
+  return cards;
+}
+
+function renderGuess(seat, count) {
+  const box = $("guess-" + seat);
+  if (!S.showInsight) { box.innerHTML = ""; return; }
+  if (count === undefined) count = S.view ? S.view.counts[seat] : 27;
+  const cards = guessedHand(seat, count);
+  box.innerHTML = "";
+  const head = document.createElement("div");
+  head.className = "g-head";
+  head.innerHTML = `<span>AI 猜${LEAD_NAMES[seat]}的牌</span><span class="lead-chip" id="lead-${seat}"></span>`;
+  box.appendChild(head);
+  if (!count) { box.insertAdjacentHTML("beforeend", `<div class="g-empty">已出完</div>`); return; }
+  if (!cards) { box.insertAdjacentHTML("beforeend", `<div class="g-empty">轮到你出牌时更新</div>`); return; }
+  const cols = new Map();
+  for (const c of cards) {
+    const key = power(c.id);
+    if (!cols.has(key)) cols.set(key, []);
+    cols.get(key).push(c);
+  }
+  const wrap = document.createElement("div");
+  wrap.className = "g-cols";
+  let depth = 1;
+  [...cols.keys()].sort((a, b) => b - a).forEach((k) => {
+    const col = document.createElement("div");
+    col.className = "g-col";
+    const list = cols.get(k).sort((a, b) => b.conf - a.conf);
+    depth = Math.max(depth, list.length);
+    list.forEach((c, i) => {
+      const el = guessCard(c.id, c.conf);
+      el.style.top = `calc(var(--g-step) * ${i})`;
+      col.appendChild(el);
+    });
+    col.style.height = `calc(var(--g-h) + var(--g-step) * ${list.length - 1})`;
+    wrap.appendChild(col);
+  });
+  wrap.style.height = `calc(var(--g-h) + var(--g-step) * ${depth - 1})`;
+  box.appendChild(wrap);
+}
+
+// The play the lead estimates refer to: the selected cards when they form a
+// legal play, otherwise the model's own first choice.
+function subjectPlay() {
+  const plays = S.insight && S.insight.plays;
+  if (!plays || !plays.length) return null;
+  const ids = selectedIds().sort((a, b) => a - b);
+  if (ids.length) {
+    const key = ids.join(",");
+    const match = plays.find((p) => !p.pass && [...p.cards].sort((a, b) => a - b).join(",") === key);
+    return match ? { play: match, mine: true } : { play: null, mine: true };
+  }
+  return { play: plays[0], mine: false };
+}
+
+function renderSubject() {
+  const box = $("me-insight");
+  const live = S.showInsight && myPlayTurn() && S.insight && S.insightKey === S.eventCount;
+  for (const s of [1, 2, 3]) {
+    const chip = $("lead-" + s);
+    if (chip) chip.textContent = "";
+  }
+  $("me-lead").textContent = "";
+  if (!S.showInsight) { box.innerHTML = ""; return; }
+  if (!live) {
+    box.innerHTML = `<div class="mi-title">AI 视角</div><div class="mi-dim">轮到你出牌时，这里显示模型在你位置上的判断。</div>`;
     return;
   }
-  let list;
-  try { list = await loadHints(); } catch (e) { body.textContent = e.message; return; }
-  if (!myPlayTurn()) return;
+  const sub = subjectPlay();
+  box.innerHTML = "";
+  if (!sub || !sub.play) {
+    box.innerHTML = `<div class="mi-title">你选的牌</div><div class="mi-dim">${sub ? "这几张不是一手合法的牌" : ""}</div>`;
+    return;
+  }
+  const p = sub.play;
+  const title = document.createElement("div");
+  title.className = "mi-title";
+  title.innerHTML = `${sub.mine ? "你选的" : "AI 首选"} <b>${p.type}</b> <span class="mi-prob">AI 选它 ${pct(p.prob)}</span>`;
+  box.appendChild(title);
+  if (p.cards.length) box.appendChild(miniRow(p.cards));
+  if (p.lead) {
+    const best = [0, 1, 2, 3].reduce((a, b) => (p.lead[b] > p.lead[a] ? b : a), 0);
+    const line = document.createElement("div");
+    line.className = "mi-lead";
+    line.innerHTML = `出完后下一墩：<b>${LEAD_NAMES[best]}先出 ${pct(p.lead[best])}</b>` +
+      (p.lead[4] >= 0.01 ? ` · 本局结束 ${pct(p.lead[4])}` : "");
+    box.appendChild(line);
+    for (const s of [1, 2, 3]) {
+      const chip = $("lead-" + s);
+      if (chip) { chip.textContent = `下墩先出 ${pct(p.lead[s])}`; chip.classList.toggle("top", s === best); }
+    }
+    $("me-lead").textContent = `你下墩先出 ${pct(p.lead[0])}`;
+    $("me-lead").classList.toggle("top", best === 0);
+  }
+}
+
+function renderWin() {
+  const pill = $("win-pill");
+  let ins = S.insight;
+  // The first seat out decides which team wins the round.
+  const first = S.view && S.view.finished && S.view.finished.length ? S.view.finished[0] : -1;
+  if (ins && first >= 0) ins = { win: first % 2 === 0 ? 1 : 0, win_settled: true };
+  if (!S.showInsight || !ins || (ins.win === undefined && ins.levels === undefined)) { pill.innerHTML = ""; return; }
+  const parts = [];
+  if (ins.win !== undefined) {
+    const label = ins.win_settled ? (ins.win ? "我方已拿头游" : "对方已拿头游") : `我方胜率 <b>${pct(ins.win)}</b>`;
+    parts.push(`${label}<span class="win-bar"><span style="width:${(ins.win * 100).toFixed(0)}%"></span></span>`);
+  }
+  if (ins.levels !== undefined && !ins.win_settled) {
+    const v = ins.levels;
+    parts.push(`<span class="win-lv">预计 ${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(1)} 级</span>`);
+  }
+  pill.innerHTML = parts.join("");
+}
+
+function renderAIList() {
+  const body = $("ai-body");
+  if (!S.showInsight) { body.innerHTML = ""; return; }
+  const live = myPlayTurn() && S.insight && S.insightKey === S.eventCount;
+  if (!live) {
+    body.innerHTML = `<div class="ai-empty">轮到你出牌时，这里列出 AI 在你这个位置上出每一手牌的概率。</div>`;
+    return;
+  }
+  const list = S.insight.plays;
   body.innerHTML = "";
-  const top = list.filter((h, i) => i < 3 || h.prob >= 0.005).slice(0, 8);
+  const top = list.filter((h, i) => i < 3 || h.prob >= 0.01).slice(0, 6);
   for (const h of top) {
     const row = document.createElement("div");
     row.className = "ai-row" + (h.pass ? " pass" : "");
-    const pct = h.prob < 0.001 ? "<0.1" : (h.prob * 100).toFixed(h.prob >= 0.1 ? 0 : 1);
+    const p = h.prob < 0.001 ? "<0.1" : (h.prob * 100).toFixed(h.prob >= 0.1 ? 0 : 1);
     row.innerHTML = `<div class="ai-bar" style="width:${Math.max(1, h.prob * 100)}%"></div>
-      <span class="ai-pct">${pct}%</span><span class="ai-type">${h.type}</span>`;
+      <span class="ai-pct">${p}%</span><span class="ai-type">${h.type}</span>`;
     if (h.cards.length) row.appendChild(miniRow(h.cards));
     row.onclick = () => {
       if (h.pass) { S.selected.clear(); renderHand(); toast("AI 认为可以不出：点「不出」"); }
@@ -467,11 +669,19 @@ async function refreshAI() {
     };
     body.appendChild(row);
   }
-  const rest = list.slice(top.length).reduce((a, h) => a + h.prob, 0);
   if (list.length > top.length) {
+    const rest = list.slice(top.length).reduce((a, h) => a + h.prob, 0);
     body.insertAdjacentHTML("beforeend",
-      `<div class="ai-empty">其余 ${list.length - top.length} 种出法合计 ${rest < 0.001 ? "<0.1" : (rest * 100).toFixed(1)}%</div>`);
+      `<div class="ai-empty">其余 ${list.length - top.length} 种合计 ${rest < 0.001 ? "<0.1" : (rest * 100).toFixed(1)}%</div>`);
   }
+}
+
+function renderInsight() {
+  document.body.classList.toggle("insight-on", S.showInsight);
+  for (const s of [1, 2, 3]) renderGuess(s);
+  renderWin();
+  renderAIList();
+  renderSubject();
 }
 
 function selectIds(ids) {
@@ -661,7 +871,10 @@ function setupHandInput() {
     if (!dragging) return;
     apply(cardAt(e.clientX, e.clientY));
   });
-  window.addEventListener("pointerup", () => { dragging = false; });
+  window.addEventListener("pointerup", () => {
+    if (dragging && S.showInsight) renderSubject();
+    dragging = false;
+  });
   hand.addEventListener("dblclick", (e) => {
     const el = e.target.closest(".card[data-uid]");
     if (!el) return;
@@ -684,10 +897,16 @@ function setup() {
   $("btn-help").onclick = showHelp;
   $("btn-new").onclick = () => modal("<h2>开始新比赛？</h2><p>当前比赛进度会丢失。</p>",
     [{ text: "取消", cls: "gray" }, { text: "开始新比赛", onclick: newGame }]);
-  $("btn-ai").onclick = () => {
-    S.showAI = !S.showAI;
-    localStorage.setItem("gz-ai", S.showAI ? "1" : "0");
-    refreshAI();
+  const toggleInsight = () => {
+    S.showInsight = !S.showInsight;
+    localStorage.setItem("gz-insight", S.showInsight ? "1" : "0");
+    refreshInsight();
+  };
+  $("btn-ai").onclick = toggleInsight;
+  $("btn-counter").onclick = () => {
+    S.showCounter = !S.showCounter;
+    localStorage.setItem("gz-counter", S.showCounter ? "1" : "0");
+    renderCounter();
   };
   $("btn-log").onclick = () => { $("log-panel").classList.toggle("hidden"); renderLog(); };
   document.querySelectorAll("[data-close]").forEach((b) => {
@@ -698,6 +917,7 @@ function setup() {
     if (e.key === "Enter") $("btn-play").classList.contains("hidden") ? $("btn-tribute").click() : $("btn-play").click();
     else if (e.key === " ") { e.preventDefault(); $("btn-pass").click(); }
     else if (e.key === "h" || e.key === "H") $("btn-hint").click();
+    else if (e.key === "v" || e.key === "V") toggleInsight();
   });
   window.addEventListener("resize", () => S.view && renderHand());
   setupHandInput();
@@ -705,6 +925,8 @@ function setup() {
 
 async function boot() {
   setup();
+  renderCounter();
+  renderInsight();
   const saved = localStorage.getItem("gz-game");
   if (saved) {
     try {
@@ -712,7 +934,7 @@ async function boot() {
       const data = await api("/api/state", { id: saved, since: 1e9 });
       S.eventCount = data.event_count;
       renderSnapshot(data);
-      refreshAI();
+      refreshInsight();
       if (data.result && (data.phase === PHASE_ROUND_END || data.match_over)) showResult(data);
       toast("已恢复上次的比赛", 1500);
       return;

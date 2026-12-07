@@ -242,30 +242,135 @@ button.tool:hover { background: rgba(0,0,0,.42); }
   }
 }
 
-/* ---- AI probability panel ---- */
+/* ---- card counter ---- */
 button.ghost.on { background: rgba(242,182,50,.85); color: #3a2600; }
-#ai-panel {
-  position: fixed; right: 12px; top: 48px; width: min(300px, 46vw); max-height: 28dvh;
-  display: flex; flex-direction: column; z-index: 15;
-  background: rgba(8, 26, 19, .88); border-radius: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.45);
+#counter {
+  position: absolute; left: 0; top: 4px; display: flex; gap: 2px; padding: 4px;
+  background: rgba(0,0,0,.22); border-radius: 10px; z-index: 2;
 }
-.ai-head { padding: 8px 10px 6px; font-size: 13px; font-weight: 700; border-bottom: 1px solid rgba(255,255,255,.08); }
+#counter:empty, body:not(.counter-on) #counter { display: none; }
+.cc {
+  position: relative; display: flex; flex-direction: column; align-items: center; width: 24px;
+  padding: 2px 0 1px; border-radius: 5px; background: rgba(255,255,255,.06); line-height: 1.1;
+}
+.cc .cl { font-size: 11px; opacity: .78; white-space: nowrap; }
+.cc.jk .cl { font-size: 9px; letter-spacing: -1px; }
+.cc .cn { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cc.lvl { background: rgba(242,182,50,.22); box-shadow: inset 0 0 0 1px rgba(242,182,50,.55); }
+.cc.lvl .cl { color: var(--gold); opacity: 1; }
+.cc .cw { position: absolute; bottom: -12px; font-size: 9px; color: var(--gold); white-space: nowrap; }
+.cc.zero { opacity: .32; }
+
+/* ---- AI view: everything below shows only with the switch on ---- */
+body:not(.insight-on) .insight-only { display: none !important; }
+:root { --g-w: 21px; --g-h: 26px; --g-step: 12px; }
+
+#win-pill { display: inline-flex; align-items: center; gap: 8px; box-shadow: inset 0 0 0 1px rgba(126,224,161,.5); }
+#win-pill:empty { display: none; }
+#win-pill b { color: #8ef0b0; }
+.win-bar { display: inline-block; width: 54px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.15); overflow: hidden; }
+.win-bar span { display: block; height: 100%; background: linear-gradient(90deg, #4fd08a, #8ef0b0); }
+.win-lv { opacity: .8; }
+
+.guess {
+  position: absolute; padding: 5px 7px 7px; border-radius: 10px; z-index: 1;
+  background: rgba(4, 22, 15, .42); box-shadow: inset 0 0 0 1px rgba(126,224,161,.16);
+  max-width: calc(50% - 90px);
+}
+.guess:empty { display: none; }
+#guess-2 { top: 4px; left: calc(50% + 86px); }
+#guess-3 { left: 0; top: calc(42% + 40px); }
+#guess-1 { right: 0; top: calc(42% + 40px); }
+.g-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 11px; margin-bottom: 4px; color: #b9e9cc; }
+.g-empty { font-size: 12px; opacity: .6; }
+.g-cols { display: flex; gap: 0; align-items: flex-start; }
+.g-col { position: relative; width: var(--g-w); flex: none; }
+.gcard {
+  position: absolute; left: 0; width: calc(var(--g-w) - 1px); height: var(--g-h); border-radius: 3px;
+  background: #fbfaf5; color: #1b1b1f; font-size: 10px; font-weight: 700; letter-spacing: -.5px;
+  text-align: center; line-height: 12px; padding-top: 0; white-space: nowrap; overflow: hidden;
+  box-shadow: 0 1px 1px rgba(0,0,0,.35), inset 0 0 0 1px rgba(0,0,0,.14);
+}
+.gcard.red { color: var(--red); }
+.gcard.wild { background: #fbeeb8; }
+.lead-chip { font-size: 11px; font-weight: 700; color: #d6f5e2; white-space: nowrap; }
+.lead-chip:empty { display: none; }
+.lead-chip.top { color: #3a2600; background: var(--gold); padding: 0 6px; border-radius: 6px; }
+#me-lead { position: absolute; left: calc(50% + 40px); bottom: 3px; background: rgba(0,0,0,.35); padding: 1px 8px; border-radius: 6px; }
+#me-lead.top { background: var(--gold); }
+
+#controls { position: relative; }
+#me-insight {
+  position: absolute; left: 0; bottom: 4px; width: min(290px, calc(50% - 190px));
+  padding: 7px 10px; border-radius: 10px; background: rgba(8, 26, 19, .7); font-size: 12px; line-height: 1.5;
+}
+#me-insight:empty { display: none; }
+.mi-title { font-size: 12px; opacity: .9; }
+.mi-title b { color: var(--gold); font-size: 13px; }
+.mi-prob { opacity: .7; margin-left: 4px; }
+.mi-dim { opacity: .6; }
+.mi-lead { margin-top: 3px; }
+.mi-lead b { color: #8ef0b0; }
+#me-insight .mini-row { margin: 3px 0 1px; }
+#me-insight .mini-row .card { --mini-w: 22px; --mini-h: 30px; }
+#me-insight .mini-row .card .big { display: none; }
+
+#ai-panel {
+  position: absolute; right: 0; bottom: 4px; width: min(300px, calc(50% - 190px)); max-height: 170px;
+  display: flex; flex-direction: column; z-index: 5;
+  background: rgba(8, 26, 19, .82); border-radius: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.35);
+}
+.ai-head { padding: 7px 10px 5px; font-size: 12px; font-weight: 700; border-bottom: 1px solid rgba(255,255,255,.08); }
 .ai-sub { font-weight: 400; opacity: .6; font-size: 11px; margin-left: 4px; }
-#ai-body { overflow-y: auto; padding: 4px 6px 6px; }
-.ai-empty { font-size: 12px; opacity: .7; padding: 6px 4px; line-height: 1.5; }
+#ai-body { overflow-y: auto; padding: 3px 6px 5px; }
+.ai-empty { font-size: 12px; opacity: .7; padding: 5px 4px; line-height: 1.5; }
 .ai-row {
-  position: relative; display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 6px;
-  cursor: pointer; min-height: 30px;
+  position: relative; display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 6px;
+  cursor: pointer; min-height: 28px;
 }
 .ai-row:hover { background: rgba(255,255,255,.07); }
 .ai-bar { position: absolute; left: 0; top: 2px; bottom: 2px; background: rgba(242,182,50,.22); border-radius: 5px; pointer-events: none; }
-.ai-pct { position: relative; width: 46px; text-align: right; font-weight: 700; font-size: 13px; color: var(--gold); flex: none; }
-.ai-type { position: relative; font-size: 12px; width: 44px; flex: none; opacity: .9; }
+.ai-pct { position: relative; width: 42px; text-align: right; font-weight: 700; font-size: 13px; color: var(--gold); flex: none; }
+.ai-type { position: relative; font-size: 12px; width: 44px; flex: none; opacity: .9; white-space: nowrap; }
 .ai-row .mini-row { position: relative; }
 .ai-row .mini-row .card { --mini-w: 22px; --mini-h: 30px; }
 .ai-row .mini-row .card .big { display: none; }
-@media (max-width: 760px), (max-height: 560px) {
-  #ai-panel { top: 40px; max-height: 46dvh; width: min(260px, 44vw); }
+
+/* Narrow screens: side panels would cover the buttons, so they float above the hand. */
+@media (max-width: 1060px) {
+  #me-insight { display: none !important; }
+  #ai-panel { position: fixed; right: 8px; bottom: auto; top: 44px; width: min(240px, 40vw); max-height: 30dvh; }
+  body.insight-on #seat-1, body.insight-on #zone-1 { top: 58%; }
+  body.insight-on #guess-1 { top: calc(58% + 40px); }
 }
-body.ai-open #seat-1, body.ai-open #zone-1 { top: 64%; }
-@media (max-height: 560px) { body.ai-open #seat-1, body.ai-open #zone-1 { top: 42%; } }
+@media (max-width: 760px), (max-height: 560px) {
+  :root { --g-w: 16px; --g-h: 20px; --g-step: 9px; }
+  .gcard { font-size: 8px; line-height: 9px; }
+  .cc { width: 19px; }
+  .cc .cl { font-size: 9px; }
+  .cc .cn { font-size: 12px; }
+  #guess-2 { left: calc(50% + 70px); }
+}
+
+/* Short screens (phones in landscape): the table is under 100px tall. The
+   counter moves beside the buttons, and with the AI view on the guessed
+   hands become one-line strips in a column on the right. */
+@media (max-height: 560px) {
+  #counter { top: calc(100% + 4px); padding: 3px; }
+  .cc { width: 17px; }
+  .cc .cw { display: none; }
+  body.insight-on #ai-panel { display: none !important; }
+  body.insight-on #seat-1 { right: 262px; }
+  body.insight-on #zone-1 { right: 352px; }
+  .guess { max-width: none; padding: 3px 6px 4px; background: rgba(4, 22, 15, .78); }
+  #guess-2, #guess-3, #guess-1 { left: auto; right: 0; width: 252px; }
+  #guess-2 { top: 2px; }
+  #guess-3 { top: 46px; }
+  #guess-1 { top: 90px; }
+  body.insight-on #guess-1 { top: 90px; }
+  .g-head { margin-bottom: 2px; font-size: 10px; }
+  .g-cols { height: auto !important; }
+  .g-col { width: auto; height: auto !important; display: flex; }
+  .gcard { position: static; width: 15px; height: 20px; margin-right: -6px; font-size: 8px; line-height: 10px; }
+  body.insight-on #zone-2 { left: auto; right: calc(50% + 66px); flex-direction: row-reverse; }
+}

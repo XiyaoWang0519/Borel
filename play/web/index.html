@@ -15,9 +15,11 @@
       <span class="pill us">我方 <b id="lvl-us">2</b></span>
       <span class="pill them">对方 <b id="lvl-them">2</b></span>
       <span class="pill muted" id="round-no">第 1 局</span>
+      <span class="pill win insight-only" id="win-pill" title="模型坐在你的位置时估计的本局胜率"></span>
     </div>
     <div class="top-actions">
-      <button class="ghost" id="btn-ai">AI 概率</button>
+      <button class="ghost" id="btn-counter" title="其他三家还没出的牌">记牌器</button>
+      <button class="ghost" id="btn-ai" title="显示模型的猜测：其他三家的手牌、胜率、下一墩谁先出（快捷键 V）">AI 视角</button>
       <button class="ghost" id="btn-log">记录</button>
       <button class="ghost" id="btn-help">规则</button>
       <button class="ghost" id="btn-new">新比赛</button>
@@ -41,6 +43,11 @@
       <div class="badge" id="badge-1"></div>
     </div>
 
+    <div id="counter" class="counter-only" title="其他三家手里还剩的牌（不含你的手牌）"></div>
+    <div class="guess insight-only" id="guess-2"></div>
+    <div class="guess insight-only" id="guess-3"></div>
+    <div class="guess insight-only" id="guess-1"></div>
+
     <div class="play-zone" id="zone-2"></div>
     <div class="play-zone" id="zone-3"></div>
     <div class="play-zone" id="zone-1"></div>
@@ -49,9 +56,15 @@
     <div id="center-msg"></div>
     <div id="rotate-tip">手机横屏玩更舒服 ↻</div>
     <div id="me-badge" class="badge"></div>
+    <div id="me-lead" class="lead-chip insight-only"></div>
   </main>
 
   <section id="controls">
+    <div id="me-insight" class="insight-only"></div>
+    <div id="ai-panel" class="insight-only">
+      <div class="ai-head">AI 在你的位置会怎么出 <span class="ai-sub">点一行选中那些牌</span></div>
+      <div id="ai-body"></div>
+    </div>
     <div id="prompt"></div>
     <div id="action-row">
       <button id="btn-pass" class="act gray hidden">不出</button>
@@ -68,11 +81,6 @@
   </section>
 
   <section id="hand-wrap"><div id="hand"></div></section>
-</div>
-
-<div id="ai-panel" class="hidden">
-  <div class="ai-head">AI 会怎么出你这手牌 <span class="ai-sub">点一行可选中那些牌</span></div>
-  <div id="ai-body"></div>
 </div>
 
 <div id="log-panel" class="panel hidden">

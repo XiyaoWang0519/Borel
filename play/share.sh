@@ -7,7 +7,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 PORT="${PORT:-18688}"
-CHECKPOINT="${CHECKPOINT:-.work/velocity-milestones/m7-u73780.pt}"
+CHECKPOINT="${CHECKPOINT:-.work/velocity-greedy-fresh-2026-11-30/eval/u36000.slim.pt}"
 PY="${PY:-.work/external/danlm-venv/bin/python}"
 
 PYTHONPATH=python:oracle:. "$PY" -m play.server --checkpoint "$CHECKPOINT" --port "$PORT" &

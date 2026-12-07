@@ -7,30 +7,22 @@ Transformer checkpoint. A game is a full match from level 2 through A, under the
 shared public stream, and use the engine tribute heuristic, as in evaluation.
 
 The default checkpoint, in both `play/server.py` and `play/share.sh`, is
-`.work/velocity-milestones/m7-u73780.pt`: an October 2026 milestone of the paused
-main line. It is local evidence, not tracked in git, and neither the latest nor
-the strongest checkpoint; see [STATUS.md](../docs/STATUS.md). It predates the
-November 29 change to the legal plays, so it now sees candidates it was never
-trained on (a wild card declared at a lower rank), and its play here is not
-comparable with earlier results
-([review, last section](../docs/reports/play-support-review-2026-11-29.md)).
-
-To play the strongest model instead, download `u33728.slim.pt` from the
+`.work/velocity-greedy-fresh-2026-11-30/eval/u36000.slim.pt`: the final
+checkpoint of the November 30 run, +0.200 levels per deal against DanLM
+([evaluation](../docs/reports/greedy-fresh-u33728-2026-12-05.md)). It is local
+evidence, not tracked in git. `CHECKPOINT` swaps it, for example for
+`u33728.slim.pt` from the
 [`models` release](https://github.com/XiyaoWang0519/GuanZero/releases/tag/models)
-and pass it with `CHECKPOINT`; m7 is there too, as `m7-u73780.slim.pt`
 ([list](../README.md#checkpoints)).
 
 ```sh
-gh release download models -p u33728.slim.pt -D .work/models
-CHECKPOINT=.work/models/u33728.slim.pt play/share.sh
-
 play/share.sh            # local + LAN link
 play/share.sh --public   # also a temporary https://*.trycloudflare.com link
+CHECKPOINT=.work/models/u33728.slim.pt play/share.sh
 ```
 
-`CHECKPOINT=... play/share.sh` swaps the model; `PORT` changes the port
-(default 18688). Games live in server memory: a refresh resumes the same
-match, a server restart loses it.
+`PORT` changes the port (default 18688). Games live in server memory: a
+refresh resumes the same match, a server restart loses it.
 
 The server listens on all interfaces (`--host 0.0.0.0`) without a login, so
 anyone who can reach the port can open a game. `play/share.sh` does not pass a
@@ -40,11 +32,36 @@ needs `cloudflared` installed and puts the table on the internet.
 Controls: tap or swipe across cards to select; 理牌 puts the selection into
 its own column, 还原 restores the automatic order, 同花顺 cycles through
 straight flushes in hand, 提示 cycles legal plays in the model's own
-preference order for the player's seat, and the AI 概率 panel (on by
-default) lists the model's own probability for each legal play from the
-player's seat (all house actions, negligible probabilities summarized); tapping a
-row selects those cards. Keyboard: Enter plays,
-Space passes, H hints. `?fast` in the URL shortens animations for testing.
+preference order for the player's seat. Keyboard: Enter plays, Space passes,
+H hints, V toggles the AI view. `?fast` in the URL shortens animations for
+testing.
+
+记牌器 (on by default, its own switch) shows, per rank, how many cards the
+other three seats still hold: two decks minus the player's hand minus every
+card played this round. The level rank sits after the jokers and its tooltip
+gives the remaining wild hearts. The model seats see the same information in
+their observation.
+
+AI 视角 (off by default, so a guest sees an ordinary table) shows what the
+model would believe sitting in the player's seat, read from the checkpoint's
+own prediction heads at each of the player's play decisions (`/api/insight`):
+
+- beside each other seat, a projected hand: the closest integer deal to the
+  model's expected card ownership that matches the public hand sizes
+  (`play.ttigd_predictions.hidden_card_estimates`). Fainter cards are less
+  certain. Between the player's turns the cards a seat plays are removed
+  from its projection;
+- in the top bar, the team's round win probability and the expected levels
+  gained. The percentage uses a logistic calibration fitted for that
+  checkpoint (`play/calibration/`, made with `play.ttigd_calibrate`); for
+  u36000 the held-out Brier score on 192 self-play deals is 0.181 (a
+  constant 50% scores 0.250). Without a calibration only the level estimate
+  shows. Once a seat is out the winning team is settled and shown as such;
+- the probability that each seat leads the next trick after a play (the lead
+  head): for the selected cards when they form a legal play, otherwise for
+  the model's first choice. Each seat's box carries its own number;
+- the model's probability for each legal play from the player's seat, top
+  entries listed (tap a row to select those cards).
 
 The human and the model choose from the same full list of legal plays: different
 natural suits and lower or higher declarations of the same cards are separate

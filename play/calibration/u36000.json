@@ -1,0 +1,11 @@
+{
+  "checkpoint_id": "b1920946cd9a6046f3d1bd0d96631f9eb2e657efa8fb54096851fcba2e71fa2b",
+  "fit_deals": 384,
+  "holdout_deals": 192,
+  "fit_seed": 18476001,
+  "holdout_seed": 18476002,
+  "intercept": -0.37296838069336535,
+  "slope": 1.0131566046516927,
+  "holdout_brier": 0.18133284200235997,
+  "holdout_decisions": 3438
+}
