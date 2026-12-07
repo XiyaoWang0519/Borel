@@ -28,7 +28,7 @@ NOV30 = [(146.3, -0.655), (300.7, -0.411), (341.3, -0.359), (349.4, -0.348), (57
          (1097.0, -0.056), (1325, 0.019), (1690, 0.093), (1812, 0.124),
          (1877, 0.089), (2040, 0.113), (2210, 0.198), (2359.3, 0.200)]
 
-X0, X1, Y0, Y1 = 76, 820, 110, 376
+X0, X1, Y0, Y1 = 76, 820, 110, 500
 YTOP, YBOT = 0.35, -2.45  # values at the top and bottom of the plot
 LMIN, LMAX = math.log10(20), math.log10(22000)  # x range in millions, log scale
 
@@ -56,7 +56,7 @@ def label(x: float, y: float, dx: float, dy: float, text: str, anchor: str = "st
 
 def main() -> None:
     s = [
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 450" width="880" height="450" role="img" aria-labelledby="t d">',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 574" width="880" height="574" role="img" aria-labelledby="t d">',
         '<title id="t">GuanZero against the strongest published Guandan agent</title>',
         '<desc id="d">Net levels per round on duplicate deals, 0 is equal strength, against self-play decisions on a logarithmic axis. '
         'Main line: −2.05 at 172M to −0.13 at 12.8B and −0.15 at 15.4B. Wider decision network: −2.29 at 33M to −0.48 at 2.33B. '
@@ -70,7 +70,7 @@ def main() -> None:
         '.gap{stroke:#c0392b;stroke-width:1.5;stroke-dasharray:4 4}.dot{stroke:#fbf8f3;stroke-width:1.5}'
         'text{font-family:ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}'
         '.serif{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}</style>',
-        '<rect class="bg" width="880" height="450" rx="14"/>',
+        '<rect class="bg" width="880" height="574" rx="14"/>',
         f'<text class="ink serif" x="{X0}" y="34" font-size="19">Against the strongest published Guandan agent</text>',
         f'<text class="ink2" x="{X0}" y="54" font-size="12.5">Net levels per round on duplicate deals · policy alone, no search · each tick to the right is about 3× more training</text>',
     ]
@@ -85,7 +85,13 @@ def main() -> None:
     z = py(0)
     s.append(f'<line class="ref" x1="{X0}" x2="{X1}" y1="{z:.1f}" y2="{z:.1f}"/>'
              f'<text class="mute" x="{X0 - 10}" y="{z + 4:.1f}" font-size="11.5" text-anchor="end">0</text>'
-             f'<text class="ink2" x="{X1}" y="{z - 7:.1f}" font-size="12" text-anchor="end">equal strength</text>')
+             f'<text class="ink2" x="{X0 + 8}" y="{z + 17:.1f}" font-size="12">equal strength</text>')
+    # u16740 (1.10B) beat the main line's best u195450 (12.8B) head-to-head: h2h-u16740-u195450-2026-12-03.md.
+    gy = py(-0.131)
+    s.append(f'<line class="gap" x1="{px(1097.0) + 6:.1f}" x2="{px(12809.0) - 9:.1f}" y1="{gy:.1f}" y2="{gy:.1f}"/>'
+             f'<path class="df" d="M{px(12809.0) - 6:.1f},{gy:.1f} l-8,-4.5 l0,9 z"/>'
+             f'<text class="df" x="{px(3700):.1f}" y="{gy + 20:.1f}" font-size="12.5" '
+             'text-anchor="middle" font-weight="600">12× less training</text>')
     s.append(f'<line class="axis" x1="{X0}" x2="{X1}" y1="{Y1}" y2="{Y1}"/>')
     for x, t in ((30, "30M"), (100, "100M"), (300, "300M"), (1000, "1B"), (3000, "3B"), (10000, "10B")):
         s.append(f'<line class="grid" x1="{px(x):.1f}" x2="{px(x):.1f}" y1="{Y0}" y2="{Y1}" stroke-dasharray="2 4"/>'
