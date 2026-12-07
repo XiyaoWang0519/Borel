@@ -36,7 +36,7 @@ Measured against the strongest published Guandan agent on duplicate deals (every
 
 - **Our strongest player beats the reference agent:** +0.20 levels per round over 20,000 duplicate deals, after 2.2B self-play decisions.
 - **It learns far faster than our earlier main line:** with twelve times fewer decisions it already beat that line's best checkpoint head-to-head by +0.15 levels per round.
-- **Training now:** a larger model (33M parameters) from scratch. Not yet evaluated.
+- **Training now:** a 43M-parameter model from scratch (33M in the network that plays, 10M in the training-only critic). Not yet evaluated.
 
 Details and intervals: [latest evaluation](docs/reports/greedy-fresh-u33728-2026-12-05.md), [head-to-head](docs/reports/h2h-u16740-u195450-2026-12-03.md), [current run](docs/reports/bplus-run-2026-12-07.md), [all reports](docs/reports/README.md).
 
