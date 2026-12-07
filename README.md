@@ -43,7 +43,7 @@ Measured against the strongest published Guandan agent on duplicate deals, where
 
 The November 30 run is scored under today's rules on its own deal set; the older rows were measured before the November 29 rule update. The head-to-head match puts both players on the same deals.
 
-Sources: [November 30 run at 2.21B and 2.36B](docs/reports/greedy-fresh-u33728-2026-12-05.md), [at 1.10B](docs/reports/greedy-fresh-u16740-2026-12-03.md), [head-to-head with the main line](docs/reports/h2h-u16740-u195450-2026-12-03.md), [launch record](docs/reports/greedy-fresh-run-2026-11-30.md), [November summary](docs/reports/strength-summary-2026-11-29.md), [wider network](docs/reports/large-vs-old-2332M-2026-11-27.md), [new recipe](docs/reports/from-scratch-run-2026-11-27.md), [current run](docs/reports/routea-run-2026-12-06.md).
+Sources: [November 30 run at 2.21B and 2.36B](docs/reports/greedy-fresh-u33728-2026-12-05.md), [at 1.10B](docs/reports/greedy-fresh-u16740-2026-12-03.md), [head-to-head with the main line](docs/reports/h2h-u16740-u195450-2026-12-03.md), [launch record](docs/reports/greedy-fresh-run-2026-11-30.md), [November summary](docs/reports/strength-summary-2026-11-29.md), [wider network](docs/reports/large-vs-old-2332M-2026-11-27.md), [new recipe](docs/reports/from-scratch-run-2026-11-27.md), [current run](docs/reports/bplus-run-2026-12-07.md).
 
 ## How it learns
 
@@ -52,7 +52,7 @@ Sources: [November 30 run at 2.21B and 2.36B](docs/reports/greedy-fresh-u33728-2
 </p>
 
 - **Engine.** `gd_core`, a C++20 rules engine specified line by line in [RULES.md](docs/RULES.md).
-- **Model.** A 6.9M-parameter Transformer that reads the whole match as a token stream, with auxiliary heads for the next move, the hidden hands, the round outcome and who leads the next trick.
+- **Model.** The strongest player so far is a 6.9M-parameter Transformer that reads the whole match as a token stream, with auxiliary heads for the next move, the hidden hands, the round outcome and who leads the next trick.
 - **What the new recipe changed.** Every candidate play shows the cards it would leave behind, each candidate is scored together with a summary of all the others, the scoring layers keep nearly all their units active, and the training-time critic knows which seats are past snapshots.
 - **Training.** PPO against the current network and its own past snapshots. The only scripted part is a fixed tribute rule between rounds.
 - **Search.** When someone is close to going out or the policy is unsure, the agent samples hidden hands and compares its best moves by rollouts.
@@ -88,7 +88,7 @@ flowchart LR
     class NEXT,BEL,LEAD,CRIT,V aux
 ```
 
-Solid arrows choose the play. Dotted heads and the critic (purple) run only in training: they shape what the network learns and never feed the scores. Only the critic sees hidden hands. Sizes are the current recipe's; [DESIGN.md](docs/DESIGN.md#76-current-implementation-november-2026) has the details.
+Solid arrows choose the play. Dotted heads and the critic (purple) run only in training: they shape what the network learns and never feed the scores. Only the critic sees hidden hands. Sizes are those of the November 30 run, the strongest model so far; [DESIGN.md](docs/DESIGN.md#76-current-implementation-november-2026) has the details. The run training now keeps this layout but replaces the private MLP with attention over 15 rank slots, the candidate context with four rounds of exchange through shared adviser slots, and the full-match history read with the current round plus per-seat summaries of earlier rounds, at 33M policy parameters.
 
 ## Open questions
 
@@ -110,10 +110,12 @@ Solid arrows choose the play. Dotted heads and the critic (purple) run only in t
 
 <br>
 
-Rollout collection is bound by the Python host thread, not by the GPU, so most of the speed work cuts host work per decision. Every optimization is checked for bitwise-identical results against the original path.
+Rollout collection is bound by the Python host thread, not by the GPU, so most of the speed work cuts host work per decision. Every optimization is checked against the original path: bitwise where the arithmetic is unchanged, within a measured tolerance where it is not (TF32 matrix multiplies changed no non-tied choice on 8,453 decisions).
 
 | Change | Result | Hardware | Report |
 |---|---|---|---|
+| Input packing + snapshot decoder K/V cache + TF32 in full PPO updates | **1.30x** per update (11.08 → 8.52 s) | 2× L40S | [topics/speed.md](docs/topics/speed.md) |
+| Triton kernels for the 4-round candidate router | **1.31x** per update (14.50 → 11.05 s); peak memory 32.6 → 23.2 GB per card | 2× L40S | [topics/speed.md](docs/topics/speed.md) |
 | CUDA Graphs + batched attention + Triton KV-cache kernel in rollout collection | **3.48x** decisions/s (1,030 → 3,587), bitwise-identical FP32 on all 30 replays | RTX 4090 | [history-cuda-throughput-2026-09-28](docs/reports/history-cuda-throughput-2026-09-28.md) |
 | Causal SDPA + batched KV cache instead of dense attention | **1.76x** full-update throughput; reserved GPU memory 24.74 GB → 0.145 GB | RTX 4090 | [history-stack-cuda-2026-09-26](docs/reports/history-stack-cuda-2026-09-26.md) |
 | Paged Triton attention in full PPO updates (opt-in) | **1.40x** decisions/s (5,982 → 8,403) | L40S | [paged-attention-prototype-2026-10-18](docs/reports/paged-attention-prototype-2026-10-18.md) |
