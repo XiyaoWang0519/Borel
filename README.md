@@ -22,7 +22,7 @@ For an AI it combines three hard problems at once:
 ## Where it stands
 
 <p align="center">
-  <img src="docs/assets/progress-linear-2026-12-05.svg" alt="Net levels per round against the strongest published Guandan agent against self-play decisions. November 30 run: −0.66 at 146M, −0.22 at 577M, −0.06 at 1.10B, +0.09 at 1.69B and +0.20 at 2.21B. New recipe: −0.99 at 33M to −0.28 at 479M. Wider decision network: −2.29 at 33M to −0.48 at 2.33B. Main line: −2.05 at 172M to −0.13 at 12.8B" width="100%">
+  <img src="docs/assets/progress-log-2026-12-07.svg" alt="Net levels per round against the strongest published Guandan agent against self-play decisions on a log scale. November 30 run: −0.66 at 146M, −0.22 at 577M, −0.06 at 1.10B, +0.09 at 1.69B and +0.20 at 2.21B and 2.36B; each doubling of training added 0.16 to 0.28 levels. New recipe: −0.99 at 33M to −0.28 at 479M. Wider decision network: −2.29 at 33M to −0.48 at 2.33B. Main line: −2.05 at 172M to −0.13 at 12.8B" width="100%">
 </p>
 
 Measured against the strongest published Guandan agent on duplicate deals (every deal replayed with the teams swapped). Each run starts from random weights:
