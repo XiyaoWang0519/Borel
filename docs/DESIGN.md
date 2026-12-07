@@ -429,9 +429,32 @@ regression at larger K is a result to retain, not a reason to tune the test.
 > 9.4, 12 and 13 apply only once it is built; today no loop count is stored with
 > a decision.
 
+> Status 2026-12-07: a related module now exists and trains, but it is not the
+> shared-weight loop of this section. `train/history_candidate_router.py`
+> (`--candidate-router-rounds`) lets the candidates of one decision exchange
+> information with 8 adviser slots for several rounds before scoring
+> ([plan](reports/loop-transformer-plan-2026-12-04.md)). The live run uses 4
+> rounds with separate weights per round; the shared-weight variant
+> (`--candidate-share-rounds`) is a switch that no run has used, so no loop
+> count is stored and the loop comparisons above remain unrun.
+
 ### 7.6 Current implementation (November 2026)
 
-This is the model the live recipe trains. It was read from the code and from the
+> Status 2026-12-07: this section describes the model of the November 30 run
+> (u36000, the strongest finished checkpoint), which is also what Botzone and
+> `play/` load by default. The run training since December 6 (job 23860,
+> [launch record](reports/routea-run-2026-12-06.md)) changes four parts and
+> keeps the rest: the observation is unmasked (`--private-obs-mode full`);
+> the candidate context is replaced by the 4-round candidate router (width
+> 256, 8 adviser slots); the private decoder reads the current round's events
+> plus 4 per-seat summaries of each finished round instead of the whole match
+> (Route A, [plan](reports/route-a-round-summary-plan-2026-12-06.md),
+> [code map](../train/README.md#route-a-round-summaries)); the critic is
+> 1024 wide. Actor 14,092,131 parameters, critic 4,172,801. Its exact flags are
+> in [TRAINING.md section 3](TRAINING.md#3-the-live-recipe). The Botzone NumPy
+> actor refuses both the router and round summaries.
+
+This was the model the live recipe trained until December 5, 2026. It was read from the code and from the
 trainer flags of the run queued on November 29, 2026
 (`.work/velocity-full-actions-2026-11-29/train-auto.sbatch`, local and not
 tracked). [TRAINING.md](TRAINING.md) is the guide to the flags, optimizer

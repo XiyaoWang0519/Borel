@@ -9,8 +9,13 @@ development machine. "(cluster only, not run here)" marks a command this rewrite
 
 ## 0. Today
 
-- Current run: `full-actions-greedy-fresh-2026-11-30` (job 23470, started November 30 at 23:31 Toronto time), from random initialization with the next-trick-leader head, `--snapshot-greedy` and `--factor-scorer-input` on from the first update. Source archive `gz-full-actions-greedy-6f699aee6a44.tar.gz`. It replaced `full-actions-fresh-2026-11-29`, which stopped at update 2,334 (its queued resume, job 23440, was cancelled; its files are kept).
-- Kit: `.work/velocity-greedy-fresh-2026-11-30/`; launch record: [greedy-fresh-run](reports/greedy-fresh-run-2026-11-30.md).
+- Current run (December 7, 2026): `routea-router4-2026-12-06`, job 23860, started December 6 at 17:43 Toronto time from random
+  initialization: Route A round summaries on top of the 4-round candidate router, unmasked observation, `--tf32`. No update target;
+  it runs 24-hour slices until a `STOP` file. Source `d16f519` (PR #17 merged), archive `gz-routea-a9f34be91df5.tar.gz`.
+- Kit: `.work/velocity-routea-2026-12-06/`; launch record: [routea-run](reports/routea-run-2026-12-06.md), which also closes the
+  `router4-fresh-2026-12-05` run (jobs 23810 and 23854, stopped at u7123).
+- Strongest finished model: u36000 of `full-actions-greedy-fresh-2026-11-30` ([launch record](reports/greedy-fresh-run-2026-11-30.md),
+  [evaluation](reports/greedy-fresh-u33728-2026-12-05.md)).
 - Live state: [STATUS.md](STATUS.md) and section 6, not this page.
 
 ## 1. Environment and local checks
@@ -75,35 +80,45 @@ Module maps: [train/README.md](../train/README.md), [eval/README.md](../eval/REA
 
 ## 3. The live recipe
 
-No config file defines a run; its command line does. This is the first slice of the current run, argument for argument as in the kit's
-`train-auto.sbatch` (cluster only, not run here; the arguments were parsed and the model was built locally). `$SEG` is the segment
-directory, `<run dir>/segments/lr-main`:
+No config file defines a run; its command line does. This is the first slice of the current run (job 23860), argument for argument
+as in the kit's `train-auto.sbatch` with its 2-GPU layout filled in (cluster only, not run here; the arguments were parsed and the
+model was built locally). `$SEG` is the segment directory, `<run dir>/segments/lr-main`:
 
 ```sh
 "$PY" -m train.history_ddp --world-size 8 --spread-gpus --ddp-global-minibatch --device cuda \
-  --output "$SEG" --updates 36000 --seed 2026112001 --width 128 --layers 4 --heads 8 --max-rounds 16 \
+  --output "$SEG" --updates 100000000 --seed 2026120601 --width 128 --layers 4 --heads 8 --max-rounds 16 \
   --response-mode auxiliary --response-coef 0.1 --aux-heads next,belief,outcome,lead --aux-coef 0.1 --aux-warmup-updates 0 \
-  --private-decoder-layers 3 --private-query-slots 4 --private-obs-mode card_counter_tribute --obs-mask-warmup-updates 0 \
+  --private-decoder-layers 3 --private-query-slots 4 --round-summary-tokens 4 --round-summary-layers 2 \
+  --private-obs-mode full --obs-mask-warmup-updates 0 \
   --private-hidden 512 --private-layers 3 --trunk-hidden 1024 \
-  --action-width 128 --fusion-width 1024 --critic-width 512 --critic-layers 3 --negative-slope 0.01 --hidden-norm \
-  --candidate-afterstate --candidate-context --critic-seat-identity \
+  --action-width 128 --fusion-width 1024 --critic-width 1024 --critic-layers 3 --negative-slope 0.01 --hidden-norm \
+  --candidate-afterstate --critic-seat-identity \
+  --candidate-router-rounds 4 --candidate-router-width 256 --candidate-router-heads 8 --candidate-router-slots 8 \
+  --candidate-router-triton --learner-chosen-response \
   --num-envs 128 --steps-per-update 64 --minibatch-matches 8 --num-threads 2 --torch-threads 1 \
   --lr 0.00015 --critic-lr 0.0003 --entropy 0.03 --clip 0.2 --value-coef 1.0 --epochs 2 \
   --gamma 1.0 --gae-lambda 0.95 --grad-clip 10.0 --checkpoint-updates 124 \
-  --snapshot-updates 2 --population-recent 4 --snapshot-probability 0.5 --snapshot-greedy --factor-scorer-input \
+  --snapshot-updates 2 --population-recent 4 --snapshot-probability 0.5 --snapshot-greedy \
   --population-archive-every 32 --population-archive-size 16 --population-archive-share 0.5 \
   --population-archive-filter nearest_pair --population-archive-min-tv 0.05 --population-archive-max-age-updates 40000 \
   --population-behavior-probe-rows 128 --population-behavior-probe-seed 20261120 \
   --causal-sdpa --rollout-kv-cache --rollout-paged-cache --rollout-page-span \
-  --rollout-batched-attention --rollout-wide-projection --rollout-prefill-learner-cache \
+  --rollout-batched-attention --rollout-wide-projection \
   --batch-snapshot-policies --batch-snapshot-encoder --learner-batched-attention --learner-length-groups 2 \
-  --rollout-triton-paged-attention --rollout-decoder-kv-cache --rollout-compact-snapshot-kv
+  --rollout-triton-paged-attention --rollout-decoder-kv-cache --rollout-compact-snapshot-kv \
+  --rollout-snapshot-decoder-kv-cache --tf32 --ddp-backend ipc
 ```
 
-Every later slice adds `--resume "$SEG/latest.pt"` and `--resume-set` for `aux_heads`, `factor_scorer_input` and `snapshot_greedy`
-before `--updates`. In this run all three are on from the first update (owner decisions, November 30), so those resume settings change
-nothing; the November 27 run started without it and gained it at its first resume. The job also exports `NVIDIA_TF32_OVERRIDE=0` (full FP32),
+`--num-envs`, `--minibatch-matches` and the world size come from `scripts/velocity/dynamic_gpu.py` (the values above are its
+2-GPU layout; `--microbatch-matches` is added on 1 GPU). Every later slice adds `--resume "$SEG/latest.pt" --allow-source-change`
+and `--resume-set` for `snapshot_greedy`, `rollout_snapshot_decoder_kv_cache`, `tf32`, `aux_heads` and the layout values; all of
+them repeat the first slice's settings. The job unsets `NVIDIA_TF32_OVERRIDE` (required by `--tf32`) and exports
 `OMP_NUM_THREADS=2`, `MKL_NUM_THREADS=2` and `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`.
+
+Compared with the November 30 run that produced u36000: `--private-obs-mode full` instead of `card_counter_tribute`; the candidate
+router replaces `--candidate-context` and `--factor-scorer-input`; critic width 1024 instead of 512; round summaries, the snapshot
+decoder cache, TF32 and `ipc` are new; `--rollout-prefill-learner-cache` is gone (Route A refuses it); seed 2026120601 instead of
+2026112001; no update target instead of 36,000.
 
 | Group | In plain words | Evidence |
 |---|---|---|
@@ -112,16 +127,19 @@ nothing; the November 27 run started without it and gained it at its first resum
 | `--response-*` | Training-only prediction of the next opponent's response | [results](reports/history-response-results-2026-09-27.md) |
 | `--aux-*` | Training-only predictions: next event, hidden cards, round result; `lead` (who leads the next trick) on resume. `lead` has no separate strength evidence | [aux heads](reports/aux-heads-2026-10-02.md), [lead](reports/from-scratch-run-2026-11-27.md) |
 | `--private-decoder-*`, `--private-query-slots` | Three attention layers with four queries read the history for the acting seat | [decoder](reports/sequence-decoder-nearest-pair-2026-11-17.md) |
-| `--private-obs-mode`, `--obs-mask-*` | Hides most precomputed play summaries from the actor, keeps the card counter and public tribute facts. The critic still sees everything | [masking](reports/sequence-decoder-nearest-pair-2026-11-17.md), [tribute](reports/from-scratch-run-2026-11-27.md) |
+| `--round-summary-*` | Route A: the current round as raw events, every finished round as 4 per-seat summaries (section below) | [plan](reports/route-a-round-summary-plan-2026-12-06.md), [launch](reports/routea-run-2026-12-06.md) |
+| `--private-obs-mode` | `full`: the actor sees the precomputed play summaries too (the November 30 run hid most of them with `card_counter_tribute`). The critic always sees everything | [unmasked comparison](reports/greedy-fresh-u33728-2026-12-05.md), [masking](reports/sequence-decoder-nearest-pair-2026-11-17.md) |
 | `--private-hidden` … `--critic-layers` | Wider decision network and critic | [plan and gate](reports/large-decision-trunk-plan-2026-11-18.md) |
-| `--negative-slope` … `--critic-seat-identity` | Dead-unit fix; the scorer sees the hand each play leaves and the other candidates; the critic knows which seats are old snapshots | [diagnosis](reports/plateau-diagnostics-2026-11-27.md), [run](reports/from-scratch-run-2026-11-27.md) |
+| `--negative-slope` … `--critic-seat-identity` | Dead-unit fix; the scorer sees the hand each play leaves; the critic knows which seats are old snapshots |
+| `--candidate-router-*`, `--learner-chosen-response` | The candidates exchange information with 8 shared "adviser" slots for 4 rounds (own weights per round, width 256) before scoring; Triton kernels for two attentions; the response head runs on the chosen play only | [plan](reports/loop-transformer-plan-2026-12-04.md), [speed](topics/speed.md) | [diagnosis](reports/plateau-diagnostics-2026-11-27.md), [run](reports/from-scratch-run-2026-11-27.md) |
 | `--num-envs` … `--checkpoint-updates` | PPO settings and save interval | [run](reports/from-scratch-run-2026-11-27.md) |
 | `--snapshot-*`, `--population-*` | Other seats are often past versions of this same run: 4 recent ones plus an archive of 16 chosen to differ | [archive](reports/sequence-decoder-nearest-pair-2026-11-17.md) |
 | `--snapshot-greedy` | Past-version seats play their highest-scored candidate, as in evaluation, instead of sampling (sampling measured 0.33 to 0.37 levels weaker). Seats held by the current model still sample: their plays are the training data. On average 1.5 of a table's 4 seats are past versions | [launch record](reports/greedy-fresh-run-2026-11-30.md), [gap checks](reports/gap-diagnostics-2026-11-27.md) |
-| `--causal-sdpa` … `--rollout-compact-snapshot-kv` | Speed only; the same function up to FP32 summation order | [topics/speed.md](topics/speed.md) |
+| `--causal-sdpa` … `--ddp-backend ipc` | Speed only; the same function up to FP32 summation order, except `--tf32` (TF32 matrix products, checked on a trained checkpoint, section 4) | [topics/speed.md](topics/speed.md) |
 
-Parameters, from building the model: actor **6,763,750** without `lead`, **6,879,339** with it; critic **1,562,113**. Action set: every
-distinguishable legal play (`full_face_multisets_v2`, [details](topics/action-set-and-botzone.md)).
+Parameters, from building the model with these flags: actor **14,092,131** (candidate router 8,662,017, round summarizer 532,704),
+critic **4,172,801**. Action set: every distinguishable legal play (`full_face_multisets_v2`,
+[details](topics/action-set-and-botzone.md)). The November 30 run's actor had 6,879,339 and its critic 1,562,113.
 
 ### What a resume may change
 
@@ -177,7 +195,7 @@ round summaries.
 - Choosing hardware: measure the real workload with long histories, snapshots and the intended process count; parameter counts and GPU
   model names predict little. CPU speed decides collection speed (the same GPU with a faster CPU was 1.61 times faster overall). Compare
   alternating warm runs on one host. Precision policy (updated December 5, 2026): **TF32 is permitted** once implemented as an explicit
-  checkpoint-recorded flag and verified on a trained `router4` checkpoint (job 23810 remains pure FP32); BF16/FP8 remain off.
+  checkpoint-recorded flag and verified on a trained `router4` checkpoint (jobs 23810 and 23854 ran pure FP32; job 23860 runs `--tf32`); BF16/FP8 remain off.
   Measurements and settled decisions are in [topics/speed.md](topics/speed.md) and
   [speed-diag-router4-2026-12-05](reports/speed-diag-router4-2026-12-05.md).
 - `--tf32` (implemented December 6, 2026; default off, resume key `tf32`) sets `torch.backends.cuda.matmul.allow_tf32`,
@@ -290,7 +308,7 @@ Evidence: [staging report](reports/velocity-nfs-staging-2026-10-25.md); full ear
 ## 6. Check a run
 
 ```sh
-bash .work/velocity-greedy-fresh-2026-11-30/poll.sh   # cluster only, not run here; one ssh, read-only
+bash .work/velocity-routea-2026-12-06/poll.sh   # one ssh, read-only; never in a retry loop
 ```
 
 It prints the queue, log tail, first and last four metric rows, medians over the last 50 updates, memory and non-finite updates.
@@ -306,7 +324,8 @@ It prints the queue, log tail, first and last four metric rows, medians over the
 | allocated memory | About 1.6 GiB per process early, 2.4 GiB later |
 
 Values: [run record](reports/from-scratch-run-2026-11-27.md), sections 7, 8 and 11, and the [launch
-record](reports/full-actions-run-2026-11-29.md). Traps: `global_decisions_per_sec` counts collection time only (about 21,900), while
+record](reports/full-actions-run-2026-11-29.md). For the current Route A recipe, the first reading (u1965, December 6) was 5.0 + 5.8 s
+per update, entropy 0.69, explained variance 0.65 and 3.7 GiB allocated per process ([launch record](reports/routea-run-2026-12-06.md)). Traps: `global_decisions_per_sec` counts collection time only (about 21,900), while
 whole-update speed is 65,536 / (`global_collect_seconds` + `global_learn_seconds`), about 7,600 near u7300 in slice 2; the `seconds`
 median in `poll.sh` is always `None` because no such metric exists; after a recovery `metrics.jsonl` can hold an update twice, so keep the
 last row.

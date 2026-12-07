@@ -29,20 +29,21 @@ Measured against the strongest published Guandan agent on duplicate deals, where
 
 | Run | Policy size | Best checkpoint | Net levels per round | Rounds won |
 |---|---:|---|---:|---:|
-| **November 30 run** (training) | 6.9M | 2.21B decisions | **+0.20** [+0.18, +0.21] | 52.8% |
+| **November 30 run** (finished) | 6.9M | 2.21B decisions | **+0.20** [+0.18, +0.21] | 52.8% |
 | Main line | 1.5M | 12.8B decisions | −0.13 | 47.1% |
 | New recipe | 6.8M | 479M decisions | −0.28 | 45.5% |
 | Wider decision network | 6.6M | 2.33B decisions | −0.48 | 39.3% |
 
 - **The November 30 run is our strongest player, and it beats the reference agent.** At 2.21B decisions it wins **+0.198** levels per round [+0.182, +0.214] and 52.8% of rounds over 20,000 duplicate deals; it has been clearly ahead since 1.69B. Already at 1.10B it beat the main line's best checkpoint head-to-head by **+0.145** levels per round [0.109, 0.181] over 4,000 duplicate deals, with twelve times fewer decisions behind it.
-- **It is still climbing.** On the same 20,000 deals it gained +0.085 levels per round [0.064, 0.105] between 2.04B and 2.21B decisions. Training continues to 36,000 updates.
+- **Its last stretch levelled off.** On the same 20,000 deals it gained +0.085 levels per round [0.064, 0.105] between 2.04B and 2.21B decisions; the final checkpoint at 2.36B (36,000 updates) scores +0.200 [+0.184, +0.215], level with 2.21B (+0.001 [−0.018, +0.023]).
+- **Training now: a new architecture from scratch.** Since December 6, candidates are scored after four rounds of exchange through shared adviser slots, and earlier rounds of the match are read as per-seat summaries; the actor sees the full public table. Not yet evaluated.
 - **What it changed from the new recipe.** It plays the full set of legal moves, predicts who leads the next trick from the first update, and past snapshots in its opponent pool play their best move instead of sampling.
 - **The main line** closed the gap from −2.05 to −0.13 and levelled off after about 8.5B decisions.
 - **Test-time search** adds about +0.3 levels per round on early checkpoints and +0.08 at 4.84B decisions: the stronger the policy, the less search adds.
 
 The November 30 run is scored under today's rules on its own deal set; the older rows were measured before the November 29 rule update. The head-to-head match puts both players on the same deals.
 
-Sources: [November 30 run at 2.21B](docs/reports/greedy-fresh-u33728-2026-12-05.md), [at 1.10B](docs/reports/greedy-fresh-u16740-2026-12-03.md), [head-to-head with the main line](docs/reports/h2h-u16740-u195450-2026-12-03.md), [launch record](docs/reports/greedy-fresh-run-2026-11-30.md), [November summary](docs/reports/strength-summary-2026-11-29.md), [wider network](docs/reports/large-vs-old-2332M-2026-11-27.md), [new recipe](docs/reports/from-scratch-run-2026-11-27.md).
+Sources: [November 30 run at 2.21B and 2.36B](docs/reports/greedy-fresh-u33728-2026-12-05.md), [at 1.10B](docs/reports/greedy-fresh-u16740-2026-12-03.md), [head-to-head with the main line](docs/reports/h2h-u16740-u195450-2026-12-03.md), [launch record](docs/reports/greedy-fresh-run-2026-11-30.md), [November summary](docs/reports/strength-summary-2026-11-29.md), [wider network](docs/reports/large-vs-old-2332M-2026-11-27.md), [new recipe](docs/reports/from-scratch-run-2026-11-27.md), [current run](docs/reports/routea-run-2026-12-06.md).
 
 ## How it learns
 
@@ -55,6 +56,39 @@ Sources: [November 30 run at 2.21B](docs/reports/greedy-fresh-u33728-2026-12-05.
 - **What the new recipe changed.** Every candidate play shows the cards it would leave behind, each candidate is scored together with a summary of all the others, the scoring layers keep nearly all their units active, and the training-time critic knows which seats are past snapshots.
 - **Training.** PPO against the current network and its own past snapshots. The only scripted part is a fixed tribute rule between rounds.
 - **Search.** When someone is close to going out or the policy is unsure, the agent samples hidden hands and compares its best moves by rollouts.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    HIST["Match history<br/>one public token per play,<br/>pass and tribute"] --> ENC["Causal Transformer<br/>4 blocks · width 128 · 8 heads"]
+    OWN["Own hand +<br/>public table state"] --> PRIV["Private MLP<br/>3 × 512"]
+    PRIV -->|query + seat| DEC["Cross-attention decoder<br/>4 query slots · 3 layers"]
+    ENC -->|encoded history| DEC
+    PRIV --> TRUNK["Decision trunk<br/>640 → 1024 → 512"]
+    DEC -->|history reading| TRUNK
+    CAND["Each legal play +<br/>the hand it leaves"] --> CMLP["Candidate MLP<br/>2 × 128"]
+    CMLP --> CTX["Candidate context<br/>max over all plays"]
+    TRUNK -->|decision state| SCORE["Scorer<br/>768 → 1024 → 1024 → 1"]
+    CMLP --> SCORE
+    CTX --> SCORE
+    SCORE --> PI["π(a | s)<br/>softmax over legal plays"]
+    ENC -.-> NEXT["Next public event"]
+    TRUNK -.-> BEL["Belief: who holds each unseen card<br/>Outcome: round return"]
+    SCORE -.->|chosen play| LEAD["Who leads next<br/>Opponent's reply"]
+    CRIT["Critic<br/>full state + hidden hands<br/>+ which seats are snapshots"] --> V["V(s)"]
+
+    classDef input fill:#e8f5e9,stroke:#43a047,color:#1b1b1b
+    classDef core fill:#fff3e0,stroke:#fb8c00,color:#1b1b1b
+    classDef head fill:#e3f2fd,stroke:#1e88e5,color:#1b1b1b
+    classDef aux fill:#f3e5f5,stroke:#8e24aa,color:#1b1b1b
+    class HIST,OWN,CAND,PI input
+    class ENC,DEC,PRIV,TRUNK,CMLP,CTX core
+    class SCORE head
+    class NEXT,BEL,LEAD,CRIT,V aux
+```
+
+Solid arrows choose the play. Dotted heads and the critic (purple) run only in training: they shape what the network learns and never feed the scores. Only the critic sees hidden hands. Sizes are the current recipe's; [DESIGN.md](docs/DESIGN.md#76-current-implementation-november-2026) has the details.
 
 ## Open questions
 
