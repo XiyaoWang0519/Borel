@@ -1,179 +1,151 @@
-# 计划（v1 草案，待审）：面向掼蛋的 15 点数结构化前端（FTT 思路融合 `router4` + 路线 A）（2026-12-06）
+# 计划（v2 定稿，对齐 B 档 Scale-up）：面向掼蛋的 15 点数结构化前端 + 候选直读点数抽屉（2026-12-06）
 
-> **状态：`〔计划·未执行〕`（待 GPT 与 Claude 双审，以及牌主最终拍板；不打断正在运行的作业 23810）。**
+> **状态：`〔现行〕`（已于 2026-12-07 以一步到位 B+ 方案合入 `main` 提交 `cf3b254`，并通过 Modal 2× L40S 终审验收后在集群作业 23881 开训，见 [B+ 启动记录](bplus-run-2026-12-07.md)）。**
 >
-> 本文件面向下一代架构探索，提出如何把 MIT *Field-Time Transformers*（FTT，见 [12 月 2 日论文对照](field-time-transformer-paper-2026-12-02.md)）中“按 15 个点数拆开建模”的核心思想，干净、低成本地接入我们现有的 **4 轮军师打分器（`router4`）** 与 **路线 A 跨局摘要**，并列出备选方案与重点评审问题。本文件**不是**实验结果，也**不构成**启动训练或租用算力的授权。
-
-> **12 月 7 日修订（v2，已实现，未训练）**：牌主批准一步到位的 **B+ 方案**（`D = 192, L = 4, H = 8`，配合候选牌点读取）；代码在 `train/history_rank_encoder.py`，开关 `--private-rank-layers 4 --candidate-rank-readout`，默认关闭时模型与旧存档逐位不变。下文 §3、§5 末尾各有一段修订说明，其余为 12 月 6 日原文。
-
----
-
-## 1. 牌主关注点与设计目标
-
-1. **为什么考虑这项架构升级**：
-   - 现行 `router4`（作业 23810）已将**后端候选打分器**升级为 4 轮 8 军师深度交互（[军师架构计划](loop-transformer-plan-2026-12-04.md)），并撤掉了公开信息遮挡（`--private-obs-mode full`）。
-   - 但**前端看牌模块（`self.private`）**仍是一个普通的 3 层全连接网络（`1849 → 512 → 512 → 512`，约 147 万参数）：把 1,849 维观察摊平成一条长向量，不同点数各自使用独立权重，最后压进单一的 512 维瓶颈向量。
-   - 掼蛋的核心牌理高度依赖**点数间共享规律**（防炸、凑炸、断张推断对 2～A 通用）以及**点数间双序关系**（**顺子序**决定顺子/连对/钢板/同花顺，**大小序**随本局级牌动态变化）。把前端改成 **15 个共享权重的点数抽屉 + 1 个全局抽屉**，直接补上前端的结构先验。
-2. **硬约束（遵守 [DESIGN.md](../DESIGN.md) 与 [train/README.md](../../train/README.md)）**：
-   - **纯血统自博弈 RL**：随机初始化，零外部模型、零真人数据、零手工出牌策略；
-   - **零隐牌泄露**：Actor 仅读取当前公开信息与自身手牌，公共历史缓存零改动、无私有信息进入；
-   - **零 C++ 引擎改动**：15 点数 + 1 全局的拆解完全在 Python/PyTorch 侧由现有 1,849 维 `obs` 无损重排完成，不动 `cpp/`、不改引擎指纹，不干扰在跑作业 23810；
-   - **默认关闭、旧存档逐位兼容**：新配置字段默认 `0`，为 `0` 时不写入 `config_record`，模块构造顺序与初始化随机数完全不变。
+> **实现补充（2026-12-07）**：按 Claude/GPT 二轮双审意见，`cand_rank_norm` 输出后显式乘 `has_cards` 确保 `Pass` 贡献严格为 0；开启直读但缺少点数抽屉时直接报错；学习端每次从活参数 `B_power_rel` 现算双序偏置以保留梯度；最终实测参数量 Actor 33,068,451 + Critic 10,195,969 = 43,264,420（前端 5,056,832 + 直读 75,264）。牌主最终拍板不拆两步、直接合体上集群无上限长跑。
+>
+> 本文件是面向下一代架构升级的工程与实验定稿规格，**不是**实验结果，也**不构成**启动长训、停止在跑作业或租用算力的授权。所有新开关默认关闭，不修改 `cpp/` 规则引擎。
+>
+> **v1 → v2 修订摘要（2026-12-06 / 2026-12-07）**：
+> 1. **按牌主拍板采纳 Claude 完整结构建议**：(a) 取消 4 槽池化，16 个抽屉直接拼平过 `Linear(16×D → state_width)` 避免信息瓶颈；(b) **加上“候选直读点数抽屉”**（每个候选按所出各点数张数比例，从最多 5 个涉及点数抽屉直接取数汇入 `CandidateBoardRouter` 的 `cand_0`，使点数推理直通选牌打分）；(c) 显式派生 **27 位逢人配标记**（红桃槽 × `is_round_level`）并为**大小王设独立小投影**；(d) 顺子序偏置改为每层静态可学 `[H, 16, 16]` 表，去掉 `K-A-2` 假环绕；(e) 不做 8 槽交叉注意力初始化、不做历史回注、不动 Critic、不给 `DecisionInputs` 加新字段。
+> 2. **修正实测现状与对齐 B 档 Scale-up 基线**：23810 / 23854 已于 12 月 6 日 17:42 停在 `u7123`；17:43 起集群运行的是 **23860**（A 档：路线 A + 4 轮军师 + 不遮挡，Modal 测速 8.25～8.88 秒）；同时 **B 档（4,213 万总参数 = Actor 3,193 万 + Critic 1,020 万，提交 `baed63f`）** 已在 Modal 2× L40S 通过 154 项 CUDA 单测与 75 步满陪练压测（24 陪练显存峰值 **31.1～31.4 GiB**，稳态单步 **10.12 秒 `[10.00, 10.25]`**，集群折算 12.5～13.1 秒）。本方案原生适配 A 档（`state_width=512, router_width=256`）与 **B 档（`state_width=1024, router_width=384`）**，B 档下替换原有 `1849→1024×3`（399 万参数）MLP 前端后净参数增幅极小、且有 ~13 GiB 显存余量。
+> 3. **修正口径与验收门槛（吸收 Claude & GPT 共识）**：删除未实测的“+3%～8% / 拿到 80% 收益”措辞，改为给出精确乘加量并以 45 步同机双卡实测秒数为准；通过线收紧为 **1.5 亿、3 亿、6 亿三个里程碑方向一致 + 终点 4,000 副直接对打 95% 区间整体在 0 以上（同显卡时间口径）**；明确对照与实验臂的算力来源需牌主批准；删去空测的“改暗牌不变”，改为“拆解仅读 `obs`/`cand` 且 1,849 维逐位可还原”。
 
 ---
 
-## 2. 两条实现路线对比：为何首推选项 A（15 点数前端），暂缓选项 B（完整 FTT）
+## 1. 背景与已对齐的基线现状（截至 2026-12-07 00:47 多伦多时间）
 
-| 维度 | **选项 A（首推）：15 点数结构化前端 + 现有历史流/路线 A + 4 轮军师** | **选项 B（备选）：完整 FTT（16 场 × 64 步时空交替注意力）** |
-|---|---|---|
-| 改动位置 | **仅替换 `self.private`（可选直连 `belief_head` / `router`）** | 同时替换 `self.private`、`stream_encoder` 与 `private_decoder` |
-| 保留 15 点数共享权重 + 15×15 牌面交互 | **是**（且显式注入掼蛋双序：顺子序 + 动态大小序） | 是 |
-| 按点数独立回看 64 步动态时间线 | 否（仍由现有 4 层因果流 + 3 层解码器读本局时序，记牌累计与各家上一手已全在 15 点数输入内） | **是**（16 条并行时间流，每步回看 64 步） |
-| 兼容现有分页 KV 缓存 / Triton 分页注意力 / 路线 A 跨局摘要 | **100% 原生兼容，零改动** | 全部不兼容，须重写 16 场滑窗缓存，且丢失跨局能力 |
-| 预估训练速度代价 | **极低（预计约 +3%～+8%）**：仅按决策算 1 次 `16×16` 注意力，不按候选数（~46×）也不按历史长（~600×）放大 | **极高**：历史编码器与解码侧计算放大约 10×～16×，且需按步构造 64 步累计快照张量 |
-| 实验变量干净度 | **极干净**：可与 `router4` + 路线 A 做严格的“单换前端”同配方对照 | 一次同时换掉前端、历史编码器、缓存与跨局机制，难以归因 |
+| 基线档位 | 状态 | Actor / Critic 结构 | 总参数 | Modal 2× L40S 实测（TF32 + 路线 A + `ipc`） |
+|---|---|---|---:|---|
+| **A 档（作业 23860）** | 集群在跑（12 月 6 日 17:43 起，预计 12 月 7 日 21:00 到 6 亿决策） | `private 512×3`、`trunk 1024`、`action 128`、`router 256×4`、`critic 1024×3`、`stream 128×4` + 路线 A | 1,826 万（1,409 万 + 417 万） | 8.25～8.88 秒/步 |
+| **B 档（提交 `baed63f`）** | 已过 154 项 CUDA 单测与 75 步满陪练压测，待牌主定时间接棒集群 | `private 1024×3`（399 万）、`trunk 2048`、`action 256`、`router 384×4`、`critic 1536×4`、`stream 128×4` + 路线 A | **4,213 万**（3,193 万 + 1,020 万） | **10.12 秒 `[10.00, 10.25]`**，24 陪练显存峰值 **31.1～31.4 GiB**（上限 44.4 GiB） |
 
-**核心判断**：我们目前在 `u2108` 长历史稳态拆解（[STATUS.md](../STATUS.md)）里看到，`candidate_router` 占 47.8%、`private_decoder` 占 31.9%、`stream_encoder` 占 13.0%，而 **`self.private` 占比不到 5%**。选项 A 正好落在计算最便宜、却最缺结构先验的位置上，能以极小速度代价检验“15 点数结构”对掼蛋棋力的真实收益；只有当选项 A 证实显著有效、且我们仍想进一步挖单局动态时序时，才值得评估选项 B。
+**为什么先做选项 A（静态 15 点数前端 + 候选直读），暂缓选项 B（完整 16×64 时空 FTT）**：
+- 选项 A 与选项 B 检验的是两个不同问题：选项 A 检验“当前牌面按 15 点数共享权重推理 + 候选直读对应点数抽屉”的价值；选项 B 额外增加“每个点数独立回看 64 步动态时间线”，但与现有分页 KV 缓存、Triton 分页注意力及刚验证通过的路线 A 不兼容，且成本放大一个数量级。
+- 若选项 A 在同算力下胜出，可直接作为 B 档的升级版（**B+ 档**）；若选项 A 持平，也不能由此否定选项 B，两者结论分开记录。
 
 ---
 
-## 3. 选项 A 详细规格：1,849 维 `obs` 无损拆解与网络结构
+## 2. 详细架构规格（v2 唯一写法）
 
-### 3.1 1,849 维观察的 100% 无损拆解（逐位核对自 `cpp/include/gd/cards.h` 与 `cpp/include/gd/encoder.h`）
+### 2.1 `obs`（1,849 维）的 100% 无损拆解 + 显式逢人配位 + 大小王独立投影
 
-引擎牌面编号为 `card_of(rank, suit) = rank * 4 + suit`（`rank ∈ 0..12` 对应 2..A，`suit ∈ 0..3` 对应 `S=0, H=1, C=2, D=3`，`kHearts = 1`；小王 `52` 为 `rank=13`，大王 `53` 为 `rank=14`）。每个 `108` 维牌块由两个 `54` 维平面拼接（前 54 位表示 `>=1` 张，后 54 位表示 `==2` 张）。
+经 Claude 与 GPT 逐位对照 [cpp/include/gd/cards.h](../../cpp/include/gd/cards.h)、[cpp/include/gd/encoder.h](../../cpp/include/gd/encoder.h) 与 [cpp/src/encoder.cpp](../../cpp/src/encoder.cpp) 核实：
+- `card_of(rank, suit) = rank * 4 + suit`（`rank ∈ 0..12` 对应 2..A，`suit ∈ 0..3` 对应 `S, H, C, D`，`kHearts = 1`；小王 `52`，大王 `53`）；
+- `obs` 包含 **27 个 54 维牌面平面**（合计 `27 × 54 = 1,458` 维）与 **391 维非牌面全局特征**，`1,458 + 391 = 1,849 == gd.OBS_DIM`，每位恰好出现一次，100% 无损。
 
-将任意 54 维平面通过固定常量下标表映射到 `[15, 4]`（自然点数 `0..12` 对应 4 花色；小王 `13` 与大王 `14` 落入槽 0，槽 1..3 补 0）：
+全部拆解在显卡上由 `obs` 现算（不给 `DecisionInputs` 加新字段，先经 `mask_public_obs` 再拆解，兼容全部 `private_obs_mode`）：
 
-**（1）15 个点数抽屉（`r = 0..14`，每抽屉 113 维）：**
+1. **13 个自然点数抽屉（`r = 0..12`，2..A，共享同一投影 `nat_in_proj`）**：
+   - 27 个牌面平面在该点数 4 花色上的切片：`27 × 4 = 108` 维（固定 `(S, H, C, D)` 顺序，保留同花顺花色对齐）；
+   - **显式逢人配派生位（27 维，纯派生、无损）**：取上述 27 个平面里红桃槽（`suit = 1`）的值，逐元素乘以该点数的 `is_round_level[r]`（读自 `obs[:, 748:761]`）——于是只有在当前级牌的抽屉上，这 27 位才非零，直接标明“手牌/未见/四家已出/当前墩/各家上一手/贡牌/已知持牌中，该点数的红桃即逢人配”；
+   - 角色位（3 维）：`is_round_level`、`is_own_team_level`、`is_opp_team_level`（读自 `kObsLevels`）；
+   - **合计 `108 + 27 + 3 = 138` 维/自然点数** → `nat_in_proj: Linear(138, D)`。
+2. **2 个大小王抽屉（`r = 13` 小王、`r = 14` 大王，各自独立小投影，不与黑桃共用权重）**：
+   - 取 27 个牌面平面在 `card 52`（小王）或 `card 53`（大王）上的值（`27` 维）→ `bj_in_proj: Linear(27, D)`、`rj_in_proj: Linear(27, D)`。
+3. **1 个全局抽屉（索引 `15`）**：
+   - 收入 `obs` 中全部 391 维非牌面切片（`kObsCardsLeft` 84 + `kObsFinishStatus` 16 + `kObsLevels` 39 + `kObsWildHeld` 3 + `kObsWildUnseen` 3 + `kObsWildFlags` 12 + `kObsTrickTop[108:154]` 46 + `kObsTrickHolder/Passes/Leading` 9 + `kObsLastAction[0..2][108:154]` 138 + `kObsPhase` 3 + `kObsRoles` 6 + `kObsTribute[0..3][54:62]` 32 = `391` 维）→ `global_in_proj: Linear(391, D)`。
 
-| 来源切片（[encoder.h](../../cpp/include/gd/encoder.h)） | 原始维度 | 拆到每个点数抽屉的维度 | 含义 |
-|---|---:|---:|---|
-| `kObsOwnHand` `[0, 108)` | 108 | 8 | 自己手牌（4 花色 × 2 张数位） |
-| `kObsUnseen` `[108, 216)` | 108 | 8 | 记牌器未见牌（4 花色 × 2 张数位） |
-| `kObsPlayed` `[216, 648)` | 432 | 32 | 下家/对家/上家/自己已出牌（4 家 × 8） |
-| `kObsTrickTop[:108]` `[805, 913)` | 108 | 8 | 当前墩最大牌的牌面 |
-| `kObsLastAction[0..2][:108]` | 324 | 24 | 下家/对家/上家各自上一手牌面（3 家 × 8） |
-| `kObsTribute[0..3][:54]` | 216 | 16 | 4 个进贡/还贡槽的牌面（4 槽 × 4 花色） |
-| `kObsKnownHoldings[0..2]` `[1687, 1849)` | 162 | 12 | 三家公开已知持牌（3 家 × 4 花色） |
-| 派生点数角色位（读自 `kObsLevels`） | — | 5 | `is_round_level`、`is_own_team_level`、`is_opp_team_level`、`is_bj`、`is_rj` |
-| **点数抽屉合计** | **1,458** | **113 / 抽屉** | 15 个点数共用同一组线性投影与 Transformer 层 |
+### 2.2 掼蛋双序嵌入与 16×16 自注意力双序偏置
 
-*说明*：4 个花色槽保持 `(S, H, C, D)` 固定顺序，一方面保持同花顺跨点数的花色对齐，另一方面结合 `is_round_level` 位，网络直接识别“当 `is_round_level=1` 时槽 1（红桃）即为逢人配”。若启用旧的公开信息遮挡（`private_obs_mode != "full"`），`mask_public_obs` 仍在拆解前执行，被遮位置自动归零，完全兼容。
+- **初始节点嵌入**：
+  - 从 `obs[:, 748:761]` 零同步读取 `round_level = argmax(-1)`（`0..12`），通过常量表 `POWER_TABLE[13, 15]`（严格复现 `gd.power(r, level)`）查出 15 个点数的动态大小序 `power_id ∈ 0..14`；
+  - 自然点数与大小王抽屉加上 `seq_emb[r]`（15 项）+ `power_emb[power_id]`（15 项）；全局抽屉加上 `global_emb`。
+- **每层 16×16 自注意力双序偏置（Pre-LN + QK-Norm + 显式 FP32 16×16 softmax，不触发带掩码高效 SDPA）**：
+  - **静态顺子/槽位偏置**：每层可学表 `B_seq: [H, 16, 16]`（**不写环形包裹**，避免把非法的 `K-A-2` 编成相邻）；
+  - **动态大小序偏置**：每层可学桶表 `B_power_rel: [H, 30]`（`power(i, level) - power(j, level) ∈ [-14, +14]` 共 29 桶 + 涉及全局槽的第 30 桶），按 13 个级数预索引为 `[13, H, 16, 16]`，前向时一步取 `bias[round_level]`；
+  - 其余结构与现行网络统一：FFN `D → 4D → D`，`LeakyReLU(0.01)`，末层加 `LayerNorm(D)` 输出 `tokens: [n, 16, D]`（前 15 个为 `rank_tokens: [n, 15, D]`）。
 
-**（2）1 个全局抽屉（索引 15，共 391 维）：**
+### 2.3 无瓶颈输出汇合（取代原 `self.private`）
 
-收入 `obs` 中全部非牌面切片：`kObsCardsLeft`（84）+ `kObsFinishStatus`（16）+ `kObsLevels`（39）+ `kObsWildHeld`（3）+ `kObsWildUnseen`（3）+ `kObsWildFlags`（12）+ `kObsTrickTop[108:154]`（46）+ `kObsTrickHolder/Passes/Leading`（9）+ `kObsLastAction[0..2][108:154]`（138）+ `kObsPhase`（3）+ `kObsRoles`（6）+ `kObsTribute[0..3][54:62]`（32）= **391 维**。
+- 取消 v1 的 4 槽池化：将 `tokens [n, 16, D]` 展平为 `[n, 16*D]`，经单层 `out_proj: Linear(16 * D, state_width)` + `LayerNorm(state_width)` + `LeakyReLU(0.01)` 输出 `private: [n, state_width]`（A 档 `512`，B 档 `1024`）；
+- `private` 随后按原样进入 `query_proj` → `private_decoder`（含路线 A）→ `trunk` → `state [n, state_width]`，现有历史流、路线 A 与 `belief_head` / `outcome_head` 完全不动。
 
-**无损核对**：`1,458 + 391 = 1,849 == gd.OBS_DIM`，原始观察的每一位信息均完整进入对应抽屉，无任何信息丢弃。
+### 2.4 候选直读点数抽屉（`CandidateBoardRouter` 接入）
 
-### 3.2 掼蛋双序嵌入与相对位置偏置（顺子序 + 动态大小序）
+让每个合法候选在进入 4 轮军师交互前，直接读取自己所出牌涉及的点数抽屉（在显卡上由现有 `cand[:, :108]` 现算，零新字段、零 `[sum_C, 15, D]` 大张量分配）：
 
-掼蛋同时存在两套排序（[RULES.md §4](../RULES.md)），这是普通 FTT 没有显式利用的领域核心结构：
-1. **节点嵌入**：
-   - 从 `kObsLevels` 前 13 位（`obs[:, 748:761]`）零同步提取本局级牌 `round_level ∈ [0, 12]`（通过固定查表 `[13, 15]` 得到 15 个点数的动态大小序 `power(r, level) ∈ [0, 14]`，其中级牌升至 `12`、小王 `13`、大王 `14`）；
-   - 每个点数抽屉初始表示：
-     $$X^{(0)}_r = \mathrm{Linear}_{113 \to D}(f_r) + E_{\text{seq}}[r] + E_{\text{power}}[\mathrm{power}(r, \ell)], \qquad r \in \{0, \dots, 14\}$$
-   - 全局抽屉初始表示：
-     $$X^{(0)}_{15} = \mathrm{Linear}_{391 \to D}(f_{\text{global}}) + E_{\text{global}}$$
-2. **16×16 自注意力双序相对偏置**（每层、每头独立）：
-   - **顺子序偏置** $B_{\text{seq}}[h, i, j]$：可学习的静态 `[H, 16, 16]` 偏置表（或按 `seq_diff` 含 `A-2-3-4-5` 环绕分桶），让相邻顺子/连对/钢板点数直接建立强连接；
-   - **动态大小序偏置** $B_{\text{power}}[h, \mathrm{power\_rel}(i, j; \ell)]$：按 `power(i, level) - power(j, level) ∈ [-14, +14]`（外加涉及全局槽的专用桶）查表，按当前 `round_level` 预组装为 `[13, H, 16, 16]`（仅约 104 KB），前向时一步索引 `bias[round_level]`，零分支、零 CPU-GPU 同步。
-
-### 3.3 主体层与输出汇合（`RankFieldPrivateEncoder`）
-
-默认推荐规格：**宽度 `D = 192`（备选 `128`）、深度 `L = 4` 层（备选 `3`）、头数 `H = 8`（单头深 24 或 16）、FFN `4D`、Pre-LN + QK-Norm + `LeakyReLU(0.01)`**（全程显式 FP32 16×16 softmax，不触发带掩码 CUDA efficient SDPA 的 L40S 反向隐患）。
-
-**参数量粗估（以 `D = 192, L = 4` 为例）**：
-- 输入投影 + 嵌入：`(113×192 + 391×192) ≈ 0.10M`；
-- 每层（注意力 `4D²` + FFN `8D²` = `12D²`）：`12 × 192² ≈ 0.44M`，4 层合计 **`~1.77M`**；
-- 输出汇合到 `state_width = 512`：见下述 **子方案 A1 vs A2**，约 `0.25M～0.40M`；
-- **总计约 2.1M**（替换掉原 1.47M 的 `self.private` MLP，净增仅约 **+0.6M 参数**，对比 13.6M 的 `router4` 总参数增加不到 5%）。
-
-### 3.4 与后端（历史解码器、`CandidateBoardRouter`、辅助头）的两种接法
-
-这里明确拆分 **子方案 A1（最小侵入）** 与 **子方案 A2（释放 15 抽屉完整信息，消除 512 维瓶颈）**，提请双审拍板：
-
-- **子方案 A1（纯替换 `self.private`，保持 512 维接口不变）**：
-  - 将 16 个输出抽屉 `X^(L) [n, 16, D]` 用 4 槽注意力池化（或 `[global_tok, mean_ranks, max_ranks, attn_pool]`）映射为 `private [n, 512]`；
-  - 后续 `query_proj`、`private_decoder`、`trunk`、`CandidateBoardRouter`、`belief_head`、`outcome_head` 全部一行不改。
-  - **优点**：改动极小、风险最低；**缺点**：15 个点数抽屉好不容易算出的细腻表示，在送给军师和猜牌头之前又被压回了一个 512 维向量。
-- **子方案 A2（保留 16 抽屉直通后端，消除 512 维瓶颈——推荐重点评审）**：
-  1. **历史回注到 16 抽屉**：前 `L-1` 层产出的池化向量去读 `private_decoder` 得到历史摘要 `readout [n, 128]`，再通过 `Linear(128, D)` 广播/门控注入全部 16 个抽屉，最后跑第 `L` 层 `16×16` 自注意力，让本局历史线索直接调制每个点数抽屉；
-  2. **`CandidateBoardRouter` 军师初始化直读 16 抽屉**：原 `board_0 = board_in_proj(state).view(n, 8, D_r)` 改为用 8 个可学习军师查询对 16 个抽屉做一次轻量交叉注意力（或直接 `Linear(16*D, ...)` 不可取，用 8 槽交叉注意力参数少且保结构），让 8 位军师在进入 4 轮交互前直接从 15 个点数抽屉取数，不再挤过单个 512 维瓶颈；
-  3. **`belief_head` 逐点数预测（可选）**：对 13 个自然点数抽屉 `[n, 13, D]` 共享一个 `Linear(D, 4*3)` 预测该点数 4 花色 × 3 家暗牌归属，2 个王抽屉各预测 `1*3`，正好拼成 `[n, 54, 3]`，与现行 `belief_head` 接口完全兼容，且天然共享点数猜牌规律！
-  - *(注：若要更进一步，也可以在 `CandidateBoardRouter` 里让每个候选动作 `cand_0` 按自己涉及的点数加权读取对应点数抽屉——此项作为 A2+ 留待评审衡量是否值得增加每候选索引开销。)*
-
-**§3 修订（12 月 7 日，以实现为准）**：
-- **抽屉划分改为 13 + 2 + 1**：13 个自然点数抽屉每个 138 维（27 个牌面平面 × 4 花色 = 108，加 27 个显式逢人配位 = 每个平面的红桃位乘 `is_round_level[r]`，再加本局级牌 / 本队级牌 / 对方级牌 3 个角色位），共享 `nat_in_proj`；小王、大王各 27 维，各用独立投影；全局抽屉 391 维。27 个牌面平面的起点逐位核对自 `encoder.h`；1,458 + 391 = 1,849，单测在 13 个级牌和全部遮挡模式下逐位还原。
-- **双序偏置**：顺子序偏置 `B_seq[H, 16, 16]` 与大小序偏置 `B_power_rel[H, 30]` 均零初始化、不做 A-2 环绕；大小序分桶为 `power(i) - power(j) + 14`（0..28），涉及全局槽一律为 29。学习路径每次都从活参数按 `[13, 16, 16]` 常量下标表取值（梯度可回传）；只有冻结快照的堆叠副本在写入槽位时预先拼好每个级牌的偏置表。
-- **输出**：16 个抽屉 `LayerNorm` 后直接展平接 `Linear(16 × D, state_width)` + `LayerNorm` + 激活，不经 512 维池化瓶颈；15 个点数抽屉另行输出供候选读取。
-- **候选牌点读取（A2+）**：每个候选按所用牌统计 15 个点数的张数，取前 5（任何出牌至多 5 个不同点数，单测逐一核对全部合法候选），按张数占比加权读取 `cand_rank_proj(点数抽屉)`，再 `LayerNorm`，乘门控 `cand_rank_gate`（初值 0.1），**最后乘 `has_cards`**：“过”没有牌，加到军师输入上的值严格为 0（即使 `LayerNorm` 偏置非零，单测验证）。该项作为一个附加张量加到军师的候选初始状态上，Triton 核不变。
-- **调用约定（失败即拒绝）**：开启候选读取的模型，打分函数必须同时拿到同一次 `decision_states(rank_out=...)` 产出的点数抽屉，否则直接报错；训练、采样、评测、对局服务、基准各调用点均已接上。
-- **B+ 实际规模**（`state 1024, trunk 2048, action 256, 军师 384 × 4, critic 1536 × 4, width 128`，路线 A）：Actor 33,068,451、Critic 10,195,969、合计 43,264,420 参数；其中前端 5,056,832、候选读取 75,264。按决策计算量约 **3,340 万次乘加**（输入投影 0.43M + 4 层 × 7.18M + 展平输出 3.15M + 候选读取投影 1.11M）。
-- 不支持的快速路径明确拒绝：两类 CUDA 图、Botzone NumPy 版及导出、私有注意力审计。
+1. **按决策一次性投影（仅算 `n` 次，不按候选数放大）**：
+   ```text
+   R_cand = cand_rank_proj(rank_tokens)                 # [n, 15, D_router]
+   ```
+2. **每候选最多 5 个涉及点数的张数加权提取（纯设备端向量化，无循环、无同步）**：
+   - 任何合法掼蛋出法（单张、对子、三张、三带二、顺子、连对、钢板、炸弹、同花顺、天王炸）最多涉及 **5 个不同点数**（过牌为 0 个）；
+   - 从 `cand[:, :54] + cand[:, 54:108]` 按点数归并得每个候选在 15 个点数上的出牌张数 `rank_cnt: [sum_C, 15]`（`0..8`）；
+   - 取每行张数最大的 5 个槽 `top_cnt, top_idx = rank_cnt.topk(5, dim=-1)`（`[sum_C, 5]`；非零点数 ≤ 5，故 `topk(5)` 精确囊括该候选全部涉及点数）；
+   - 归一化张数权重 `w = top_cnt / top_cnt.sum(-1, keepdim=True).clamp_min(1.0)`（`Pass` 全部为 `0.0`；三带二 `888+55` 中 8 占 `3/5`、5 占 `2/5`，天然区别于 `555+88`）；
+   - 汇聚点数表示：
+     ```text
+     cand_rank_ctx = (R_cand[rows[:, None], top_idx] * w[..., None]).sum(dim=1)  # [sum_C, D_router]
+     ```
+3. **受控门控汇入 `CandidateBoardRouter` 第 0 轮候选初值**：
+   ```text
+   cand_0 = cand_in_proj(action_tower(cand_raw)) + state_to_cand(state)[rows] + cand_rank_gate * cand_rank_norm(cand_rank_ctx)
+   ```
+   其中 `cand_rank_gate` 为可学习逐通道门控（初值 `0.1`，置零时严格退化为无直读版本，冷启动平滑）。
 
 ---
 
-## 4. 工程改动面与并行路径清单（对照 `train/README.md`）
+## 3. 参数量与计算量账本（精确估算，以 45 步双卡实测为准）
 
-按 [train/README.md](../../train/README.md#checklist-adding-a-model-input-or-changing-the-actor) 逐项核对：
+| 配置档位 | 替换前的 `self.private` MLP | 15 点数前端（含 `16D→state_width` 与候选直读） | 净参数变化（相对全模型） | 前端每次决策乘加量（相对原 MLP） |
+|---|---|---:|---:|---:|
+| **A 档 + `D=128, L=3`**（`state=512, router=256`） | 1.47M | ~1.71M（主干 0.60M + 汇合 1.05M + 输入/直读 0.06M） | +0.24M (+1.3%) | ~9.4M MACs（~6.4× 原 MLP） |
+| **A 档 + `D=192, L=4`**（`state=512, router=256`） | 1.47M | ~3.51M（主干 1.77M + 汇合 1.57M + 输入/直读 0.17M） | +2.04M (+11.2%) | ~28.3M MACs（~19× 原 MLP） |
+| **B 档 + `D=192, L=4`**（`state=1024, router=384`，**主力推荐**） | **3.99M** | **~5.11M**（主干 1.77M + 汇合 3.15M + 输入/直读 0.19M） | **+1.12M (+2.7%)** | ~28.3M MACs（~7.1× 原 B 档 MLP） |
+| **B 档 + `D=256, L=4`**（`state=1024, router=384`，**高容备选**） | **3.99M** | **~7.58M**（主干 3.15M + 汇合 4.19M + 输入/直读 0.24M） | **+3.59M (+8.5%)** | ~50.3M MACs（~12.6× 原 B 档 MLP） |
 
-| 模块 | 改动说明 |
+*注：候选直读步每条候选仅做 5 次索引加权求和（约 `5 × 384 = 1,920` 次乘加），相比 B 档 4 轮 384 宽军师（每条候选约 710 万次乘加）可完全忽略。实际整步耗时增量由第 1 步 Modal 2× L40S 45 步测速给出实测数字，不提前猜百分比。*
+
+---
+
+## 4. 工程改动面、并行路径与单测门禁
+
+严格遵循 [train/README.md](../../train/README.md#checklist-adding-a-model-input-or-changing-the-actor) 清单（默认关、零 `cpp/` 改动、不干扰在跑集群作业）：
+
+| 文件 | 改动内容 |
 |---|---|
-| `cpp/`、`python/` | **零改动**（引擎指纹不变） |
-| `train/history_rank_encoder.py`（新增） | 无损 `obs → (rank_feats [n,15,113], global_feats [n,391], round_level [n])` 拆解、双序查表、`RankFieldPrivateEncoder` 模块与堆叠参数前向（供旧存档合批复用） |
-| `train/history_config.py` | 新增 `--private-rank-layers`（默认 `0` 关闭）、`--private-rank-width`（默认 `192`）、`--private-rank-heads`（默认 `8`），校验需配合 `private_hidden > 0`；不加入 `RESUME_OVERRIDES`（属于从头训练的结构选项） |
-| `train/history_model.py` | `HistoryPolicyConfig` 与 `config_record`（默认 0 时省略）；`HistoryActor.__init__` 与 `decision_states` 接入（从独立 fork RNG 初始化，默认关时逐位零变化） |
-| `train/history_snapshot_batch.py` | 为 `RankFieldPrivateEncoder` 补齐按身份堆叠的并行前向（参考 `CandidateBoardRouter` 与 `RoundSummarizer` 现有写法） |
-| `history_paged_cache.py` / `history_paged_attention*.py` / `history_round_summary.py` / `history_candidate_router_kernel.py` | **零改动**（100% 复用现有分页缓存、路线 A 与 Triton 军师核） |
-| `history_cuda_graphs.py`、`history_decision_graphs.py`、`eval/botzone/numpy_actor.py` | 显式拒绝 `private_rank_layers > 0`（待新架构跑赢后再补 Botzone NumPy 实现） |
+| `cpp/`、`python/` | **零改动** |
+| `train/history_rank_encoder.py`（新增） | 1,849 维无损拆解（含 27 位显式配子位与大小王独立槽）、`POWER_TABLE`、双序偏置、`RankFieldPrivateEncoder`、`extract_cand_rank_weights(cand)` 与旧存档堆叠前向（按 `(identity, round_level)` 查双序偏置） |
+| `train/history_config.py` | 新增 `--private-rank-layers`（默认 `0` 关）、`--private-rank-width`（默认 `192`）、`--private-rank-heads`（默认 `8`）、`--candidate-rank-readout`（默认关）；校验依赖 `private_hidden > 0`（且开启 `--candidate-rank-readout` 须同时开启 `private_rank_layers > 0` 与 `candidate_router_rounds > 0`）；不入 `RESUME_OVERRIDES` |
+| `train/history_model.py` | `HistoryPolicyConfig` 与 `config_record`（默认 0/False 时省略）；新模块放在 `round_summarizer` 之后、`lead_head` 之前，使用独立 `fork_rng` 种子初始化；`decision_states` 保留兼容签名，新增内部方法 `decision_states_with_ranks`（或返回可选 `rank_tokens`），`candidate_outputs` / `candidate_logits` 增加可选默认 `rank_tokens: Tensor | None = None` 并传递到所有调用方（`history_ppo.py`、`history_rollout.py`、`eval/batched.py`、`eval/danlm/batched_arena.py`、`eval/search.py`、`eval/history_policy.py`、`play/server.py`） |
+| `train/history_candidate_router.py` | `CandidateBoardRouter.forward` 与堆叠函数前向增加可选 `rank_tokens: Tensor | None = None` 及 `cand_raw[:, :108]` 直读通路（默认 `None` 时行为逐位不变） |
+| `train/history_snapshot_batch.py` | 补齐 `RankFieldPrivateEncoder` 与 `cand_rank_proj` 的按身份堆叠权重与合批前向（特别注意每个身份独立双序偏置表按 `(identity, round_level)` 取值） |
+| `history_paged_cache.py` / `history_paged_attention*.py` / `history_round_summary.py` / `history_candidate_router_kernel.py` | **零改动** |
+| `history_cuda_graphs.py`、`history_decision_graphs.py`、`eval/botzone/numpy_actor.py` | 显式拒绝 `private_rank_layers > 0` |
 
-**必过单测门禁**：
-1. 默认关零回归：同种子初始化权重、前向打分与 2 次 PPO 更新逐位一致；
-2. 拆解无损性校验：1,849 维 `obs` 拆成 `15×108 + 391` 后能逐位还原全部 1,849 维（含随机级别、贡牌、双张、大小王边界）；
-3. 零隐牌泄露：修改对手暗牌（保持本家 `obs` 与公开流不变）时，输出逐位不变；
-4. 标量 / 缓存 / 路线 A / 堆叠旧存档合批 / 训练五路径数值一致（误差 `<= 3e-5`）；
-5. 级牌动态大小序单测：验证打 2 与打 10 时 `power(r, level)` 查表严格匹配 `gd.power(r, level)`；
-6. 完整通过 `./scripts/check.sh` 与 Modal CUDA 门禁。
-
----
-
-## 5. 验证与判胜方案（先测速，再做短程同算力对照）
-
-1. **第 1 步：双卡 45 次更新整步测速（Modal 2× L40S，开 `--tf32 --ddp-backend ipc` + 路线 A + `router4`）**
-   - 同机同开关对比 `private_rank_layers=0`（现行 `router4` 基线）与 `private_rank_layers=4, D=192`（及 `D=128`），记录采样秒数、学习秒数、整步秒数与显存峰值，先确认速度开销确实落在可接受区间（预期 <10%）。
-2. **第 2 步：受控从头训练短程对照（例如跑至 4～6 亿决策，同种子、同配方、同机器）**
-   - 仅当第 1 步速度过关且牌主批准后执行：
-     - **对照臂**：`router4` + 路线 A + `full` 不遮挡（现行 MLP 前端）；
-     - **实验臂**：同上，仅将前端换为 15 点数结构化前端；
-   - 在 **1.5 亿、3 亿、6 亿决策** 分别用 4,000 副标准牌测对 DanLM 净级差，并在终点做 **4,000 副直接换座复式对打**，同时比较**同决策量**与**同显卡时间**两条曲线。
-   - **通过线**：相同显卡时间下实验臂直接对打显著胜出（95% 区间整体在 0 以上）且对 DanLM 同牌领先，再决定将其作为下一代长跑主力架构；若同时间持平或更慢，及时止损，不替换现行前端。
-
-**§5 修订（12 月 7 日）**：第 2 步对照臂的检查点更正为作业 23860（路线 A 主线）的 **`u1612 / u3100 / u4588 / u9176`**，实验臂在同一决策量处取点对比；其余判胜规则不变。测速与短程对照仍须牌主另行批准后才执行。
+**必过单测门禁（本地 `./scripts/check.sh` + Modal CUDA 门禁全绿）**：
+1. **默认关零回归**：`private_rank_layers=0` 时同种子初始化权重、前向打分与 2 次 PPO 更新逐位不变；
+2. **1,849 维无损还原**：随机 `obs`（含 13 种级数、贡牌、双张、大小王）拆成 `13×138 + 2×27 + 391` 后能精确还原原始全部 1,849 维，且确认拆解函数仅读 `obs`（不接触任何暗牌或外部状态）；
+3. **动态大小序与逢人配验证**：遍历全部 13 个级数，逐位核对 `POWER_TABLE` 等于 `gd.power(r, level)`，且 27 位配子特征仅在 `r == round_level` 时等于红桃槽、其余点数恒为 0；
+4. **候选 ≤5 点数直读精确性**：覆盖全牌型（含过牌、单张、三带二 `888+55` vs `555+88`、同花顺、天王炸、双逢人配组合），验证 `topk(5)` 不遗漏任何非零点数、`Pass` 贡献严格为 0、`cand_rank_gate=0` 时严格退化为无直读版；
+5. **多路径数值一致性**：标量 / `BatchedHistoryCache` / `PagedHistoryCache` + 路线 A / `history_snapshot_batch`（多身份不同级牌混批）/ `history_ppo` 学习端，全路径最大绝对误差 `<= 3e-5`；
+6. **B 档 CUDA 门禁 + 梯度流检查**：验证 154+ 项 CUDA 测试全绿，且 `nat_in_proj`、`bj_in_proj`、`rj_in_proj`、`B_seq`、`B_power_rel`、`cand_rank_proj`、`cand_rank_gate` 全部收到非零策略梯度。
 
 ---
 
-## 6. 专门提请 GPT 与 Claude 重点审阅的 6 个问题
+## 5. 分步验证、算力预算与上线节奏（不卡主集群长跑）
 
-1. **选项 A（静态 15 点数前端 + 现有历史流/路线 A）vs 选项 B（完整 16×64 时空 FTT）**：
-   - 在我们已经有完整记牌器（不遮挡）+ 4 层事件流 + 3 层解码器 + 4 轮军师的前提下，选项 A 是否已经拿到了 FTT 最值钱的 80% 收益？还是说“按点数独立回看 64 步动态时间线”才是 FTT 在掼蛋上真正拉开差距的核心？
-2. **子方案 A1（纯替换 `self.private` → 512 维）vs 子方案 A2（历史回注 16 抽屉 + 军师/猜牌头直读 16 抽屉）**：
-   - 应该一步到位做 A2（消除 512 维信息瓶颈，让 `CandidateBoardRouter` 与 `belief_head` 直接受惠于 15 个点数抽屉），还是先做最简单的 A1 做最小变量验证？如果做 A2，军师初始化用“8 槽交叉注意力读 16 抽屉”还是“直接把 16 抽屉当作军师初始槽（跳过 8 槽）”更好？
-3. **15 个点数抽屉的花色与逢人配表达**：
-   - 固定 `(S, H, C, D)` 4 槽配合 `is_round_level` 位是否够用，还是需要显式把“本点数里红桃是不是逢人配”作为单独特征，甚至在点数内部做 4 花色对称处理？
-4. **双序相对偏置会不会过度参数化或存在边界问题**：
-   - 顺子序里的 `A-2-3-4-5` 环绕（A 既接 2 又接 K）以及大小王不属于顺子序，双序偏置表具体该怎么分桶最干净、最不容易写错？
-5. **Critic 要不要同步换前端**：
-   - 第一轮对照建议 Critic 保持现有 `1024×3` MLP 不变（严格隔离 Actor 结构变化）；还是 Critic 也应同步换成 15 点数结构（可看四家真手牌的点数分布）以给出更准的价值估计？
-6. **宽度/深度选择与速度预期**：
-   - `D=128, L=3` vs `D=192, L=4` 的真实 GPU 耗时和显存对 `router4` + `ipc` + `TF32` 的影响估计是否合理？有没有容易在 `history_snapshot_batch.py` 或 `history_decoder.py` 里踩坑的并行实现细节？
+### 第 1 步：实现 + 单测 + Modal 2× L40S 45 步同机测速（极低花费，不干扰集群）
+- 在独立分支实现上述代码并通过本地全套 `./scripts/check.sh`；
+- 在 Modal 2× L40S（与 `baed63f` 同拓扑：TF32 + 路线 A + `ipc` + 24 陪练显存压测）跑 45 步测速，直接对比 **B 档基线（10.12 秒 / 31.4 GiB）** 与：
+  - **B+（`D=192, L=4`）**
+  - **B+（`D=256, L=4`）**
+- 实测出真实整步秒数与峰值显存（门禁：24 陪练峰值显存 ≤ 36 GiB、相对 B 档整步耗时增量可接受）。
+
+### 第 2 步：受控从头训练对照（需牌主单独批准算力位置与启动时机）
+- **不耽误 B 档先跑**：建议按另一线程节奏先把已验证稳妥的 **B 档基线** 送上集群长跑（它同时天然成为后续对照的**基线臂**，零重复花费）；
+- 若第 1 步测速过关且牌主批准启动 B+ 对照（约 6 亿决策 ≈ 9,150 更新，双卡 L40S 约 25～30 小时；使用免费集群空档还是 Modal 付费额度届时由牌主拍板）：
+  - 同配方、同种子跑至 **6 亿决策**，在 **1.5 亿、3 亿、6 亿决策** 分别以 4,000 副标准牌测对 DanLM 净级差，并在终点（按同显卡时间与同决策量各取点）与 B 档基线做 **4,000 副直接换座复式对打**。
+- **通过线（吸收 Claude 收紧建议）**：
+  - **1.5 亿、3 亿、6 亿三个里程碑对 DanLM 同牌方向一致领先**，且**相同显卡时间下终点 4,000 副直接对打 95% 区间整体在 0 以上**，才将 B+ 晋升为下一代主力；只在单点小幅领先或同时间持平则不换主力。
 
 ---
 
-## 7. 参考资料
+## 6. 参考资料
 
 - [MIT FTT 论文阅读与首级实测对照（2026-12-02）](field-time-transformer-paper-2026-12-02.md)
 - [军师 4 轮候选交互网络计划（2026-12-04）](loop-transformer-plan-2026-12-04.md)
 - [路线 A：本局原流 + 过往局按座位高维摘要计划（2026-12-06）](route-a-round-summary-plan-2026-12-06.md)
-- 现行代码契约：[cpp/include/gd/cards.h](../../cpp/include/gd/cards.h) · [cpp/include/gd/encoder.h](../../cpp/include/gd/encoder.h) · [cpp/src/encoder.cpp](../../cpp/src/encoder.cpp) · [train/history_model.py](../../train/history_model.py) · [train/history_decoder.py](../../train/history_decoder.py) · [train/history_candidate_router.py](../../train/history_candidate_router.py) · [train/README.md](../../train/README.md)
+- [速度专题](../topics/speed.md) · [STATUS.md](../STATUS.md)
+- 现行代码契约：[cpp/include/gd/cards.h](../../cpp/include/gd/cards.h) · [cpp/include/gd/encoder.h](../../cpp/include/gd/encoder.h) · [cpp/src/encoder.cpp](../../cpp/src/encoder.cpp) · [train/history_model.py](../../train/history_model.py) · [train/history_decoder.py](../../train/history_decoder.py) · [train/history_candidate_router.py](../../train/history_candidate_router.py) · [train/history_snapshot_batch.py](../../train/history_snapshot_batch.py) · [train/README.md](../../train/README.md)
