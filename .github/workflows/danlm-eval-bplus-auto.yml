@@ -1,10 +1,12 @@
 # Automatic cloud DanLM evaluation for B+ (scale-bplus-2026-12-07).
 #
-# Runs on a 3-hour schedule (and via manual workflow_dispatch):
+# Runs hourly (and via manual workflow_dispatch); a run that finds no new milestone
+# exits after the ~10 s plan job:
 # 1. Checks the latest slim checkpoint published to HuggingFace by the training job.
 # 2. If a new milestone has been reached (first >= u1400, then ~100M decisions up to 1B,
 #    ~200M up to 3B, ~300M thereafter), fans out 4,000 standard duplicate deals across
-#    10 free Linux runners using eval.danlm.pure_arena.
+#    20 free Linux runners (GitHub's concurrent-job limit for this account) using
+#    eval.danlm.pure_arena.
 # 3. Merges shards, saves the result JSON back to HuggingFace (and as a workflow
 #    artifact), and logs the real DanLM strength curve (levels/round + 95% CI + win rate)
 #    to the companion W&B run in the same "guanzero" project.
@@ -12,7 +14,7 @@ name: danlm-eval-bplus-auto
 
 on:
   schedule:
-    - cron: '30 */3 * * *'
+    - cron: '30 * * * *'
   workflow_dispatch:
     inputs:
       hf_prefix:
@@ -22,8 +24,8 @@ on:
         description: Standard duplicate deals (each played twice with seats swapped)
         default: '4000'
       machines:
-        description: Parallel Linux runners (1 to 10)
-        default: '10'
+        description: Parallel Linux runners (1 to 20)
+        default: '20'
       force:
         description: Force evaluation even if latest checkpoint was already evaluated or below milestone gap
         type: boolean
@@ -60,7 +62,7 @@ jobs:
           HF_REPO: ${{ secrets.HF_UPLOAD_REPO }}
           HF_PREFIX: ${{ inputs.hf_prefix || 'scale-bplus-2026-12-07/' }}
           DEALS: ${{ inputs.deals || '4000' }}
-          MACHINES: ${{ inputs.machines || '10' }}
+          MACHINES: ${{ inputs.machines || '20' }}
           FORCE: ${{ inputs.force || 'false' }}
         run: |
           python3 - >> "$GITHUB_OUTPUT" <<'PYEOF'
@@ -137,7 +139,7 @@ jobs:
                   emit(False)
                   raise SystemExit(0)
 
-          machines = max(1, min(10, min(machines, deals)))
+          machines = max(1, min(20, min(machines, deals)))
           base, extra = divmod(deals, machines)
           shards, offset = [], 0
           for k in range(machines):
