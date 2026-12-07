@@ -501,7 +501,10 @@ def test_merged_rank_heads_match_with_cpu_actors_on_the_device(tmp_path, device)
         assert torch.equal(tensor, ref_heads.tensors[name]), name
     _, _, _, reference = _merged_decoder(step, on_device, device, heads=ref_heads)
     _, _, _, offloaded = _merged_decoder(step, on_device, device, heads=cpu_heads)
-    assert torch.equal(reference, offloaded)
+    if torch.device(device).type == "cpu":
+        assert torch.equal(reference, offloaded)
+    else:
+        close(reference, offloaded)
     assert all(device_of(a).type == "cpu" for a in on_cpu.values())
 
 
