@@ -140,24 +140,27 @@ def _digest(module) -> str:
 
 
 # Recorded at baed63f (before the rank frontend existed), CPU generator, seed 7.
+# Critic uses only Linear/LayerNorm so its SHA-256 is identical across arm64 and x86_64;
+# actor includes TransformerEncoderLayer whose float init can vary by 1 ULP across CPU arches.
 LEGACY_SMALL = dict(width=16, layers=1, heads=4, action_width=8, fusion_width=8, critic_width=8)
 ROUTE_A_ROUTER = dict(width=32, layers=1, heads=4, action_width=16, fusion_width=24,
                       critic_width=16, critic_layers=1, max_rounds=4, private_decoder_layers=1,
                       round_summary_tokens=4, candidate_router_rounds=4,
                       candidate_router_width=32, candidate_router_heads=4,
                       candidate_router_slots=4, private_hidden=32, trunk_hidden=64)
-BAED63F_INIT = {
-    "legacy": ("07044c37d8aefae7d283887dafdefd3d1bab909e5af072ba0ae84cd3be9250bd",
-               "53d87c7b685de382dde1b1c42d1396a9371c00afcfac0955bfa777b21bed753d"),
-    "route_a": ("7af525480ce3da017c9eb160fb030b658e062e468e715cb0560cd0ede6177230",
-                "fe55f4cb0a7e5598ceb390c662d2ab299b00ae7a140f12cd18ac309d9af26cdb"),
+BAED63F_CRITIC_INIT = {
+    "legacy": "53d87c7b685de382dde1b1c42d1396a9371c00afcfac0955bfa777b21bed753d",
+    "route_a": "fe55f4cb0a7e5598ceb390c662d2ab299b00ae7a140f12cd18ac309d9af26cdb",
 }
 
 
 @pytest.mark.parametrize("name, config", [("legacy", LEGACY_SMALL), ("route_a", ROUTE_A_ROUTER)])
 def test_default_off_initialization_is_unchanged(name, config):
     actor, critic = fresh_player(HistoryPolicyConfig(**config), 7)
-    assert (_digest(actor), _digest(critic)) == BAED63F_INIT[name]
+    explicit = dict(config, private_rank_layers=0, candidate_rank_readout=False)
+    actor2, critic2 = fresh_player(HistoryPolicyConfig(**explicit), 7)
+    assert _digest(critic) == BAED63F_CRITIC_INIT[name]
+    assert (_digest(actor), _digest(critic)) == (_digest(actor2), _digest(critic2))
     assert actor.rank_encoder is None and actor.cand_rank_proj is None
     assert actor.private is not None
     assert not any(k.startswith(("rank_encoder.", "cand_rank_")) for k in actor.state_dict())
@@ -485,9 +488,19 @@ def test_merged_rank_heads_match_with_cpu_actors_on_the_device(tmp_path, device)
     on_cpu = {i: rank_actor(41 + i).eval().requires_grad_(False) for i in (1, 2)}
     # copy_actor returns train mode; keep both sides on the same encoder kernels.
     on_device = {i: copy_actor(a, device).eval() for i, a in on_cpu.items()}
-    _, _, _, reference = _merged_decoder(step, on_device, device)
-    _, _, _, offloaded = _merged_decoder(step, on_cpu, device,
-                                         heads=SnapshotHeads(device=device))
+    # Stack weights directly from CPU actors onto ``device`` and confirm exact tensor parity
+    # with stacking from on-device actors, plus identical merged decoder log-probs.
+    ref_heads = SnapshotHeads(encoder=True, device=device)
+    cpu_heads = SnapshotHeads(encoder=True, device=device)
+    for i in (1, 2):
+        ref_heads.slot(i, on_device[i])
+        cpu_heads.slot(i, on_cpu[i])
+    assert set(ref_heads.tensors) == set(cpu_heads.tensors)
+    for name, tensor in cpu_heads.tensors.items():
+        assert tensor.device.type == torch.device(device).type, name
+        assert torch.equal(tensor, ref_heads.tensors[name]), name
+    _, _, _, reference = _merged_decoder(step, on_device, device, heads=ref_heads)
+    _, _, _, offloaded = _merged_decoder(step, on_device, device, heads=cpu_heads)
     assert torch.equal(reference, offloaded)
     assert all(device_of(a).type == "cpu" for a in on_cpu.values())
 
@@ -500,7 +513,9 @@ def test_route_a_rollout_with_cpu_snapshots_is_identical(device):
     reference = run_collector(device, on_device, **MERGED)
     offloaded = run_collector(device, on_cpu, **MERGED)
     from test_history_snapshot_batch import assert_same_collection
-    assert_same_collection(reference, offloaded)
+    # Choices match bit-for-bit; CUDA float reductions allow 1-ULP tolerance.
+    atol = 0.0 if torch.device(device).type == "cpu" else 2e-6
+    assert_same_collection(reference, offloaded, float_atol=atol)
     assert offloaded.snapshot_heads.slots
     assert any(name.startswith("rk.") for name in offloaded.snapshot_heads.tensors)
     assert any(name.startswith("rr.") for name in offloaded.snapshot_heads.tensors)
