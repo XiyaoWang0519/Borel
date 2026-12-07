@@ -442,17 +442,23 @@ regression at larger K is a result to retain, not a reason to tune the test.
 
 > Status 2026-12-07: this section describes the model of the November 30 run
 > (u36000, the strongest finished checkpoint), which is also what Botzone and
-> `play/` load by default. The run training since December 6 (job 23860,
-> [launch record](reports/routea-run-2026-12-06.md)) changes four parts and
+> `play/` load by default. The run training since December 7 (job 23881, "B+",
+> [launch record](reports/bplus-run-2026-12-07.md)) changes five parts and
 > keeps the rest: the observation is unmasked (`--private-obs-mode full`);
 > the candidate context is replaced by the 4-round candidate router (width
-> 256, 8 adviser slots); the private decoder reads the current round's events
+> 384, 8 adviser slots); the private decoder reads the current round's events
 > plus 4 per-seat summaries of each finished round instead of the whole match
 > (Route A, [plan](reports/route-a-round-summary-plan-2026-12-06.md),
-> [code map](../train/README.md#route-a-round-summaries)); the critic is
-> 1024 wide. Actor 14,092,131 parameters, critic 4,172,801. Its exact flags are
-> in [TRAINING.md section 3](TRAINING.md#3-the-live-recipe). The Botzone NumPy
-> actor refuses both the router and round summaries.
+> [code map](../train/README.md#route-a-round-summaries)); the private MLP is
+> replaced by the 15-rank frontend, attention over 15 rank drawers and one
+> global drawer, and each candidate's rank tokens feed the router
+> ([plan](reports/rank-field-frontend-plan-2026-12-06.md)); the networks are
+> wider (trunk 2048, action width 256, critic `1536 × 4`). Actor 33,068,451
+> parameters, critic 10,195,969. Its exact flags are in
+> [TRAINING.md section 3](TRAINING.md#3-the-live-recipe). The Route A run
+> before it (job 23860, stopped at u2994) had the first three changes without
+> the rank frontend, at 14,092,131 + 4,172,801 parameters. The Botzone NumPy
+> actor refuses the router, round summaries and the rank frontend.
 
 This was the model the live recipe trained until December 5, 2026. It was read from the code and from the
 trainer flags of the run queued on November 29, 2026

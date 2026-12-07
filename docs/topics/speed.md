@@ -15,6 +15,7 @@
 
 ## 现在的结论
 
+- **12 月 7 日：B+（4,326 万参数，作业 23881）单步约 14.8 秒，是路线 A 的约 1.4 倍，模型大了约 2.4 倍。** 集群两张 L40S、8 进程、`mb=4`：u22–u71 中位数整步 `14.76` 秒（采样 `4.69`、学习 `10.63`），每进程常驻显存约 3.1 GiB、峰值保留 5.5 GiB，0 重试；最初 12 次更新是 13.2 秒。上线前 Modal 同款两张 L40S 冷续训 `mb=4` 是 `11.46 [10.80, 11.66]` 秒、单卡峰值 32.0 GiB；集群比 Modal 慢，和路线 A（Modal 8.25、集群 10.4）、军师线的比例差不多。学习占三分之二，比路线 A 时（约一半）更重，下一步提速该看学习端。同一次上线修掉了旧快照在显卡上存两份的问题（省出约 15 GiB 显存，`baed63f`、`da1b3b5`）。[启动记录](../reports/bplus-run-2026-12-07.md)
 - **12 月 6 日晚：路线 A 学习快了，采样却慢了，整步只快约 5%；慢在"整理历史缓存、拼出每个决策要读的内容"这一步。** Modal 两张 L40S、8 个进程、作业 23860 的配方，两边都开 TF32，从随机初始化各跑一组（源码 `d4228ec`）。
   - **整步（后 35 次更新中位数，括号内是 95% 区间）**：路线 A `8.25 [8.06, 8.34]` 秒（采样 `4.03`、学习 `4.50`）；router4 `8.66 [8.59, 8.74]` 秒（采样 `3.23`、学习 `5.58`）。显卡忙碌度路线 A 70.9%，router4 84.2%。
   - **路线 A 每个决策实际读入的长度平均 `72`，整场比赛累计是 `646`**，比计划估的 90～160 还短。
@@ -109,7 +110,7 @@
 
 牌主读到上面就够了。
 
-现在在跑的路线 A（作业 23860，12 月 6 日 17:43 起，[启动记录](../reports/routea-run-2026-12-06.md)）打开的提速相关选项：
+现在在跑的 B+（作业 23881，12 月 7 日 03:13 起，[启动记录](../reports/bplus-run-2026-12-07.md)）打开的提速相关选项，和停掉的路线 A（作业 23860）完全相同；B+ 多出的 15 点数前端没有提速开关，固定用 2 张卡、`--microbatch-matches 4`：
 
 - 采样缓存：`--causal-sdpa --rollout-kv-cache --rollout-paged-cache --rollout-page-span`（路线 A 不支持 `--rollout-prefill-learner-cache`，11 月 30 日那一轮开着），`train/history_paged_cache.py`，基类在 `train/history_inference.py`（`train/history_cache.py` 是只有测试用的旧参考缓存，不在训练路径上）。
 - 合并推理：`--rollout-batched-attention --rollout-wide-projection --batch-snapshot-policies --batch-snapshot-encoder --rollout-compact-snapshot-kv`，`train/history_snapshot_batch.py`。
@@ -117,8 +118,8 @@
 - 学习端：`--learner-batched-attention --learner-length-groups 2`。
 - 进程布局：`--world-size 8 --spread-gpus --ddp-global-minibatch`，2 张 L40S；启动脚本开 MPS，失败会自动退回。
 - 梯度相加：`--ddp-backend ipc`（12 月 4 日加，`train/history_shared_reduce.py`）在同一张卡的进程之间用 CUDA IPC 共享缓冲，每张卡编号最小的进程按顺序加，再在各卡之间用 NCCL；默认仍是 gloo（主机内存）。
-- 精度：**作业 23860 开着 `--tf32`**；之前的 23810/23854（“军师”线）和 11 月 30 日那一轮都是纯 FP32（`NVIDIA_TF32_OVERRIDE=0`）。12 月 5 日牌主批准放宽到 TF32。12 月 6 日 `--tf32`（`train/history_transfers.py` 的 `configure_float32_precision`，默认关，续跑键 `tf32`）已在真实 `u2108` 存档上通过 `bench/tf32_check.py` 数值与梯度复核（0 非平手翻转，梯度余弦 >0.99997），打开时作业须去掉 `NVIDIA_TF32_OVERRIDE=0`。BF16/FP8 仍不做。
-- 旧存档座位的解码器键/值缓存：`--rollout-snapshot-decoder-kv-cache`（12 月 6 日加，默认关；23854 起打开，23860 开着），代码在 `train/history_paged_cache.py`（`PagedDecoderKV`、合并写入）和 `train/history_snapshot_batch.py`（`_merged_decode_states` 读页），双 L40S 实测整步再快 6.3%（省 0.67 秒），旧存档池每进程仅多占约 0.25 GB。输入打包的提速是 `SnapshotHeads.frozen_interval`，在冻结采样期间自动生效（`input_indexing` 0.60 → 0.09 秒），没有开关。
+- 精度：**作业 23860、23881 开着 `--tf32`**；之前的 23810/23854（“军师”线）和 11 月 30 日那一轮都是纯 FP32（`NVIDIA_TF32_OVERRIDE=0`）。12 月 5 日牌主批准放宽到 TF32。12 月 6 日 `--tf32`（`train/history_transfers.py` 的 `configure_float32_precision`，默认关，续跑键 `tf32`）已在真实 `u2108` 存档上通过 `bench/tf32_check.py` 数值与梯度复核（0 非平手翻转，梯度余弦 >0.99997），打开时作业须去掉 `NVIDIA_TF32_OVERRIDE=0`。BF16/FP8 仍不做。
+- 旧存档座位的解码器键/值缓存：`--rollout-snapshot-decoder-kv-cache`（12 月 6 日加，默认关；23854 起打开，23860、23881 开着），代码在 `train/history_paged_cache.py`（`PagedDecoderKV`、合并写入）和 `train/history_snapshot_batch.py`（`_merged_decode_states` 读页），双 L40S 实测整步再快 6.3%（省 0.67 秒），旧存档池每进程仅多占约 0.25 GB。输入打包的提速是 `SnapshotHeads.frozen_interval`，在冻结采样期间自动生效（`input_indexing` 0.60 → 0.09 秒），没有开关。
 
 没有打开：`--rollout-private-graphs`（三层读取结构下不支持）、`--rollout-decision-graphs`（支持三层读取结构，12 月 4 日测得采样更慢）、`--rollout-triton-cache`（已由分页缓存取代）。“军师”打分器的 Triton 内核（`--candidate-router-triton`）和只算真正出的那步的辅助预测（`--learner-chosen-response`）从 23810 起一直开着。注意力的 math 反向修复是写死在 `train/history_attention.py` 的 `private_sdpa` 里，不是开关，不要去掉。
 

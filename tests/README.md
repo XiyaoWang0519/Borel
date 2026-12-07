@@ -125,6 +125,7 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 | `test_v1t.py`, `test_ogd_adapter.py` | V1T player; OpenGuanDan adapter |
 | `test_botzone.py`, `test_botzone_engine.py`, `test_botzone_fallback.py` | Botzone protocol, NumPy parity, Python rules against `gd`, fallbacks |
 | `test_play_support.py` ‡ | Specific endgame and tribute readings at the training, web table and Botzone entry points |
+| `test_wechat.py` | `play.wechat` visible-table controller: a transcript built from what a table shows gives the same actor input as the real deal (play and tribute), displayed holdings, wild straight flushes, disambiguation by the next public play |
 
 ### Legacy MLP and infrastructure
 
