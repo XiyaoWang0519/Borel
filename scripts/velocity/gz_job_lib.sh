@@ -133,6 +133,45 @@ else
   GZ_SHM_SYNC_RANK_LOGS_EVERY=1
 fi
 
+# Checkpoint keeping rule (owner, Nov 30 2026): one periodic checkpoint per
+# GZ_HOME_THIN_DECISIONS decisions (default 100M; 0 disables). After each good
+# sync, every update-*.pt on /home is deleted unless it is the oldest file of
+# its decision bucket or one of the two newest. The oldest file of a bucket is
+# never deleted, so it stays the first save past that multiple. Decisions per
+# update come from the last line of the segment's metrics.jsonl; without it
+# nothing is deleted. archive/ and latest.pt are never touched.
+GZ_HOME_THIN_DECISIONS="${GZ_HOME_THIN_DECISIONS:-100000000}"
+gz_thin_home() {
+  [[ "$GZ_HOME_THIN_DECISIONS" =~ ^[0-9]{1,12}$ ]] && [ "$((10#$GZ_HOME_THIN_DECISIONS))" -gt 0 ] || return 0
+  local step=$((10#$GZ_HOME_THIN_DECISIONS)) d last upd dec per f base u b lastb i n removed=0
+  local -a updates
+  for d in "$R_HOME"/segments/*/; do
+    [ -f "$d/metrics.jsonl" ] || continue
+    last=$(tail -n 1 "$d/metrics.jsonl" 2>/dev/null || true)
+    upd=$(grep -o '"update": [0-9]*' <<<"$last" | head -n 1 | grep -o '[0-9]*$' || true)
+    dec=$(grep -o '"decisions": [0-9]*' <<<"$last" | head -n 1 | grep -o '[0-9]*$' || true)
+    [ -n "$upd" ] && [ -n "$dec" ] && [ "$upd" -gt 0 ] || continue
+    per=$((dec / upd))
+    [ "$per" -gt 0 ] || continue
+    mapfile -t updates < <(compgen -G "${d}update-[0-9][0-9][0-9][0-9][0-9][0-9].pt" | sort -V || true)
+    n=${#updates[@]}
+    [ "$n" -gt 2 ] || continue
+    lastb=-1
+    for ((i = 0; i < n; i++)); do
+      f=${updates[i]}
+      base=${f##*/update-}
+      u=$((10#${base%.pt}))
+      b=$((u * per / step))
+      if [ "$b" -ne "$lastb" ]; then
+        lastb=$b
+      elif [ "$i" -lt $((n - 2)) ]; then
+        rm -f "$f" && removed=$((removed + 1))
+      fi
+    done
+  done
+  [ "$removed" -eq 0 ] || gz_log "thinned $removed periodic checkpoints on /home (one per $step decisions)"
+}
+
 # gz_sync_back [light]: "light" leaves the per-rank logs for a later pass.
 gz_sync_back() {
   [ "${GZ_SYNC_ENABLED:-0}" = 1 ] || return 0
@@ -161,6 +200,7 @@ gz_sync_back() {
         fi
       done
     done
+    gz_thin_home
   fi
   gz_log "sync $R -> $R_HOME rc=$rc in $((SECONDS - t0)) s at $(date -u +%FT%TZ) $mode"
   return "$rc"

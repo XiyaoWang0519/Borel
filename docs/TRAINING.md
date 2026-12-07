@@ -264,7 +264,11 @@ not established) handle it, and every job must source `gz_job_env.sh` or its wra
   unless the archive ships one. A changed archive gets a new stage; a stage in use is never replaced.
 - The run directory lives in `/dev/shm/$USER/runs/<run>`. It is seeded from `~/guanzero/runs/<run>` (without `update-*.pt`; a newer
   local file is not rolled back) and copied home at least every 300 s and on exit. Logs append; other files are renamed into place. Node
-  copies of old `update-*.pt` are pruned once home has them. Nothing prunes the home copies: thin them by hand after each run (one per 100M decisions; the November 30, 2026 cleanup and its script are in [the reorganization record](reports/repo-reorg-2026-11-29.md), section 11).
+  copies of old `update-*.pt` are pruned once home has them. Since December 6, 2026 each good sync also thins the home copies: an
+  `update-*.pt` survives only if it is the first save past a multiple of 100M decisions or one of the two newest (`GZ_HOME_THIN_DECISIONS`,
+  `0` turns it off; `archive/` and `latest.pt` are untouched). Runs that finished before that were thinned by hand to the save nearest each
+  100M (the November 30 cleanup and its script are in [the reorganization record](reports/repo-reorg-2026-11-29.md), section 11; the
+  December 6 one, for the November 30 and router4 runs, used `.work/cluster-thin-2026-12-06/`).
 - Sync trouble stops the job: each rsync step is limited to 600 s (a stalled pass therefore lasts 1,200 s), and after
   `GZ_SHM_SYNC_MAX_FAILS` failures in a row (default 3) or `GZ_SHM_SYNC_MAX_AGE` seconds without success (default 5,400) the loop
   writes `.gz-sync-failed` and sends TERM. Both limits are checked only when a failed pass ends, so the stop can come up to one stalled

@@ -204,6 +204,30 @@ def test_sync_prunes_all_but_newest_update(tmp_path: Path) -> None:
     assert len(list((r_home / "segments" / "s1").glob("update-*.pt"))) == 3
 
 
+def test_sync_thins_home_to_one_update_per_decision_bucket(tmp_path: Path) -> None:
+    r, r_home, env = _run_dirs(tmp_path)
+    seg, seg_home = r / "segments" / "s1", r_home / "segments" / "s1"
+    seg_home.mkdir(parents=True)
+    # 10 decisions per update, buckets of 100 decisions: saves every 4 updates.
+    (seg / "metrics.jsonl").write_text('{"update": 40, "decisions": 400}\n')
+    for u in range(4, 37, 4):
+        (seg_home / f"update-{u:06d}.pt").write_bytes(b"old")
+    (seg_home / "latest.pt").write_bytes(b"l")
+    (seg / "update-000040.pt").write_bytes(b"new")
+    proc = _run_lib("gz_sync_back", dict(env, GZ_HOME_THIN_DECISIONS="100"))
+    assert proc.returncode == 0, proc.stderr
+    kept = sorted(p.name for p in seg_home.glob("update-*.pt"))
+    # oldest of buckets 0..4 (4, 12, 20, 32, 40) plus the two newest (36, 40)
+    assert kept == [f"update-{u:06d}.pt" for u in (4, 12, 20, 32, 36, 40)]
+    assert (seg_home / "latest.pt").exists()
+    # A second pass deletes nothing more; 0 turns thinning off.
+    proc = _run_lib("gz_sync_back", dict(env, GZ_HOME_THIN_DECISIONS="100"))
+    assert sorted(p.name for p in seg_home.glob("update-*.pt")) == kept
+    (seg_home / "update-000024.pt").write_bytes(b"old")
+    proc = _run_lib("gz_sync_back", dict(env, GZ_HOME_THIN_DECISIONS="0"))
+    assert (seg_home / "update-000024.pt").exists()
+
+
 def test_light_sync_leaves_per_rank_logs_for_a_full_pass(tmp_path: Path) -> None:
     r, r_home, env = _run_dirs(tmp_path)
     seg, seg_home = r / "segments" / "s1", r_home / "segments" / "s1"
