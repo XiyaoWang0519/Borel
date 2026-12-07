@@ -182,7 +182,23 @@ round summaries.
 With `--batch-snapshot-policies --batch-snapshot-encoder` on a GPU, frozen snapshots run only from the collector's stacked
 copy, so the trainer keeps the population's own snapshot copies on the CPU (checkpoints are unchanged); the stacked copy grows
 four slots at a time (24 resident snapshots: 24 slots). A schedule arm without merging copies the snapshots it runs to the
-GPU for that arm only.
+GPU for that arm only. A failed resize, shrink or slot write (for example out of memory) drops the whole stacked copy, and
+every snapshot is rewritten from its CPU source on its next use.
+
+Resume and `--init-checkpoint` read the checkpoint onto the CPU first, memory-mapped when PyTorch allows it, so the ranks of
+a multi-process resume share the file's pages instead of each reading a private copy, and nothing is mapped onto a GPU. Only
+the learner's actor, critic and optimizer moments move to the GPU; population snapshots are copied straight to where they
+live (the CPU when fully merged), and the payload is dropped before the first update.
+
+### 15-rank frontend (opt-in, fresh lineage only)
+
+`--private-rank-layers L [--private-rank-width 192 --private-rank-heads 8]` with `--private-hidden > 0` replaces the private
+MLP with 16 x 16 attention over 15 rank drawers (2..A, two jokers) and one global drawer, built losslessly from the same
+observation; `--candidate-rank-readout` (with `--candidate-router-rounds`) adds each candidate's rank tokens to its router
+input ([plan](reports/rank-field-frontend-plan-2026-12-06.md), `train/history_rank_encoder.py`). Like Route A it is an
+architecture choice: `--resume-set` refuses it and the defaults leave the model and old checkpoints unchanged. It runs with the
+paged cache, Route A, the router (Triton included) and fully merged snapshots; it is refused with `--rollout-private-graphs`,
+`--rollout-decision-graphs`, Botzone export and the private attention audit.
 
 ## 4. Where we run
 

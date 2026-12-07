@@ -159,6 +159,9 @@ class PrivateDecisionGraphs:
         if actor.config.round_summary_tokens > 0:
             raise ValueError("private CUDA graphs do not support round summaries "
                              "(round_summary_tokens > 0)")
+        if actor.config.private_rank_layers > 0:
+            raise ValueError("private CUDA graphs do not support the rank field frontend "
+                             "(private_rank_layers > 0)")
         if min(max_entries, max_bytes, warmup, admit_after, max_observed_shapes) < 1:
             raise ValueError("graph cache limits and warmup must be positive")
         self._interval_active = False

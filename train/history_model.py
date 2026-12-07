@@ -52,6 +52,7 @@ from train.history_attention import private_sdpa
 from train.history_decoder import (PRIVATE_OBS_MODES, PrivateCrossDecoder, extract_stream_pos,
                                    infer_decision_rounds, mask_public_obs)
 from train.history_round_summary import RoundSummarizer, decode_round_states
+from train.history_rank_encoder import RankFieldPrivateEncoder, candidate_rank_addon
 
 STAGE = "history_ppo"
 PLAY_PHASE = int(gd.Phase.Play)
@@ -135,6 +136,14 @@ class HistoryPolicyConfig:
     # Both are recorded in checkpoints only when K > 0 (``config_record``).
     round_summary_tokens: int = 0
     round_summary_layers: int = 2
+    # 15-rank structured private frontend (train/history_rank_encoder.py): with
+    # L > 0 layers, ``RankFieldPrivateEncoder`` (width, heads) replaces the private
+    # MLP. ``candidate_rank_readout`` (router actors) adds each candidate's rank
+    # tokens to its router input. Recorded in checkpoints only when on.
+    private_rank_layers: int = 0
+    private_rank_width: int = 192
+    private_rank_heads: int = 8
+    candidate_rank_readout: bool = False
 
     def __post_init__(self) -> None:
         check_slope(self.negative_slope)
@@ -203,6 +212,19 @@ class HistoryPolicyConfig:
                                  "and window == 0")
             if self.round_summary_layers < 1:
                 raise ValueError("round_summary_layers must be at least 1")
+        if self.private_rank_layers < 0:
+            raise ValueError("private_rank_layers must not be negative")
+        if self.private_rank_layers > 0:
+            if self.private_hidden < 1:
+                raise ValueError("private_rank_layers > 0 requires private_hidden > 0")
+            if self.private_rank_width < 1 or self.private_rank_heads < 1:
+                raise ValueError("private_rank_width and private_rank_heads must be positive")
+            if self.private_rank_width % self.private_rank_heads:
+                raise ValueError("private_rank_width must be divisible by private_rank_heads")
+        if self.candidate_rank_readout and (self.private_rank_layers < 1
+                                            or self.candidate_router_rounds < 1):
+            raise ValueError("candidate_rank_readout requires private_rank_layers > 0 and "
+                             "candidate_router_rounds > 0")
 
     @property
     def aux_head_names(self) -> tuple[str, ...]:
@@ -271,6 +293,11 @@ def config_record(config: HistoryPolicyConfig) -> dict[str, Any]:
         del record["candidate_share_rounds"]
     if config.round_summary_tokens == 0:
         del record["round_summary_tokens"], record["round_summary_layers"]
+    if config.private_rank_layers == 0:
+        del record["private_rank_layers"], record["private_rank_width"]
+        del record["private_rank_heads"]
+    if not config.candidate_rank_readout:
+        del record["candidate_rank_readout"]
     return record
 
 
@@ -505,8 +532,10 @@ class HistoryActor(nn.Module):
                                               if slope else {}))
         self.stream = nn.TransformerEncoder(layer, config.layers, enable_nested_tensor=False)
         self.stream_norm = nn.LayerNorm(width)
-        self.private = mlp(config.obs_dim, state_width,
-                           config.private_layers if config.private_hidden else 2, slope)
+        # The rank field frontend (built below, from its own seed) replaces this MLP.
+        self.private = (mlp(config.obs_dim, state_width,
+                            config.private_layers if config.private_hidden else 2, slope)
+                        if config.private_rank_layers == 0 else None)
         if config.private_hidden:
             self.query_proj = nn.Linear(state_width, width)
             self.trunk_norm = nn.LayerNorm(state_width + width)
@@ -610,6 +639,21 @@ class HistoryActor(nn.Module):
                     config.max_rounds, negative_slope=slope)
         else:
             self.round_summarizer = None
+        # Rank field frontend and candidate rank readout: after the round summarizer
+        # and before the lead head (which stays last), from their own seed.
+        self.rank_encoder = None
+        self.cand_rank_proj = self.cand_rank_norm = self.cand_rank_gate = None
+        if config.private_rank_layers > 0:
+            with torch.random.fork_rng(devices=[]):
+                torch.manual_seed(0x52414E4B)
+                self.rank_encoder = RankFieldPrivateEncoder(
+                    state_width, config.private_rank_width, config.private_rank_layers,
+                    config.private_rank_heads, negative_slope=slope)
+                if config.candidate_rank_readout:
+                    router_width = config.candidate_router_width
+                    self.cand_rank_proj = nn.Linear(config.private_rank_width, router_width)
+                    self.cand_rank_norm = nn.LayerNorm(router_width)
+                    self.cand_rank_gate = nn.Parameter(torch.full((router_width,), 0.1))
         if config.private_obs_mode != "full":
             self.register_buffer("obs_mask_prob", torch.tensor(1.0, dtype=torch.float32))
         else:
@@ -801,7 +845,7 @@ class HistoryActor(nn.Module):
         out = out.transpose(1, 2)[match_index, rank].reshape(count, width)
         return self.out_proj(out)
 
-    def _encode_private(self, inputs: DecisionInputs) -> Tensor:
+    def _encode_private(self, inputs: DecisionInputs, rank_out: list | None = None) -> Tensor:
         if self.obs_mask_prob is None:
             obs_float = inputs.obs.float()
         else:
@@ -809,7 +853,22 @@ class HistoryActor(nn.Module):
             obs_float = mask_public_obs(
                 inputs.obs, inputs.seat, inputs.prefix, prob, mode=self.config.private_obs_mode
             )
+        if self.rank_encoder is not None:
+            private, rank_tokens = self.rank_encoder(obs_float)
+            if rank_out is not None:
+                rank_out.append(rank_tokens)
+            return private
         return self.private(obs_float)
+
+    def rank_out(self) -> list | None:
+        """A list for ``decision_states(rank_out=...)`` when the scorer needs the
+        rank tokens (``candidate_rank_readout``), else None."""
+        return [] if self.config.candidate_rank_readout else None
+
+    @staticmethod
+    def rank_tokens(rank_out: list | None) -> Tensor | None:
+        """The rank tokens a ``decision_states`` call appended, if any."""
+        return rank_out[-1] if rank_out else None
 
     def _private_query(self, inputs: DecisionInputs, private: Tensor) -> Tensor:
         query = (self.query_proj(private) if self.config.private_hidden else private)
@@ -918,7 +977,7 @@ class HistoryActor(nn.Module):
         )
 
     def decision_states(self, encoded: Tensor | None, inputs: DecisionInputs,
-                        collect: list | None = None) -> Tensor:
+                        collect: list | None = None, *, rank_out: list | None = None) -> Tensor:
         """One state per decision from its private query and visible prefix.
 
         ``encoded`` is ``encode_batch(inputs.streams)`` for the full-history
@@ -927,10 +986,13 @@ class HistoryActor(nn.Module):
         ``collect``, when a list, receives every encoded stream tensor this
         call produced as ``(encoded, group)`` (``group`` None for the whole
         batch) for the next-token head; the computation itself is unchanged.
+        ``rank_out``, when a list, receives the rank field frontend's 15 rank tokens
+        ``[n, 15, private_rank_width]`` (rank field actors only), which the
+        candidate rank readout needs (``candidate_logits(rank_tokens=...)``).
         """
         private = None
         if self.config.private_hidden:
-            private = self._encode_private(inputs)
+            private = self._encode_private(inputs, rank_out)
             query = self._private_query(inputs, private)
         else:
             query = self.private_query(inputs)
@@ -1021,7 +1083,8 @@ class HistoryActor(nn.Module):
                           *, predict: bool = False, rows: Tensor | None = None,
                           response_rows: Tensor | None = None, obs: Tensor | None = None,
                           lead_rows: Tensor | None = None, lead_out: list | None = None,
-                          loop_steps: Tensor | int | None = None
+                          loop_steps: Tensor | int | None = None,
+                          rank_tokens: Tensor | None = None
                           ) -> tuple[Tensor, Tensor | None]:
         """Policy logits and optional response logits for every legal candidate.
 
@@ -1039,7 +1102,12 @@ class HistoryActor(nn.Module):
         the response output are the same with or without it.
         ``loop_steps`` overrides the router's default depth for this call;
         otherwise a shared-round actor may use ``eval_loop_steps``.
+        ``rank_tokens`` (``decision_states(rank_out=...)``, one row per decision) is
+        required by an actor with ``candidate_rank_readout`` (fail closed) and
+        ignored otherwise.
         """
+        if self.config.candidate_rank_readout and rank_tokens is None:
+            raise ValueError("candidate_rank_readout requires rank_tokens")
         if rows is None:
             counts = offsets[1:] - offsets[:-1]
             rows = torch.repeat_interleave(torch.arange(len(state), device=state.device), counts,
@@ -1061,16 +1129,21 @@ class HistoryActor(nn.Module):
                         or not self.config.candidate_share_rounds):
                     raise ValueError("eval_loop_steps requires a positive integer and shared rounds")
             actions = self.action_tower(self.candidate_features(cand, rows, obs))
+            addon = (candidate_rank_addon(self.cand_rank_proj(rank_tokens), rows, cand,
+                                          self.cand_rank_norm, self.cand_rank_gate)
+                     if self.config.candidate_rank_readout else None)
             need_response = mode != "none" and predict
             need_features = lead_rows is not None or need_response
             if need_features:
                 logits, x_out = self.candidate_router(
                     state, actions, rows, loop_steps=steps, return_features=True,
-                    offsets=offsets, use_triton=self.candidate_router_triton)
+                    offsets=offsets, use_triton=self.candidate_router_triton,
+                    cand_addon=addon)
             else:
                 logits = self.candidate_router(
                     state, actions, rows, loop_steps=steps, return_features=False,
-                    offsets=offsets, use_triton=self.candidate_router_triton)
+                    offsets=offsets, use_triton=self.candidate_router_triton,
+                    cand_addon=addon)
                 x_out = None
             if lead_rows is not None:
                 lead_out.append(self.lead_head(x_out[lead_rows]))
@@ -1152,18 +1225,21 @@ class HistoryActor(nn.Module):
 
     def candidate_logits(self, state: Tensor, cand: Tensor, offsets: Tensor,
                          *, rows: Tensor | None = None, obs: Tensor | None = None,
-                         loop_steps: Tensor | int | None = None) -> Tensor:
+                         loop_steps: Tensor | int | None = None,
+                         rank_tokens: Tensor | None = None) -> Tensor:
         """One logit per concrete candidate of the full canonical set, [sum_k]."""
         return self.candidate_outputs(state, cand, offsets, rows=rows, obs=obs,
-                                      loop_steps=loop_steps)[0]
+                                      loop_steps=loop_steps, rank_tokens=rank_tokens)[0]
 
     def candidate_log_probs(self, inputs: DecisionInputs, encoded: Tensor | None = None
                             ) -> Tensor:
         """Log-probability of every candidate, ``[sum_k]``, softmax within each decision."""
-        state = self.decision_states(encoded, inputs)
+        rank_out = self.rank_out()
+        state = self.decision_states(encoded, inputs, rank_out=rank_out)
         rows = inputs.rows
         logits = self.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows,
-                                       obs=inputs.obs, loop_steps=inputs.loop_steps)
+                                       obs=inputs.obs, loop_steps=inputs.loop_steps,
+                                       rank_tokens=self.rank_tokens(rank_out))
         return segment_log_softmax(logits, rows, inputs.decisions)
 
     def forward(self, inputs: DecisionInputs) -> Tensor:
@@ -1187,9 +1263,11 @@ class HistoryActor(nn.Module):
             # than one ULP of the normalized log probabilities. Preserve their
             # order for greedy evaluation and still return the selected logp.
             rows = inputs.rows
-            state = self.decision_states(encoded, inputs)
+            rank_out = self.rank_out()
+            state = self.decision_states(encoded, inputs, rank_out=rank_out)
             logits = self.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows,
-                                           obs=inputs.obs, loop_steps=inputs.loop_steps)
+                                           obs=inputs.obs, loop_steps=inputs.loop_steps,
+                                           rank_tokens=self.rank_tokens(rank_out))
             choice = select_actions(logits, inputs.offsets)
             log_probs = segment_log_softmax(logits, rows, inputs.decisions)
             return choice, log_probs[inputs.offsets[:-1] + choice]
@@ -1340,8 +1418,15 @@ def save_history_checkpoint(path: str | Path, payload: dict[str, Any]) -> None:
 
 def load_history_checkpoint(path: str | Path, device: str | torch.device = "cpu"
                             ) -> tuple[HistoryActor, HistoryCritic, dict[str, Any]]:
-    """Load a history player. Anything else (old MLP stages, teachers) is refused."""
-    return load_history_checkpoint_payload(load_checkpoint(path, device), device)
+    """Load a history player. Anything else (old MLP stages, teachers) is refused.
+
+    CPU first: the payload is read onto the CPU (memory-mapped when possible,
+    ``train.ckpt.load_cpu``) and only the rebuilt actor and critic move to
+    ``device``. The returned payload stays on the CPU, so a checkpoint's
+    population snapshots and optimizer state never pass through the GPU here;
+    callers move what they need (``optimizer.load_state_dict`` places moments on
+    each parameter's device)."""
+    return load_history_checkpoint_payload(load_checkpoint(path, "cpu"), device)
 
 
 def load_history_checkpoint_payload(payload: dict[str, Any], device: str | torch.device = "cpu"

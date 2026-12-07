@@ -441,3 +441,191 @@ def test_trainer_picks_the_cpu_only_for_fully_merged_off_cpu_runs(tmp_path):
     trainer.config = trainer_config(batch_snapshot_policies=False,
                                     batch_snapshot_policies_schedule="2:off,1:on")
     assert trainer.stacked_snapshot_device() == "cpu"
+
+
+# ---- 5. fault-safe stacked copy -----------------------------------------------------------
+
+class Boom(RuntimeError):
+    pass
+
+
+def fail_on_call(monkeypatch, owner, name, call):
+    """Make ``owner.name`` raise on its ``call``-th use (1-based), then behave normally."""
+    real = getattr(owner, name)
+    seen = [0]
+
+    def failing(*args, **kwargs):
+        seen[0] += 1
+        if seen[0] == call:
+            raise Boom(f"injected failure in {name}")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(owner, name, failing)
+    return seen
+
+
+def assert_invalidated(heads):
+    assert heads.tensors is None and not heads.slots
+    assert heads.capacity == SLOT_STEP and heads.config is None and heads.eps is None
+
+
+def assert_rebuilds_exactly(heads, actors):
+    for identity, actor in actors.items():
+        index = heads.slot(identity, actor)
+        values = _head_values(actor)
+        if heads.encoder:
+            values.update(hsb._encoder_values(actor))
+        assert heads.tensors.keys() == values.keys()
+        for name, value in values.items():
+            assert torch.equal(heads.tensors[name][index].cpu(), value.cpu()), (identity, name)
+
+
+@pytest.mark.parametrize("call", [1, 3, 7])
+def test_failure_mid_resize_invalidates_then_rebuilds(monkeypatch, device, call):
+    heads = SnapshotHeads(encoder=True, device=device)
+    actors = {i: small_actor(i) for i in range(1, 6)}
+    for identity in range(1, 5):
+        heads.slot(identity, actors[identity])
+    assert heads.capacity == 4
+    fail_on_call(monkeypatch, hsb.torch, "zeros", call)
+    with pytest.raises(Boom):
+        heads.slot(5, actors[5])           # 4 -> 8 slots: the resize fails partway
+    monkeypatch.undo()
+    assert_invalidated(heads)
+    assert_rebuilds_exactly(heads, actors)
+    assert heads.capacity == 8
+
+
+@pytest.mark.parametrize("call", [1, 4])
+def test_failure_mid_shrink_invalidates_then_rebuilds(monkeypatch, call):
+    heads = SnapshotHeads()
+    actors = {i: small_actor(i) for i in range(1, 22)}
+    for identity, actor in actors.items():
+        heads.slot(identity, actor)
+    assert heads.capacity == 24
+    fail_on_call(monkeypatch, torch.Tensor, "clone", call)
+    with pytest.raises(Boom):
+        heads.retain({1, 2, 3})            # need 4 slots of 24: shrink, fails partway
+    monkeypatch.undo()
+    assert_invalidated(heads)
+    kept = {i: actors[i] for i in (1, 2, 3)}
+    assert_rebuilds_exactly(heads, kept)
+    assert [heads.slots[i].index for i in (1, 2, 3)] == [0, 1, 2]
+
+
+@pytest.mark.parametrize("call", [1, 5, 12])
+def test_failure_mid_overwrite_invalidates_then_rebuilds(monkeypatch, device, call):
+    heads = SnapshotHeads(encoder=True, device=device)
+    actors = {i: small_actor(i) for i in range(1, 4)}
+    for identity, actor in actors.items():
+        heads.slot(identity, actor)
+    with torch.no_grad():                  # identity 2 changes: its slot is rewritten
+        for parameter in actors[2].parameters():
+            parameter.add_(0.5)
+    fail_on_call(monkeypatch, torch.Tensor, "copy_", call)
+    with pytest.raises(Boom):
+        heads.slot(2, actors[2])
+    monkeypatch.undo()
+    # A half-written slot is never trusted: every identity is rewritten from its source.
+    assert_invalidated(heads)
+    writes = heads.writes
+    assert_rebuilds_exactly(heads, actors)
+    assert heads.writes == writes + 3
+
+
+# ---- 6. CPU-first checkpoint resume -------------------------------------------------------
+
+def test_checkpoints_load_onto_the_cpu_memory_mapped(tmp_path, monkeypatch):
+    from train import ckpt
+    from train.history_model import (checkpoint_payload, load_history_checkpoint,
+                                     save_history_checkpoint)
+
+    actor, critic = fresh_player(HistoryPolicyConfig(**ROUTE_A), 5)
+    path = tmp_path / "zip.pt"
+    save_history_checkpoint(path, checkpoint_payload(actor, critic, lineage="l", seed=5))
+    calls = []
+    real = torch.load
+
+    def spying(*args, **kwargs):
+        calls.append(kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(ckpt.torch, "load", spying)
+    loaded, _, payload = load_history_checkpoint(path, "cpu")
+    assert calls == [dict(map_location="cpu", weights_only=False, mmap=True)]
+    assert weights_digest(loaded.state_dict()) == weights_digest(actor.state_dict())
+    # A legacy (non-zip) file cannot be mapped: the plain read takes over.
+    legacy = tmp_path / "legacy.pt"
+    torch.save({**payload, "schema_version": ckpt.SCHEMA_VERSION}, legacy,
+               _use_new_zipfile_serialization=False)
+    calls.clear()
+    again, _, _ = load_history_checkpoint(legacy, "cpu")
+    assert [c.get("mmap") for c in calls] == [True, None]
+    assert weights_digest(again.state_dict()) == weights_digest(actor.state_dict())
+
+
+def test_resume_is_cpu_first_and_restores_the_exact_state(tmp_path, device, monkeypatch):
+    from train import ckpt
+    from train.history_model import load_history_checkpoint_payload
+
+    trainer, _ = train(tmp_path / "run", device, monkeypatch, offload=True)
+    checkpoint = trainer.save()
+    saved = torch.load(checkpoint, map_location="cpu", weights_only=False)
+    from train import history_population
+    from train.history_population import snapshot_weights
+
+    loads, moved = [], []
+    real_load = torch.load
+
+    def spying_load(*args, **kwargs):
+        loads.append(kwargs.get("map_location"))
+        return real_load(*args, **kwargs)
+
+    real_copy_actor = history_population.copy_actor
+
+    def spying_copy(actor, target=None):
+        moved.append(None if target is None else torch.device(target).type)
+        return real_copy_actor(actor, target)
+
+    monkeypatch.setattr(ckpt.torch, "load", spying_load)
+    monkeypatch.setattr(history_population, "copy_actor", spying_copy)
+    monkeypatch.setattr(HistoryTrainer, "stacked_snapshot_device", lambda self: "cpu")
+    resumed = [HistoryTrainer(trainer_config(updates=3), tmp_path / f"resumed{k}", device=device,
+                              resume=checkpoint) for k in range(2)]
+    monkeypatch.undo()
+    assert loads == ["cpu", "cpu"]                        # never mapped onto the GPU
+    assert moved and set(moved) == {"cpu"}                 # snapshots copied straight to the CPU
+    for run in resumed:
+        assert run.lineage == saved["lineage"] == trainer.lineage
+        for (name, value), param in zip(saved["model"].items(), run.actor.state_dict().values()):
+            assert torch.equal(param.cpu(), value), name
+        for name, optimizer in (("actor", run.actor_optimizer), ("critic", run.critic_optimizer)):
+            state = optimizer.state_dict()["state"]
+            for index, entry in saved["optimizer"][name]["state"].items():
+                for key, value in entry.items():
+                    assert torch.equal(state[index][key].cpu(), value.cpu()), (name, index, key)
+                assert state[index]["step"].device.type == "cpu"
+                assert state[index]["exp_avg"].device.type == torch.device(device).type
+        assert torch.equal(run.generator.get_state(), saved["rng"]["sampler"].cpu())
+        assert run.rng.bit_generator.state == saved["rng"]["numpy"]
+        assert all(device_of(m).type == "cpu" for m in run.population.models.values())
+        for identity, model in run.population.models.items():
+            meta = saved["population"]["snapshots"][identity]["metadata"]
+            assert weights_digest(snapshot_weights(model)) == meta["sha256"]
+    # The resumed actor computes what the saved one computed.
+    actor, _, _ = load_history_checkpoint_payload(saved, "cpu")
+    _, _, inputs = probe_inputs(actor, "cpu")
+    with torch.no_grad():
+        expected = actor.candidate_log_probs(inputs)
+        got = resumed[0].actor.candidate_log_probs(probe_inputs(actor, device)[2])
+    if torch.device(device).type == "cpu":
+        assert torch.equal(got, expected)
+    else:
+        torch.testing.assert_close(got.cpu(), expected, rtol=1e-4, atol=1e-5)
+    # Two resumes of one checkpoint take the same next training step.
+    monkeypatch.setattr(HistoryTrainer, "stacked_snapshot_device", lambda self: "cpu")
+    lines = [run.update() for run in resumed]
+    if torch.device(device).type == "cpu":
+        assert comparable(lines[0]) == comparable(lines[1])
+        for a, b in zip(resumed[0].actor.parameters(), resumed[1].actor.parameters()):
+            assert torch.equal(a, b)

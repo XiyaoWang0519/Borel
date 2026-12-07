@@ -111,6 +111,13 @@ class HistoryPPOConfig:
     # multiple of 4; a fresh-lineage architecture choice, never changed on resume.
     round_summary_tokens: int = 0
     round_summary_layers: int = 2
+    # 15-rank structured private frontend (train/history_rank_encoder.py) and the
+    # candidate rank readout: fresh-lineage architecture choices, never changed on
+    # resume. 0 / False: the private MLP and the plain router input.
+    private_rank_layers: int = 0
+    private_rank_width: int = 192
+    private_rank_heads: int = 8
+    candidate_rank_readout: bool = False
     private_obs_mode: str = "full"
     obs_mask_warmup_updates: int = 0
     init_checkpoint: str = ""
@@ -356,6 +363,23 @@ class HistoryPPOConfig:
                                   (self.habit_pack, "habit_pack")):
                 if enabled:
                     raise ValueError(f"round_summary_tokens > 0 does not support {name}")
+        if self.private_rank_layers < 0:
+            raise ValueError("private_rank_layers must not be negative")
+        if self.private_rank_layers > 0:
+            if self.private_hidden < 1:
+                raise ValueError("private_rank_layers > 0 requires private_hidden > 0")
+            if min(self.private_rank_width, self.private_rank_heads) < 1 or (
+                    self.private_rank_width % self.private_rank_heads):
+                raise ValueError("private_rank_width and private_rank_heads must be positive, "
+                                 "the width divisible by the heads")
+            for enabled, name in ((self.rollout_private_graphs, "rollout_private_graphs"),
+                                  (self.rollout_decision_graphs, "rollout_decision_graphs")):
+                if enabled:
+                    raise ValueError(f"private_rank_layers > 0 does not support {name}")
+        if self.candidate_rank_readout and (self.private_rank_layers < 1
+                                            or self.candidate_router_rounds < 1):
+            raise ValueError("candidate_rank_readout requires private_rank_layers > 0 and "
+                             "candidate_router_rounds > 0")
         if self.obs_mask_warmup_updates < 0:
             raise ValueError("obs_mask_warmup_updates must not be negative")
         if self.obs_mask_warmup_updates > 0 and self.private_obs_mode == "full":
@@ -498,6 +522,11 @@ class HistoryPPOConfig:
                           candidate_router_heads=self.candidate_router_heads,
                           candidate_router_slots=self.candidate_router_slots,
                           candidate_share_rounds=self.candidate_share_rounds)
+        if self.private_rank_layers > 0:
+            kwargs.update(private_rank_layers=self.private_rank_layers,
+                          private_rank_width=self.private_rank_width,
+                          private_rank_heads=self.private_rank_heads,
+                          candidate_rank_readout=self.candidate_rank_readout)
         return HistoryPolicyConfig(**kwargs)
 
     def action_config(self):
@@ -685,6 +714,18 @@ def build_parser() -> argparse.ArgumentParser:
                         help="global board slots per decision")
     parser.add_argument("--candidate-share-rounds", action="store_true",
                         help="share candidate-board interaction weights between rounds")
+    parser.add_argument("--private-rank-layers", type=int, default=0,
+                        help="15-rank structured private frontend: layers of 16 x 16 attention "
+                             "over 15 rank drawers and one global drawer (0: private MLP); "
+                             "needs --private-hidden > 0")
+    parser.add_argument("--private-rank-width", type=int, default=192,
+                        help="width of each rank-field drawer token")
+    parser.add_argument("--private-rank-heads", type=int, default=8,
+                        help="attention heads of the rank-field layers")
+    parser.add_argument("--candidate-rank-readout", action="store_true",
+                        help="add each candidate's rank tokens (weighted by its cards' ranks) to "
+                             "its router input; needs --private-rank-layers and "
+                             "--candidate-router-rounds")
     parser.add_argument("--candidate-loop-steps", default="",
                         help="learner depth sampling for shared rounds: comma-separated "
                              "K:weight pairs (empty: fixed depth)")

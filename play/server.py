@@ -362,13 +362,14 @@ class Game:
         heads = actor.aux_head_names
         with self.server.lock, torch.inference_mode():
             inputs = self.model.decision_inputs(self.engine, st, acts)
-            feature = actor.decision_states(None, inputs)
+            rank_out = actor.rank_out()
+            feature = actor.decision_states(None, inputs, rank_out=rank_out)
             lead: list = []
             logits, _ = actor.candidate_outputs(
                 feature, inputs.cand, inputs.offsets, obs=inputs.obs, rows=inputs.rows,
                 lead_rows=(torch.arange(len(acts), device=feature.device)
                            if "lead" in heads else None),
-                lead_out=lead)
+                lead_out=lead, rank_tokens=actor.rank_tokens(rank_out))
             logp = segment_log_softmax(logits, inputs.rows, inputs.decisions)
             prob = logp.double().exp().cpu().numpy()
             # Lead classes are relative to the observer (seat 0): self, next,

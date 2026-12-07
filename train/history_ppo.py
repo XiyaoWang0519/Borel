@@ -32,6 +32,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import copy
+import gc
 from dataclasses import asdict
 import json
 import math
@@ -106,6 +107,19 @@ def _move_optimizer_steps_to_cpu(optimizer: torch.optim.Optimizer) -> None:
             state["step"] = step.cpu()
 
 
+def _own_optimizer_state(optimizer: torch.optim.Optimizer) -> None:
+    """Give CPU-resident optimizer state its own storage.
+
+    ``Optimizer.load_state_dict`` keeps a saved tensor as is when it already has
+    the parameter's device (Adam's CPU ``step`` scalars, every moment of a CPU
+    learner). With a memory-mapped checkpoint those would stay views of the
+    file and keep its mapping alive after the payload is dropped."""
+    for state in optimizer.state.values():
+        for key, value in list(state.items()):
+            if isinstance(value, torch.Tensor) and value.device.type == "cpu":
+                state[key] = value.clone()
+
+
 def load_extended_optimizers(trainer: "HistoryTrainer", payload: dict[str, Any], *,
                              keep_lr: bool) -> None:
     """Adam moments of a checkpoint whose actor had fewer parameters: the extra
@@ -131,6 +145,7 @@ def load_extended_optimizers(trainer: "HistoryTrainer", payload: dict[str, Any],
         lr = optimizer.param_groups[0]["lr"]
         optimizer.load_state_dict(saved)
         _move_optimizer_steps_to_cpu(optimizer)
+        _own_optimizer_state(optimizer)
         if keep_lr:
             optimizer.param_groups[0]["lr"] = lr
 
@@ -213,7 +228,10 @@ class HistoryTrainer:
         if resume is not None:
             if config.init_checkpoint:
                 raise ValueError("cannot combine --resume with --init-checkpoint")
-            actor, critic, payload = load_history_checkpoint(resume, self.device)
+            # CPU first: the payload (population snapshots, optimizer state) is read
+            # onto the CPU, memory-mapped when possible; only the learner's actor,
+            # critic and optimizer moments move to ``self.device`` below.
+            actor, critic, payload = load_history_checkpoint(resume, "cpu")
             if payload.get("averaged_from"):
                 raise ValueError("an averaged checkpoint (train.checkpoint_average) is for "
                                  "evaluation only and cannot be resumed")
@@ -241,8 +259,7 @@ class HistoryTrainer:
             actor, critic, init_payload = habit_init_player(config)
             self.lineage = f"habit-{config.habit_view}-{config.seed}-{uuid.uuid4().hex[:8]}"
         elif config.init_checkpoint:
-            actor, critic, init_payload = load_history_checkpoint(config.init_checkpoint,
-                                                                  self.device)
+            actor, critic, init_payload = load_history_checkpoint(config.init_checkpoint, "cpu")
             if actor.config != config.policy_config():
                 raise ValueError("init_checkpoint architecture differs from the configured one")
             self.lineage = f"{STAGE}-{config.seed}-{uuid.uuid4().hex[:8]}"
@@ -380,8 +397,9 @@ class HistoryTrainer:
             else:
                 self.actor_optimizer.load_state_dict(payload["optimizer"]["actor"])
                 self.critic_optimizer.load_state_dict(payload["optimizer"]["critic"])
-                _move_optimizer_steps_to_cpu(self.actor_optimizer)
-                _move_optimizer_steps_to_cpu(self.critic_optimizer)
+                for optimizer in (self.actor_optimizer, self.critic_optimizer):
+                    _move_optimizer_steps_to_cpu(optimizer)
+                    _own_optimizer_state(optimizer)
             self.progress.update(payload["progress"])
             if extended or (config.aux_heads and "aux_start_update" not in self.progress):
                 self.progress["aux_start_update"] = int(self.progress["updates"])
@@ -451,6 +469,14 @@ class HistoryTrainer:
                 self.progress["obs_mask_initial_prob"] = (
                     0.0 if config.obs_mask_warmup_updates > 0 else 1.0
                 )
+        resumed = payload is not None
+        if resumed or init_payload is not None:
+            # Everything the trainer keeps has been copied out of the payload (the
+            # population onto ``snapshot_device``, the moments onto the learner's
+            # device): drop it now, so a resume holds at most one CPU copy of the
+            # snapshots and the checkpoint's (shared, file-backed) pages.
+            payload = init_payload = None
+            gc.collect()
         self.session_first_update = int(self.progress["updates"])
         self.env = gd.VecEnv(num_envs=config.num_envs, num_threads=config.num_threads,
                              seed=config.seed + 1000 * self.progress["updates"],
@@ -475,10 +501,10 @@ class HistoryTrainer:
         self.started = time.monotonic()
         self.metrics_path = self.output / "metrics.jsonl"
         self.stop_requested = False
-        self.population_event(dict(event="resume" if payload else "start",
+        self.population_event(dict(event="resume" if resumed else "start",
                                    resume_count=self.resume_count,
-                                   discarded_partial_trajectories=bool(payload),
-                                   source_change=bool(payload) and bool(self.source_changes)
+                                   discarded_partial_trajectories=resumed,
+                                   source_change=resumed and bool(self.source_changes)
                                    and self.source_changes[-1]["at_update"] == self.progress["updates"],
                                    cache="ephemeral; rebuilt from raw public histories" if config.rollout_kv_cache
                                          else "none; raw public histories restart with environments"))
@@ -880,14 +906,17 @@ class HistoryTrainer:
         else:
             from train.history_model import segment_log_softmax
             encoded_streams: list = []
-            state = self.actor.decision_states(None, inputs, encoded_streams if heads else None)
+            rank_out = self.actor.rank_out()
+            state = self.actor.decision_states(None, inputs, encoded_streams if heads else None,
+                                               rank_out=rank_out)
             chosen_only = cfg.learner_chosen_response
             lead_logits: list = []
             logits, response = self.actor.candidate_outputs(
                 state, inputs.cand, inputs.offsets, predict=predict,
                 response_rows=chosen if (predict and chosen_only) else None, rows=inputs.rows,
                 obs=inputs.obs, lead_rows=chosen if "lead" in heads else None,
-                lead_out=lead_logits, loop_steps=inputs.loop_steps)
+                lead_out=lead_logits, loop_steps=inputs.loop_steps,
+                rank_tokens=self.actor.rank_tokens(rank_out))
             all_log_probs = segment_log_softmax(logits, inputs.rows, inputs.decisions)
             if predict:
                 targets = row["response_target"]

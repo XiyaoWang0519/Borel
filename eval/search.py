@@ -158,9 +158,10 @@ class SearchPolicy:
         actor = self.blueprint.actor
         with torch.inference_mode():
             inputs = self.blueprint.decision_inputs(engine, state, actions)
-            decision = actor.decision_states(None, inputs)
+            rank_out = actor.rank_out()
+            decision = actor.decision_states(None, inputs, rank_out=rank_out)
             logits = actor.candidate_logits(decision, inputs.cand, inputs.offsets, rows=inputs.rows,
-                                            obs=inputs.obs)
+                                            obs=inputs.obs, rank_tokens=actor.rank_tokens(rank_out))
             log_probs = segment_log_softmax(logits, inputs.rows, inputs.decisions)
             if self.config.sampler == "belief":
                 # [54, 3] per-card probabilities over relative seats +1, +2, +3.

@@ -87,14 +87,16 @@ def hidden_card_estimates(logits, counts, left):
 def decision_predictions(policy, inputs, chosen: int, first_finisher: int):
     actor = policy.actor
     heads = actor.aux_head_names
-    feature = actor.decision_states(None, inputs)
+    rank_out = actor.rank_out()
+    feature = actor.decision_states(None, inputs, rank_out=rank_out)
     selected = torch.tensor([chosen], device=feature.device)
     lead = []
     mode = actor.config.response_mode
     logits, response = actor.candidate_outputs(
         feature, inputs.cand, inputs.offsets, obs=inputs.obs, rows=inputs.rows,
         predict=mode != "none", response_rows=selected if mode == "auxiliary" else None,
-        lead_rows=selected if "lead" in heads else None, lead_out=lead)
+        lead_rows=selected if "lead" in heads else None, lead_out=lead,
+        rank_tokens=actor.rank_tokens(rank_out))
     logp = segment_log_softmax(logits, inputs.rows, inputs.decisions)
     info = {}
     if "outcome" in heads:

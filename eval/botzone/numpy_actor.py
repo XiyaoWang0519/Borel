@@ -78,6 +78,9 @@ def validate_architecture(config: dict) -> None:
     afterstate and candidate context)."""
     if int(config.get("candidate_router_rounds", 0)) > 0:
         raise ValueError("candidate_router is not supported by the NumPy Botzone actor")
+    if int(config.get("private_rank_layers", 0)) > 0 or config.get("candidate_rank_readout"):
+        raise ValueError("the rank field frontend (private_rank_layers > 0) is not supported by "
+                         "the NumPy Botzone actor")
     if int(config.get("round_summary_tokens", 0)) > 0:
         raise ValueError("round summaries (round_summary_tokens > 0) are not supported by the "
                          "NumPy Botzone actor")

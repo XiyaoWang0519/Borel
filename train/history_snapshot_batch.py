@@ -70,6 +70,8 @@ from train.history_candidate_router import (
     validate_router,
 )
 from train.history_model import HistoryActor, segment_log_softmax
+from train.history_rank_encoder import (extract_cand_rank_weights, rank_encoder_values,
+                                        rank_field_stacked, validate_rank_encoder)
 from train.history_round_summary import summarize_stacked
 
 # Stacked round-summarizer weights are stored under this prefix (``encoder=True``).
@@ -100,10 +102,22 @@ def _scorer_norms(actor: HistoryActor) -> tuple[nn.LayerNorm, ...]:
     return tuple(actor.fusion[0].children())[1::3] if actor.config.hidden_norm else ()
 
 
+def _private_parameters(actor: HistoryActor) -> tuple[Tensor, ...]:
+    """The private frontend's parameters: the MLP, or the rank field encoder and
+    the candidate rank readout."""
+    if actor.config.private_rank_layers == 0:
+        return tuple(actor.private.parameters())
+    params = tuple(actor.rank_encoder.parameters())
+    if actor.config.candidate_rank_readout:
+        params += (actor.cand_rank_proj.weight, actor.cand_rank_proj.bias,
+                   actor.cand_rank_norm.weight, actor.cand_rank_norm.bias, actor.cand_rank_gate)
+    return params
+
+
 def head_parameters(actor: HistoryActor) -> tuple[Tensor, ...]:
     """Every parameter (and mask buffer) the merged head reads, from live registries."""
     cfg = actor.config
-    private_params = tuple(actor.private.parameters())
+    private_params = _private_parameters(actor)
     a0, a1 = actor.action_tower[0], actor.action_tower[2]
     if cfg.candidate_router_rounds > 0:
         scorer_params = router_parameters(actor.candidate_router)
@@ -231,6 +245,25 @@ def _validate_decoder(actor: HistoryActor, eps: float) -> None:
             raise ValueError("merged snapshot inference requires the standard decoder FFN")
 
 
+def _validate_rank_frontend(actor: HistoryActor) -> None:
+    config = actor.config
+    eps = actor.attention_norm.eps
+    validate_rank_encoder(actor.rank_encoder, state_width=config.state_width,
+                          width=config.private_rank_width, layers=config.private_rank_layers,
+                          heads=config.private_rank_heads, negative_slope=config.negative_slope,
+                          eps=eps)
+    if config.candidate_rank_readout:
+        width, router = config.private_rank_width, config.candidate_router_width
+        proj, norm, gate = actor.cand_rank_proj, actor.cand_rank_norm, actor.cand_rank_gate
+        if (type(proj) is not nn.Linear or proj.bias is None
+                or (proj.in_features, proj.out_features) != (width, router)
+                or type(norm) is not nn.LayerNorm or not norm.elementwise_affine
+                or norm.bias is None or norm.normalized_shape != (router,) or norm.eps != eps
+                or not isinstance(gate, nn.Parameter) or gate.shape != (router,)):
+            raise ValueError("merged snapshot inference requires the standard candidate rank "
+                             "readout")
+
+
 def validate_actor(actor: HistoryActor) -> None:
     """Refuse configurations the merged head does not implement exactly."""
     config = actor.config
@@ -251,7 +284,10 @@ def validate_actor(actor: HistoryActor) -> None:
                 or actor.obs_mask_prob.numel() != 1):
             raise ValueError("non-full obs mode requires scalar float32 obs_mask_prob buffer")
     slope = config.negative_slope
-    _mlp_linears(actor.private, config.private_layers if config.private_hidden else 2, slope)
+    if config.private_rank_layers == 0:
+        _mlp_linears(actor.private, config.private_layers if config.private_hidden else 2, slope)
+    else:
+        _validate_rank_frontend(actor)
     _mlp_linears(actor.action_tower, 2, slope)
     if config.candidate_router_rounds > 0:
         validate_router(
@@ -308,7 +344,8 @@ def _head_values(actor: HistoryActor) -> dict[str, Tensor]:
     width, heads = cfg.width, cfg.heads
     depth = width // heads
     slope = cfg.negative_slope
-    private = _mlp_linears(actor.private, cfg.private_layers if cfg.private_hidden else 2, slope)
+    private = (_mlp_linears(actor.private, cfg.private_layers if cfg.private_hidden else 2, slope)
+               if cfg.private_rank_layers == 0 else ())
     a0, a1 = _mlp_linears(actor.action_tower, 2, slope)
     f0, f1 = actor.feed_forward[0], actor.feed_forward[2]
     linear = lambda layer, name: {f"{name}_w": layer.weight.t(), f"{name}_b": layer.bias[None]}
@@ -331,6 +368,14 @@ def _head_values(actor: HistoryActor) -> dict[str, Tensor]:
             values.update(norm(layer, f"un{index}"))
     for index, layer in enumerate(private):
         values.update(linear(layer, f"p{index}"))
+    if cfg.private_rank_layers > 0:
+        values.update(rank_encoder_values(actor.rank_encoder))
+        if cfg.candidate_rank_readout:
+            values.update({"rr.proj_w": actor.cand_rank_proj.weight.t(),
+                           "rr.proj_b": actor.cand_rank_proj.bias[None],
+                           "rr.norm_w": actor.cand_rank_norm.weight,
+                           "rr.norm_b": actor.cand_rank_norm.bias,
+                           "rr.gate": actor.cand_rank_gate})
     if cfg.private_hidden:
         values.update({
             **linear(actor.query_proj, "pq"),
@@ -495,22 +540,40 @@ class SnapshotHeads:
     def bytes(self) -> int:
         return sum(t.numel() * t.element_size() for t in (self.tensors or {}).values())
 
+    def _invalidate(self) -> None:
+        """Drop the whole stacked copy after a failed resize, shrink or slot write.
+
+        An allocation or copy that raises partway (for example out of memory)
+        would otherwise leave ``tensors`` half resized or a slot half written
+        while ``slots`` still names live identities. Every identity is then
+        rewritten from its source actor on its next ``slot`` call."""
+        self.tensors = None
+        self.slots.clear()
+        self.capacity = SLOT_STEP
+        self.config = None
+        self.eps = None
+
     def _allocate(self, values: dict[str, Tensor], capacity: int) -> None:
         """(Re)size every stacked tensor to ``capacity`` slots, keeping the
         existing slots. One tensor at a time: the old copy of a tensor is
         dropped as soon as the new one holds its slots, so a resize never keeps
-        two full stacked copies alive at once."""
+        two full stacked copies alive at once. A failure invalidates the cache."""
         device = self.device if self.device is not None else next(iter(values.values())).device
         old = self.tensors if self.tensors is not None else {}
         self.tensors = {}
-        for name, value in values.items():
-            tensor = torch.zeros((capacity, *value.shape), dtype=value.dtype, device=device)
-            previous = old.pop(name, None)
-            if previous is not None:
-                kept = min(len(previous), capacity)
-                tensor[:kept].copy_(previous[:kept])
-                del previous
-            self.tensors[name] = tensor
+        try:
+            for name, value in values.items():
+                tensor = torch.zeros((capacity, *value.shape), dtype=value.dtype, device=device)
+                previous = old.pop(name, None)
+                if previous is not None:
+                    kept = min(len(previous), capacity)
+                    tensor[:kept].copy_(previous[:kept])
+                    del previous
+                self.tensors[name] = tensor
+        except BaseException:
+            old.clear()
+            self._invalidate()
+            raise
         old.clear()
         self.capacity = capacity
         self.device = device
@@ -594,7 +657,16 @@ class SnapshotHeads:
             target = self.tensors[name]
             if target.shape[1:] != value.shape or target.dtype != value.dtype:
                 raise ValueError("stacked snapshot heads require one architecture and dtype")
-            target[index].copy_(value)
+        # Drop the identity's record before overwriting: a copy that fails partway
+        # leaves no record that still trusts the half-written slot (and the whole
+        # stacked copy is invalidated, so no other slot is read from it either).
+        self.slots.pop(int(identity), None)
+        try:
+            for name, value in values.items():
+                self.tensors[name][index].copy_(value)
+        except BaseException:
+            self._invalidate()
+            raise
         self.config, self.eps = actor.config, eps
         self.slots[int(identity)] = _Slot(index, weakref.ref(actor), signature)
         self.writes += 1
@@ -613,8 +685,12 @@ class SnapshotHeads:
         # SLOT_STEP growth keeps the capacity from flipping on every step.
         need = self._rounded(max((r.index for r in self.slots.values()), default=-1) + 1)
         if self.capacity - need >= SHRINK_SLACK:
-            for name in list(self.tensors):
-                self.tensors[name] = self.tensors[name][:need].clone()
+            try:
+                for name in list(self.tensors):
+                    self.tensors[name] = self.tensors[name][:need].clone()
+            except BaseException:
+                self._invalidate()
+                raise
             self.capacity = need
 
     def metrics(self) -> dict:
@@ -1093,6 +1169,7 @@ def _merged_candidate_router(
     group_slots: Sequence[int] | None,
     *,
     use_triton: bool = False,
+    cand_addon: Tensor | None = None,
 ) -> Tensor:
     """Batched unpadded snapshot router forward over stacked ``SnapshotHeads`` weights.
 
@@ -1277,6 +1354,8 @@ def _merged_candidate_router(
     board_0 = board_linear(state, "board_in_proj").view(S, M * B_slots, D)
     state_cand = board_linear(state, "state_to_cand").reshape(S * M, D)[row_pad][cand_row]
     cand_0 = cand_proj + state_cand
+    if cand_addon is not None:
+        cand_0 = cand_0 + cand_addon
     b, x = board_0, cand_0
 
     for t in range(R):
@@ -1341,6 +1420,28 @@ def _merged_candidate_router(
     return cand_mlp2(x_out, "score_head.0", "score_head.2").squeeze(-1)
 
 
+def _merged_rank_addon(heads: SnapshotHeads, layout: MergedLayout, fields: dict[str, Tensor],
+                       rank_tokens: Tensor) -> Tensor:
+    """``HistoryActor``'s candidate rank readout over stacked weights, ``[sum_k, router]``.
+
+    ``rank_tokens [S, M, 15, width]`` are the padded decisions' rank tokens; each
+    real candidate reads its own decision's (``row_pad[cand_row]``). The pass mask
+    follows the LayerNorm, as in ``train.history_rank_encoder.candidate_rank_addon``."""
+    tensors = heads.tensors
+    S, M = layout.slots, layout.rows_per_slot
+    row_pad, cand_row = fields["row_pad"], fields["cand_row"]
+    projected = torch.baddbmm(tensors["rr.proj_b"][:S], rank_tokens.reshape(S, -1, rank_tokens.shape[-1]),
+                              tensors["rr.proj_w"][:S])
+    projected = projected.view(S * M, rank_tokens.shape[2], -1)
+    top_idx, w, has_cards = extract_cand_rank_weights(fields["cand"])
+    cand_pad_row = row_pad[cand_row]
+    context = (projected[cand_pad_row[:, None], top_idx] * w[..., None]).sum(dim=1)
+    cand_slots = cand_pad_row // M
+    normed = (F.layer_norm(context, (context.shape[-1],), eps=heads.eps)
+              * tensors["rr.norm_w"][cand_slots] + tensors["rr.norm_b"][cand_slots])
+    return tensors["rr.gate"][cand_slots] * normed * has_cards
+
+
 @torch.no_grad()
 def merged_log_probs(
     heads: SnapshotHeads,
@@ -1385,10 +1486,17 @@ def merged_log_probs(
         )
     else:
         obs_in = fields["obs"].float()
-    private = _pad(obs_in, fields["row_pad"], S * M).view(S, M, -1)
     slope = cfg.negative_slope
-    for index in range(cfg.private_layers if cfg.private_hidden else 2):
-        private = activate(_linear(private, tensors, f"p{index}", S), slope)
+    rank_tokens = None
+    if cfg.private_rank_layers > 0:
+        private, rank_tokens = rank_field_stacked(
+            tensors, _pad(obs_in, fields["row_pad"], S * M), S, M,
+            layers=cfg.private_rank_layers, heads=cfg.private_rank_heads, slope=slope,
+            eps=heads.eps)
+    else:
+        private = _pad(obs_in, fields["row_pad"], S * M).view(S, M, -1)
+        for index in range(cfg.private_layers if cfg.private_hidden else 2):
+            private = activate(_linear(private, tensors, f"p{index}", S), slope)
     query = _linear(private, tensors, "pq", S) if cfg.private_hidden else private
     query = query + tensors["seat"][:S].reshape(S * 4, width)[fields["seat_pad"]].view(S, M, width)
     if cfg.private_decoder_layers > 0:
@@ -1426,9 +1534,11 @@ def merged_log_probs(
         actions = torch.cat((actions, afterstate_features(fields["obs"], fields["cand"],
                                                           fields["cand_row"])), dim=-1)
     if cfg.candidate_router_rounds > 0:
+        addon = (_merged_rank_addon(heads, layout, fields, rank_tokens)
+                 if cfg.candidate_rank_readout else None)
         logits = _merged_candidate_router(
             heads, layout, fields, state, actions, group_slots,
-            use_triton=candidate_router_triton,
+            use_triton=candidate_router_triton, cand_addon=addon,
         )
         log_probs = segment_log_softmax(logits, fields["cand_row"], rows)
         return (log_probs, logits) if return_logits else log_probs

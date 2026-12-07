@@ -55,8 +55,9 @@ def steer_actor(actor: Any, direction: np.ndarray, alpha: float) -> None:
                          f"the actor's decision state has width {actor.config.state_width}")
     original = actor.decision_states
 
-    def decision_states(encoded, inputs, collect=None):
-        state = original(encoded, inputs, collect)
+    def decision_states(encoded, inputs, collect=None, **kwargs):
+        # kwargs: ``rank_out`` and any later keyword of HistoryActor.decision_states.
+        state = original(encoded, inputs, collect, **kwargs)
         actor.unsteered_state = state
         return state + float(alpha) * state.norm(dim=-1, keepdim=True) * v
 
@@ -76,8 +77,8 @@ def state_covariance_root(checkpoint: str, matches: int = 6, seed: int = 2026120
     seen = []
     original = policy.actor.decision_states
 
-    def decision_states(encoded, inputs, collect=None):
-        state = original(encoded, inputs, collect)
+    def decision_states(encoded, inputs, collect=None, **kwargs):
+        state = original(encoded, inputs, collect, **kwargs)
         seen.append(state.detach().clone())
         return state
 

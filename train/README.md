@@ -37,6 +37,7 @@ players, kept so old checkpoints load and CI runs.
 | `history_attention.py` | prod | Causal and private attention calls (SDPA, PyTorch's attention kernel) |
 | `history_activation.py` | prod | ReLU or leaky ReLU, shared by actor, critic and fast paths |
 | `history_candidates.py` | prod | Extra candidate-scorer inputs (afterstate, context) and the critic's seat inputs |
+| `history_rank_encoder.py` | opt-in | 15-rank structured private frontend (`--private-rank-layers`): the lossless 16-drawer split of the observation, `RankFieldPrivateEncoder`, the candidate rank readout (`--candidate-rank-readout`) and the stacked forward for merged snapshots |
 | `history_candidate_router.py` | opt-in | Multi-round ISAB candidate/board interaction head (`--candidate-router-rounds`) and optional shared-round Loop mode (`--candidate-share-rounds`) |
 | `history_candidate_router_kernel.py` | opt-in | Pure-FP32 Triton report/feedback forward and backward kernels (`--candidate-router-triton`, CUDA only) |
 | `history_aux.py` | prod | Auxiliary prediction heads and their labels and losses |
@@ -180,6 +181,7 @@ Steps, in order:
    | `history_inference.py`, `history_paged_cache.py` (`_append`, `_merged_append`), `SlabHistoryCache` in `eval/danlm/batched_arena.py` | Only if the public stream **encoder** changes: each has its own incremental append. `history_triton_cache.py` reuses the base append |
    | `history_paged_attention.py`, `history_paged_attention_kernel.py` | Only if the encoder's **attention** itself changes: they recompute it straight from the cache pages (FP32, head depths in `DEPTHS`). `require_triton` refuses what they do not support |
    | Route A, `round_summary_tokens > 0` (all of the above) | Implemented in the reference forward, `BatchedHistoryCache`, `PagedHistoryCache` (page span, decoder K/V pages), the merged snapshot encoder and its decoder K/V, the collector and the learner; the DanLM `SlabHistoryCache` serves round 0 only. Rejected by the Triton cache, both CUDA-graph classes, the forked search cache, the NumPy Botzone actor, `habit_pack`, learner cache prefill and per-round habit streams |
+   | Rank field frontend, `private_rank_layers > 0` | The reference model and the merged snapshot head (`rk.*` / `rr.*` stacked tensors, each layer's two attention bias tables pre-assembled per round level when a slot is written; `rank_field_stacked`). The caches only encode the public stream, so they are unchanged. Rejected by both CUDA-graph classes, the NumPy Botzone actor and its export, and the private attention audit |
    | `eval/botzone/numpy_actor.py` | Pure NumPy copy for Botzone. Reject in `validate_architecture` (called at export and at load) what it does not implement; if it does implement it, check `POLICY_PREFIXES` in `eval/botzone/export.py`. It implements the current decoder architecture (Dec 4, 2026); `tests/test_botzone.py` checks it against torch |
 
 6. **Callers of the scorer.** Check these when `candidate_logits` / `candidate_outputs`
@@ -190,6 +192,11 @@ Steps, in order:
    | `candidate_outputs` | `history_ppo.py` (`minibatch_loss`) |
    | `candidate_logits` | `history_cuda_graphs.py`, `eval/batched.py`, `eval/danlm/batched_arena.py`, `eval/search.py`, `eval/back_return_trial.py`, `eval/private_attention_audit.py` (the audit refuses decoder actors) |
    | `candidate_log_probs` (wraps the above) | `history_model.py` (`act`, `explore`), `history_ppo.py`, `history_rollout.py`, `history_population.py`, `history_habit.py`, `eval/history_entropy.py`, `play/server.py` |
+
+   An actor with `candidate_rank_readout` needs the rank tokens of the same call: pass
+   `rank_out=actor.rank_out()` to `decision_states` and `rank_tokens=actor.rank_tokens(rank_out)`
+   to `candidate_logits` / `candidate_outputs`, which raise without them (fail closed).
+   Wrappers that replace `decision_states` (`eval/steering.py`) forward keyword arguments.
 
    For critic inputs, also check `history_ppo.py` (`critic_seats` and both critic calls)
    and `history_rollout.py` (`seat_features`).

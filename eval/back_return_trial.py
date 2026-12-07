@@ -96,8 +96,10 @@ def wave(policy: HistoryPolicy, info: ReturnInfo, jobs: Sequence[tuple[gd.DealSp
             inputs = DecisionInputs(streams=stream_batch, match_index=index_t, prefix=prefix_t,
                                     obs=obs_t, cand=cand_t, offsets=off_t, seat=seat_t,
                                     round_index=round_t, one_decision_per_stream=True)
-            state = policy.actor.decision_states(encoded, inputs)
-            logits = policy.actor.candidate_logits(state, cand_t, off_t, rows=inputs.rows, obs=obs_t)
+            rank_out = policy.actor.rank_out()
+            state = policy.actor.decision_states(encoded, inputs, rank_out=rank_out)
+            logits = policy.actor.candidate_logits(state, cand_t, off_t, rows=inputs.rows, obs=obs_t,
+                                                   rank_tokens=policy.actor.rank_tokens(rank_out))
             u = uniforms[slots, acting, turns[slots, acting]]
             choices[rows] = sampled_rows(logits.cpu().numpy(), offsets, u)
             turns[slots, acting] += 1

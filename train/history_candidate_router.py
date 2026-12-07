@@ -305,13 +305,17 @@ def _router_forward(layer: _Layer, round_step: _Round, state: Tensor, actions: T
                     loop_steps: Tensor | int | None,
                     return_features: bool,
                     offsets: Tensor | None = None,
-                    use_triton: bool = False) -> Tensor | tuple[Tensor, Tensor]:
+                    use_triton: bool = False,
+                    cand_addon: Tensor | None = None) -> Tensor | tuple[Tensor, Tensor]:
     if use_triton:
         require_router_triton(state.device, state.dtype, slots, width // heads)
     n, c = state.shape[0], actions.shape[0]
     steps, k_vec = _loop_schedule(loop_steps, n, rounds, share_rounds, state.device)
     board_0 = layer("board_in_proj", state).view(n, slots, width)
     cand_0 = layer("cand_in_proj", actions) + layer("state_to_cand", state)[rows]
+    if cand_addon is not None:
+        # Optional per-candidate input (the actor's candidate rank readout).
+        cand_0 = cand_0 + cand_addon
 
     cand_order: Tensor | None = None
     offsets_use: Tensor | None = None
@@ -434,7 +438,10 @@ class CandidateBoardRouter(nn.Module):
                 loop_steps: Tensor | int | None = None,
                 return_features: bool = False,
                 offsets: Tensor | None = None,
-                use_triton: bool | None = None) -> Tensor | tuple[Tensor, Tensor]:
+                use_triton: bool | None = None,
+                cand_addon: Tensor | None = None) -> Tensor | tuple[Tensor, Tensor]:
+        """``cand_addon`` (optional, ``[candidates, width]``) is added to every
+        candidate's initial router state, before the first round."""
         triton_on = self.use_triton if use_triton is None else bool(use_triton)
 
         def step(t: int, *args, **kwargs) -> tuple[Tensor, Tensor]:
@@ -447,7 +454,7 @@ class CandidateBoardRouter(nn.Module):
                                g_b=self.g_b, g_x=self.g_x, alpha_b=self.alpha_b,
                                alpha_x=self.alpha_x, loop_steps=loop_steps,
                                return_features=return_features,
-                               offsets=offsets, use_triton=triton_on)
+                               offsets=offsets, use_triton=triton_on, cand_addon=cand_addon)
 
 
 def router_parameter_dict(router: CandidateBoardRouter) -> dict[str, Tensor]:
@@ -466,6 +473,7 @@ def run_candidate_board_router_params(
     negative_slope: float, eps: float = 1e-5,
     loop_steps: Tensor | int | None = None, return_features: bool = False,
     offsets: Tensor | None = None, use_triton: bool = False,
+    cand_addon: Tensor | None = None,
 ) -> Tensor | tuple[Tensor, Tensor]:
     """Stateless router forward over one snapshot's flat parameter dictionary."""
     def step(t: int, *args, **kwargs) -> tuple[Tensor, Tensor]:
@@ -479,7 +487,7 @@ def run_candidate_board_router_params(
                            g_x=params["g_x"], alpha_b=params.get("alpha_b"),
                            alpha_x=params.get("alpha_x"), loop_steps=loop_steps,
                            return_features=return_features,
-                           offsets=offsets, use_triton=use_triton)
+                           offsets=offsets, use_triton=use_triton, cand_addon=cand_addon)
 
 
 def validate_router(router: CandidateBoardRouter, *, state_width: int,

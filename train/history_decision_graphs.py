@@ -96,6 +96,9 @@ class DecoderDecisionGraphs:
         if actor.config.round_summary_tokens > 0:
             raise ValueError("decision graphs do not support round summaries "
                              "(round_summary_tokens > 0)")
+        if actor.config.private_rank_layers > 0:
+            raise ValueError("decision graphs do not support the rank field frontend "
+                             "(private_rank_layers > 0)")
         device = next(actor.parameters()).device
         if device.type != "cuda":
             raise ValueError("decision graphs need a CUDA actor")

@@ -51,10 +51,30 @@ def save_checkpoint(path: str | Path, payload: dict[str, Any]) -> None:
 
 
 def load_checkpoint(path: str | Path, device: str | torch.device = "cpu") -> dict[str, Any]:
+    """Read a training checkpoint. On the CPU the file is memory-mapped when this
+    PyTorch and file format allow it (``mmap=True``), so several processes
+    resuming the same file share its read-only pages instead of each holding a
+    private copy; anything else falls back to an ordinary read."""
     # Only load checkpoints from this trusted training run; optimizer/RNG state
     # requires Python objects beyond the weights-only allowlist.
+    if torch.device(device).type == "cpu":
+        return validate_checkpoint_payload(load_cpu(path))
     payload = torch.load(path, map_location=device, weights_only=False)
     return validate_checkpoint_payload(payload)
+
+
+def load_cpu(path: str | Path) -> Any:
+    """``torch.load`` onto the CPU, memory-mapped when possible.
+
+    Mapped tensors are copy-on-write views of the file (PyTorch maps it
+    privately), so they behave as ordinary CPU tensors; a module or optimizer
+    that copies them into its own storage releases the mapping with the payload.
+    A legacy (non-zip) file, a PyTorch without ``mmap`` or a path that cannot be
+    mapped falls back to reading the file into memory."""
+    try:
+        return torch.load(path, map_location="cpu", weights_only=False, mmap=True)
+    except (RuntimeError, TypeError, ValueError, OSError):
+        return torch.load(path, map_location="cpu", weights_only=False)
 
 
 def validate_checkpoint_payload(payload: dict[str, Any]) -> dict[str, Any]:

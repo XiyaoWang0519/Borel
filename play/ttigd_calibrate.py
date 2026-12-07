@@ -23,11 +23,13 @@ def play_deal(policy, engine, deal, observer):
         seat = state.to_move
         options = engine.legal_actions(state)
         inputs = policy.decision_inputs(engine, state, options)
-        feature = policy.actor.decision_states(None, inputs)
+        rank_out = policy.actor.rank_out()
+        feature = policy.actor.decision_states(None, inputs, rank_out=rank_out)
         if seat == observer:
             scores.append(policy.actor.outcome_value(feature).item())
         logits = policy.actor.candidate_logits(feature, inputs.cand, inputs.offsets,
-                                              rows=inputs.rows, obs=inputs.obs)
+                                              rows=inputs.rows, obs=inputs.obs,
+                                              rank_tokens=policy.actor.rank_tokens(rank_out))
         action = options[logits.argmax().item()]
         event = apply_and_observe(engine, state, action, [policy])
         if event.cards_left == 0:

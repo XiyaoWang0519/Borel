@@ -73,8 +73,10 @@ def _greedy_history_choices(policy: HistoryPolicy, inputs, encoded, streams) -> 
 
     actor = policy.actor
     rows = inputs.rows
-    state = actor.decision_states(encoded, inputs)
-    logits = actor.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows, obs=inputs.obs)
+    rank_out = actor.rank_out()
+    state = actor.decision_states(encoded, inputs, rank_out=rank_out)
+    logits = actor.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows, obs=inputs.obs,
+                                    rank_tokens=actor.rank_tokens(rank_out))
     if not torch.isfinite(logits).all():
         raise ValueError(f"{policy.name}: policy must produce finite logits")
     choices = select_actions(logits, inputs.offsets)

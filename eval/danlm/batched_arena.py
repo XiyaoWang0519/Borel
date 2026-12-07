@@ -642,13 +642,17 @@ def _queue_ours(requests: list[_Request]):
         inputs = DecisionInputs(streams=stream_batch, match_index=match_index, prefix=prefix_t,
                                 obs=obs, seat=seat, cand=cand, offsets=offsets_t,
                                 one_decision_per_stream=True, round_index=round_index)
-        state = actor.decision_states(encoded, inputs)
+        rank_out = actor.rank_out()
+        state = actor.decision_states(encoded, inputs, rank_out=rank_out)
+        rank_tokens = actor.rank_tokens(rank_out)
         logits = actor.candidate_logits(state, inputs.cand, inputs.offsets, rows=inputs.rows,
-                                        obs=inputs.obs)
+                                        obs=inputs.obs, rank_tokens=rank_tokens)
         base = None
         if getattr(actor, "unsteered_state_fn", None) is not None:
+            # Steering moves the decision state only; the rank tokens are unchanged.
             base = actor.candidate_logits(actor.unsteered_state, inputs.cand, inputs.offsets,
-                                          rows=inputs.rows, obs=inputs.obs)
+                                          rows=inputs.rows, obs=inputs.obs,
+                                          rank_tokens=rank_tokens)
     return logits, offsets, base
 
 

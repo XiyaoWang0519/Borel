@@ -169,6 +169,8 @@ def load_actor(spec: str, fresh: HistoryPolicyConfig, stress: Stress | None
         optimizer = payload.get("optimizer", {}).get("actor")
     if getattr(actor.config, "candidate_router_rounds", 0) > 0:
         raise ValueError("the private attention audit does not support candidate_router")
+    if getattr(actor.config, "private_rank_layers", 0) > 0:
+        raise ValueError("the private attention audit does not support the rank field frontend")
     # Runtime encoder backend only: without a T x T mask, 2k-token matches fit in CPU memory.
     actor.causal_sdpa = True
     return actor.eval(), optimizer
@@ -196,6 +198,8 @@ def capture(actor: HistoryActor, inputs: DecisionInputs, chunk: int = 32,
     config = actor.config
     if getattr(config, "candidate_router_rounds", 0) > 0:
         raise ValueError("the private attention audit does not support candidate_router")
+    if getattr(config, "private_rank_layers", 0) > 0:
+        raise ValueError("the private attention audit does not support the rank field frontend")
     if config.private_decoder_layers > 0:
         raise ValueError("the private attention audit requires the single-layer reader")
     if config.window or config.style_input:

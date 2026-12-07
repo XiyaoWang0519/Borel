@@ -122,10 +122,12 @@ def capture(args: argparse.Namespace, device: torch.device) -> dict:
             if cache is None and not actor.config.window:
                 encoded = actor.encode_batch(stream_batch)
             rows = inputs.rows
-            state = actor.decision_states(encoded, inputs)
+            rank_out = actor.rank_out()
+            state = actor.decision_states(encoded, inputs, rank_out=rank_out)
             actions = actor.action_tower(actor.candidate_features(inputs.cand, rows, inputs.obs))
             logits = actor.candidate_logits(state, inputs.cand, inputs.offsets,
-                                            rows=rows, obs=inputs.obs)
+                                            rows=rows, obs=inputs.obs,
+                                            rank_tokens=actor.rank_tokens(rank_out))
             choices[index] = select_actions(logits, inputs.offsets).cpu().numpy()
             # All four seats play the same current actor, so the critic's
             # relative snapshot identity/age features are exactly zero.
