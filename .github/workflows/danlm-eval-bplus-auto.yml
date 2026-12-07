@@ -1,0 +1,355 @@
+# Automatic cloud DanLM evaluation for B+ (scale-bplus-2026-12-07).
+#
+# Runs on a 3-hour schedule (and via manual workflow_dispatch):
+# 1. Checks the latest slim checkpoint published to HuggingFace by the training job.
+# 2. If a new milestone has been reached (first >= u1400, then ~100M decisions up to 1B,
+#    ~200M up to 3B, ~300M thereafter), fans out 4,000 standard duplicate deals across
+#    10 free Linux runners using eval.danlm.pure_arena.
+# 3. Merges shards, saves the result JSON back to HuggingFace (and as a workflow
+#    artifact), and logs the real DanLM strength curve (levels/round + 95% CI + win rate)
+#    to the companion W&B run in the same "guanzero" project.
+name: danlm-eval-bplus-auto
+
+on:
+  schedule:
+    - cron: '30 */3 * * *'
+  workflow_dispatch:
+    inputs:
+      hf_prefix:
+        description: HuggingFace dataset folder prefix (ending with /)
+        default: 'scale-bplus-2026-12-07/'
+      deals:
+        description: Standard duplicate deals (each played twice with seats swapped)
+        default: '4000'
+      machines:
+        description: Parallel Linux runners (1 to 10)
+        default: '10'
+      force:
+        description: Force evaluation even if latest checkpoint was already evaluated or below milestone gap
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: danlm-eval-bplus-auto
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+      hf_prefix: ${{ steps.check.outputs.hf_prefix }}
+      model_file: ${{ steps.check.outputs.model_file }}
+      model_sha256: ${{ steps.check.outputs.model_sha256 }}
+      updates: ${{ steps.check.outputs.updates }}
+      decisions: ${{ steps.check.outputs.decisions }}
+      deals: ${{ steps.check.outputs.deals }}
+      shards: ${{ steps.check.outputs.shards }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install huggingface_hub
+        run: python -m pip install --quiet huggingface_hub
+      - id: check
+        env:
+          HF_TOKEN: ${{ secrets.HF_UPLOAD_TOKEN }}
+          HF_REPO: ${{ secrets.HF_UPLOAD_REPO }}
+          HF_PREFIX: ${{ inputs.hf_prefix || 'scale-bplus-2026-12-07/' }}
+          DEALS: ${{ inputs.deals || '4000' }}
+          MACHINES: ${{ inputs.machines || '10' }}
+          FORCE: ${{ inputs.force || 'false' }}
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'PYEOF'
+          import json, os, sys
+          from pathlib import Path
+          from huggingface_hub import HfApi
+
+          token = os.environ.get("HF_TOKEN", "").strip()
+          repo = os.environ.get("HF_REPO", "").strip()
+          prefix = os.environ["HF_PREFIX"].strip()
+          if not prefix.endswith("/"):
+              prefix += "/"
+          deals = int(os.environ["DEALS"])
+          machines = int(os.environ["MACHINES"])
+          force = os.environ["FORCE"].lower() == "true"
+
+          def emit(should_run: bool, **kw):
+              print(f"should_run={'true' if should_run else 'false'}")
+              for k, v in kw.items():
+                  print(f"{k}={v}")
+
+          if not token or not repo:
+              print("HF_UPLOAD_TOKEN or HF_UPLOAD_REPO secret not set; skipping.", file=sys.stderr)
+              emit(False)
+              raise SystemExit(0)
+
+          api = HfApi(token=token)
+          tmp = Path("/tmp/hf-plan")
+          tmp.mkdir(parents=True, exist_ok=True)
+          try:
+              latest_path = api.hf_hub_download(repo, f"{prefix}latest.json", repo_type="dataset", local_dir=tmp)
+              latest = json.loads(Path(latest_path).read_text())
+          except Exception as exc:
+              print(f"No {prefix}latest.json on HF yet ({exc}); skipping.", file=sys.stderr)
+              emit(False)
+              raise SystemExit(0)
+
+          upd = int(latest["updates"])
+          dec = int(latest["decisions"])
+          model_file = str(latest["file"])
+          model_sha = str(latest.get("sha256", ""))
+
+          evaluated = set()
+          last_eval_upd = 0
+          try:
+              hist_path = api.hf_hub_download(repo, f"{prefix}eval_danlm_history.json", repo_type="dataset", local_dir=tmp)
+              hist = json.loads(Path(hist_path).read_text())
+              for row in hist:
+                  u = int(row.get("updates", 0))
+                  evaluated.add(u)
+                  if u > last_eval_upd:
+                      last_eval_upd = u
+          except Exception:
+              pass
+
+          if upd < 15258:       # < 1.0B decisions: ~100M spacing (u1612, u3100, u4588, ...)
+              gap = 1350
+          elif upd < 45776:     # 1.0B..3.0B: ~200M spacing
+              gap = 2900
+          else:                 # >= 3.0B: ~300M spacing
+              gap = 4400
+
+          if not force:
+              if upd in evaluated:
+                  print(f"u{upd} already evaluated; skipping.", file=sys.stderr)
+                  emit(False)
+                  raise SystemExit(0)
+              if last_eval_upd == 0 and upd < 1400:
+                  print(f"u{upd} ({dec/1e6:.1f}M) below initial u1400 threshold; waiting.", file=sys.stderr)
+                  emit(False)
+                  raise SystemExit(0)
+              if last_eval_upd > 0 and (upd - last_eval_upd) < gap:
+                  print(f"u{upd} too close to last eval u{last_eval_upd} (gap {upd - last_eval_upd} < {gap}); waiting.", file=sys.stderr)
+                  emit(False)
+                  raise SystemExit(0)
+
+          machines = max(1, min(10, min(machines, deals)))
+          base, extra = divmod(deals, machines)
+          shards, offset = [], 0
+          for k in range(machines):
+              count = base + (1 if k < extra else 0)
+              shards.append({"index": k, "offset": offset, "deals": count})
+              offset += count
+
+          print(f"Selected u{upd} ({dec/1e6:.1f}M decisions) from {model_file} -> {deals} deals across {machines} runners", file=sys.stderr)
+          emit(
+              True,
+              hf_prefix=prefix,
+              model_file=model_file,
+              model_sha256=model_sha,
+              updates=upd,
+              decisions=dec,
+              deals=deals,
+              shards=json.dumps(shards),
+          )
+          PYEOF
+
+  play:
+    needs: plan
+    if: needs.plan.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pure-danlm-setup
+        with:
+          model: ''
+      - name: Download B+ slim checkpoint from HuggingFace
+        env:
+          HF_TOKEN: ${{ secrets.HF_UPLOAD_TOKEN }}
+          HF_REPO: ${{ secrets.HF_UPLOAD_REPO }}
+          MODEL_FILE: ${{ needs.plan.outputs.model_file }}
+          MODEL_SHA256: ${{ needs.plan.outputs.model_sha256 }}
+        run: |
+          python -m pip install --quiet huggingface_hub
+          python - <<'PYEOF'
+          import hashlib, os
+          from pathlib import Path
+          from huggingface_hub import HfApi
+
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          out_dir = Path(os.environ["RUNNER_TEMP"]) / "model"
+          out_dir.mkdir(parents=True, exist_ok=True)
+          local = Path(api.hf_hub_download(
+              os.environ["HF_REPO"],
+              os.environ["MODEL_FILE"],
+              repo_type="dataset",
+              local_dir=out_dir,
+          ))
+          h = hashlib.sha256()
+          with open(local, "rb") as f:
+              for blk in iter(lambda: f.read(1 << 22), b""):
+                  h.update(blk)
+          got = h.hexdigest()
+          want = os.environ.get("MODEL_SHA256", "").strip()
+          print(f"Downloaded {local} sha256={got}")
+          if want and got != want:
+              raise SystemExit(f"SHA-256 mismatch: got {got}, expected {want}")
+          with open(os.environ["GITHUB_ENV"], "a") as envf:
+              envf.write(f"MODEL_PATH={local}\n")
+          PYEOF
+      - name: Replay the compiled DanLM agent's recorded decisions
+        run: python -m pytest -q -s tests/test_danlm_pure.py
+      - name: Play DanLM duplicate shard
+        env:
+          OFFSET: ${{ matrix.shard.offset }}
+          DEALS: ${{ matrix.shard.deals }}
+          INDEX: ${{ matrix.shard.index }}
+        run: |
+          mkdir -p result
+          python -m eval.danlm.pure_arena duplicate \
+            --checkpoint "$MODEL_PATH" \
+            --deals "$DEALS" --deal-offset "$OFFSET" --seed 2026111001 --tribute-fraction 0.5 \
+            --workers "$(nproc)" --output "result/shard-$INDEX.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bplus-danlm-shard-${{ needs.plan.outputs.updates }}-${{ matrix.shard.index }}
+          path: result/
+
+  merge:
+    needs: [plan, play]
+    if: needs.plan.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    env:
+      HF_TOKEN: ${{ secrets.HF_UPLOAD_TOKEN }}
+      HF_REPO: ${{ secrets.HF_UPLOAD_REPO }}
+      HF_PREFIX: ${{ needs.plan.outputs.hf_prefix }}
+      UPDATES: ${{ needs.plan.outputs.updates }}
+      DECISIONS: ${{ needs.plan.outputs.decisions }}
+      DEALS: ${{ needs.plan.outputs.deals }}
+      WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pure-danlm-setup
+        with:
+          model: ''
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bplus-danlm-shard-${{ needs.plan.outputs.updates }}-*
+          path: shards
+          merge-multiple: true
+      - name: Merge shards
+        run: |
+          mkdir -p result
+          python -m eval.danlm.pure_arena merge shards/shard-*.json \
+            --output "result/danlm-bplus-u${UPDATES}-${DEALS}.json"
+      - name: Publish result to HF, W&B, and GitHub summary
+        run: |
+          python -m pip install --quiet huggingface_hub wandb
+          python - "result/danlm-bplus-u${UPDATES}-${DEALS}.json" <<'PYEOF'
+          import json, os, sys, time
+          from pathlib import Path
+          from huggingface_hub import HfApi
+
+          res_path = Path(sys.argv[1])
+          r = json.loads(res_path.read_text())
+          lo, hi = r["levels_per_round_ci95"]
+          upd = int(os.environ["UPDATES"])
+          dec = int(os.environ["DECISIONS"])
+          deals = int(os.environ["DEALS"])
+          prefix = os.environ["HF_PREFIX"]
+          run_tag = prefix.strip("/")
+
+          summary_md = (
+              f"### B+ u{upd} ({dec/1e9:.3f}B decisions) vs DanLM v1 ({deals} duplicate deals)\n"
+              f"- levels per round: **{r['levels_per_round']:+.4f}** [{lo:+.4f}, {hi:+.4f}]\n"
+              f"- round win rate: **{r['round_win_rate']*100:.2f}%** ({r['scored_deals']} deals / {r['round_legs']} rounds)\n"
+              f"- elapsed: {r['elapsed_seconds']:.0f}s across {len(r['shards'])} runners\n"
+              f"- model SHA-256: `{r['checkpoint_sha256']}`\n"
+          )
+          print(summary_md)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as sf:
+              sf.write(summary_md)
+
+          # Save JSON and update history on HuggingFace
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          repo = os.environ["HF_REPO"]
+          api.upload_file(
+              path_or_fileobj=str(res_path),
+              path_in_repo=f"{prefix}eval/{res_path.name}",
+              repo_id=repo,
+              repo_type="dataset",
+              commit_message=f"auto danlm eval u{upd}: {r['levels_per_round']:+.4f} ({r['round_win_rate']*100:.2f}%)",
+          )
+          tmp = Path("/tmp/hf-hist")
+          tmp.mkdir(parents=True, exist_ok=True)
+          try:
+              hp = api.hf_hub_download(repo, f"{prefix}eval_danlm_history.json", repo_type="dataset", local_dir=tmp)
+              hist = json.loads(Path(hp).read_text())
+          except Exception:
+              hist = []
+          hist = [row for row in hist if int(row.get("updates", -1)) != upd]
+          hist.append({
+              "updates": upd,
+              "decisions": dec,
+              "deals": r["scored_deals"],
+              "levels_per_round": r["levels_per_round"],
+              "levels_per_round_ci95": r["levels_per_round_ci95"],
+              "round_win_rate": r["round_win_rate"],
+              "checkpoint_sha256": r["checkpoint_sha256"],
+              "file": f"{prefix}eval/{res_path.name}",
+              "evaluated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+          })
+          hist.sort(key=lambda x: int(x["updates"]))
+          api.upload_file(
+              path_or_fileobj=(json.dumps(hist, indent=2) + "\n").encode(),
+              path_in_repo=f"{prefix}eval_danlm_history.json",
+              repo_id=repo,
+              repo_type="dataset",
+              commit_message=f"update eval_danlm_history through u{upd}",
+          )
+
+          # Log to companion W&B run in the same "guanzero" project (avoids dual-writer race with live training)
+          wandb_key = os.environ.get("WANDB_API_KEY", "").strip()
+          if wandb_key:
+              import wandb
+              os.environ["WANDB_SILENT"] = "true"
+              wandb.login(key=wandb_key, relogin=True)
+              run = wandb.init(
+                  project="guanzero",
+                  id=f"{run_tag}-danlm-eval",
+                  name=f"{run_tag} (vs DanLM 4000d)",
+                  group=run_tag,
+                  resume="allow",
+                  tags=["bplus", "43.26M", "danlm-eval", "auto-cloud"],
+              )
+              wandb.define_metric("eval_danlm/update")
+              wandb.define_metric("eval_danlm/*", step_metric="eval_danlm/update")
+              wandb.log({
+                  "eval_danlm/update": upd,
+                  "eval_danlm/decisions_billions": dec / 1e9,
+                  "eval_danlm/levels_per_round": r["levels_per_round"],
+                  "eval_danlm/levels_ci95_lo": lo,
+                  "eval_danlm/levels_ci95_hi": hi,
+                  "eval_danlm/win_rate_pct": r["round_win_rate"] * 100.0,
+                  "eval_danlm/scored_deals": r["scored_deals"],
+              }, step=upd)
+              run.summary["latest_eval_update"] = upd
+              run.summary["latest_eval_decisions_B"] = round(dec / 1e9, 3)
+              run.summary["latest_levels_per_round"] = round(r["levels_per_round"], 4)
+              run.summary["latest_win_rate_pct"] = round(r["round_win_rate"] * 100.0, 2)
+              print(f"Logged to W&B: {getattr(run, 'url', '')}")
+              wandb.finish()
+          PYEOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bplus-danlm-result-u${{ needs.plan.outputs.updates }}
+          path: result/
