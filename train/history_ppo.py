@@ -1347,6 +1347,11 @@ class HistoryTrainer:
             "learn_exposures_per_sec": stats["update_samples"] * self.config.epochs / max(t2 - t1_learn, 1e-9),
             "learner_collect_decisions_per_sec": collected.learner_rows / max(t1 - t0, 1e-9),
             "mean_prefix": collected.mean_prefix, "max_prefix": collected.prefix_max,
+            # Route A: what the private decoder reads (summaries + current round).
+            "mean_effective_prefix": (collected.mean_effective_prefix
+                                      if self.collector.round_summary else None),
+            "max_effective_prefix": (collected.effective_prefix_max
+                                     if self.collector.round_summary else None),
             "store_matches": len(self.store), "store_tokens": self.store.tokens,
             "pruned_matches": pruned, "carried_rows": len(self.buffer),
             "elapsed_seconds": self.progress["elapsed_seconds"],

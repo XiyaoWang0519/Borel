@@ -595,6 +595,27 @@ def test_collection_reaches_the_rounds_route_a_needs(device):
     assert int(rounds.max()) >= 5, "need rounds beyond max_rounds to exercise forgetting"
 
 
+def test_collection_logs_the_effective_prefix():
+    # mean_prefix counts the whole match; the effective prefix is what the decoder reads.
+    players = collector_players("cpu")
+    collector = rollout.HistoryCollector(
+        make_env(6, 23), players[0], rollout.MatchEventStore(), rollout.SequenceRolloutBuffer(),
+        torch.Generator().manual_seed(31), device="cpu",
+        seat_policy=lambda env, match: [0, 1 + env % 3, 2, 1 + (env + match) % 3],
+        resolve_policy=players.__getitem__)
+    stats = collector.collect(480)
+    data = collector.buffer.compact()
+    # The streams have grown past each row since, so cut every row at its own prefix.
+    expected = np.asarray([
+        min(r, 4) * 4 + p - round_bounds(collector.store.stream(e, m).rounds, p, r)[0]
+        for e, m, r, p in zip(data["env"].tolist(), data["match"].tolist(),
+                              data["round"].tolist(), data["prefix"].tolist())])
+    assert int(data["round"].max()) >= 5
+    assert stats.effective_prefix_sum == int(expected.sum())
+    assert stats.effective_prefix_max == int(expected.max())
+    assert stats.mean_effective_prefix < stats.mean_prefix
+
+
 def test_kv_cache_collection_matches_the_uncached_reference(device):
     # Float noise of a cache vs the reference forward (learner rows); choices are identical.
     assert_same_collection(collect(device, "uncached"), collect(device, "kv-cache"),

@@ -49,7 +49,7 @@ from train.history_model import (HIDDEN_DIM, PLAY_PHASE, DecisionInputs, History
                                  StreamBatch)
 from train.public_history import PublicStream
 from train.history_decoder import POS_ROUND_LIMIT
-from train.history_round_summary import effective_prefixes
+from train.history_round_summary import effective_prefixes, round_bounds
 from train.history_snapshot_batch import LAYOUT_FIELDS
 from train.history_transfers import download_tensors as _download_tensors, upload_arrays
 
@@ -616,6 +616,10 @@ class CollectStats:
     gain: float = 0.0           # sum of RoundResult.gain (levels won) over finished rounds
     prefix_sum: int = 0
     prefix_max: int = 0
+    # Route A only: positions the private decoder reads per learner row
+    # (summaries of finished rounds plus the current round's events).
+    effective_prefix_sum: int = 0
+    effective_prefix_max: int = 0
     phase_seconds: dict[str, float] = field(default_factory=dict)
     # Profile mode only: the per-call phases split by identity group ("learner",
     # "snapshot"), a histogram {rows per policy call: calls} per group, and
@@ -630,6 +634,10 @@ class CollectStats:
     @property
     def mean_prefix(self) -> float:
         return self.prefix_sum / self.learner_rows if self.learner_rows else 0.0
+
+    @property
+    def mean_effective_prefix(self) -> float:
+        return self.effective_prefix_sum / self.learner_rows if self.learner_rows else 0.0
 
 
 @dataclass
@@ -791,6 +799,9 @@ class HistoryCollector:
                 raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
         self.set_candidate_loop_steps(candidate_loop_steps)
         self.round_summary = actor.config.round_summary_tokens > 0
+        # env_id -> (match_id, round, first event index of that round), for the
+        # effective-prefix statistic of round-summary actors.
+        self._round_start: dict[int, tuple[int, int, int]] = {}
         if self.round_summary:
             for enabled, name in ((private_graphs, "private CUDA graphs"),
                                   (decision_graphs, "decision graphs"),
@@ -1504,6 +1515,10 @@ class HistoryCollector:
             stats.learner_rows += stored
             stats.prefix_sum += int(r.prefix[rows].sum())
             stats.prefix_max = max(stats.prefix_max, int(r.prefix[rows].max()))
+            if self.round_summary:
+                effective = self._learner_effective_prefix(r, rows)
+                stats.effective_prefix_sum += int(effective.sum())
+                stats.effective_prefix_max = max(stats.effective_prefix_max, int(effective.max()))
         if self.choice_log is not None:
             self.choice_log.append(r.choices.copy())
 
@@ -1539,6 +1554,24 @@ class HistoryCollector:
                       if self.actor.config.candidate_router_rounds > 0
                       else int(layout.slots * layout.cands_per_slot))
             cs["snapshot_padded_candidates"] = cs.get("snapshot_padded_candidates", 0) + padded
+
+    def _learner_effective_prefix(self, r: _StepRows, rows: np.ndarray) -> np.ndarray:
+        """``effective_prefixes`` of stored learner rows, with each environment's
+        current round start remembered so a row costs a dict lookup."""
+        tokens = self.actor.config.round_summary_tokens
+        max_rounds = self.actor.config.max_rounds
+        out = np.empty(len(rows), np.int64)
+        for i, (env, match, rnd, p) in enumerate(zip(
+                r.env_id[rows].tolist(), r.match_id[rows].tolist(),
+                r.round_index[rows].tolist(), r.prefix[rows].tolist())):
+            cached = self._round_start.get(env)
+            if cached is None or cached[0] != match or cached[1] != rnd:
+                start = round_bounds(self.store.stream(env, match).rounds, p, rnd)[0]
+                self._round_start[env] = (match, rnd, start)
+            else:
+                start = cached[2]
+            out[i] = min(rnd, max_rounds) * tokens + p - start
+        return out
 
     def step(self, stats: CollectStats | None = None) -> int:
         """One vector step. Returns the number of pending rows stepped."""

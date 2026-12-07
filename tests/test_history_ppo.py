@@ -364,7 +364,8 @@ def test_metrics_and_manifest_record_schema(tmp_path):
         update decisions rounds matches step_decisions step_learner_rows step_rounds
         step_matches round_gain lr_scale decisions_per_sec collect_seconds learn_seconds
         learn_decisions_per_sec learn_exposures_per_sec learner_collect_decisions_per_sec
-        mean_prefix max_prefix store_matches store_tokens pruned_matches carried_rows
+        mean_prefix max_prefix mean_effective_prefix max_effective_prefix store_matches
+        store_tokens pruned_matches carried_rows
         elapsed_seconds population policy_version_min cuda_peak_allocated_bytes
         cuda_peak_reserved_bytes cache_bytes cache collection_cache private_graphs
         cache_transfers collection_phase_seconds collection_profile_synchronized

@@ -156,7 +156,10 @@ config record and old checkpoints unchanged. It runs with `--rollout-kv-cache`, 
 `--rollout-decision-graphs`, `--rollout-prefill-learner-cache` and `--habit-pack`, and a checkpoint with summaries cannot be
 exported to Botzone. Matches are limited to 254 rounds. After a first checkpoint, `python -m bench.round_summary_probe --checkpoint
 CKPT` measures whether the actor reads its summaries. The CUDA variants (including `--rollout-triton-paged-attention`) have tests
-that skip on a CPU host; run them on a GPU before a real launch.
+that skip on a CPU host; run them on a GPU before a real launch. In the update log, `mean_prefix`/`max_prefix` still count the
+public events of the whole match before each learner decision; `mean_effective_prefix`/`max_effective_prefix` count what the
+private decoder actually reads (`4 · min(round, max_rounds)` summaries plus the current round's events); the latter two are `null` without
+round summaries.
 
 ## 4. Where we run
 
