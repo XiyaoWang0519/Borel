@@ -5,8 +5,6 @@
 // 53 = big joker. The heart of the level rank is the wild card (逢人配).
 const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
 const SUITS = ["♠", "♥", "♣", "♦"];
-const SEAT_NAMES = ["你", "下家", "队友", "上家"];
-const OUT_NAMES = ["", "头游", "二游", "三游", "末游"];
 const HUMAN = 0;
 const PHASE_PLAY = 3, PHASE_ROUND_END = 4;
 
@@ -14,42 +12,246 @@ const $ = (id) => document.getElementById(id);
 const SPEED = /[?&]fast\b/.test(location.search) ? 0.02 : 1;   // ?fast for testing
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms * SPEED));
 
+// ---------- language ----------
+// The server speaks Chinese (play-type labels and error messages); English
+// pages translate those strings here, so the server stays unchanged.
+const STR = {
+  zh: {
+    seats: ["你", "下家", "队友", "上家"],
+    seatsOf: ["你", "下家", "队友", "上家"],
+    out: ["", "头游", "二游", "三游", "末游"],
+    playing: "打", us: "我方", them: "对方", round: (n) => `第 ${n} 局`,
+    counter: "记牌器", counterTip: "其他三家还没出的牌",
+    counterBoxTip: "其他三家手里还剩的牌（不含你的手牌）",
+    aiView: "Borel 视角", aiTip: "显示 Borel 的判断：其他三家的手牌、胜率、下一墩谁先出（快捷键 V）",
+    log: "记录", rules: "规则", newMatch: "新比赛", close: "关闭", logTitle: "出牌记录",
+    avPartner: "友", avLeft: "上", avRight: "下",
+    seatPartner: "队友", seatLeft: "上家", seatRight: "下家", cards: "张",
+    rotate: "手机横屏玩更舒服 ↻",
+    aiHead: "Borel 在你的位置会怎么出", aiSub: "点一行选中那些牌",
+    pass: "不出", hint: "提示", play: "出牌", tribute: "进贡", back: "还贡",
+    group: "理牌", sf: "同花顺", reset: "还原", clear: "取消选择",
+    noServer: "服务器无响应",
+    matchOver: "比赛结束", roundOver: "本局结束",
+    thinking: (who) => `${who}思考中…`, waiting: (who) => `等待${who}…`,
+    yourTurn: "轮到你出牌", yourLead: "轮到你出牌（你先出）",
+    pickTribute: "请选一张最大的牌进贡", pickBack: "请选一张 10 以下的非级牌还贡",
+    roundStart: (r, lv, a, b) => `第 ${r} 局 · 打 ${lv}（我方 ${a} / 对方 ${b}）`,
+    roundToast: (r, lv) => `第 ${r} 局 · 打 ${lv}`,
+    antiLog: "抗贡：本局不进贡", antiToast: "抗贡！本局不进贡",
+    gives: (from, verb, card, to) => `${from} ${verb} ${card} 给 ${to}`,
+    forcedPass: "要不起", passed: "不出",
+    saidPass: (who, forced) => `${who}：${forced ? "要不起" : "不出"}`,
+    saidPlay: (who, type, cards) => `${who}：${type} ${cards}`,
+    wentOut: (who, place) => `${who} ${place}！`,
+    pickFirst: "请先选牌", pickOne: "请选择一张牌",
+    noBeat: "没有能大过的牌，只能不出", hintMore: "，再点提示换下一种",
+    wildOf: (n) => `其中红桃（配）${n} 张`, wildShort: (n) => `配${n}`, wildTag: "配",
+    bigJoker: "大王", smallJoker: "小王", jkBig: "大", jkSmall: "小",
+    guessOf: (who) => `Borel 猜${who}的牌`, allOut: "已出完", updatesOnTurn: "轮到你出牌时更新",
+    conf: (card, p) => `${card}：把握 ${p}%`,
+    expectHits: (k, n) => `预计猜中约 ${k}/${n} 张 · 颜色越深越有把握`,
+    reviewHits: (k, n, avg) => `整局平均猜中 ${avg}% · 你最后一次出牌时猜中 ${k}/${n} 张`,
+    reviewMiss: "划掉的是猜错的牌",
+    reviewLine: (parts, avg) => `Borel 猜牌：${parts}。整局平均猜中 ${avg}%。`,
+    reviewPart: (who, k, n) => `${who} ${k}/${n}`,
+    aiIdleTitle: "Borel 视角", aiIdle: "轮到你出牌时，这里显示模型在你位置上的判断。",
+    yourCards: "你选的牌", notLegal: "这几张不是一手合法的牌",
+    yourPick: "你选的", borelPick: "Borel 首选", borelProb: (p) => `Borel 选它 ${p}`,
+    nextTrick: (who, p) => `出完后下一墩：<b>${who}先出 ${p}</b>`, roundEnds: (p) => ` · 本局结束 ${p}`,
+    leadsNext: (p) => `下墩先出 ${p}`, youLeadNext: (p) => `你下墩先出 ${p}`,
+    usFirst: "我方已拿头游", themFirst: "对方已拿头游", winRate: (p) => `我方胜率 <b>${p}</b>`,
+    expect: (v) => `预计 ${v} 级`,
+    aiListIdle: "轮到你出牌时，这里列出 Borel 在你这个位置上出每一手牌的概率。",
+    rest: (n, p) => `其余 ${n} 种合计 ${p}%`, borelPasses: "Borel 认为可以不出：点「不出」",
+    noSF: "手里没有同花顺",
+    sfToast: (i, n, wild) => `同花顺 ${i}/${n}${wild ? "（用了逢人配）" : ""}，可点「理牌」放到一起`,
+    groupFirst: "先选中要放在一起的牌",
+    readingTitle: "这手牌有几种出法", readingBody: "你用到了逢人配，请选择要出的牌型：", cancel: "取消",
+    matchWon: "比赛结束：你们赢了！", matchLost: "比赛结束：Borel 对手赢了",
+    roundWon: (g) => `本局我方胜，升 ${g} 级`, roundLost: (g) => `本局对方胜，升 ${g} 级`,
+    teamOf: (us) => (us ? "我方" : "对方"),
+    levelsLine: (a, b) => `级数：我方 ${a}，对方 ${b}。`,
+    again: "再来一场", nextRound: "下一局", seeReads: "看 Borel 猜得怎样", backResult: "回到结算",
+    welcomeTitle: (b) => `和 ${b} 打一场掼蛋`,
+    welcome: (m) => `<p>你坐在下方。<b>队友（上）</b>和两个<b>对手（左右）</b>都是同一个 <b>${m}</b>：它从随机出牌开始，只靠自己跟自己对打学会了掼蛋。一整场从 2 打到 A，可以随时刷新页面继续。</p>
+      <p><b>选牌</b>：点击或在牌上滑动；<b>理牌</b>：选中几张后点「理牌」放成一列，「还原」恢复自动排序；「同花顺」帮你找同花顺。</p>
+      <p><b>提示</b>按 Borel 认为最好的顺序给出可出的牌；打开 <b>Borel 视角</b>，能看到它猜的每家手牌（颜色越深越有把握）、胜率和它在你位置上会怎么出；一局结束后，它会标出哪些牌猜对、哪些猜错。红桃级牌（标「配」）是逢人配万能牌。</p>`,
+    start: "开始比赛",
+    helpTitle: "规则速览",
+    help: `<p><b>人数</b>：4 人两队，对家是队友，两副牌 108 张，每人 27 张。</p>
+      <p><b>级牌</b>：本局打几，几就是级牌，大小排在 A 之上、小王之下。红桃级牌是<b>逢人配</b>，可以当除大小王外的任何牌。</p>
+      <p><b>牌型</b>：单张、对子、三张、三带二、顺子（5 张）、三连对、钢板（两个连续三张）、炸弹（4 张及以上同点）、同花顺、天王炸（四个王）。</p>
+      <p><b>大小</b>：天王炸 > 6 张以上炸弹 > 同花顺 > 5 张炸 > 4 张炸 > 其他牌型（同牌型比大小）。</p>
+      <p><b>升级</b>：头游和二游同队升 3 级，头游和三游升 2 级，头游和末游升 1 级。打过 A 赢得比赛。</p>
+      <p><b>进贡</b>：上一局末游向头游进贡最大的牌（红桃级牌除外），头游还一张 10 以下的牌；双下要两人都进贡。手握两个大王可以抗贡。</p>`,
+    gotIt: "知道了",
+    newTitle: "开始新比赛？", newBody: "当前比赛进度会丢失。",
+    restored: "已恢复上次的比赛",
+    title: (b) => `${b} · GuanZero 掼蛋`,
+  },
+  en: {
+    seats: ["You", "Right", "Partner", "Left"],
+    seatsOf: ["your", "Right's", "Partner's", "Left's"],
+    out: ["", "1st out", "2nd out", "3rd out", "Last"],
+    playing: "Level", us: "Us", them: "Them", round: (n) => `Round ${n}`,
+    counter: "Tracker", counterTip: "Cards the other three players still hold",
+    counterBoxTip: "Cards still in the other three hands (yours excluded)",
+    aiView: "Borel view", aiTip: "Show what Borel thinks: the other hands, the win chance, who leads next (key V)",
+    log: "Log", rules: "Rules", newMatch: "New match", close: "Close", logTitle: "Play log",
+    avPartner: "P", avLeft: "L", avRight: "R",
+    seatPartner: "Partner", seatLeft: "Left", seatRight: "Right", cards: "cards",
+    rotate: "Turn your phone sideways ↻",
+    aiHead: "How Borel would play your hand", aiSub: "tap a row to select it",
+    pass: "Pass", hint: "Hint", play: "Play", tribute: "Tribute", back: "Return",
+    group: "Group", sf: "Str. flush", reset: "Reset", clear: "Deselect",
+    noServer: "No response from the server",
+    matchOver: "Match over", roundOver: "Round over",
+    thinking: (who) => `${who} is thinking…`, waiting: (who) => `Waiting for ${who}…`,
+    yourTurn: "Your turn", yourLead: "Your turn. You lead.",
+    pickTribute: "Pick your highest card to pay as tribute", pickBack: "Pick a card below 10 (not the level rank) to return",
+    roundStart: (r, lv, a, b) => `Round ${r} · level ${lv} (us ${a} / them ${b})`,
+    roundToast: (r, lv) => `Round ${r} · level ${lv}`,
+    antiLog: "Tribute resisted: none this round", antiToast: "Tribute resisted!",
+    gives: (from, verb, card, to) => `${from} ${verb} ${card} to ${to}`,
+    forcedPass: "Can't beat", passed: "Pass",
+    saidPass: (who, forced) => `${who}: ${forced ? "can't beat" : "pass"}`,
+    saidPlay: (who, type, cards) => `${who}: ${type} ${cards}`,
+    wentOut: (who, place) => `${who}: ${place}!`,
+    pickFirst: "Select some cards first", pickOne: "Select exactly one card",
+    noBeat: "Nothing beats it; you have to pass", hintMore: ". Press Hint again for the next.",
+    wildOf: (n) => `${n} of them wild hearts`, wildShort: (n) => `W${n}`, wildTag: "W",
+    bigJoker: "Big joker", smallJoker: "Small joker", jkBig: "B", jkSmall: "S",
+    guessOf: (who) => `Borel's read of ${who} hand`, allOut: "Out", updatesOnTurn: "Updates on your turn",
+    conf: (card, p) => `${card}: ${p}% sure`,
+    expectHits: (k, n) => `Expects about ${k} of ${n} right · darker = surer`,
+    reviewHits: (k, n, avg) => `${avg}% right over the round · ${k} of ${n} at your last play`,
+    reviewMiss: "Struck-through cards were wrong",
+    reviewLine: (parts, avg) => `Borel's reads: ${parts}. Over the round it got ${avg}% of cards right.`,
+    reviewPart: (who, k, n) => `${who} ${k}/${n}`,
+    aiIdleTitle: "Borel view", aiIdle: "On your turn, this shows what the model would think in your seat.",
+    yourCards: "Your selection", notLegal: "These cards are not a legal play",
+    yourPick: "Your pick", borelPick: "Borel's choice", borelProb: (p) => `Borel plays it ${p}`,
+    nextTrick: (who, p) => `Next trick: <b>${who} lead${who === "You" ? "" : "s"} ${p}</b>`, roundEnds: (p) => ` · round ends ${p}`,
+    leadsNext: (p) => `leads next ${p}`, youLeadNext: (p) => `you lead next ${p}`,
+    usFirst: "We went out first", themFirst: "They went out first", winRate: (p) => `Win chance <b>${p}</b>`,
+    expect: (v) => `expect ${v} levels`,
+    aiListIdle: "On your turn, this lists how likely Borel is to make each play from your seat.",
+    rest: (n, p) => `${n} others, ${p}% together`, borelPasses: "Borel would pass here: press Pass",
+    noSF: "No straight flush in hand",
+    sfToast: (i, n, wild) => `Straight flush ${i}/${n}${wild ? " (uses a wild)" : ""}; Group keeps it together`,
+    groupFirst: "Select the cards to group first",
+    readingTitle: "These cards can be read several ways", readingBody: "You used a wild card. Which play do you mean?", cancel: "Cancel",
+    matchWon: "Match over: you won!", matchLost: "Match over: the Borel pair won",
+    roundWon: (g) => `We win the round, up ${g} level${g > 1 ? "s" : ""}`, roundLost: (g) => `They win the round, up ${g} level${g > 1 ? "s" : ""}`,
+    teamOf: (us) => (us ? "us" : "them"),
+    levelsLine: (a, b) => `Levels: us ${a}, them ${b}.`,
+    again: "Play again", nextRound: "Next round", seeReads: "See Borel's reads", backResult: "Back to results",
+    welcomeTitle: (b) => `A match of Guandan against ${b}`,
+    welcome: (m) => `<p>You sit at the bottom. Your <b>partner (top)</b> and both <b>opponents (left and right)</b> are the same <b>${m}</b>, which learned Guandan from random play purely by playing itself. A match runs from level 2 to A; refresh any time to continue.</p>
+      <p><b>Select</b> by tapping or swiping across cards. <b>Group</b> puts the selection into its own column, <b>Reset</b> restores the order, <b>Str. flush</b> finds straight flushes.</p>
+      <p><b>Hint</b> cycles legal plays in Borel's order of preference. Turn on <b>Borel view</b> to see the hands it believes each player holds (darker means surer), your team's chance to win the round and how it would play your cards; when the round ends it marks which of its guesses were right. The heart of the level rank (marked W) is wild.</p>`,
+    start: "Start the match",
+    helpTitle: "The rules in brief",
+    help: `<p><b>Players</b>: four, in two teams; partners sit opposite. Two decks, 108 cards, 27 each.</p>
+      <p><b>Level rank</b>: the rank your team is playing for ranks above A and below the jokers. The heart of that rank is <b>wild</b> and can stand for any card except a joker.</p>
+      <p><b>Plays</b>: single, pair, trips, full house, straight (5 cards), tube (three consecutive pairs), plate (two consecutive trips), bomb (4+ of a rank), straight flush, joker bomb (all four jokers).</p>
+      <p><b>Order</b>: joker bomb > bombs of 6+ > straight flush > 5-card bomb > 4-card bomb > everything else (same type only).</p>
+      <p><b>Levels</b>: if your team finishes 1st and 2nd you go up 3 levels, 1st and 3rd up 2, 1st and last up 1. Win a round at level A to win the match.</p>
+      <p><b>Tribute</b>: the last player out gives their highest card (not a wild) to the winner, who returns a card below 10. If both of a team finish last two, both pay. Holding both big jokers resists tribute.</p>`,
+    gotIt: "Got it",
+    newTitle: "Start a new match?", newBody: "The current match will be lost.",
+    restored: "Resumed your last match",
+    title: (b) => `${b} · GuanZero Guandan`,
+  },
+};
+
+function storeGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function storeSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function storeDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
+
+const urlLang = (location.search.match(/[?&]lang=(zh|en)\b/) || [])[1];
+let LANG = urlLang || storeGet("gz-lang") || (/^zh/i.test(navigator.language || "") ? "zh" : "en");
+const T = () => STR[LANG];
+const tr = (key, ...args) => { const v = T()[key]; return typeof v === "function" ? v(...args) : v; };
+
+// Play-type labels arrive from the server in Chinese.
+const TYPE_EN = [
+  [/天王炸/g, "Joker bomb"], [/同花顺/g, "Straight flush"], [/三带二（三张 (\w+)）/g, "Full house ($1s)"],
+  [/三带二/g, "Full house"], [/三连对/g, "Tube"], [/钢板/g, "Plate"], [/顺子/g, "Straight"],
+  [/(\d+)炸/g, "$1-bomb"], [/炸弹/g, "Bomb"], [/三张/g, "Trips"], [/对子/g, "Pair"], [/单张/g, "Single"], [/不出/g, "Pass"],
+];
+function trType(s) {
+  if (!s || LANG === "zh") return s || "";
+  return TYPE_EN.reduce((acc, [re, rep]) => acc.replace(re, rep), s);
+}
+const ERR_EN = {
+  "你没有这些牌": "You don't hold those cards", "还没轮到你": "It's not your turn", "你必须出牌": "You have to play",
+  "请选择一张牌": "Select exactly one card", "这张牌不能用来进贡/还贡": "That card can't be given",
+  "还贡只能还 10 以下的非级牌": "Return a card below 10 that is not the level rank",
+  "这手牌不能这样出": "Those cards are not a legal play", "请选择有效的报法": "Pick one of the listed plays",
+  "对局不存在（服务器可能重启过），请开新局": "Match not found (the server may have restarted); start a new one",
+};
+const trErr = (msg) => (LANG === "en" && ERR_EN[msg]) || msg;
+
+function applyStatic() {
+  document.documentElement.lang = LANG === "zh" ? "zh-CN" : "en";
+  document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = tr(el.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-title]").forEach((el) => { el.title = tr(el.dataset.i18nTitle); });
+  $("btn-lang").textContent = LANG === "zh" ? "EN" : "中";
+  document.title = tr("title", S.modelBrand);
+}
+
+function setLang(lang) {
+  LANG = lang;
+  storeSet("gz-lang", lang);
+  applyStatic();
+  renderLadder();
+  if (S.view) {
+    renderSnapshot(S.view);
+  } else {
+    renderCounter();
+    renderInsight();
+  }
+  if (!$("modal").classList.contains("hidden") && S.modalRender) S.modalRender();
+}
+
 const S = {
   gameId: null,
   eventCount: 0,
   view: null,
   round: 0,
   level: 0,
+  levels: ["2", "2"],
   hand: [],            // [{uid, id}]
   groups: [],          // custom columns: [[uid...]]
   selected: new Set(),
   fresh: new Set(),    // uids received by tribute this round
   nextUid: 1,
   busy: false,
+  dealing: false,
   hints: null, hintIdx: -1, hintKey: -1,
   sfIdx: -1,
-  log: [],
+  log: [],             // [{fn, args, cls}] rendered in the current language
   played: new Array(54).fill(0),   // cards played this round, every seat
+  snaps: [], review: null,          // Borel view guesses this round, scored at round end
   insight: null, insightKey: -1,   // model view from this seat at the last decision
   since: { 1: [], 2: [], 3: [] },  // cards each seat played after that view
   modelBrand: "Borel",
   modelName: "",
+  modalRender: null,
 };
 
 function applyBrand(data) {
   if (!data) return;
   if (data.model_brand) S.modelBrand = data.model_brand;
   if (data.model) S.modelName = data.model;
-  const tier = S.modelBrand.replace(/^Borel\s*/i, "");
-  const tierEl = $("brand-tier");
-  if (tierEl) tierEl.textContent = tier;
-  const brandEl = $("brand");
-  if (brandEl) brandEl.title = S.modelName ? `${S.modelBrand} (${S.modelName}) · GuanZero` : `${S.modelBrand} · GuanZero`;
-  document.title = `${S.modelBrand} · GuanZero 掼蛋`;
+  $("brand-tier").textContent = S.modelBrand.replace(/^Borel\s*1?\s*/i, "");
+  $("brand").title = S.modelName ? `${S.modelBrand} (${S.modelName}) · GuanZero` : `${S.modelBrand} · GuanZero`;
+  document.title = tr("title", S.modelBrand);
 }
 
 // ---------- card helpers ----------
-const isJoker = (id) => id >= 52;
 const rankOf = (id) => (id >= 52 ? -1 : id >> 2);
 const suitOf = (id) => id & 3;
 const isWild = (id) => id < 52 && rankOf(id) === S.level && suitOf(id) === 1;
@@ -59,8 +261,8 @@ function power(id) {
   return rankOf(id) === S.level ? 13 : rankOf(id);
 }
 function cardName(id) {
-  if (id === 53) return "大王";
-  if (id === 52) return "小王";
+  if (id === 53) return tr("bigJoker");
+  if (id === 52) return tr("smallJoker");
   return SUITS[suitOf(id)] + RANKS[rankOf(id)];
 }
 
@@ -70,7 +272,7 @@ function cardEl(id) {
   if (id >= 52) {
     el.classList.add("joker");
     if (id === 53) el.classList.add("red");
-    el.innerHTML = `<span class="rk">JOKER</span><span class="big">${id === 53 ? "大" : "小"}</span>`;
+    el.innerHTML = `<span class="rk">JOKER</span><svg class="big ring" viewBox="0 0 40 40" aria-hidden="true"><path d="M33.5 13.2C30.9 7.6 25.6 4.4 19.6 4.6 11 4.9 4.4 12.1 4.7 20.6c.3 8.4 7.4 14.9 15.8 14.7 8.5-.3 15.1-7.4 14.8-15.9-.1-3.3-1.2-6.3-3-8.8-1.4-1.9-3.3-3.4-5.4-4.4"/></svg>`;
     return el;
   }
   const s = suitOf(id);
@@ -79,7 +281,7 @@ function cardEl(id) {
   el.innerHTML = `<span class="corner"><span class="rk">${RANKS[rankOf(id)]}</span><span class="st">${SUITS[s]}</span></span><span class="big">${SUITS[s]}</span>`;
   if (isWild(id)) {
     el.classList.add("wild");
-    el.insertAdjacentHTML("beforeend", `<span class="wild-tag">配</span>`);
+    el.insertAdjacentHTML("beforeend", `<span class="wild-tag">${tr("wildTag")}</span>`);
   }
   return el;
 }
@@ -87,7 +289,7 @@ function cardEl(id) {
 function miniRow(ids) {
   const row = document.createElement("div");
   row.className = "mini-row";
-  ids.forEach((id) => row.appendChild(cardEl(id)));
+  ids.forEach((id, i) => { const c = cardEl(id); c.style.setProperty("--i", i); row.appendChild(c); });
   return row;
 }
 
@@ -98,12 +300,12 @@ async function api(path, body) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body || {}),
   });
-  const data = await res.json().catch(() => ({ error: "服务器无响应" }));
+  const data = await res.json().catch(() => ({ error: tr("noServer") }));
   if (data.lost) {
-    localStorage.removeItem("gz-game");
+    storeDel("gz-game");
     S.gameId = null;
   }
-  if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+  if (!res.ok || data.error) throw new Error(trErr(data.error) || `HTTP ${res.status}`);
   return data;
 }
 
@@ -115,6 +317,7 @@ function syncHand(ids, round) {
     S.groups = [];
     S.selected.clear();
     S.fresh.clear();
+    S.dealing = true;
   }
   const want = new Map();
   ids.forEach((id) => want.set(id, (want.get(id) || 0) + 1));
@@ -167,14 +370,14 @@ function fitHand(ncols) {
   const wrap = $("hand-wrap");
   const avail = wrap.clientWidth - 8;
   const small = window.innerWidth <= 760 || window.innerHeight <= 560;
-  const maxW = small ? 50 : 66;
-  let w = Math.floor(avail / (Math.max(ncols, 1) * 0.82 + 0.18 + S.groups.length * 0.2));
+  const maxW = small ? 50 : 70;
+  let w = Math.floor(avail / (Math.max(ncols, 1) * 0.82 + 0.18 + S.groups.length * 0.22));
   w = Math.max(30, Math.min(maxW, w));
   const hand = $("hand");
   hand.style.setProperty("--card-w", w + "px");
-  hand.style.setProperty("--card-h", Math.round(w * 1.42) + "px");
+  hand.style.setProperty("--card-h", Math.round(w * 1.41) + "px");
   hand.style.fontSize = Math.round(w * 0.24) + "px";
-  return { w, h: Math.round(w * 1.42), step: Math.round(w * (small ? 0.42 : 0.38)) };
+  return { w, h: Math.round(w * 1.41), step: Math.round(w * (small ? 0.42 : 0.38)) };
 }
 
 function renderHand() {
@@ -182,7 +385,8 @@ function renderHand() {
   const { h, step } = fitHand(cols.length);
   const hand = $("hand");
   hand.innerHTML = "";
-  for (const col of cols) {
+  hand.classList.toggle("deal", S.dealing);
+  cols.forEach((col, ci) => {
     const el = document.createElement("div");
     el.className = "col" + (col.custom ? " custom" : "");
     el.style.height = h + (col.cards.length - 1) * step + "px";
@@ -190,31 +394,39 @@ function renderHand() {
       const ce = cardEl(c.id);
       ce.style.top = i * step + "px";
       ce.style.zIndex = i + 1;
+      ce.style.setProperty("--d", ci + i * 2);
       ce.dataset.uid = c.uid;
       if (S.selected.has(c.uid)) ce.classList.add("sel");
       if (S.fresh.has(c.uid)) ce.classList.add("new");
       el.appendChild(ce);
     });
     hand.appendChild(el);
-  }
+  });
+  if (S.dealing) setTimeout(() => { S.dealing = false; $("hand").classList.remove("deal"); }, 1200 * Math.max(SPEED, 0.2));
   if (S.showInsight) renderSubject();
 }
+
+const isBomb = (type) => /炸|同花顺|天王/.test(type || "");
 
 function setZone(seat, entry, fresh) {
   const z = $("zone-" + seat);
   z.innerHTML = "";
-  z.classList.remove("fresh");
+  z.classList.remove("fresh", "bomb");
   if (!entry) return;
   if (entry.pass) {
-    z.innerHTML = `<div class="zone-pass">${entry.forced ? "要不起" : "不出"}</div>`;
+    z.innerHTML = `<div class="zone-pass">${entry.forced ? tr("forcedPass") : tr("passed")}</div>`;
   } else {
     const label = document.createElement("div");
-    label.className = "zone-label" + (/炸|同花顺|天王/.test(entry.type || "") ? " bomb" : "");
-    label.textContent = entry.type || "";
+    label.className = "zone-label" + (isBomb(entry.type) ? " bomb" : "");
+    label.textContent = trType(entry.type);
     z.appendChild(label);
     z.appendChild(miniRow(entry.cards));
   }
-  if (fresh) { void z.offsetWidth; z.classList.add("fresh"); }
+  if (fresh) {
+    void z.offsetWidth;
+    z.classList.add("fresh");
+    if (isBomb(entry.type)) z.classList.add("bomb");
+  }
 }
 
 function setCount(seat, n) {
@@ -235,12 +447,23 @@ function setTurn(seat) {
   }
 }
 
+function renderLadder() {
+  const box = $("ladder");
+  const now = S.level;
+  const row = (team, at, cls) => `<tr class="${cls}"><th>${team}</th>` + RANKS.map((r, i) =>
+    `<td class="${i < at ? "past" : i === at ? "here" : ""}${i === now ? " now" : ""}"></td>`).join("") + "</tr>";
+  box.innerHTML = `<tr><th></th>${RANKS.map((r, i) => `<td class="rk${i === now ? " now" : ""}">${r}</td>`).join("")}</tr>` +
+    row(tr("us"), RANKS.indexOf(S.levels[0]), "us") + row(tr("them"), RANKS.indexOf(S.levels[1]), "them");
+}
+
 function renderLevels(v) {
   S.level = RANKS.indexOf(v.level);
-  $("lvl-now").textContent = "打 " + v.level;
+  S.levels = v.levels;
+  $("lvl-now").textContent = v.level;
   $("lvl-us").textContent = v.levels[0];
   $("lvl-them").textContent = v.levels[1];
-  $("round-no").textContent = `第 ${v.round} 局`;
+  $("round-no").textContent = tr("round", v.round);
+  renderLadder();
 }
 
 function renderSnapshot(v) {
@@ -251,13 +474,14 @@ function renderSnapshot(v) {
   for (const s of [1, 2, 3]) setCount(s, v.counts[s]);
   for (let s = 0; s < 4; s++) {
     const pos = v.finished.indexOf(s);
-    setBadge(s, pos >= 0 ? OUT_NAMES[pos + 1] : "");
+    setBadge(s, pos >= 0 ? T().out[pos + 1] : "");
     setZone(s, v.trick[String(s)], false);
   }
   renderHand();
   renderControls();
   renderCounter();
   renderInsight();
+  renderLogIfOpen();
 }
 
 function renderControls() {
@@ -268,32 +492,38 @@ function renderControls() {
   $("btn-hint").classList.toggle("hidden", !(p && p.kind === "play"));
   $("btn-play").classList.toggle("hidden", !(p && p.kind === "play"));
   $("btn-tribute").classList.toggle("hidden", !(p && p.kind !== "play"));
+  $("btn-result").classList.toggle("hidden", !S.reviewing);
   $("btn-pass").disabled = !myTurn || !p.can_pass;
   $("btn-hint").disabled = !myTurn;
   $("btn-play").disabled = !myTurn;
   $("btn-tribute").disabled = !myTurn;
+  const seats = T().seats;
   let text = "";
+  let mine = false;
   if (!v) text = "";
-  else if (v.match_over) text = "比赛结束";
-  else if (v.phase === PHASE_ROUND_END) text = "本局结束";
-  else if (S.busy) text = v.to_move > 0 ? `${SEAT_NAMES[v.to_move]}思考中…` : "";
-  else if (p && p.kind === "play") text = p.lead ? "轮到你出牌（你先出）" : "轮到你出牌";
-  else if (p && p.kind === "tribute") { text = "请选一张最大的牌进贡"; $("btn-tribute").textContent = "进贡"; }
-  else if (p && p.kind === "back") { text = "请选一张 10 以下的非级牌还贡"; $("btn-tribute").textContent = "还贡"; }
-  else if (v.to_move > 0) text = `等待${SEAT_NAMES[v.to_move]}…`;
+  else if (v.match_over) text = tr("matchOver");
+  else if (v.phase === PHASE_ROUND_END) text = tr("roundOver");
+  else if (S.busy) text = v.to_move > 0 ? tr("thinking", seats[v.to_move]) : "";
+  else if (p && p.kind === "play") { text = p.lead ? tr("yourLead") : tr("yourTurn"); mine = true; }
+  else if (p && p.kind === "tribute") { text = tr("pickTribute"); $("btn-tribute").textContent = tr("tribute"); mine = true; }
+  else if (p && p.kind === "back") { text = tr("pickBack"); $("btn-tribute").textContent = tr("back"); mine = true; }
+  else if (v.to_move > 0) text = tr("waiting", seats[v.to_move]);
   $("prompt").textContent = text;
+  $("prompt").classList.toggle("mine", mine);
   setTurn(v && !v.pending && v.phase !== PHASE_ROUND_END ? v.to_move : -1);
 }
 
 // ---------- events ----------
-function logLine(html, cls) {
-  S.log.push(`<div class="${cls || ""}">${html}</div>`);
+// Log lines are stored as message builders so a language switch re-renders them.
+function logLine(fn, cls) {
+  S.log.push({ fn, cls });
   if (S.log.length > 600) S.log.splice(0, S.log.length - 600);
-  if (!$("log-panel").classList.contains("hidden")) renderLog();
+  renderLogIfOpen();
 }
+function renderLogIfOpen() { if (!$("log-panel").classList.contains("hidden")) renderLog(); }
 function renderLog() {
   const body = $("log-body");
-  body.innerHTML = S.log.join("");
+  body.innerHTML = S.log.map((l) => `<div class="${l.cls || ""}">${l.fn()}</div>`).join("");
   body.scrollTop = body.scrollHeight;
 }
 
@@ -313,22 +543,22 @@ async function playEvents(events) {
       [1, 2, 3].forEach((s) => setCount(s, 27));
       S.played.fill(0);
       S.insight = null; S.insightKey = -1;
+      S.snaps = []; S.review = null;
       renderCounter();
       renderInsight();
       renderLevels({ ...S.view, ...ev });
-      logLine(`第 ${ev.round} 局 · 打 ${ev.level}（我方 ${ev.levels[0]} / 对方 ${ev.levels[1]}）`, "round-sep");
-      toast(`第 ${ev.round} 局 · 打 ${ev.level}`, 1400);
+      logLine(() => tr("roundStart", ev.round, ev.level, ev.levels[0], ev.levels[1]), "round-sep");
+      toast(tr("roundToast", ev.round, ev.level), 1400);
       await sleep(700);
     } else if (ev.kind === "anti_tribute") {
-      logLine("抗贡：本局不进贡");
-      toast("抗贡！本局不进贡", 1800);
+      logLine(() => tr("antiLog"));
+      toast(tr("antiToast"), 1800);
       await sleep(1200);
     } else if (ev.kind === "tribute" || ev.kind === "back") {
-      const verb = ev.kind === "tribute" ? "进贡" : "还贡";
-      const msg = `${SEAT_NAMES[ev.from]} ${verb} ${cardName(ev.card)} 给 ${SEAT_NAMES[ev.to]}`;
+      const msg = () => tr("gives", T().seats[ev.from], tr(ev.kind === "tribute" ? "tribute" : "back"), cardName(ev.card), T().seats[ev.to]);
       logLine(msg, ev.from === HUMAN || ev.to === HUMAN ? "me" : "");
       $("center-msg").innerHTML = "";
-      $("center-msg").append(msg, miniRow([ev.card]));
+      $("center-msg").append(msg(), miniRow([ev.card]));
       await sleep(1300);
       $("center-msg").innerHTML = "";
     } else if (ev.kind === "play") {
@@ -336,23 +566,29 @@ async function playEvents(events) {
       setZone(ev.seat, ev, true);
       setCount(ev.seat, ev.left);
       ev.cards.forEach((c) => { S.played[c]++; });
-      if (ev.seat !== HUMAN && ev.cards.length) S.since[ev.seat].push(...ev.cards);
+      if (ev.seat !== HUMAN && ev.cards.length) {
+        S.since[ev.seat].push(...ev.cards);
+        for (const snap of S.snaps) snap.after[ev.seat].push(...ev.cards);
+      }
       renderCounter();
       if (ev.seat !== HUMAN) renderGuess(ev.seat, ev.left);
-      const who = SEAT_NAMES[ev.seat];
-      if (ev.pass) logLine(`${who}：${ev.forced ? "要不起" : "不出"}`, ev.seat === HUMAN ? "me" : "");
-      else logLine(`${who}：${ev.type} ${ev.cards.map(cardName).join(" ")}`, ev.seat === HUMAN ? "me" : "");
+      const who = () => T().seats[ev.seat];
+      const cls = ev.seat === HUMAN ? "me" : "";
+      if (ev.pass) logLine(() => tr("saidPass", who(), ev.forced), cls);
+      else logLine(() => tr("saidPlay", who(), trType(ev.type), ev.cards.map(cardName).join(" ")), cls);
       if (ev.out) {
-        setBadge(ev.seat, OUT_NAMES[ev.out]);
+        setBadge(ev.seat, T().out[ev.out]);
         if (S.view && ev.out === 1) { S.view = { ...S.view, finished: [ev.seat] }; renderWin(); }
-        logLine(`${who} ${OUT_NAMES[ev.out]}！`);
-        toast(`${who} ${OUT_NAMES[ev.out]}！`, 1400);
+        logLine(() => tr("wentOut", who(), T().out[ev.out]));
+        toast(tr("wentOut", who(), T().out[ev.out]), 1400);
       }
       const next = (ev.seat + 1) % 4;
       setTurn(next === HUMAN ? -1 : next);
       if (ev.seat === HUMAN) await sleep(250);
       else await sleep(ev.forced ? 380 : ev.out ? 1200 : 850);
     } else if (ev.kind === "round_end") {
+      S.review = scoreGuesses(ev.hands);
+      [1, 2, 3].forEach((s) => renderGuess(s));
       await sleep(500);
     }
   }
@@ -408,7 +644,7 @@ function selectedIds() {
 
 async function doPlay(reading) {
   const cards = selectedIds();
-  if (!cards.length) { toast("请先选牌"); return; }
+  if (!cards.length) { toast(tr("pickFirst")); return; }
   const data = await send("/api/play", { cards, reading });
   if (!data) return;
   if (data.ok === false && data.choose) {
@@ -432,7 +668,7 @@ async function doPass() {
 
 async function doTribute() {
   const cards = selectedIds();
-  if (cards.length !== 1) { toast("请选择一张牌"); return; }
+  if (cards.length !== 1) { toast(tr("pickOne")); return; }
   const data = await send("/api/play", { cards });
   if (!data) return;
   await handle(data);
@@ -454,20 +690,20 @@ async function doHint() {
   if (S.busy) return;
   let plays;
   try { plays = (await loadHints()).filter((h) => !h.pass); } catch (e) { toast(e.message); return; }
-  if (!plays.length) { toast("没有能大过的牌，只能不出"); return; }
+  if (!plays.length) { toast(tr("noBeat")); return; }
   S.hintIdx = (S.hintIdx + 1) % plays.length;
   const hint = plays[S.hintIdx];
   selectIds(hint.cards);
-  toast(hint.type + (S.hintIdx === 0 ? "，再点提示换下一种" : ""), 1600);
+  toast(trType(hint.type) + (S.hintIdx === 0 ? tr("hintMore") : ""), 1600);
 }
 
 // ---------- card counter ----------
-S.showCounter = localStorage.getItem("gz-counter") !== "0";
+S.showCounter = storeGet("gz-counter") !== "0";
 
 // Columns in hand order: big joker, small joker, the level rank, then A down to 2.
 function counterRanks() {
   const ranks = [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0].filter((r) => r !== S.level);
-  return [{ label: "大王", ids: [53] }, { label: "小王", ids: [52] },
+  return [{ label: tr("bigJoker"), short: tr("jkBig"), ids: [53] }, { label: tr("smallJoker"), short: tr("jkSmall"), ids: [52] },
     { label: RANKS[S.level], ids: [0, 1, 2, 3].map((s) => S.level * 4 + s), level: true },
     ...ranks.map((r) => ({ label: RANKS[r], ids: [0, 1, 2, 3].map((s) => r * 4 + s) }))];
 }
@@ -483,20 +719,21 @@ function renderCounter() {
   const cells = counterRanks().map((col) => {
     const n = col.ids.reduce((a, id) => a + left(id), 0);
     const wild = col.level ? left(S.level * 4 + 1) : 0;
-    const cls = "cc" + (n === 0 ? " zero" : "") + (col.level ? " lvl" : "") + (col.ids[0] >= 52 ? " jk" : "");
-    const tip = col.level ? ` title="其中红桃（配）${wild} 张"` : "";
-    return `<div class="${cls}"${tip}><span class="cl">${col.label}</span><span class="cn">${n}</span>${col.level && wild ? `<span class="cw">配${wild}</span>` : ""}</div>`;
+    const jk = col.ids[0] >= 52;
+    const cls = "cc" + (n === 0 ? " zero" : "") + (col.level ? " lvl" : "") + (jk ? " jk" : "");
+    const tip = col.level ? ` title="${tr("wildOf", wild)}"` : jk ? ` title="${col.label}"` : "";
+    const label = jk && LANG === "zh" ? col.label : jk ? col.short + "J" : col.label;
+    return `<div class="${cls}"${tip}><span class="cl">${label}</span><span class="cn">${n}</span>${col.level && wild ? `<span class="cw">${tr("wildShort", wild)}</span>` : ""}</div>`;
   });
   box.innerHTML = cells.join("");
 }
 
-// ---------- AI view (model predictions from this seat) ----------
+// ---------- Borel view (model predictions from this seat) ----------
 // Every number comes from the same checkpoint sitting in your seat, at your
 // latest play decision: its move probabilities, who it expects to lead the
 // next trick after each play, its round win estimate and a projected hand for
 // each other seat. Off by default so the table looks normal.
-S.showInsight = localStorage.getItem("gz-insight") === "1";
-const LEAD_NAMES = ["你", "下家", "队友", "上家"];
+S.showInsight = storeGet("gz-insight") === "1";
 
 function myPlayTurn() {
   const v = S.view;
@@ -516,6 +753,7 @@ async function refreshInsight() {
       S.insight = data.insight;
       S.insightKey = key;
       S.since = { 1: [], 2: [], 3: [] };
+      if (data.insight && data.insight.hands) S.snaps.push({ guess: data.insight.hands, after: { 1: [], 2: [], 3: [] } });
     } catch (e) { toast(e.message); }
   }
   renderInsight();
@@ -524,9 +762,9 @@ async function refreshInsight() {
 function guessCard(id, conf) {
   const el = document.createElement("div");
   el.className = "gcard" + (id === 53 || (id < 52 && (suitOf(id) & 1)) ? " red" : "") + (isWild(id) ? " wild" : "");
-  el.style.opacity = (0.3 + 0.7 * Math.min(1, conf)).toFixed(2);
-  el.textContent = id === 53 ? "大" : id === 52 ? "小" : RANKS[rankOf(id)] + SUITS[suitOf(id)];
-  el.title = `${cardName(id)}：把握 ${Math.round(conf * 100)}%`;
+  el.style.opacity = (0.28 + 0.72 * Math.min(1, conf)).toFixed(2);
+  el.textContent = id === 53 ? tr("jkBig") : id === 52 ? tr("jkSmall") : RANKS[rankOf(id)] + SUITS[suitOf(id)];
+  el.title = tr("conf", cardName(id), Math.round(conf * 100));
   return el;
 }
 
@@ -548,18 +786,62 @@ function guessedHand(seat, count) {
   return cards;
 }
 
+// Once the hands are shown, score every Borel view guess of this round: the
+// hand a seat held at that moment is its final hand plus what it played since.
+function scoreGuesses(finalHands) {
+  if (!S.snaps.length || !finalHands) return null;
+  const out = {};
+  let rate = 0, n = 0;
+  for (const seat of [1, 2, 3]) {
+    let last = null, seatRate = 0, seatN = 0;
+    for (const snap of S.snaps) {
+      const guess = snap.guess[String(seat)];
+      if (!guess || !guess.length) continue;
+      const pool = [...finalHands[seat], ...snap.after[seat]];
+      const cards = guess.map(([id]) => {
+        const i = pool.indexOf(id);
+        if (i >= 0) pool.splice(i, 1);
+        return { id, hit: i >= 0 };
+      });
+      const hits = cards.filter((c) => c.hit).length;
+      rate += hits / cards.length; n++;
+      seatRate += hits / cards.length; seatN++;
+      last = { cards, hits };
+    }
+    if (last) out[seat] = { ...last, avg: Math.round((seatRate / seatN) * 100) };
+  }
+  return n ? { seats: out, avg: Math.round((rate / n) * 100) } : null;
+}
+
 function renderGuess(seat, count) {
   const box = $("guess-" + seat);
   if (!S.showInsight) { box.innerHTML = ""; return; }
+  const rev = S.review && S.review.seats[seat];
+  if (rev) {
+    box.innerHTML = "";
+    const head = document.createElement("div");
+    head.className = "g-head";
+    head.innerHTML = `<span>${tr("guessOf", T().seatsOf[seat])}</span>`;
+    box.appendChild(head);
+    box.appendChild(guessColumns(rev.cards.map((c) => ({ id: c.id, conf: 1, hit: c.hit }))));
+    box.insertAdjacentHTML("beforeend", `<div class="g-foot review" title="${tr("reviewMiss")}">${tr("reviewHits", rev.hits, rev.cards.length, rev.avg)}</div>`);
+    return;
+  }
   if (count === undefined) count = S.view ? S.view.counts[seat] : 27;
   const cards = guessedHand(seat, count);
   box.innerHTML = "";
   const head = document.createElement("div");
   head.className = "g-head";
-  head.innerHTML = `<span>AI 猜${LEAD_NAMES[seat]}的牌</span><span class="lead-chip" id="lead-${seat}"></span>`;
+  head.innerHTML = `<span>${tr("guessOf", T().seatsOf[seat])}</span><span class="lead-chip" id="lead-${seat}"></span>`;
   box.appendChild(head);
-  if (!count) { box.insertAdjacentHTML("beforeend", `<div class="g-empty">已出完</div>`); return; }
-  if (!cards) { box.insertAdjacentHTML("beforeend", `<div class="g-empty">轮到你出牌时更新</div>`); return; }
+  if (!count) { box.insertAdjacentHTML("beforeend", `<div class="g-empty">${tr("allOut")}</div>`); return; }
+  if (!cards) { box.insertAdjacentHTML("beforeend", `<div class="g-empty">${tr("updatesOnTurn")}</div>`); return; }
+  box.appendChild(guessColumns(cards));
+  const sure = cards.reduce((a, c) => a + Math.min(1, c.conf), 0);
+  box.insertAdjacentHTML("beforeend", `<div class="g-foot">${tr("expectHits", Math.round(sure), cards.length)}</div>`);
+}
+
+function guessColumns(cards) {
   const cols = new Map();
   for (const c of cards) {
     const key = power(c.id);
@@ -572,10 +854,11 @@ function renderGuess(seat, count) {
   [...cols.keys()].sort((a, b) => b - a).forEach((k) => {
     const col = document.createElement("div");
     col.className = "g-col";
-    const list = cols.get(k).sort((a, b) => b.conf - a.conf);
+    const list = cols.get(k).sort((a, b) => (b.hit === true) - (a.hit === true) || b.conf - a.conf);
     depth = Math.max(depth, list.length);
     list.forEach((c, i) => {
       const el = guessCard(c.id, c.conf);
+      if (c.hit !== undefined) { el.classList.add(c.hit ? "hit" : "miss"); el.style.opacity = ""; }
       el.style.top = `calc(var(--g-step) * ${i})`;
       col.appendChild(el);
     });
@@ -583,7 +866,7 @@ function renderGuess(seat, count) {
     wrap.appendChild(col);
   });
   wrap.style.height = `calc(var(--g-h) + var(--g-step) * ${depth - 1})`;
-  box.appendChild(wrap);
+  return wrap;
 }
 
 // The play the lead estimates refer to: the selected cards when they form a
@@ -610,33 +893,33 @@ function renderSubject() {
   $("me-lead").textContent = "";
   if (!S.showInsight) { box.innerHTML = ""; return; }
   if (!live) {
-    box.innerHTML = `<div class="mi-title">AI 视角</div><div class="mi-dim">轮到你出牌时，这里显示模型在你位置上的判断。</div>`;
+    box.innerHTML = `<div class="mi-title"><b>${tr("aiIdleTitle")}</b></div><div class="mi-dim">${tr("aiIdle")}</div>`;
     return;
   }
   const sub = subjectPlay();
   box.innerHTML = "";
   if (!sub || !sub.play) {
-    box.innerHTML = `<div class="mi-title">你选的牌</div><div class="mi-dim">${sub ? "这几张不是一手合法的牌" : ""}</div>`;
+    box.innerHTML = `<div class="mi-title">${tr("yourCards")}</div><div class="mi-dim">${sub ? tr("notLegal") : ""}</div>`;
     return;
   }
   const p = sub.play;
+  const seats = T().seats;
   const title = document.createElement("div");
   title.className = "mi-title";
-  title.innerHTML = `${sub.mine ? "你选的" : "Borel 首选"} <b>${p.type}</b> <span class="mi-prob">Borel 选它 ${pct(p.prob)}</span>`;
+  title.innerHTML = `${sub.mine ? tr("yourPick") : tr("borelPick")} <b>${trType(p.type)}</b> <span class="mi-prob">${tr("borelProb", pct(p.prob))}</span>`;
   box.appendChild(title);
   if (p.cards.length) box.appendChild(miniRow(p.cards));
   if (p.lead) {
     const best = [0, 1, 2, 3].reduce((a, b) => (p.lead[b] > p.lead[a] ? b : a), 0);
     const line = document.createElement("div");
     line.className = "mi-lead";
-    line.innerHTML = `出完后下一墩：<b>${LEAD_NAMES[best]}先出 ${pct(p.lead[best])}</b>` +
-      (p.lead[4] >= 0.01 ? ` · 本局结束 ${pct(p.lead[4])}` : "");
+    line.innerHTML = tr("nextTrick", seats[best], pct(p.lead[best])) + (p.lead[4] >= 0.01 ? tr("roundEnds", pct(p.lead[4])) : "");
     box.appendChild(line);
     for (const s of [1, 2, 3]) {
       const chip = $("lead-" + s);
-      if (chip) { chip.textContent = `下墩先出 ${pct(p.lead[s])}`; chip.classList.toggle("top", s === best); }
+      if (chip) { chip.textContent = tr("leadsNext", pct(p.lead[s])); chip.classList.toggle("top", s === best); }
     }
-    $("me-lead").textContent = `你下墩先出 ${pct(p.lead[0])}`;
+    $("me-lead").textContent = tr("youLeadNext", pct(p.lead[0]));
     $("me-lead").classList.toggle("top", best === 0);
   }
 }
@@ -650,12 +933,13 @@ function renderWin() {
   if (!S.showInsight || !ins || (ins.win === undefined && ins.levels === undefined)) { pill.innerHTML = ""; return; }
   const parts = [];
   if (ins.win !== undefined) {
-    const label = ins.win_settled ? (ins.win ? "我方已拿头游" : "对方已拿头游") : `我方胜率 <b>${pct(ins.win)}</b>`;
-    parts.push(`${label}<span class="win-bar"><span style="width:${(ins.win * 100).toFixed(0)}%"></span></span>`);
+    const label = ins.win_settled ? (ins.win ? tr("usFirst") : tr("themFirst")) : tr("winRate", pct(ins.win));
+    parts.push(`<span>${label}</span><span class="win-bar"><span style="width:${(ins.win * 100).toFixed(0)}%"></span></span>`);
   }
   if (ins.levels !== undefined && !ins.win_settled) {
     const v = ins.levels;
-    parts.push(`<span class="win-lv">预计 ${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(1)} 级</span>`);
+    const r1 = Math.round(v * 10) / 10;
+    parts.push(`<span class="win-lv">${tr("expect", `${r1 > 0 ? "+" : r1 < 0 ? "−" : ""}${Math.abs(r1).toFixed(1)}`)}</span>`);
   }
   pill.innerHTML = parts.join("");
 }
@@ -665,34 +949,35 @@ function renderAIList() {
   if (!S.showInsight) { body.innerHTML = ""; return; }
   const live = myPlayTurn() && S.insight && S.insightKey === S.eventCount;
   if (!live) {
-    body.innerHTML = `<div class="ai-empty">轮到你出牌时，这里列出 Borel 在你这个位置上出每一手牌的概率。</div>`;
+    body.innerHTML = `<div class="ai-empty">${tr("aiListIdle")}</div>`;
     return;
   }
   const list = S.insight.plays;
   body.innerHTML = "";
   const top = list.filter((h, i) => i < 3 || h.prob >= 0.01).slice(0, 6);
-  for (const h of top) {
+  top.forEach((h) => {
     const row = document.createElement("div");
     row.className = "ai-row" + (h.pass ? " pass" : "");
     const p = h.prob < 0.001 ? "<0.1" : (h.prob * 100).toFixed(h.prob >= 0.1 ? 0 : 1);
     row.innerHTML = `<div class="ai-bar" style="width:${Math.max(1, h.prob * 100)}%"></div>
-      <span class="ai-pct">${p}%</span><span class="ai-type">${h.type}</span>`;
+      <span class="ai-pct">${p}%</span><span class="ai-type">${trType(h.type)}</span>`;
     if (h.cards.length) row.appendChild(miniRow(h.cards));
     row.onclick = () => {
-      if (h.pass) { S.selected.clear(); renderHand(); toast("Borel 认为可以不出：点「不出」"); }
+      if (h.pass) { S.selected.clear(); renderHand(); toast(tr("borelPasses")); }
       else selectIds(h.cards);
     };
     body.appendChild(row);
-  }
+  });
   if (list.length > top.length) {
     const rest = list.slice(top.length).reduce((a, h) => a + h.prob, 0);
     body.insertAdjacentHTML("beforeend",
-      `<div class="ai-empty">其余 ${list.length - top.length} 种合计 ${rest < 0.001 ? "<0.1" : (rest * 100).toFixed(1)}%</div>`);
+      `<div class="ai-empty">${tr("rest", list.length - top.length, rest < 0.001 ? "<0.1" : (rest * 100).toFixed(1))}</div>`);
   }
 }
 
 function renderInsight() {
   document.body.classList.toggle("insight-on", S.showInsight);
+  $("btn-ai").classList.toggle("on", S.showInsight);
   for (const s of [1, 2, 3]) renderGuess(s);
   renderWin();
   renderAIList();
@@ -733,15 +1018,15 @@ function straightFlushes() {
 
 function doSF() {
   const list = straightFlushes();
-  if (!list.length) { toast("手里没有同花顺"); return; }
+  if (!list.length) { toast(tr("noSF")); return; }
   S.sfIdx = (S.sfIdx + 1) % list.length;
   S.selected = new Set(list[S.sfIdx].cards.map((c) => c.uid));
   renderHand();
-  toast(`同花顺 ${S.sfIdx + 1}/${list.length}${list[S.sfIdx].missing ? "（用了逢人配）" : ""}，可点「理牌」放到一起`, 2000);
+  toast(tr("sfToast", S.sfIdx + 1, list.length, list[S.sfIdx].missing > 0), 2000);
 }
 
 function doGroup() {
-  if (!S.selected.size) { toast("先选中要放在一起的牌"); return; }
+  if (!S.selected.size) { toast(tr("groupFirst")); return; }
   const pick = S.hand.filter((c) => S.selected.has(c.uid)).map((c) => c.uid);
   S.groups = S.groups.map((g) => g.filter((u) => !S.selected.has(u))).filter((g) => g.length);
   S.groups.push(pick);
@@ -756,63 +1041,84 @@ function doReset() {
 }
 
 // ---------- modals ----------
-function modal(html, buttons) {
-  $("modal-body").innerHTML = "";
-  if (typeof html === "string") $("modal-body").innerHTML = html;
-  else $("modal-body").appendChild(html);
-  const actions = $("modal-actions");
-  actions.innerHTML = "";
-  for (const b of buttons || []) {
-    const el = document.createElement("button");
-    el.className = "act " + (b.cls || "gold");
-    el.textContent = b.text;
-    el.onclick = () => { closeModal(); b.onclick && b.onclick(); };
-    actions.appendChild(el);
-  }
+// A modal is rendered by a function so a language switch can redraw it.
+function modal(render) {
+  S.modalRender = () => {
+    const { body, buttons } = render();
+    $("modal-body").innerHTML = "";
+    if (typeof body === "string") $("modal-body").innerHTML = body;
+    else $("modal-body").appendChild(body);
+    const actions = $("modal-actions");
+    actions.innerHTML = "";
+    for (const b of buttons || []) {
+      const el = document.createElement("button");
+      el.className = "act " + (b.cls || "primary");
+      el.textContent = b.text;
+      el.onclick = () => { closeModal(); b.onclick && b.onclick(); };
+      actions.appendChild(el);
+    }
+  };
+  S.modalRender();
   $("modal").classList.remove("hidden");
 }
-function closeModal() { $("modal").classList.add("hidden"); }
+function closeModal() { $("modal").classList.add("hidden"); S.modalRender = null; }
 
 function chooseReading(options) {
-  const box = document.createElement("div");
-  box.innerHTML = `<h2>这手牌有几种出法</h2><p>你用到了逢人配，请选择要出的牌型：</p>`;
-  const list = document.createElement("div");
-  list.className = "choice-list";
-  for (const o of options) {
-    const b = document.createElement("button");
-    b.textContent = o.label;
-    b.onclick = () => { closeModal(); doPlay(o.index); };
-    list.appendChild(b);
-  }
-  box.appendChild(list);
-  modal(box, [{ text: "取消", cls: "gray" }]);
+  modal(() => {
+    const box = document.createElement("div");
+    box.innerHTML = `<h2>${tr("readingTitle")}</h2><p>${tr("readingBody")}</p>`;
+    const list = document.createElement("div");
+    list.className = "choice-list";
+    for (const o of options) {
+      const b = document.createElement("button");
+      b.textContent = trType(o.label);
+      b.onclick = () => { closeModal(); doPlay(o.index); };
+      list.appendChild(b);
+    }
+    box.appendChild(list);
+    return { body: box, buttons: [{ text: tr("cancel"), cls: "quiet" }] };
+  });
 }
 
 function showResult(v) {
-  const r = v.result;
-  const usWin = r.winning_team === 0;
-  const box = document.createElement("div");
-  const title = v.match_over
-    ? (v.winner === 0 ? "🎉 比赛结束：你们赢了！" : "比赛结束：Borel 对手赢了")
-    : (usWin ? `本局我方胜，升 ${r.gain} 级` : `本局对方胜，升 ${r.gain} 级`);
-  box.innerHTML = `<h2 class="${(v.match_over ? v.winner === 0 : usWin) ? "win" : ""}">${title}</h2>`;
-  const table = document.createElement("table");
-  r.order.forEach((seat, i) => {
-    const tr = document.createElement("tr");
-    const team = seat % 2 === 0 ? "我方" : "对方";
-    tr.innerHTML = `<td>${OUT_NAMES[i + 1]}</td><td>${SEAT_NAMES[seat]}（${team}）</td><td></td>`;
-    if (r.hands[seat].length) tr.lastChild.appendChild(miniRow(r.hands[seat]));
-    table.appendChild(tr);
+  S.reviewing = false;
+  if ($("btn-result")) renderControls();
+  modal(() => {
+    const r = v.result;
+    const usWin = r.winning_team === 0;
+    const box = document.createElement("div");
+    const won = v.match_over ? v.winner === 0 : usWin;
+    const title = v.match_over ? (v.winner === 0 ? tr("matchWon") : tr("matchLost"))
+      : (usWin ? tr("roundWon", r.gain) : tr("roundLost", r.gain));
+    box.innerHTML = `<h2 class="${won ? "win" : ""}">${title}</h2><p class="sub">${tr("round", r.round)}</p>`;
+    const table = document.createElement("table");
+    r.order.forEach((seat, i) => {
+      const tr_ = document.createElement("tr");
+      tr_.innerHTML = `<td>${T().out[i + 1]}</td><td>${T().seats[seat]} (${tr("teamOf", seat % 2 === 0)})</td><td></td>`;
+      if (r.hands[seat].length) tr_.lastChild.appendChild(miniRow(r.hands[seat]));
+      table.appendChild(tr_);
+    });
+    box.appendChild(table);
+    const p = document.createElement("p");
+    p.textContent = tr("levelsLine", r.levels[0], r.levels[1]);
+    box.appendChild(p);
+    if (S.review) {
+      const parts = [1, 2, 3].filter((s) => S.review.seats[s])
+        .map((s) => tr("reviewPart", T().seats[s], S.review.seats[s].hits, S.review.seats[s].cards.length)).join(" · ");
+      const q = document.createElement("p");
+      q.className = "review-line";
+      q.textContent = tr("reviewLine", parts, S.review.avg);
+      box.appendChild(q);
+    }
+    const go = v.match_over ? { text: tr("again"), onclick: newGame } : { text: tr("nextRound"), onclick: nextRound };
+    // The table behind keeps the scored guesses; let the player look, then come back.
+    const look = { text: tr("seeReads"), cls: "outline", onclick: () => {
+      S.reviewing = true;
+      if (!S.showInsight) { S.showInsight = true; renderInsight(); }
+      renderControls();
+    } };
+    return { body: box, buttons: S.review ? [look, go] : [go] };
   });
-  box.appendChild(table);
-  const p = document.createElement("p");
-  p.textContent = `级数：我方 ${r.levels[0]}，对方 ${r.levels[1]}。`;
-  box.appendChild(p);
-  if (v.match_over) {
-    modal(box, [{ text: "再来一场", onclick: newGame }]);
-  } else {
-    modal(box, [{ text: "下一局", onclick: nextRound }]);
-  }
 }
 
 async function nextRound() {
@@ -821,23 +1127,17 @@ async function nextRound() {
 }
 
 function showWelcome() {
-  const modelLabel = S.modelName ? `${S.modelBrand}（${S.modelName}）` : S.modelBrand;
-  modal(`<h2>和 ${S.modelBrand} 打掼蛋</h2>
-    <p>你坐在下方，<b>队友（上）</b>和两个<b>对手（左右）</b>都是同一个 <b>${modelLabel}</b> 模型（GuanZero 纯自博弈训练）。一整场从 2 打到 A，可以随时刷新页面继续。</p>
-    <p><b>选牌</b>：点击或在牌上滑动选牌；<b>理牌</b>：选中几张牌后点「理牌」把它们放成一列，「还原」恢复自动排序；「同花顺」会帮你找同花顺。</p>
-    <p><b>提示</b>按 Borel 认为最好的顺序给出可出的牌。红桃级牌（标「配」）是逢人配万能牌。</p>`,
-    [{ text: "开始比赛", onclick: newGame }]);
+  modal(() => {
+    const m = S.modelName ? `${S.modelBrand} (${S.modelName})` : S.modelBrand;
+    return {
+      body: `<h2>${tr("welcomeTitle", S.modelBrand)}</h2>${tr("welcome", m)}`,
+      buttons: [{ text: tr("start"), onclick: newGame }],
+    };
+  });
 }
 
 function showHelp() {
-  modal(`<h2>规则速览</h2>
-    <p><b>人数</b>：4 人两队，对家是队友，两副牌 108 张，每人 27 张。</p>
-    <p><b>级牌</b>：本局打几，几就是级牌，大小排在 A 之上、小王之下。红桃级牌是<b>逢人配</b>，可以当除大小王外的任何牌。</p>
-    <p><b>牌型</b>：单张、对子、三张、三带二、顺子（5 张）、三连对、钢板（两个连续三张）、炸弹（4 张及以上同点）、同花顺、天王炸（四个王）。</p>
-    <p><b>大小</b>：天王炸 > 6 张以上炸弹 > 同花顺 > 5 张炸 > 4 张炸 > 其他牌型（同牌型比大小）。</p>
-    <p><b>升级</b>：头游和二游同队升 3 级，头游和三游升 2 级，头游和末游升 1 级。打过 A 赢得比赛。</p>
-    <p><b>进贡</b>：上一局末游向头游进贡最大的牌（红桃级牌除外），头游还一张 10 以下的牌；双下要两人都进贡。手握两个大王可以抗贡。</p>`,
-    [{ text: "知道了" }]);
+  modal(() => ({ body: `<h2>${tr("helpTitle")}</h2>${tr("help")}`, buttons: [{ text: tr("gotIt") }] }));
 }
 
 async function newGame() {
@@ -847,7 +1147,7 @@ async function newGame() {
     const data = await api("/api/new", {});
     S.busy = false;
     S.gameId = data.id;
-    localStorage.setItem("gz-game", data.id);
+    storeSet("gz-game", data.id);
     S.eventCount = 0;
     S.round = 0;
     S.log = [];
@@ -906,22 +1206,26 @@ function setup() {
   $("btn-pass").onclick = doPass;
   $("btn-hint").onclick = doHint;
   $("btn-tribute").onclick = doTribute;
+  $("btn-result").onclick = () => showResult(S.view);
   $("btn-group").onclick = doGroup;
   $("btn-reset").onclick = doReset;
   $("btn-sf").onclick = doSF;
   $("btn-clear").onclick = () => { S.selected.clear(); renderHand(); };
   $("btn-help").onclick = showHelp;
-  $("btn-new").onclick = () => modal("<h2>开始新比赛？</h2><p>当前比赛进度会丢失。</p>",
-    [{ text: "取消", cls: "gray" }, { text: "开始新比赛", onclick: newGame }]);
+  $("btn-lang").onclick = () => setLang(LANG === "zh" ? "en" : "zh");
+  $("btn-new").onclick = () => modal(() => ({
+    body: `<h2>${tr("newTitle")}</h2><p>${tr("newBody")}</p>`,
+    buttons: [{ text: tr("cancel"), cls: "quiet" }, { text: tr("newMatch"), onclick: newGame }],
+  }));
   const toggleInsight = () => {
     S.showInsight = !S.showInsight;
-    localStorage.setItem("gz-insight", S.showInsight ? "1" : "0");
+    storeSet("gz-insight", S.showInsight ? "1" : "0");
     refreshInsight();
   };
   $("btn-ai").onclick = toggleInsight;
   $("btn-counter").onclick = () => {
     S.showCounter = !S.showCounter;
-    localStorage.setItem("gz-counter", S.showCounter ? "1" : "0");
+    storeSet("gz-counter", S.showCounter ? "1" : "0");
     renderCounter();
   };
   $("btn-log").onclick = () => { $("log-panel").classList.toggle("hidden"); renderLog(); };
@@ -940,6 +1244,8 @@ function setup() {
 }
 
 async function boot() {
+  applyStatic();
+  renderLadder();
   setup();
   renderCounter();
   renderInsight();
@@ -947,7 +1253,7 @@ async function boot() {
     const infoRes = await fetch("/api/info");
     if (infoRes.ok) applyBrand(await infoRes.json());
   } catch (e) {}
-  const saved = localStorage.getItem("gz-game");
+  const saved = storeGet("gz-game");
   if (saved) {
     try {
       S.gameId = saved;
@@ -957,10 +1263,10 @@ async function boot() {
       renderSnapshot(data);
       refreshInsight();
       if (data.result && (data.phase === PHASE_ROUND_END || data.match_over)) showResult(data);
-      toast("已恢复上次的比赛", 1500);
+      toast(tr("restored"), 1500);
       return;
     } catch (e) {
-      localStorage.removeItem("gz-game");
+      storeDel("gz-game");
       S.gameId = null;
     }
   }

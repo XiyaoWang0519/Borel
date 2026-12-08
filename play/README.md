@@ -40,6 +40,24 @@ preference order for the player's seat. Keyboard: Enter plays, Space passes,
 H hints, V toggles the AI view. `?fast` in the URL shortens animations for
 testing.
 
+Language: the table runs in Chinese or English. The `中 / EN` button in the
+top bar switches it (remembered in the browser); the first visit follows the
+browser language, and `?lang=zh` or `?lang=en` in the URL forces one. The
+server stays Chinese-only: `app.js` translates its play-type labels and error
+messages for the English page.
+
+Look: the owner's personal design system (white, black and sky blue, with
+tree green as the one companion), in Day by default and Night when the system
+is set to dark. Colours have fixed jobs: blue for our team, green for
+everything the Borel view estimates, black for the main action, white for
+cards. Newsreader sets the numbers you read at a glance, Instrument Sans the
+interface and IBM Plex Mono the small labels; they load from Google Fonts and
+fall back to system fonts offline. Radius 3px, pills only for buttons, no
+shadows. While a seat thinks, a short string closes into a ring and opens
+again; plays slide in from their seat and the deal fans in, and both become a
+fade when the system asks for reduced motion. The level ladder in the top bar
+is a two-row score card (us, them) over the ranks 2 to A.
+
 记牌器 (on by default, its own switch) shows, per rank, how many cards the
 other three seats still hold: two decks minus the player's hand minus every
 card played this round. The level rank sits after the jokers and its tooltip
@@ -53,8 +71,14 @@ own prediction heads at each of the player's play decisions (`/api/insight`):
 - beside each other seat, a projected hand: the closest integer deal to the
   model's expected card ownership that matches the public hand sizes
   (`play.ttigd_predictions.hidden_card_estimates`). Fainter cards are less
-  certain. Between the player's turns the cards a seat plays are removed
-  from its projection;
+  certain, and the line under the cards gives the expected number right
+  (the sum of the card confidences). Between the player's turns the cards a
+  seat plays are removed from its projection. When the round ends and the
+  hands are shown, the browser scores every projection of the round against
+  the real hands (a seat's hand at that moment is its final hand plus what it
+  played since): the panels mark hits and strike misses in the last
+  projection, with each seat's average over the round, and the result dialog
+  lists them. Nothing is scored before the hands are public;
 - in the top bar, the team's round win probability and the expected levels
   gained. The percentage uses a logistic calibration fitted for that
   checkpoint (`play/calibration/`, made with `play.ttigd_calibrate`); for

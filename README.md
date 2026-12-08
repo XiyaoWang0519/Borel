@@ -1,67 +1,104 @@
 <p align="center">
-  <img src="docs/assets/banner-guanzero.svg" alt="Borel by GuanZero: learning Guandan by self-play" width="100%">
+  <img src="docs/assets/banner-2026-12-08-en.svg" alt="Borel by GuanZero: learning Guandan by self-play" width="100%">
 </p>
 
-<p align="center"><i><b>Borel</b> is GuanZero's family of Guandan models—named after Émile Borel, who founded mathematical game theory through imperfect-information card games.<br>
-Every model starts from random weights and learns only by playing against itself: no human games, no imitation, no hand-written play strategy.</i></p>
+<p align="center"><b>English</b> | <a href="README.zh-CN.md">简体中文</a></p>
 
 <p align="center">
-  <img src="docs/assets/stats-2026-12-05.svg" alt="12x fewer self-play decisions than our earlier best checkpoint, and stronger than it; +0.20 levels per round against the strongest published agent, up from −2.05; 52.8% of rounds won; +0.15 levels per round head-to-head against our earlier best" width="100%">
+  <a href="https://github.com/XiyaoWang0519/GuanZero/actions/workflows/ci.yml"><img src="https://github.com/XiyaoWang0519/GuanZero/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1f66ad.svg" alt="MIT License"></a>
+  <a href="https://github.com/XiyaoWang0519/GuanZero/releases/tag/models"><img src="https://img.shields.io/badge/models-download-3f6b46.svg" alt="Download models"></a>
 </p>
 
-## The game
+<p align="center"><b>Borel</b> is an open-source AI for Guandan, the four-player Chinese team card game.<br>
+It starts from random play and learns only by playing itself, with no human games, no imitation and no hand-written strategy. Borel 1 Sketch, a 6.9M-parameter proof of concept, already beats the strongest published Guandan agent; the full-size models are training now.<br>
+Download a checkpoint and play a full match against it in your browser.</p>
 
-Guandan is a four-player team card game played with two decks. Partners sit across from each other, each holding 27 of the 108 cards, and race to empty their hands. The winning team climbs levels from 2 to A over a match of many rounds, and losers pay tribute cards to the winners before the next round starts.
+<p align="center"><sub>Compute support from the <b>University of Waterloo</b> Velocity cluster and <a href="https://www.cloudrift.ai/"><b>CloudRift</b></a>.</sub></p>
 
-For an AI it combines three hard problems at once:
+<p align="center">
+  <img src="docs/assets/play-table-2026-12-08.png" alt="The browser table: you hold the bottom hand while three Borel seats play the others, with an English/Chinese switch, a card tracker, and the optional Borel view showing estimated opponent hands, team win probability, and suggested plays" width="100%">
+</p>
+<p align="center"><sub>Play a full match against Borel in the browser. The table has an English/中文 switch, a card tracker, and an optional <i>Borel view</i> showing the hands the model believes each other player holds, your team's chance to win the round, and how it would play your hand.</sub></p>
 
-- **Hidden information.** Three hands are unseen and have to be inferred from play.
-- **Silent teamwork.** Partners cooperate without communicating, against a pair doing the same.
-- **A large, structured action space.** Wild cards, bombs and combinations give hundreds of legal moves in some positions.
+## Results
+
+These results are for **Borel 1 Sketch**, the small 6.9M-parameter model we built to prove the approach works. The full-size models, Borel 1 Lemma and Borel 1 Theorem, are still training; their results will be added here.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/stats-2026-12-08-en-dark.svg">
+    <img src="docs/assets/stats-2026-12-08-en-light.svg" alt="12x fewer self-play decisions than our earlier best checkpoint, and stronger than it; +0.20 levels per round against the strongest published agent, up from −2.05; 52.8% of rounds won; +0.15 levels per round head-to-head against our earlier best" width="100%">
+  </picture>
+</p>
+
+In Guandan, the winning team of each round climbs levels from 2 toward A, so strength is measured in **net levels per round**: levels gained by our team minus levels gained by the opponents, averaged over rounds. Every match below uses **duplicate deals**: each deal is played twice with the teams swapped, canceling out card luck. Brackets show 95% confidence intervals.
+
+| Borel 1 Sketch vs reference agent | Deals | Net levels per round | Rounds won |
+|---|---:|---:|---:|
+| `u33728` (2.21B self-play decisions, on the release) | 20,000 | **+0.198** [+0.182, +0.214] | 52.8% |
+| `u36000` (2.36B, end of the run) | 20,000 | **+0.200** [+0.184, +0.215] | 52.0% |
+
+Every model starts from scratch, and strength scales steadily with compute: each doubling of self-play added 0.16 to 0.28 levels per round.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/progress-2026-12-08-en-dark.svg">
+    <img src="docs/assets/progress-2026-12-08-en-light.svg" alt="Net levels per round against the reference agent versus self-play decisions on a log scale, for four training runs. The Borel 1 Sketch run rises from −0.66 at 146M decisions to +0.20 at 2.21B; each doubling of training added 0.16 to 0.28 levels" width="100%">
+  </picture>
+</p>
+
+Details: [latest evaluation](docs/reports/greedy-fresh-u33728-2026-12-05.md) · [head-to-head against our earlier best](docs/reports/h2h-u16740-u195450-2026-12-03.md) · [all reports](docs/reports/README.md)
 
 ## The Borel family
 
-**GuanZero** is the engine and research project; **Borel** is the model family it trains. Sizes follow a mathematical ladder:
+Named after Émile Borel, who founded mathematical game theory by studying imperfect-information card games. Model sizes follow a mathematical ladder:
 
-| Model | Total params (policy / critic) | Role | Status |
-|---|---:|---|---|
-| **Borel 1 Sketch** | 6.9M *(policy)* | Fast, lightweight baseline (`u36000`, Nov 30 run) | Finished · **+0.20** [+0.18, +0.21] vs DanLM |
-| **Borel 1 Lemma** | 43.3M *(33.1M / 10.2M)* | Workhorse (`B+`): 15-rank frontend + 4-round router + round summaries | Training now ([launch record](docs/reports/bplus-run-2026-12-07.md)) |
-| **Borel 1 Theorem** | 92.2M *(75.4M / 16.7M)* | Flagship (`C`): 6-layer encoder & rank frontend + 6-round router | Training now ([launch record](docs/reports/c-tier-run-2026-12-07.md)) |
+| Model | Parameters | Status |
+|---|---:|---|
+| **Borel 1 Sketch** | 6.9M | Proof of concept, finished: beats the reference agent by +0.20 levels per round |
+| **Borel 1 Lemma** | 43.3M | Full-size workhorse, training on the University of Waterloo Velocity cluster |
+| **Borel 1 Theorem** | 92.2M | Flagship, training on CloudRift |
 
-## Where it stands
+## Play against it
 
-<p align="center">
-  <img src="docs/assets/progress-log-2026-12-07.svg" alt="Net levels per round against the strongest published Guandan agent against self-play decisions on a log scale. November 30 run: −0.66 at 146M, −0.22 at 577M, −0.06 at 1.10B, +0.09 at 1.69B and +0.20 at 2.21B and 2.36B; each doubling of training added 0.16 to 0.28 levels. New recipe: −0.99 at 33M to −0.28 at 479M. Wider decision network: −2.29 at 33M to −0.48 at 2.33B. Main line: −2.05 at 172M to −0.13 at 12.8B" width="100%">
-</p>
+Requires Python 3.11 or 3.12 with PyTorch, CMake, and Ninja.
 
-Measured against the strongest published Guandan agent on duplicate deals (every deal replayed with the teams swapped). Each run starts from random weights:
+```sh
+git clone https://github.com/XiyaoWang0519/GuanZero.git && cd GuanZero
+python -m pip install -r requirements-dev.txt -r requirements-train.txt
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$(command -v python)"
+cmake --build build -j
+curl -LO https://github.com/XiyaoWang0519/GuanZero/releases/download/models/u33728.slim.pt
+PYTHONPATH=python:oracle:. python -m play.server --host 127.0.0.1 --checkpoint u33728.slim.pt
+```
 
-| Model / run | Policy size | Best checkpoint | Net levels per round | Rounds won |
-|---|---:|---|---:|---:|
-| **Borel 1 Sketch** *(Nov 30 run, finished)* | 6.9M | 2.21B decisions | **+0.20** [+0.18, +0.21] | 52.8% |
-| Main line | 1.5M | 12.8B decisions | −0.13 | 47.1% |
-| New recipe | 6.8M | 479M decisions | −0.28 | 45.5% |
-| Wider decision network | 6.6M | 2.33B decisions | −0.48 | 39.3% |
+Open <http://localhost:18688> in your browser. The table switches between English and 中文, includes a card tracker, and supports keyboard shortcuts (`H` hint, `Enter` play, `Space` pass, `V` Borel view). See [play/README.md](play/README.md) to share a match over the internet.
 
-- **Borel 1 Sketch beats the reference agent:** +0.20 levels per round over 20,000 duplicate deals, after 2.2B self-play decisions (`u36000` finished at +0.200 [+0.184, +0.215], 52.03%).
-- **It learns far faster than our earlier main line:** with twelve times fewer decisions it already beat that line's best checkpoint head-to-head by +0.15 levels per round.
-- **Training now:** **Borel 1 Lemma** (43.3M total: 33.1M policy + 10.2M critic) and **Borel 1 Theorem** (92.2M total: 75.4M policy + 16.7M critic), both from random initialization. Early check on Borel 1 Lemma at 130M decisions (`u1984`): −0.323 [−0.359, −0.285] vs DanLM.
+## Why Guandan is hard
 
-Details and intervals: [latest evaluation](docs/reports/greedy-fresh-u33728-2026-12-05.md), [head-to-head](docs/reports/h2h-u16740-u195450-2026-12-03.md), [current run](docs/reports/bplus-run-2026-12-07.md), [all reports](docs/reports/README.md).
+Two decks, 108 cards, four players in two partnerships. Partners sit across from each other with 27 cards apiece and race to empty their hands; losers pay tribute cards to the winners before the next round. For an AI, Guandan combines three challenges at once:
+
+- **Hidden information.** Three hands are unseen and must be inferred from play.
+- **Silent teamwork.** Partners coordinate without communication against a pair doing the same.
+- **A large, structured action space.** Wild cards, bombs, and multi-card combinations produce hundreds of legal plays in a single turn.
 
 ## How it learns
 
 <p align="center">
-  <img src="docs/assets/selfplay-loop.svg" alt="The self-play loop: four seats play on the C++20 rules engine; game records feed a PPO update of the policy and auxiliary heads; new versions join the snapshot pool of opponents; test-time search uses the same policy at play time" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/loop-2026-12-08-en-dark.svg">
+    <img src="docs/assets/loop-2026-12-08-en-light.svg" alt="The self-play loop: four seats play on the C++20 rules engine; game records feed a PPO update of the policy and auxiliary heads; new versions join the snapshot pool of opponents; test-time search uses the same policy at play time" width="100%">
+  </picture>
 </p>
 
 - **Engine.** `gd_core`, a C++20 rules engine specified line by line in [RULES.md](docs/RULES.md).
-- **Model.** A Transformer that reads the whole match as a token stream and scores every legal play, with training-only heads that predict the next move, the hidden hands and the round outcome.
-- **Training.** PPO against itself and its own past versions. The only scripted part is a fixed tribute rule between rounds.
-- **Search.** Optionally, at play time the agent samples hidden hands and compares its best moves by rollouts.
+- **Model.** A Transformer reads the match as a sequence of public events and scores every legal play. During training, auxiliary heads learn to predict the next move, who holds each unseen card, and how the round ends.
+- **Training.** Self-play PPO against the current model and a pool of its own past snapshots. The only fixed rule is tribute selection between rounds.
+- **Search.** At play time, the agent can optionally sample plausible hidden hands and compare its top candidate plays via rollouts.
 
-## Architecture
+<details>
+<summary><b>Architecture of Borel 1 Sketch</b></summary>
 
 ```mermaid
 flowchart LR
@@ -82,44 +119,39 @@ flowchart LR
     SCORE -.->|chosen play| LEAD["Who leads next<br/>Opponent's reply"]
     CRIT["Critic<br/>full state + hidden hands<br/>+ which seats are snapshots"] --> V["V(s)"]
 
-    classDef input fill:#e8f5e9,stroke:#43a047,color:#1b1b1b
-    classDef core fill:#fff3e0,stroke:#fb8c00,color:#1b1b1b
-    classDef head fill:#e3f2fd,stroke:#1e88e5,color:#1b1b1b
-    classDef aux fill:#f3e5f5,stroke:#8e24aa,color:#1b1b1b
+    classDef input fill:#ffffff,stroke:#56616b,color:#0b0c0d
+    classDef core fill:#eaf0f6,stroke:#3d86cf,color:#0b0c0d
+    classDef head fill:#7db4ea,stroke:#1f66ad,color:#0b0c0d
+    classDef aux fill:#f5f8fb,stroke:#3f6b46,color:#0b0c0d
     class HIST,OWN,CAND,PI input
     class ENC,DEC,PRIV,TRUNK,CMLP,CTX core
     class SCORE head
     class NEXT,BEL,LEAD,CRIT,V aux
 ```
 
-Solid arrows choose the play; dotted heads and the critic run only in training, and only the critic sees hidden hands. Sizes are those of the strongest model (6.9M parameters); [DESIGN.md](docs/DESIGN.md#76-current-implementation-november-2026) has the details and the larger model now in training.
+Solid arrows choose the play; dotted heads and the critic run only during training, and only the critic sees hidden hands. Borel 1 Lemma and Theorem add a per-rank view of the cards and multi-round comparison across candidate plays; see [DESIGN.md](docs/DESIGN.md).
 
-## Open questions
-
-1. **How far does self-play go?** The current line passed the reference agent at about 1.7B decisions; where it levels off is open.
-2. **Why did the earlier main line stop improving?** Not loss of plasticity, not running in circles ([diagnostics](docs/reports/plateau-diagnostics-2026-11-27.md)).
-3. **Can an agent learn its opponents' habits within a match?** Some models react to earlier rounds, but that has not yet been shown to win games ([topic page](docs/topics/history-use.md)).
-4. **How should search and learning fit together?** Search helps less as the policy gets stronger ([plan](docs/reports/search-distillation-plan-2026-10-06.md)).
+</details>
 
 ## Built to be trusted
 
-- **An independent rules oracle.** `oracle/gd_reference.py` was written separately from the engine. They agree on 100,000 `interpret` cases, all 37,636 `beats` pairs and 10,000 move-generation hands, with 0 mismatches.
+- **Independent rules oracle.** `oracle/gd_reference.py` was written separately from the C++ engine. They agree with 0 mismatches on 100,000 `interpret` cases, all 37,636 `beats` pairs, and 10,000 move-generation hands.
 - **Fuzzing.** 10,000,008 rounds and 735,492,869 decisions with every invariant checked; 100,002 rounds clean under UBSan.
-- **Rules parity with an external engine.** 70 rounds with zero tribute, finish-order or reward mismatches against the reference agent's own engine.
-- **Legal plays checked against an external judge.** Training candidates match the engine's full list on 650 random hands (499,337 plays), and 39 complete rounds run on an external platform's own judge with no errors ([audit](docs/reports/play-information-2026-11-29.md)).
-- **Measured claims.** Strength claims come with confidence intervals on duplicate deals, A/B tests are paired, and results that showed no effect are kept. There is one report per experiment in [`docs/reports/`](docs/reports/).
+- **External rules parity.** 70 rounds with zero tribute, finish-order, or reward mismatches against the reference agent's engine.
+- **External legal-play audit.** Training candidates match the engine's full legal set on 650 random hands (499,337 plays), and 39 complete rounds ran cleanly on an external platform's judge ([audit](docs/reports/play-information-2026-11-29.md)).
+- **Measured claims.** Strength numbers carry 95% confidence intervals on duplicate deals, A/B tests are paired, and negative results stay on record. Every experiment has a report in [`docs/reports/`](docs/reports/).
 
 <details>
 <summary><b>Engineering: making self-play fast</b></summary>
 
 <br>
 
-Rollout collection is bound by the Python host thread, not by the GPU, so most of the speed work cuts host work per decision. Every optimization is checked against the original path: bitwise where the arithmetic is unchanged, within a measured tolerance where it is not (TF32 matrix multiplies changed no non-tied choice on 8,453 decisions).
+Rollout collection is bound by the Python host thread rather than the GPU, so most speedups cut host overhead per decision. Every optimization is verified against the baseline: bitwise where arithmetic is unchanged, and within a measured tolerance where it is not (TF32 matrix multiplies changed zero non-tied choices across 8,453 decisions).
 
 | Change | Result | Hardware | Report |
 |---|---|---|---|
 | Input packing + snapshot decoder K/V cache + TF32 in full PPO updates | **1.30x** per update (11.08 → 8.52 s) | 2× L40S | [topics/speed.md](docs/topics/speed.md) |
-| Triton kernels for the 4-round candidate router | **1.31x** per update (14.50 → 11.05 s); peak memory 32.6 → 23.2 GB per card | 2× L40S | [topics/speed.md](docs/topics/speed.md) |
+| Triton kernels for 4-round candidate comparison | **1.31x** per update (14.50 → 11.05 s); peak memory 32.6 → 23.2 GB per card | 2× L40S | [topics/speed.md](docs/topics/speed.md) |
 | CUDA Graphs + batched attention + Triton KV-cache kernel in rollout collection | **3.48x** decisions/s (1,030 → 3,587), bitwise-identical FP32 on all 30 replays | RTX 4090 | [history-cuda-throughput-2026-09-28](docs/reports/history-cuda-throughput-2026-09-28.md) |
 | Causal SDPA + batched KV cache instead of dense attention | **1.76x** full-update throughput; reserved GPU memory 24.74 GB → 0.145 GB | RTX 4090 | [history-stack-cuda-2026-09-26](docs/reports/history-stack-cuda-2026-09-26.md) |
 | Paged Triton attention in full PPO updates (opt-in) | **1.40x** decisions/s (5,982 → 8,403) | L40S | [paged-attention-prototype-2026-10-18](docs/reports/paged-attention-prototype-2026-10-18.md) |
@@ -128,35 +160,19 @@ Rollout collection is bound by the Python host thread, not by the GPU, so most o
 | Learner length groups + page-padded rollout attention + paged KV cache (opt-in) | **1.71x** per training update; learner 2.4x | Apple M4 Pro CPU | [training-stack-refactor-2026-09-29](docs/reports/training-stack-refactor-2026-09-29.md) |
 | C++ rules engine, random play, canonical move generation | **190,533** decisions/s on one core; **1,839,581** on 12 threads | Apple silicon, 14 cores | [M0](docs/reports/M0.md) |
 
-**A rejected idea.** torch.profiler showed about 300 kernel launches per rollout step. A two-stage in-process pipeline made collection 1.4–2.2x *slower*, because splitting each batch doubled the per-decision host cost ([perf-pipeline-2026-09-25](docs/reports/perf-pipeline-2026-09-25.md)). That led to the two changes that did work: CUDA Graphs, which cut launches per step, and separate actor processes.
+**A rejected idea.** `torch.profiler` showed about 300 kernel launches per rollout step. A two-stage in-process pipeline made collection 1.4–2.2x *slower*, because splitting each batch doubled per-decision host cost ([perf-pipeline-2026-09-25](docs/reports/perf-pipeline-2026-09-25.md)). That pointed directly to the two changes that worked: CUDA Graphs to cut launches per step, and separate actor processes.
 
-**How changes are measured.** Same-host A/B trials in interleaved orders (for example `ABDEEDBA`) with warmup discarded; replay digests compared for bitwise parity, with deterministic CUDA algorithms on (a CUDA `index_add_` was shown to be nondeterministic); torch.profiler, cProfile and nvidia-smi for profiling. Throughput, numerical parity and playing strength are reported separately: a faster component is never claimed to make a better player.
+**How changes are measured.** Same-host A/B trials in interleaved orders (for example `ABDEEDBA`) with warmup discarded; replay digests compared for bitwise parity with deterministic CUDA algorithms enabled (a CUDA `index_add_` proved nondeterministic); `torch.profiler`, `cProfile`, and `nvidia-smi` for profiling. Throughput, numerical parity, and playing strength are reported separately.
 
 </details>
 
-## Repository
+## Open questions
 
-| Path | Contents |
-|---|---|
-| `cpp/` | `gd_core` C++20 engine, unit tests, fuzzer |
-| `python/gd/` | pybind11 package (`gd._gd_core`) |
-| `oracle/` | independent Python rules oracle, used only in tests |
-| `train/` | PPO trainer, history Transformer, KV caches, Triton kernels, actor ranks |
-| `eval/` | duplicate-deal arenas, external-agent bridges, test-time search |
-| `play/` | browser table to play a full match with and against the model |
-| `tests/` | pytest suites, including the oracle cross-checks |
-| `bench/` | throughput benchmarks |
-| `scripts/`, `infra/` | one-command check, standard evaluation, cluster helpers, source identity |
-| `docs/` | rules, design, training guide, topic summaries and one report per experiment |
-
-Agent development: Codex reads [AGENTS.md](AGENTS.md); Claude Code imports the
-same instructions through [CLAUDE.md](CLAUDE.md). Start with the dated
-[project status](docs/STATUS.md), [documentation map](docs/README.md) and
-[report index](docs/reports/README.md).
+1. **How far does pure self-play scale?** Borel 1 Sketch passed the reference agent at about 1.7B decisions and was still climbing when its run ended; Borel 1 Lemma and Theorem test how far model scale carries it.
+2. **Can an agent adapt to opponents within a match?** Some models condition on earlier rounds, though that has not yet been shown to win extra games ([topic page](docs/topics/history-use.md)).
+3. **How should search and learning combine?** Search adds less as the base policy strengthens ([plan](docs/reports/search-distillation-plan-2026-10-06.md)).
 
 ## Build and test
-
-In a Python 3.11 or 3.12 environment with PyTorch installed:
 
 ```sh
 python -m pip install -r requirements-dev.txt -r requirements-train.txt
@@ -167,24 +183,57 @@ python -m pytest -q tests           # Python suites and oracle cross-checks
 ./scripts/check.sh                  # all of the above plus fuzzing and the docs check
 ```
 
-To play a match in the browser against a local checkpoint, see [play/README.md](play/README.md).
+| Path | Contents |
+|---|---|
+| `cpp/` | `gd_core` C++20 engine, unit tests, fuzzer |
+| `python/gd/` | pybind11 package (`gd._gd_core`) |
+| `oracle/` | independent Python rules oracle, used only in tests |
+| `train/` | self-play PPO trainer and Transformer models |
+| `eval/` | duplicate-deal arenas, external-agent bridges, test-time search |
+| `play/` | browser table to play a full match with and against the model |
+| `tests/`, `bench/` | test suites and throughput benchmarks |
+| `scripts/`, `infra/` | one-command check, standard evaluation, cluster helpers |
+| `docs/` | [rules](docs/RULES.md), [design](docs/DESIGN.md), [training guide](docs/TRAINING.md), [topic summaries and experiment reports](docs/README.md) |
 
 ## Checkpoints
 
-Inference copies (weights without the stored opponent pool) are on the [`models` release](https://github.com/XiyaoWang0519/GuanZero/releases/tag/models). `u33728` is the strongest; load any of them with `CHECKPOINT=path play/share.sh`, or score one with `scripts/eval_danlm.sh CHECKPOINT OUTPUT`.
+Inference weights are on the [`models` release](https://github.com/XiyaoWang0519/GuanZero/releases/tag/models). Load a checkpoint with `eval.policies.load_policy(path)`, play it with `play.server --checkpoint`, or evaluate it against the reference agent with `scripts/eval_danlm.sh CHECKPOINT OUTPUT`.
 
-| File | Model / run | Self-play decisions | vs reference agent |
+| File | Model | Self-play decisions | vs reference agent |
 |---|---|---:|---:|
-| `u33728.slim.pt` | **Borel 1 Sketch** *(Nov 30 run)* | 2.21B | **+0.198** [+0.182, +0.214] |
-| `u16740.slim.pt` | Borel 1 Sketch *(Nov 30 run, mid)* | 1.10B | −0.056 [−0.09, −0.02] |
-| `u195450.slim.pt` | main line, best | 12.8B | −0.131 |
-| `u234993.slim.pt` | main line, last | 15.4B | −0.154 |
-| `m7-u73780.slim.pt` | main line, October milestone | 4.84B | −0.33 |
+| `u33728.slim.pt` | **Borel 1 Sketch** | 2.21B | **+0.198** [+0.182, +0.214] |
+| `u16740.slim.pt` | Borel 1 Sketch, mid-training | 1.10B | −0.056 [−0.09, −0.02] |
 
-The three main-line checkpoints were trained and scored before the November 29, 2026 legal-play change. Today's code still loads them, but they meet plays they never trained on and score lower; to reproduce their numbers, check out commit `0fe5b3d`, the last one before that change.
+<details>
+<summary>Older research checkpoints</summary>
 
-The rules are specified in [docs/RULES.md](docs/RULES.md), the system design in [docs/DESIGN.md](docs/DESIGN.md), and training entry points in [docs/TRAINING.md](docs/TRAINING.md).
+<br>
+
+These checkpoints come from an earlier training run scored before a November 29, 2026 legal-play rules update. Current code still loads them, though they encounter plays they never trained on; to reproduce their original scores, check out commit `0fe5b3d`.
+
+| File | Self-play decisions | vs reference agent (old rules) |
+|---|---:|---:|
+| `u195450.slim.pt` | 12.8B | −0.131 |
+| `u234993.slim.pt` | 15.4B | −0.154 |
+| `m7-u73780.slim.pt` | 4.84B | −0.33 |
+
+</details>
 
 ## Acknowledgements
 
-Training of Borel 1 Theorem runs on GPUs provided through an AI Builder Grant from [CloudRift](https://www.cloudrift.ai/). Thank you for supporting the project.
+Training runs on the **Velocity GPU cluster at the University of Waterloo**, where most of the project's models were trained, and on GPUs provided through an **AI Builder Grant from [CloudRift](https://www.cloudrift.ai/)**, which is training Borel 1 Theorem. Thank you to both for supporting the project.
+
+## Citation
+
+```bibtex
+@software{guanzero2026,
+  author = {Wang, Xiyao},
+  title  = {GuanZero: Borel, a Guandan agent learned from self-play},
+  year   = {2026},
+  url    = {https://github.com/XiyaoWang0519/GuanZero}
+}
+```
+
+## License
+
+Code and released model weights are available under the [MIT License](LICENSE).

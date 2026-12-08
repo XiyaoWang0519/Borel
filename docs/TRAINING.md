@@ -158,10 +158,10 @@ critic **4,172,801**. Action set: every distinguishable legal play (`full_face_m
   and `negative_slope` may change. Several keys change training dynamics (`snapshot_updates`, `population_*`, `wild_usage`,
   `negative_slope`); treat them as experiments. Only `lead` can be appended to a decoder model; adding an earlier head is refused
   because optimizer state is stored by position.
-- `--allow-source-change` is needed when any hashed source file differs from the checkpoint's ([what is
 - Rollout options removed on Dec 7, 2026 (`rollout_triton_cache`, `rollout_private_graphs`, `rollout_decision_graphs` and their
   budgets) are dropped from an older checkpoint's config when off; a checkpoint that had one switched on is refused
   (`RETIRED_SWITCHES` in `train/history_config.py`).
+- `--allow-source-change` is needed when any hashed source file differs from the checkpoint's ([what is
   hashed](../train/README.md#source-identity)). It is recorded in `source_changes`.
 - The **engine digest must match even with that flag**. It hashes the bytes of `cpp/include/gd/*.h` and `cpp/src/*.cpp` except
   `search.h`/`search.cpp`, so a comment edit there also changes it. `--allow-engine-change` (which includes

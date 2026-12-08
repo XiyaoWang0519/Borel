@@ -14,3 +14,7 @@ runs/
 .claude/settings.local.json
 
 .ruff_cache/
+
+# Local SSH host keys and Playwright scratch
+known_hosts
+.playwright-mcp/

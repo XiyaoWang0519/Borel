@@ -3,47 +3,56 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<title>Borel · GuanZero 掼蛋</title>
+<meta name="color-scheme" content="light dark">
+<title>Borel · GuanZero</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..600;1,6..72,400&family=Instrument+Sans:wght@400..700&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="app">
   <header id="topbar">
-    <div class="brand" id="brand" title="Borel by GuanZero">Borel <span class="brand-tier" id="brand-tier"></span></div>
-    <div id="levelbar">
-      <span class="pill" id="lvl-now">打 2</span>
-      <span class="pill us">我方 <b id="lvl-us">2</b></span>
-      <span class="pill them">对方 <b id="lvl-them">2</b></span>
-      <span class="pill muted" id="round-no">第 1 局</span>
-      <span class="pill win insight-only" id="win-pill" title="模型坐在你的位置时估计的本局胜率"></span>
+    <div class="brand" id="brand" title="Borel by GuanZero">
+      <span class="brand-mark">Borel</span><span class="brand-tier" id="brand-tier"></span>
     </div>
-    <div class="top-actions">
-      <button class="ghost" id="btn-counter" title="其他三家还没出的牌">记牌器</button>
-      <button class="ghost" id="btn-ai" title="显示 Borel 的猜测：其他三家的手牌、胜率、下一墩谁先出（快捷键 V）">Borel 视角</button>
-      <button class="ghost" id="btn-log">记录</button>
-      <button class="ghost" id="btn-help">规则</button>
-      <button class="ghost" id="btn-new">新比赛</button>
+
+    <div id="scoreboard">
+      <div class="score-now"><span class="score-k" data-i18n="playing"></span><b id="lvl-now">2</b></div>
+      <table id="ladder" aria-hidden="true"></table>
+      <div class="score-teams">
+        <span class="team us"><span data-i18n="us"></span> <b id="lvl-us">2</b></span>
+        <span class="team them"><span data-i18n="them"></span> <b id="lvl-them">2</b></span>
+      </div>
+      <span class="round-no" id="round-no"></span>
+      <span class="win insight-only" id="win-pill"></span>
     </div>
+
+    <nav class="top-actions">
+      <button class="chip" id="btn-counter" data-i18n="counter" data-i18n-title="counterTip"></button>
+      <button class="chip switch" id="btn-ai" data-i18n-title="aiTip"><span class="box" aria-hidden="true"></span><span data-i18n="aiView"></span></button>
+      <button class="chip" id="btn-log" data-i18n="log"></button>
+      <button class="chip" id="btn-help" data-i18n="rules"></button>
+      <button class="chip" id="btn-new" data-i18n="newMatch"></button>
+      <button class="chip lang" id="btn-lang" title="中文 / English"></button>
+    </nav>
   </header>
 
   <main id="table">
-    <div class="seat" id="seat-2" data-seat="2">
-      <div class="avatar partner">友</div>
-      <div class="seat-info"><div class="name">队友 · Borel</div><div class="count" id="count-2">27</div></div>
-      <div class="badge" id="badge-2"></div>
+    <div class="seat partner" id="seat-2" data-seat="2">
+      <div class="name"><span data-i18n="seatPartner"></span></div>
+      <div class="seat-row"><span class="count" id="count-2">27</span><span class="unit" data-i18n="cards"></span><svg class="dots" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/></svg><span class="badge" id="badge-2"></span></div>
     </div>
     <div class="seat" id="seat-3" data-seat="3">
-      <div class="avatar enemy">上</div>
-      <div class="seat-info"><div class="name">上家 · Borel</div><div class="count" id="count-3">27</div></div>
-      <div class="badge" id="badge-3"></div>
+      <div class="name"><span data-i18n="seatLeft"></span></div>
+      <div class="seat-row"><span class="count" id="count-3">27</span><span class="unit" data-i18n="cards"></span><svg class="dots" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/></svg><span class="badge" id="badge-3"></span></div>
     </div>
     <div class="seat" id="seat-1" data-seat="1">
-      <div class="avatar enemy">下</div>
-      <div class="seat-info"><div class="name">下家 · Borel</div><div class="count" id="count-1">27</div></div>
-      <div class="badge" id="badge-1"></div>
+      <div class="name"><span data-i18n="seatRight"></span></div>
+      <div class="seat-row"><span class="count" id="count-1">27</span><span class="unit" data-i18n="cards"></span><svg class="dots" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/></svg><span class="badge" id="badge-1"></span></div>
     </div>
 
-    <div id="counter" class="counter-only" title="其他三家手里还剩的牌（不含你的手牌）"></div>
+    <div id="counter" class="counter-only" data-i18n-title="counterBoxTip"></div>
     <div class="guess insight-only" id="guess-2"></div>
     <div class="guess insight-only" id="guess-3"></div>
     <div class="guess insight-only" id="guess-1"></div>
@@ -54,7 +63,7 @@
     <div class="play-zone" id="zone-0"></div>
 
     <div id="center-msg"></div>
-    <div id="rotate-tip">手机横屏玩更舒服 ↻</div>
+    <div id="rotate-tip" data-i18n="rotate"></div>
     <div id="me-badge" class="badge"></div>
     <div id="me-lead" class="lead-chip insight-only"></div>
   </main>
@@ -62,21 +71,22 @@
   <section id="controls">
     <div id="me-insight" class="insight-only"></div>
     <div id="ai-panel" class="insight-only">
-      <div class="ai-head">Borel 在你的位置会怎么出 <span class="ai-sub">点一行选中那些牌</span></div>
+      <div class="ai-head"><span data-i18n="aiHead"></span> <span class="ai-sub" data-i18n="aiSub"></span></div>
       <div id="ai-body"></div>
     </div>
     <div id="prompt"></div>
     <div id="action-row">
-      <button id="btn-pass" class="act gray hidden">不出</button>
-      <button id="btn-hint" class="act blue hidden">提示</button>
-      <button id="btn-play" class="act gold hidden">出牌</button>
-      <button id="btn-tribute" class="act gold hidden">进贡</button>
+      <button id="btn-pass" class="act outline hidden" data-i18n="pass"></button>
+      <button id="btn-hint" class="act outline hidden" data-i18n="hint"></button>
+      <button id="btn-play" class="act primary hidden" data-i18n="play"></button>
+      <button id="btn-tribute" class="act primary hidden" data-i18n="tribute"></button>
+      <button id="btn-result" class="act primary hidden" data-i18n="backResult"></button>
     </div>
     <div id="sort-row">
-      <button class="tool" id="btn-group">理牌</button>
-      <button class="tool" id="btn-sf">同花顺</button>
-      <button class="tool" id="btn-reset">还原</button>
-      <button class="tool" id="btn-clear">取消选择</button>
+      <button class="tool" id="btn-group" data-i18n="group"></button>
+      <button class="tool" id="btn-sf" data-i18n="sf"></button>
+      <button class="tool" id="btn-reset" data-i18n="reset"></button>
+      <button class="tool" id="btn-clear" data-i18n="clear"></button>
     </div>
   </section>
 
@@ -84,7 +94,7 @@
 </div>
 
 <div id="log-panel" class="panel hidden">
-  <div class="panel-head">出牌记录 <button class="ghost" data-close="log-panel">关闭</button></div>
+  <div class="panel-head"><span data-i18n="logTitle"></span> <button class="chip" data-close="log-panel" data-i18n="close"></button></div>
   <div id="log-body"></div>
 </div>
 

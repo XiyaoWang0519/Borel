@@ -1,0 +1,241 @@
+<p align="center">
+  <img src="docs/assets/banner-2026-12-08-zh.svg" alt="GuanZero Borel：纯自我博弈学习掼蛋" width="100%">
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> | <b>简体中文</b>
+</p>
+
+<p align="center">
+  <a href="https://github.com/XiyaoWang0519/GuanZero/actions/workflows/ci.yml"><img src="https://github.com/XiyaoWang0519/GuanZero/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1f66ad.svg" alt="MIT License"></a>
+  <a href="https://github.com/XiyaoWang0519/GuanZero/releases/tag/models"><img src="https://img.shields.io/badge/models-download-3f6b46.svg" alt="Download models"></a>
+</p>
+
+<p align="center"><b>Borel</b> 是一个面向四人双人配合纸牌游戏「掼蛋」的开源 AI。<br>
+它从随机出牌起步，完全依靠自我博弈学习：没有人类牌谱、没有模仿学习、没有手写牌理策略。<br>
+6.9M 参数的概念验证模型 Borel 1 Sketch 已经击败公开最强的掼蛋 AI，正式规模的模型正在训练中。支持在浏览器中直接对局。</p>
+
+<p align="center"><sub>算力支持来自<b>滑铁卢大学（University of Waterloo）</b>Velocity 集群与 <a href="https://www.cloudrift.ai/"><b>CloudRift</b></a>。</sub></p>
+
+<p align="center">
+  <img src="docs/assets/play-table-2026-12-08-zh.png" alt="浏览器对局牌桌：你执底家手牌，其余三家由 Borel 操控；支持中英文切换、记牌器与可选的 Borel 视角，展示模型推断的其余三家手牌、本局己方胜率及它对当前手牌的出牌建议" width="100%">
+</p>
+<p align="center"><sub>在浏览器中与 Borel 打完一整场掼蛋。牌桌支持中英文切换与记牌器，打开可选的 <i>Borel 视角</i> 还能实时看到模型推断的其余三家手牌、本局己方胜率，以及它会如何打你手中的牌。</sub></p>
+
+## 评测结果
+
+以下结果来自 **Borel 1 Sketch**：一个 6.9M 参数的小模型，用来验证这条路线走得通。正式规模的 Borel 1 Lemma 和 Borel 1 Theorem 仍在训练，结果出来后会补在这里。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/stats-2026-12-08-zh-dark.svg">
+    <img src="docs/assets/stats-2026-12-08-zh-light.svg" alt="相比此前最强版本，自博弈决策量减少 12 倍且棋力更强；对公开最强的掼蛋 AI 达到每局 +0.20 级（此前为 −2.05）；胜率 52.8%；与此前最强版本正面对决每局净胜 +0.15 级" width="100%">
+  </picture>
+</p>
+
+掼蛋里每局的胜方升级，从 2 一路打到 A，因此最自然的棋力指标是**每局净升级数**：己方升的级数减去对方升的级数，按局取平均。以下所有对局均采用**复式发牌**：同一副牌双方换位各打一次，抵消牌运波动。方括号内为 95% 置信区间。
+
+| Borel 1 Sketch vs 公开最强的掼蛋 AI | 牌局数 | 每局净升级数 | 胜局比例 |
+|---|---:|---:|---:|
+| `u33728`（2.21B 次自博弈决策，已发布） | 20,000 | **+0.198** [+0.182, +0.214] | 52.8% |
+| `u36000`（2.36B 次决策，训练终点） | 20,000 | **+0.200** [+0.184, +0.215] | 52.0% |
+
+每个模型都从零开始训练，棋力随自博弈规模持续攀升：训练量每翻一倍，每局净升级数提升约 0.16 至 0.28 级。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/progress-2026-12-08-zh-dark.svg">
+    <img src="docs/assets/progress-2026-12-08-zh-light.svg" alt="四组训练对参考 AI 的每局净升级数随自博弈决策数（对数坐标）的变化曲线。Borel 1 Sketch 从 146M 次决策时的 −0.66 升至 2.21B 次时的 +0.20；训练量每翻一倍提升约 0.16 至 0.28 级" width="100%">
+  </picture>
+</p>
+
+完整数据：[最新评测报告](docs/reports/greedy-fresh-u33728-2026-12-05.md) · [与此前最强版本的正面对决](docs/reports/h2h-u16740-u195450-2026-12-03.md) · [全部实验报告](docs/reports/README.md)
+
+## Borel 模型家族
+
+模型以数学家 Émile Borel 命名，他正是在研究不完全信息牌类游戏时奠定了数学博弈论。模型规模按数学证明的阶梯命名：
+
+| 模型 | 参数量 | 状态 |
+|---|---:|---|
+| **Borel 1 Sketch** | 6.9M | 概念验证，已完成：对参考 AI 每局净胜 +0.20 级 |
+| **Borel 1 Lemma** | 43.3M | 正式规模的主力模型，正在滑铁卢大学 Velocity 集群训练 |
+| **Borel 1 Theorem** | 92.2M | 旗舰模型，正在 CloudRift 训练 |
+
+## 上手对局
+
+本地运行需要 Python 3.11 或 3.12（含 PyTorch）、CMake 与 Ninja。
+
+```sh
+git clone https://github.com/XiyaoWang0519/GuanZero.git && cd GuanZero
+python -m pip install -r requirements-dev.txt -r requirements-train.txt
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$(command -v python)"
+cmake --build build -j
+curl -LO https://github.com/XiyaoWang0519/GuanZero/releases/download/models/u33728.slim.pt
+PYTHONPATH=python:oracle:. python -m play.server --host 127.0.0.1 --checkpoint u33728.slim.pt
+```
+
+启动后访问 <http://localhost:18688>。牌桌支持中英文切换，快捷键：`H` 提示、`Enter` 出牌、`Space` 过牌、`V` 切换 Borel 视角。公网分享对局给朋友的方式见 [play/README.md](play/README.md)。
+
+## 掼蛋为什么难
+
+两副牌、108 张、四人两队；对家互为队友，每人 27 张牌，竞速出完手牌，下一局开始前败方需向胜方进贡。对 AI 而言，这同时叠加了三个难题：
+
+- **不完全信息。** 其余三家手牌不可见，只能从历史出牌中持续推断。
+- **无声配合。** 队友之间无法交流，却必须在对抗同样默契的对手时打出协同。
+- **庞大且结构化的动作空间。** 逢人配、炸弹与多样的牌型组合，使单个局面的合法出牌数可达数百种。
+
+## 它是如何学习的
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/loop-2026-12-08-zh-dark.svg">
+    <img src="docs/assets/loop-2026-12-08-zh-light.svg" alt="自我博弈闭环：四个座位在 C++20 规则引擎上对局；对局记录送入 PPO 更新策略与辅助预测头；新版本进入历史快照池充当对手；对局时可选的搜索复用同一策略" width="100%">
+  </picture>
+</p>
+
+- **规则引擎。** `gd_core`，一套由 C++20 实现的高速规则引擎，逐条对应 [RULES.md](docs/RULES.md) 中的规范。
+- **神经网络。** 一个 Transformer 读取整场比赛的公开事件序列，并对当前每个合法动作打分。训练时附加辅助预测头，学习预测下一手出牌、每张未知牌的归属以及本局最终胜负与级差。
+- **强化学习。** 使用 PPO 与自身及自身历史版本自我博弈。整个系统唯一的固定规则是两局之间的进贡选牌。
+- **测试时搜索。** 对局时可按需开启：采样可能的隐藏手牌，通过推演比较候选出牌的优劣。
+
+<details>
+<summary><b>Borel 1 Sketch 网络架构</b></summary>
+
+```mermaid
+flowchart LR
+    HIST["牌局历史<br/>每次出牌、过牌与进贡<br/>编码为一个公开 token"] --> ENC["因果 Transformer<br/>4 层 · 宽度 128 · 8 头"]
+    OWN["己方手牌 +<br/>牌桌公开状态"] --> PRIV["私有特征 MLP<br/>3 × 512"]
+    PRIV -->|查询 + 座位| DEC["Cross-attention 解码器<br/>4 个查询槽 · 3 层"]
+    ENC -->|历史编码| DEC
+    PRIV --> TRUNK["决策主干<br/>640 → 1024 → 512"]
+    DEC -->|历史读取| TRUNK
+    CAND["每个合法动作 +<br/>出牌后剩余手牌"] --> CMLP["候选动作 MLP<br/>2 × 128"]
+    CMLP --> CTX["候选上下文<br/>跨所有动作取 max"]
+    TRUNK -->|决策状态| SCORE["打分网络<br/>768 → 1024 → 1024 → 1"]
+    CMLP --> SCORE
+    CTX --> SCORE
+    SCORE --> PI["π(a | s)<br/>对合法动作做 softmax"]
+    ENC -.-> NEXT["下一个公开事件"]
+    TRUNK -.-> BEL["牌面推断：未知牌归属<br/>终局预测：本局净收益"]
+    SCORE -.->|所选动作| LEAD["下一轮谁领出<br/>对手的应对动作"]
+    CRIT["Critic<br/>完整状态 + 隐藏手牌<br/>+ 座位快照标记"] --> V["V(s)"]
+
+    classDef input fill:#ffffff,stroke:#56616b,color:#0b0c0d
+    classDef core fill:#eaf0f6,stroke:#3d86cf,color:#0b0c0d
+    classDef head fill:#7db4ea,stroke:#1f66ad,color:#0b0c0d
+    classDef aux fill:#f5f8fb,stroke:#3f6b46,color:#0b0c0d
+    class HIST,OWN,CAND,PI input
+    class ENC,DEC,PRIV,TRUNK,CMLP,CTX core
+    class SCORE head
+    class NEXT,BEL,LEAD,CRIT,V aux
+```
+
+实线路径负责实际选牌；虚线辅助头与 Critic 仅在训练期运行，且只有 Critic 能看到隐藏手牌。Borel 1 Lemma 与 Theorem 在此基础上加入了按点数组织的牌面视图，以及多轮候选出牌之间的相互比对，详见 [DESIGN.md](docs/DESIGN.md)。
+
+</details>
+
+## 为什么结果可信
+
+- **独立的规则基准（Oracle）。** `oracle/gd_reference.py` 与 C++ 引擎完全独立实现。两者在 100,000 次 `interpret` 牌型识别、全部 37,636 对 `beats` 大小比较以及 10,000 手合法动作生成上 0 差异。
+- **大规模模糊测试。** 累计跑完 10,000,008 局、735,492,869 次决策，每一步均校验全部不变量；UBSan 下连续运行 100,002 局无异常。
+- **与外部引擎的规则一致性。** 与参考 AI 自带引擎对拍 70 局，进贡、出完顺序与升级结算 0 偏差。
+- **经外部裁判验证的合法动作集。** 训练所用的候选出牌集在 650 副随机手牌（499,337 个动作）上与引擎全量列表完全一致，并在外部平台自有裁判下无报错跑完 39 整局（[审计报告](docs/reports/play-information-2026-11-29.md)）。
+- **可追溯的量化证据。** 所有棋力结论均基于复式发牌并附带置信区间，A/B 对比采用配对实验，无效尝试同样完整存档。每次实验在 [`docs/reports/`](docs/reports/) 下均有独立报告。
+
+<details>
+<summary><b>工程优化：让自我博弈跑得更快</b></summary>
+
+<br>
+
+采样收集阶段的瓶颈在 Python 主线程而非 GPU，因此大部分加速工作聚焦于压缩每次决策的主机端开销。每一项优化都与原路径逐项对齐：算术不变的路径要求按位一致，存在数值近似的路径则给出实测误差边界（TF32 矩阵乘在 8,453 次决策中未改变任何非平票选择）。
+
+| 优化项 | 实测收益 | 硬件 | 报告 |
+|---|---|---|---|
+| 输入打包 + 快照解码器 KV cache + 完整 PPO 更新启用 TF32 | 单次更新 **1.30x**（11.08 → 8.52 s） | 2× L40S | [topics/speed.md](docs/topics/speed.md) |
+| 4 轮候选动作交互层的 Triton 算子 | 单次更新 **1.31x**（14.50 → 11.05 s）；单卡峰值显存 32.6 → 23.2 GB | 2× L40S | [topics/speed.md](docs/topics/speed.md) |
+| 采样阶段 CUDA Graphs + 批处理注意力 + Triton KV-cache 算子 | 吞吐 **3.48x**（1,030 → 3,587 decisions/s），全部 30 份回放 FP32 按位一致 | RTX 4090 | [history-cuda-throughput-2026-09-28](docs/reports/history-cuda-throughput-2026-09-28.md) |
+| 用因果 SDPA + 批处理 KV cache 替代稠密注意力 | 完整更新吞吐 **1.76x**；GPU 预留显存 24.74 GB → 0.145 GB | RTX 4090 | [history-stack-cuda-2026-09-26](docs/reports/history-stack-cuda-2026-09-26.md) |
+| 完整 PPO 更新中的分页 Triton 注意力（可选） | 吞吐 **1.40x**（5,982 → 8,403 decisions/s） | L40S | [paged-attention-prototype-2026-10-18](docs/reports/paged-attention-prototype-2026-10-18.md) |
+| 批处理搜索推演：C++ 环境 + 共享前缀 KV cache | 单次搜索提速 **2.9x**（4.5 s → 1.57 s），Q 表按位一致 | RTX 4090 | [batched-rollout-design-2026-10-18](docs/reports/batched-rollout-design-2026-10-18.md) |
+| 单卡 4 个独立采样进程并发 | 吞吐 **1.78x**（1,871 → 3,324 decisions/s）；GPU 利用率 55% → 82% | RTX 4090 | [history-actor-ranks-2026-09-28](docs/reports/history-actor-ranks-2026-09-28.md) |
+| Learner 长度分组 + 分页填充注意力 + 分页 KV cache（可选） | 单次训练更新 **1.71x**；Learner 提速 2.4x | Apple M4 Pro CPU | [training-stack-refactor-2026-09-29](docs/reports/training-stack-refactor-2026-09-29.md) |
+| C++ 规则引擎、随机对局与规范动作生成 | 单核 **190,533** decisions/s；12 线程 **1,839,581** decisions/s | Apple Silicon，14 核 | [M0](docs/reports/M0.md) |
+
+**一次被否决的方案。** `torch.profiler` 显示单步采样约有 300 次 kernel 启动。我们尝试过进程内两阶段流水线，结果反而让采样慢了 1.4–2.2 倍，因为拆分 batch 使每次决策的主机端开销翻倍（[perf-pipeline-2026-09-25](docs/reports/perf-pipeline-2026-09-25.md)）。这次失败直接催生了真正奏效的两个改动：用 CUDA Graphs 削减单步 kernel 启动次数，以及拆分为独立的采样进程。
+
+**性能评测方法。** 同机交替顺序（例如 `ABDEEDBA`）做配对 A/B 测试并丢弃预热阶段；开启确定性 CUDA 算法（实测发现 CUDA `index_add_` 存在非确定性）比对回放摘要以验证按位一致性；使用 `torch.profiler`、`cProfile` 与 `nvidia-smi` 定位热点。吞吐、数值一致性与棋力分开报告：更快的组件从不被等同于更强的棋手。
+
+</details>
+
+## 开放问题
+
+1. **自我博弈还能走多远？** Borel 1 Sketch 在约 1.7B 次决策时超越参考 AI，并在训练结束时仍在提升；更大的模型将检验规模效应能把它推向何处。
+2. **AI 能否在整场比赛中摸透对手习惯？** 部分模型已会对前几局的出牌历史作出反应，但这种能力尚未被证明能转化为胜率优势（[专题页](docs/topics/history-use.md)）。
+3. **搜索与学习应如何结合？** 随着基础策略越来越强，测试时搜索带来的边际收益正在缩小（[研究计划](docs/reports/search-distillation-plan-2026-10-06.md)）。
+
+## 构建与测试
+
+```sh
+python -m pip install -r requirements-dev.txt -r requirements-train.txt
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$(command -v python)"
+cmake --build build -j
+./build/cpp/tests/gd_tests          # C++ 单元测试
+python -m pytest -q tests           # Python 测试套件与规则基准交叉校验
+./scripts/check.sh                  # 以上全部，外加模糊测试与文档检查
+```
+
+| 目录 | 内容 |
+|---|---|
+| `cpp/` | `gd_core` C++20 规则引擎、单元测试与模糊测试器 |
+| `python/gd/` | pybind11 绑定包（`gd._gd_core`） |
+| `oracle/` | 独立的 Python 规则基准，仅用于测试 |
+| `train/` | 自我博弈 PPO 训练器与 Transformer 模型 |
+| `eval/` | 复式发牌评测框架、外部 AI 桥接与测试时搜索 |
+| `play/` | 浏览器牌桌，支持与模型搭档并同台对局 |
+| `tests/`, `bench/` | 测试套件与吞吐基准测试 |
+| `scripts/`, `infra/` | 一键检查、标准评测与集群辅助工具 |
+| `docs/` | [规则规范](docs/RULES.md)、[系统设计](docs/DESIGN.md)、[训练指南](docs/TRAINING.md)、[专题总结与实验报告](docs/README.md) |
+
+## 模型权重
+
+推理权重发布在 [`models` release](https://github.com/XiyaoWang0519/GuanZero/releases/tag/models)。可通过 `eval.policies.load_policy(path)` 加载、用 `play.server --checkpoint` 启动对局，或用 `scripts/eval_danlm.sh CHECKPOINT OUTPUT` 对参考 AI 进行标准评测。
+
+| 文件 | 模型 | 自博弈决策数 | 对参考 AI |
+|---|---|---:|---:|
+| `u33728.slim.pt` | **Borel 1 Sketch** | 2.21B | **+0.198** [+0.182, +0.214] |
+| `u16740.slim.pt` | Borel 1 Sketch（训练中期） | 1.10B | −0.056 [−0.09, −0.02] |
+
+<details>
+<summary>早期研究权重</summary>
+
+<br>
+
+以下权重来自 2026 年 11 月 29 日合法动作规则修订前的早期训练版本。当前代码仍可加载，但它们会遇到训练时未见过的出牌，得分偏低；如需复现下表数据，请切换到提交 `0fe5b3d`。
+
+| 文件 | 自博弈决策数 | 对参考 AI（旧规则） |
+|---|---:|---:|
+| `u195450.slim.pt` | 12.8B | −0.131 |
+| `u234993.slim.pt` | 15.4B | −0.154 |
+| `m7-u73780.slim.pt` | 4.84B | −0.33 |
+
+</details>
+
+## 致谢
+
+本项目大部分模型训练运行在**滑铁卢大学（University of Waterloo）Velocity GPU 集群**；Borel 1 Theorem 的训练算力由 **[CloudRift](https://www.cloudrift.ai/) AI Builder Grant** 提供。谨向两方对项目的支持致以诚挚感谢。
+
+## 引用
+
+```bibtex
+@software{guanzero2026,
+  author = {Wang, Xiyao},
+  title  = {GuanZero: Borel, a Guandan agent learned from self-play},
+  year   = {2026},
+  url    = {https://github.com/XiyaoWang0519/GuanZero}
+}
+```
+
+## 许可证
+
+代码基于 [MIT License](LICENSE) 开源，release 中的模型权重采用相同许可证。
