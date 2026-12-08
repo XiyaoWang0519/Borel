@@ -18,7 +18,7 @@ on:
         type: boolean
         default: true
       stale_secs:
-        description: Heartbeat age in seconds that counts as stale (lower it to rehearse the W&B check)
+        description: Heartbeat age in seconds that counts as stale; print-only runs only (lower it to rehearse the W&B check)
         default: '7200'
 
 permissions:
@@ -56,6 +56,8 @@ jobs:
           # Training stops itself at 2026-12-18T00:26Z; four hours later the
           # rental ends whatever the machine reports.
           HARD_STOP_UTC: '2026-12-18T04:30:00Z'
-          STALE_SECS: ${{ inputs.stale_secs || '7200' }}
+          # The stale_secs input only applies to print-only runs, so a manual
+          # run can never terminate a healthy machine with a lowered threshold.
+          STALE_SECS: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run && inputs.stale_secs) || '7200' }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '0' }}
         run: python .github/scripts/cloudrift_watchdog.py
