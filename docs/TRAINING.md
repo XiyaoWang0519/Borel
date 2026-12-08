@@ -513,6 +513,12 @@ Both workflows take up to 20 runners, GitHub's concurrent-job limit for this acc
 checkpoint (u1984, then u3968 or later, ...), plays 4,000 deals on 20 runners. Its first run
 (u1984, 10 runners, December 7) took 15 minutes from start to result: about 1 minute of setup, 6–9 minutes of play
 (2.4 s per round per runner core for the 43M-parameter model), and 4.5 minutes in the merge job.
+Scheduled triggers have never fired in this repository (December 7), so the hourly check does not run by itself. Since
+December 8 a push to the branch `eval-request` also starts the workflow, forced, on the newest file under
+`scale-c-2026-12-07-milestones/`: the Theorem machine's `milestone_publish.py` publishes a chosen checkpoint's slim copy
+there and then pushes one commit (main's tree) to that branch with its deploy key, so no laptop needs to be on. CI ignores
+the branch. Models with round summaries (Lemma, Theorem) need `pure_arena`; `scripts/eval_danlm.sh` (`batched_arena`)
+refuses them after the first round.
 The Mac lockstep evaluation above stays the reference when the two disagree: DanLM's engine lets a lone wild card be declared at
 another rank, ours plays it at the level rank. `pure_verify.py` (the decision-for-decision check) runs only on a Mac.
 
