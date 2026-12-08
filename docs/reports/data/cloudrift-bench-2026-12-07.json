@@ -1,0 +1,172 @@
+{
+ "4090x8/bplus": {
+  "updates": 55,
+  "window": "u36-u55",
+  "update_s": 17.25,
+  "collect_s": 5.83,
+  "learn_s": 12.27,
+  "peak_mem_gib_per_gpu": [
+   8.8,
+   8.4,
+   8.6,
+   8.5,
+   8.4,
+   8.3,
+   8.2,
+   8.1
+  ],
+  "mean_util_window": [
+   31,
+   30,
+   30,
+   29,
+   30,
+   30,
+   30,
+   30
+  ],
+  "rc": 0,
+  "wall_seconds": 984
+ },
+ "4090x8/c": {
+  "updates": 13,
+  "window": "u4-u13",
+  "update_s": 17.71,
+  "collect_s": 4.97,
+  "learn_s": 13.83,
+  "peak_mem_gib_per_gpu": [
+   11.5,
+   11.1,
+   11.2,
+   11.3,
+   11.3,
+   11.8,
+   11.9,
+   11.5
+  ],
+  "mean_util_window": [
+   51,
+   49,
+   48,
+   50,
+   49,
+   48,
+   49,
+   49
+  ]
+ },
+ "5090x4/bplus": {
+  "updates": 55,
+  "window": "u36-u55",
+  "update_s": 21.58,
+  "collect_s": 6.78,
+  "learn_s": 15.35,
+  "peak_mem_gib_per_gpu": [
+   16.4,
+   16.3,
+   16.9,
+   16.7
+  ],
+  "mean_util_window": [
+   36,
+   36,
+   35,
+   36
+  ],
+  "rc": 0,
+  "wall_seconds": 1183
+ },
+ "5090x4/c": {
+  "updates": 12,
+  "window": "u3-u12",
+  "update_s": 21.32,
+  "collect_s": 4.94,
+  "learn_s": 17.54,
+  "peak_mem_gib_per_gpu": [
+   22.3,
+   21.2,
+   21.7,
+   21.4
+  ],
+  "mean_util_window": [
+   50,
+   51,
+   49,
+   50
+  ]
+ },
+ "l40s4/bplus": {
+  "updates": 55,
+  "window": "u36-u55",
+  "update_s": 21.81,
+  "collect_s": 6.61,
+  "learn_s": 15.92,
+  "peak_mem_gib_per_gpu": [
+   16.4,
+   16.0,
+   16.3,
+   16.1
+  ],
+  "mean_util_window": [
+   34,
+   33,
+   33,
+   33
+  ],
+  "rc": 0,
+  "wall_seconds": 1227
+ },
+ "l40s4/c": {
+  "updates": 9,
+  "window": "u1-u9",
+  "update_s": 22.55,
+  "collect_s": 4.41,
+  "learn_s": 18.95,
+  "peak_mem_gib_per_gpu": [
+   18.7,
+   19.7,
+   19.3,
+   20.9
+  ],
+  "mean_util_window": [
+   43,
+   43,
+   43,
+   43
+  ]
+ },
+ "pro6000x2/bplus": {
+  "updates": 55,
+  "window": "u36-u55",
+  "update_s": 8.55,
+  "collect_s": 3.24,
+  "learn_s": 5.44,
+  "peak_mem_gib_per_gpu": [
+   33.0,
+   32.5
+  ],
+  "mean_util_window": [
+   79,
+   78
+  ],
+  "rc": 0,
+  "wall_seconds": 472
+ },
+ "pro6000x2/c": {
+  "updates": 55,
+  "window": "u36-u55",
+  "update_s": 12.75,
+  "collect_s": 4.61,
+  "learn_s": 8.33,
+  "peak_mem_gib_per_gpu": [
+   68.3,
+   68.7
+  ],
+  "mean_util_window": [
+   85,
+   84
+  ],
+  "rc": 0,
+  "wall_seconds": 704
+ }
+}
