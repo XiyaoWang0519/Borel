@@ -2,16 +2,12 @@
 from __future__ import annotations
 
 import copy
-import socket
 
 import numpy as np
 import pytest
 import torch
-import torch.distributed as dist
-import torch.multiprocessing as mp
 
 from train.history_config import HistoryPPOConfig, RESUME_OVERRIDES, build_parser, parse_resume_overrides
-from train.history_ddp import HistoryDDPTrainer
 from train.history_ppo import HistoryTrainer
 
 
@@ -106,47 +102,6 @@ def test_microbatch_matches_single_process_gradients(tmp_path, device):
             assert torch.allclose(p_ref.grad, p_acc.grad, atol=1e-4, rtol=1e-4), name
     for (name, p_ref), (_, p_acc) in zip(ref.critic.named_parameters(), acc.critic.named_parameters()):
         assert torch.allclose(p_ref.grad, p_acc.grad, atol=1e-4, rtol=1e-4), name
-
-
-def _ddp_microbatch_worker(rank: int, world: int, port: int, out_dir: str,
-                           microbatch: int) -> None:
-    import os
-    os.environ.update(MASTER_ADDR="127.0.0.1", MASTER_PORT=str(port))
-    dist.init_process_group("gloo", rank=rank, world_size=world)
-    try:
-        cfg = _base_config(
-            num_envs=6, steps_per_update=80, minibatch_matches=4,
-            microbatch_matches=microbatch, ddp_global_minibatch=True,
-            aux_heads="outcome,lead",
-        )
-        rank_dir = out_dir if rank == 0 else os.path.join(out_dir, f"rank-{rank}")
-        trainer = HistoryDDPTrainer(cfg, rank_dir, device="cpu", rank=rank, world_size=world)
-        trainer.update()
-        if rank == 0:
-            trainer.save()
-        dist.barrier()
-    finally:
-        dist.destroy_process_group()
-
-
-def test_ddp_global_minibatch_matches_microbatch_accumulation(tmp_path):
-    """DDP with microbatch_matches=2 produces the same updated weights as microbatch_matches=0."""
-    ckpts = {}
-    for micro in (0, 2):
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
-        out_dir = tmp_path / f"run-{micro}"
-        mp.spawn(
-            _ddp_microbatch_worker,
-            args=(2, port, str(out_dir), micro),
-            nprocs=2,
-            join=True,
-        )
-        ckpts[micro] = torch.load(out_dir / "latest.pt", map_location="cpu", weights_only=False)
-    for section in ("model", "critic"):
-        for key, p0 in ckpts[0][section].items():
-            assert torch.allclose(p0, ckpts[2][section][key], atol=1e-4, rtol=1e-4), f"{section}.{key}"
 
 
 def test_resume_set_toggles_microbatch_matches(tmp_path):

@@ -5,8 +5,8 @@ lineage's own directory; nothing is saved), then alternates blocks of updates
 between named arms INSIDE the running processes, so every arm sees the same
 host, histories and snapshot population. A resume restarts environments;
 switching arms in place does not. Arms are ``--resume-set`` style overrides
-(``train.history_config.RESUME_OVERRIDES``); on a switch every public KV cache,
-private graph and stacked snapshot copy is dropped and rebuilt, and the first
+(``train.history_config.RESUME_OVERRIDES``); on a switch every public KV cache
+and stacked snapshot copy is dropped and rebuilt, and the first
 update of each block is excluded from the timings, and so is an update that
 ran under the kernel profiler (``GUANZERO_TORCH_PROFILE_UPDATES``). Arms that
 switch ``profile_collection`` / ``profile_learn`` on report their synchronized
@@ -20,7 +20,7 @@ Example (four actor ranks on one GPU, as the main lineage runs)::
     python -m bench.history_arms --resume latest.pt --output /tmp/arms --device cuda \\
         --world-size 4 --warmup 25 --blocks 6 --block-updates 6 \\
         --arm base= \\
-        --arm fast=rollout_triton_cache=false,rollout_private_graphs=false,rollout_paged_cache=true,rollout_page_span=true,batch_snapshot_encoder=true,learner_length_groups=4
+        --arm fast=rollout_paged_cache=true,rollout_page_span=true,batch_snapshot_encoder=true,learner_length_groups=4
 """
 from __future__ import annotations
 
@@ -44,9 +44,7 @@ from train.history_ppo import TORCH_PROFILE_ENV, TORCH_PROFILE_UPDATES_ENV
 
 # Options ``switch`` applies to a live trainer. Other resume overrides (batch
 # layout, threads, cadence) are fixed when the trainer is built and must agree.
-SWITCHABLE = frozenset({"rollout_paged_cache", "rollout_page_span", "rollout_triton_cache",
-                        "rollout_triton_min_batch", "rollout_private_graphs",
-                        "rollout_graph_budget_mb", "rollout_graph_policy_budget_mb",
+SWITCHABLE = frozenset({"rollout_paged_cache", "rollout_page_span",
                         "batch_snapshot_encoder", "batch_snapshot_policies",
                         "learner_length_groups", "learner_chosen_response",
                         "rollout_trim_cuda_cache", "rollout_prefill_learner_cache",
@@ -76,9 +74,6 @@ def switch(trainer, origin, settings: dict) -> None:
     live trainer without restarting environments."""
     config = replace(origin, **settings)              # validated by __post_init__
     collector = trainer.collector
-    if ((config.rollout_private_graphs or config.rollout_triton_cache)
-            and collector.device.type != "cuda"):
-        raise ValueError("private graphs and Triton cache copies need a CUDA rollout device")
     if config.rollout_triton_paged_attention:
         from train.history_paged_attention import require_triton
         actor = trainer.actor
@@ -88,9 +83,6 @@ def switch(trainer, origin, settings: dict) -> None:
         cache.clear()
     collector.caches.clear()
     collector.kv_pool = collector.learner_pool = None
-    for graph in collector.decision_graphs.values():
-        graph.clear()
-    collector.decision_graphs.clear()
     collector.snapshot_heads = None
     collector.paged_cache = config.rollout_paged_cache
     collector.page_span = config.rollout_page_span
@@ -98,11 +90,6 @@ def switch(trainer, origin, settings: dict) -> None:
     collector.decoder_kv_cache = config.rollout_decoder_kv_cache
     collector.snapshot_decoder_kv_cache = config.rollout_snapshot_decoder_kv_cache
     collector.compact_snapshot_kv = config.rollout_compact_snapshot_kv
-    collector.triton_cache = config.rollout_triton_cache
-    collector.triton_min_batch = config.rollout_triton_min_batch
-    collector.private_graphs = config.rollout_private_graphs
-    collector.private_graph_budget_bytes = config.rollout_graph_budget_mb << 20
-    collector.private_graph_policy_budget_bytes = config.rollout_graph_policy_budget_mb << 20
     collector.batch_snapshot_encoder = config.batch_snapshot_encoder
     collector.prefill_learner_cache = config.rollout_prefill_learner_cache
     if trainer.device.type == "cuda":

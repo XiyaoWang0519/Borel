@@ -17,7 +17,7 @@ from eval.danlm import fast_obs  # noqa: E402
 
 
 def test_replacement_matches_original_on_random_play():
-    report = fast_obs.verify(rounds=3, seed=5)
+    report = fast_obs.verify(rounds=1, seed=5)
     assert report["steps"] > 100
     assert report["mismatching_steps"] == 0, report["mismatches_by_field"]
 

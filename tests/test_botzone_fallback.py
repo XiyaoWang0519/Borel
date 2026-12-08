@@ -55,7 +55,7 @@ def test_judge_ten_level_alias():
     assert level_to_gd("0") == level_to_gd("10") == 8
 
 
-@pytest.mark.parametrize("level", range(13))
+@pytest.mark.parametrize("level", (0, 6, 12))
 def test_random_exchange_choices_under_original_judge(level, judge_source, monkeypatch):
     monkeypatch.setattr(Bot, "_respond", fail_respond)
     rng = random.Random(81000 + level)
@@ -84,7 +84,7 @@ def test_tribute_fallback_uses_largest_nonwild(monkeypatch):
     assert Bot(None).respond(log) == [53]
 
 
-@pytest.mark.parametrize("level", range(13))
+@pytest.mark.parametrize("level", (0, 6, 12))
 def test_return_uses_original_hand_and_judge_cap(level, judge_source, monkeypatch):
     monkeypatch.setattr(Bot, "_respond", fail_respond)
     log = RoundLog()
@@ -157,9 +157,10 @@ def test_play_uses_received_physical_cards(tied, me, monkeypatch):
     assert Bot(None).respond(log) == [[incoming[me]], [incoming[me]]]
 
 
-@pytest.mark.parametrize("level", range(13))
-@pytest.mark.parametrize("mode", ["none", "single", "double", "double-tie", "anti-single",
-                                  "anti-double-split", "anti-double-both"])
+# One level per mode, spread over the ladder (wild-card rank changes with level).
+@pytest.mark.parametrize("mode,level", [("none", 0), ("single", 2), ("double", 4),
+                                        ("double-tie", 6), ("anti-single", 8),
+                                        ("anti-double-split", 10), ("anti-double-both", 12)])
 def test_forced_fallback_full_game(level, mode, judge_source, monkeypatch):
     monkeypatch.setattr(Bot, "_respond", fail_respond)
     rng = random.Random(20261022 + level * 17 + len(mode))

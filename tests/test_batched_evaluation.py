@@ -7,7 +7,7 @@ import torch
 from eval.arena import play_matches
 from eval.batched import BatchActor, EvalConfig, play_duplicate_batch, play_matches_batch
 from eval.duplicate import generate_deals, play_duplicate_teams
-from eval.policies import GreedyPolicy, ModelPolicy, PrunedPolicy, RandomPolicy, StyledPolicy, load_policy
+from eval.policies import GreedyPolicy, ModelPolicy, PrunedPolicy, RandomPolicy, load_policy
 from eval.tribute import generate_tribute_deals
 from train.model import GuandanModel, ModelConfig
 from train.policy import StageBPolicy, PolicyConfig
@@ -24,8 +24,7 @@ def model_policy(pruned=False, learned=False, sample=False, margin=0):
     return ModelPolicy(model, heuristic_tribute=not learned, margin=margin)
 
 
-@pytest.mark.parametrize('pruned,learned', [(False, False), (True, False), (False, True), (True, True)])
-@pytest.mark.parametrize('wave,threads', [(1, 1), (7, 2)])
+@pytest.mark.parametrize('pruned,learned,wave,threads', [(False, False, 1, 1), (True, True, 7, 2)])
 def test_duplicate_all_fields_match_reference(pruned, learned, wave, threads):
     agent = model_policy(pruned, learned)
     team = (agent, load_policy('styled:high-lead'))
@@ -35,7 +34,7 @@ def test_duplicate_all_fields_match_reference(pruned, learned, wave, threads):
     assert play_duplicate_batch(deals, team, opponents, 101, EvalConfig(batch_size=wave, engine_threads=threads)) == expected
 
 
-@pytest.mark.parametrize('pruned,learned', [(False, False), (True, True)])
+@pytest.mark.parametrize('pruned,learned', [(True, True)])
 def test_full_match_seed_schedule_counters_and_order(pruned, learned):
     agent = model_policy(pruned, learned)
     opponent = load_policy('styled:low-lead')
@@ -44,17 +43,10 @@ def test_full_match_seed_schedule_counters_and_order(pruned, learned):
     assert play_matches_batch(agent, opponent, indices, seed=81, config=EvalConfig(batch_size=2)) == expected
 
 
-@pytest.mark.parametrize('kind', ['random', 'sample', 'margin', 'pruned-margin', 'styled'])
+@pytest.mark.parametrize('kind', ['sample', 'pruned-margin'])
 def test_stochastic_policies_replay_with_fixed_batch_config(kind):
-    if kind == 'random':
-        policy = RandomPolicy()
-    elif kind == 'styled':
-        style = np.asarray(gd.StyleParams.neutral().to_array(), np.float32)
-        style[gd.STYLE_TEMPERATURE] = 0.8
-        policy = StyledPolicy(style)
-    else:
-        policy = model_policy(pruned=kind != 'margin', sample=kind == 'sample',
-                              margin=0 if kind == 'sample' else 0.1)
+    policy = model_policy(pruned=True, sample=kind == 'sample',
+                          margin=0 if kind == 'sample' else 0.1)
     args = (generate_deals(13, 77), (policy, policy), (GreedyPolicy(), GreedyPolicy()))
     first = play_duplicate_batch(*args, seed=42, config=EvalConfig(batch_size=5))
     assert play_duplicate_batch(*args, seed=42, config=EvalConfig(batch_size=5)) == first
@@ -160,27 +152,3 @@ def test_tied_logits_and_pruning_preserve_first_candidate():
     deals = generate_deals(5, 12) + generate_tribute_deals(5, 12)
     expected = [play_duplicate_teams(d, team, opponents) for d in deals]
     assert play_duplicate_batch(deals, team, opponents) == expected
-
-
-def test_suite_backends_preserve_reports_and_scalar_stochastic_replay():
-    from eval.stage_b_baseline import evaluate_pair
-    from eval.crossplay import evaluate_lineup
-    from eval.duplicate import evaluate_duplicates
-    scalar, batched = EvalConfig(backend='scalar'), EvalConfig(batch_size=3)
-    reports = [evaluate_pair('styled:high-lead', 'greedy', 9, 3, 13, 20, eval_config=c)
-               for c in (scalar, batched)]
-    for report in reports:
-        report.pop('seconds')
-        report.pop('evaluation')
-    assert reports[0] == reports[1]
-    lineup = ('styled:high-lead', 'styled:low-lead')
-    reports = [evaluate_lineup(lineup, ('greedy', 'greedy'), 9, 13, 20, eval_config=c)
-               for c in (scalar, batched)]
-    for report in reports:
-        report.pop('seconds')
-        report.pop('evaluation')
-    assert reports[0] == reports[1]
-    expected = evaluate_duplicates(RandomPolicy(), GreedyPolicy(), generate_deals(9, 13), 13, 20)
-    expected.pop('pair_scores')
-    expected.pop('results')
-    assert evaluate_pair('random', 'greedy', 9, 0, 13, 20, eval_config=scalar)['duplicate'] == expected

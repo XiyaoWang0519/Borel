@@ -28,6 +28,14 @@ _PRIVATE_FUSIONS = ("sum", "split")
 _PRIVATE_OBS_MODES = ("full", "private_only", "card_counter", "card_counter_tribute")
 _WILD_USAGES = ("all", "minimal")
 _ARCHIVE_FILTERS = ("thin", "strength_behavior", "nearest_pair")
+# Rollout options removed in December 2026 (non-paged Triton KV cache, private
+# CUDA graphs, decision graphs). Checkpoints saved before then still carry
+# them; from_payload drops them when off and refuses a stored config that had
+# one switched on. The budgets and the Triton minimum batch only applied to
+# the removed paths, so any stored value is dropped.
+RETIRED_SWITCHES = ("rollout_private_graphs", "rollout_decision_graphs", "rollout_triton_cache")
+RETIRED_SETTINGS = ("rollout_graph_budget_mb", "rollout_graph_policy_budget_mb",
+                    "rollout_triton_min_batch")
 _DEFAULT_BEHAVIOR_PROBE_ROWS = 128
 _DEFAULT_BEHAVIOR_PROBE_SEED = 20261117
 
@@ -131,10 +139,6 @@ class HistoryPPOConfig:
     rollout_kv_cache: bool = False      # public-only, invalidated across learner updates
     rollout_batched_attention: bool = False  # opt-in; target-device bitwise acceptance required
     rollout_wide_projection: bool = False  # with batched attention: one q/out GEMM; FP32, not bitwise
-    rollout_private_graphs: bool = False  # bounded CUDA inference graphs; sampling stays eager
-    # Bucketed CUDA graphs of the learner's whole decision forward (private
-    # decoder included; train/history_decision_graphs.py). FP32, not bitwise.
-    rollout_decision_graphs: bool = False
     learner_batched_attention: bool = False  # one padded attention call per minibatch; FP32, not bitwise
     # Learner encode in up to N length groups, each stream only as far as its rows
     # read (history_model.length_groups): same loss, far less padding; FP32, not bitwise.
@@ -150,10 +154,6 @@ class HistoryPPOConfig:
     factor_scorer_input: bool = False
     # Fused FP32 Triton report/feedback attention for candidate_router (CUDA only).
     candidate_router_triton: bool = False
-    rollout_graph_budget_mb: int = 512
-    rollout_graph_policy_budget_mb: int = 128  # per-policy cap inside the total budget
-    rollout_triton_cache: bool = False  # lossless KV update/packing; requires Triton
-    rollout_triton_min_batch: int = 1
     # Page pools for public KV, shared across snapshots and separate for the learner.
     rollout_paged_cache: bool = False
     rollout_triton_paged_attention: bool = False  # NVIDIA FP32 public encoder attention
@@ -189,9 +189,8 @@ class HistoryPPOConfig:
     batch_snapshot_encoder: bool = False
     # Release the CUDA caching allocator's free blocks (torch.cuda.empty_cache)
     # after collect and after learn. Allocator timing only; no numeric change.
-    # None follows the update's merged-snapshot arm: with the arm on, no snapshot
-    # private graphs are captured, so nothing else ever trims and each process's
-    # reserved memory only ratchets upward.
+    # None follows the update's merged-snapshot arm: without a trim each
+    # process's reserved memory only ratchets upward.
     rollout_trim_cuda_cache: bool | None = None
     rollout_device: str | None = None  # None shares the learner device
     # FP32 matmul precision of the whole process (train.history_transfers.
@@ -313,14 +312,6 @@ class HistoryPPOConfig:
                 raise ValueError("candidate_router does not support explicit response_mode")
             if self.factor_scorer_input:
                 raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
-            if self.rollout_private_graphs:
-                raise ValueError("rollout_private_graphs does not support candidate_router")
-            if self.rollout_decision_graphs:
-                raise ValueError("rollout_decision_graphs does not support candidate_router")
-        if self.rollout_graph_budget_mb < 1 or self.rollout_graph_policy_budget_mb < 1:
-            raise ValueError('rollout graph memory budget must be positive')
-        if self.rollout_triton_min_batch < 1:
-            raise ValueError('rollout Triton minimum batch must be positive')
         if self.profile_collection_warmup < 0:
             raise ValueError('profile_collection_warmup must not be negative')
         parse_arm_schedule(self.batch_snapshot_policies_schedule)
@@ -356,9 +347,7 @@ class HistoryPPOConfig:
                 raise ValueError("round_summary_tokens > 0 requires private_decoder_layers >= 1")
             if self.round_summary_layers < 1:
                 raise ValueError("round_summary_layers must be positive")
-            for enabled, name in ((self.rollout_decision_graphs, "rollout_decision_graphs"),
-                                  (self.rollout_triton_cache, "rollout_triton_cache"),
-                                  (self.rollout_prefill_learner_cache,
+            for enabled, name in ((self.rollout_prefill_learner_cache,
                                    "rollout_prefill_learner_cache"),
                                   (self.habit_pack, "habit_pack")):
                 if enabled:
@@ -372,10 +361,6 @@ class HistoryPPOConfig:
                     self.private_rank_width % self.private_rank_heads):
                 raise ValueError("private_rank_width and private_rank_heads must be positive, "
                                  "the width divisible by the heads")
-            for enabled, name in ((self.rollout_private_graphs, "rollout_private_graphs"),
-                                  (self.rollout_decision_graphs, "rollout_decision_graphs")):
-                if enabled:
-                    raise ValueError(f"private_rank_layers > 0 does not support {name}")
         if self.candidate_rank_readout and (self.private_rank_layers < 1
                                             or self.candidate_router_rounds < 1):
             raise ValueError("candidate_rank_readout requires private_rank_layers > 0 and "
@@ -384,19 +369,10 @@ class HistoryPPOConfig:
             raise ValueError("obs_mask_warmup_updates must not be negative")
         if self.obs_mask_warmup_updates > 0 and self.private_obs_mode == "full":
             raise ValueError("obs_mask_warmup_updates > 0 requires private_obs_mode != 'full'")
-        if self.rollout_private_graphs and (
-                self.private_decoder_layers > 0 or self.private_obs_mode != "full"):
-            raise ValueError("rollout_private_graphs does not support private_decoder_layers > 0 "
-                             "or private_obs_mode != 'full'")
         if self.init_checkpoint and (self.habit_pack or self.habit_init):
             raise ValueError("init_checkpoint cannot be combined with habit_pack or habit_init")
-        if (self.rollout_private_graphs or self.rollout_triton_cache
-                or self.rollout_paged_cache) and not self.rollout_kv_cache:
-            raise ValueError('KV cache layouts and CUDA rollout optimizations require rollout_kv_cache')
-        if self.rollout_decision_graphs and (not self.rollout_paged_cache
-                                             or self.rollout_private_graphs):
-            raise ValueError("rollout_decision_graphs requires rollout_paged_cache and replaces "
-                             "rollout_private_graphs")
+        if self.rollout_paged_cache and not self.rollout_kv_cache:
+            raise ValueError('rollout_paged_cache requires rollout_kv_cache')
         if self.rollout_triton_paged_attention and not self.rollout_paged_cache:
             raise ValueError("Triton paged attention requires rollout_paged_cache")
         if ((self.rollout_decoder_kv_cache or self.rollout_snapshot_decoder_kv_cache)
@@ -405,11 +381,8 @@ class HistoryPPOConfig:
         if self.rollout_compact_snapshot_kv and not (self.private_decoder_layers and
                 (self.batch_snapshot_policies or self.batch_snapshot_policies_schedule)):
             raise ValueError("compact snapshot K/V requires merged snapshot policies and a private decoder")
-        if self.rollout_paged_cache and self.rollout_triton_cache:
-            raise ValueError('rollout_paged_cache replaces rollout_triton_cache; choose one')
-        if self.rollout_page_span and (not self.rollout_paged_cache
-                                       or self.rollout_private_graphs):
-            raise ValueError('rollout_page_span requires rollout_paged_cache and no private graphs')
+        if self.rollout_page_span and not self.rollout_paged_cache:
+            raise ValueError('rollout_page_span requires rollout_paged_cache')
         if self.rollout_prefill_learner_cache and (not self.rollout_kv_cache
                                                    or self.habit_view == "round"):
             raise ValueError('rollout_prefill_learner_cache requires the match-keyed '
@@ -481,8 +454,6 @@ class HistoryPPOConfig:
                     or self.batch_snapshot_policies_schedule or self.window):
                 raise ValueError("the habit pack replaces snapshots: snapshot_updates 0, no "
                                  "merged snapshot inference, full history")
-            if self.habit_view == "oracle" and self.rollout_private_graphs:
-                raise ValueError("private graphs do not capture the oracle style input")
         elif self.habit_init or self.habit_view != "full":
             raise ValueError("habit_init and habit_view need habit_pack")
 
@@ -543,6 +514,10 @@ class HistoryPPOConfig:
 
     @classmethod
     def from_payload(cls, config: dict[str, Any], **overrides: Any) -> "HistoryPPOConfig":
+        on = [k for k in RETIRED_SWITCHES if config.get(k)]
+        if on:
+            raise ValueError(f"stored config enables removed rollout option(s) {on}; "
+                             "resume it with an older source tree")
         names = {f.name for f in fields(cls)}
         values = {k: v for k, v in config.items() if k in names}
         values.update(overrides)
@@ -561,13 +536,13 @@ def parse_arm_schedule(schedule: str) -> list[tuple[int, bool]]:
 
 
 # Config fields a resume may change (``--resume-set``): the layout of the batch over
-# processes and threads, checkpoint cadence and graph budgets (the per-update batch
+# processes and threads, checkpoint cadence (the per-update batch
 # stays num_envs x world size), the diagnostic collection profile (timing only),
 # merged snapshot inference and encoding (tier 2: frozen snapshot seats' float-order noise only),
 # the allocator cache trim (allocator timing only), the public KV cache storage
-# (Triton copies: same attention inputs; paged pool: bitwise on CPU, but SDPA reads
+# (paged pool: bitwise on CPU, but SDPA reads
 # strided K/V views, so tier 2 on CUDA for learner seats too until the CUDA gate says
-# otherwise; private graphs replay the same kernels; page-padded spans and the
+# otherwise; page-padded spans and the
 # batched learner cache prefill are tier 2; decoder K/V pages, learner's or the
 # snapshot seats', are tier 2), the learn-phase profile (timing only),
 # the learner's length-grouped
@@ -578,8 +553,7 @@ def parse_arm_schedule(schedule: str) -> list[tuple[int, bool]]:
 RESUME_OVERRIDES = frozenset({"num_envs", "num_threads", "minibatch_matches", "microbatch_matches",
                               "torch_threads",
                               "checkpoint_updates", "ddp_global_minibatch",
-                              "rollout_graph_budget_mb", "rollout_graph_policy_budget_mb",
-                              "rollout_triton_min_batch", "snapshot_updates",
+                              "snapshot_updates",
                               "population_recent", "snapshot_probability",
                               "snapshot_greedy",
                               "population_archive_every", "population_archive_size",
@@ -589,7 +563,7 @@ RESUME_OVERRIDES = frozenset({"num_envs", "num_threads", "minibatch_matches", "m
                               "profile_collection", "profile_collection_warmup",
                               "batch_snapshot_policies", "batch_snapshot_policies_schedule",
                               "rollout_trim_cuda_cache", "rollout_paged_cache",
-                              "rollout_triton_cache", "batch_snapshot_encoder",
+                              "batch_snapshot_encoder",
                               "rollout_triton_paged_attention", "rollout_decoder_kv_cache",
                               "rollout_snapshot_decoder_kv_cache",
                               "rollout_compact_snapshot_kv",
@@ -599,7 +573,6 @@ RESUME_OVERRIDES = frozenset({"num_envs", "num_threads", "minibatch_matches", "m
                               "profile_learn",
                               "aux_heads", "aux_coef", "aux_warmup_updates",
                               "obs_mask_warmup_updates",
-                              "rollout_private_graphs", "rollout_decision_graphs",
                               "lr_final", "lr_decay_start", "lr_decay_updates",
                               # FP32 matmul precision on CUDA (IEEE or TF32): same weights,
                               # different rounding in every matmul from the switch on.
@@ -799,10 +772,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--rollout-wide-projection", action="store_true",
                         help="with --rollout-batched-attention: one q/out projection over all "
                              "rows (FP32; reduction order differs, not bitwise)")
-    parser.add_argument("--rollout-private-graphs", action="store_true")
-    parser.add_argument("--rollout-decision-graphs", action="store_true",
-                        help="with --rollout-paged-cache: CUDA graphs of the learner's decision "
-                             "forward, padded to buckets (FP32; not bitwise)")
     parser.add_argument("--rollout-page-span", action="store_true",
                         help="with --rollout-paged-cache: pad cache attention and decision "
                              "memory to 64-token pages, not powers of two (FP32; not bitwise)")
@@ -823,11 +792,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--candidate-router-triton", action="store_true",
                         help="fused FP32 Triton report/feedback attention for candidate_router "
                              "on NVIDIA CUDA (no 4D candidate expansion; deterministic)")
-    parser.add_argument("--rollout-graph-budget-mb", type=int, default=512)
-    parser.add_argument("--rollout-graph-policy-budget-mb", type=int, default=128,
-                        help="per-policy private-graph cap within the total budget")
-    parser.add_argument("--rollout-triton-cache", action="store_true")
-    parser.add_argument("--rollout-triton-min-batch", type=int, default=1)
     parser.add_argument("--rollout-triton-paged-attention", action="store_true",
                         help="read public encoder K/V directly from pages with Triton on NVIDIA CUDA")
     parser.add_argument("--rollout-decoder-kv-cache", action="store_true",
@@ -839,7 +803,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="project only occupied snapshot streams in the merged decoder")
     parser.add_argument("--rollout-paged-cache", action="store_true",
                         help="one shared page pool for the public KV cache: fixed operations "
-                             "per encode call (bitwise on CPU; replaces --rollout-triton-cache)")
+                             "per encode call (bitwise on CPU)")
     parser.add_argument("--batch-snapshot-policies", action="store_true",
                         help="all snapshot identities' rows of a vector step in one merged "
                              "actor call (FP32; snapshot seats' reduction order differs)")

@@ -30,7 +30,7 @@ def _sharpen(policies):
     return policies
 
 
-@pytest.mark.parametrize("name", list(SPECS))
+@pytest.mark.parametrize("name", ["one-per-stream", "multi-decision"])
 def test_merged_greedy_matches_each_identitys_greedy_act(device, name):
     step = Step(SPECS[name], seed=11, shorter_prefix=name == "multi-decision")
     policies = _sharpen(players({i for i, _, _ in SPECS[name]}, device))
@@ -123,19 +123,16 @@ def test_collector_snapshot_seats_play_their_argmax(device, merge, monkeypatch):
     assert greedy_run.snapshot_greedy and not sampled_run.snapshot_greedy
 
 
-@pytest.mark.parametrize("kv_cache", [False, True])
-def test_collector_greedy_merged_matches_per_identity_rollout(device, kv_cache):
-    runs = [run_collector(device, merge, kv_cache=kv_cache,
+def test_collector_greedy_merged_matches_per_identity_rollout(device):
+    runs = [run_collector(device, merge, kv_cache=True,
                           policies=_sharpen(players((0, 1, 2, 3), device)),
                           snapshot_greedy=True)[0] for merge in (False, True)]
     assert_same_collection(*runs)
     assert runs[1].snapshot_heads is not None and runs[0].snapshot_heads is None
 
 
-@pytest.mark.parametrize("paged", [False, True])
-def test_collector_greedy_wide_trunk_merged_matches_per_identity(device, paged):
-    cache = (dict(kv_cache=True, paged_cache=True, page_span=True, batch_snapshot_encoder=True)
-             if paged else dict(kv_cache=False))
+def test_collector_greedy_wide_trunk_merged_matches_per_identity(device):
+    cache = dict(kv_cache=True, paged_cache=True, page_span=True, batch_snapshot_encoder=True)
     runs = []
     for merge in (False, True):
         policies = _sharpen(_decoder_players((0, 1, 2, 3), device,

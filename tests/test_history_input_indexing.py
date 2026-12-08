@@ -2,7 +2,6 @@
 once per frozen collection instead of at every vector step, with the same arrays,
 choices and generator stream, and a weight change inside the interval still
 fails the collection."""
-import numpy as np
 import pytest
 import torch
 
@@ -129,13 +128,3 @@ def test_frozen_collection_detects_snapshot_mutation(device):
     # The stale slot was dropped: the next collection rewrites it and runs.
     with collector.frozen_weights():
         collector.collect(3)
-
-
-def test_input_indexing_bench_is_deterministic():
-    from bench.history_input_indexing import run
-
-    first = run(envs=8, identities=3, warmup=6, steps=8, seed=3, threads=1)
-    second = run(envs=8, identities=3, warmup=6, steps=8, seed=3, threads=1)
-    assert first["steps"] == 8 and first["host_arrays"] > 0
-    assert first["fingerprint"] == second["fingerprint"]
-    assert np.isfinite(first["plan_ms_median"])

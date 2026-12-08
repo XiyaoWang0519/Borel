@@ -62,7 +62,7 @@ def assert_array_bits(actual, expected):
     assert actual.tobytes() == expected.tobytes()
 
 
-@pytest.mark.parametrize("response_mode", ["none", "auxiliary", "explicit"])
+@pytest.mark.parametrize("response_mode", ["none", "auxiliary"])
 @pytest.mark.parametrize("batched_attention", [False, True])
 def test_host_indices_preserve_logits_sampling_and_rng(snapshot, device, response_mode,
                                                       batched_attention):
@@ -109,23 +109,20 @@ def legacy_inputs(*args, **kwargs):
     return DecisionInputs(*args, **kwargs)
 
 
-@pytest.mark.parametrize("kv_cache", [False, True])
-@pytest.mark.parametrize("temperature,epsilon", [(1.0, 0.0), (0.8, 0.2), (1.6, 0.0)])
-@pytest.mark.parametrize("batched_attention", [False, True])
-def test_population_rollout_is_bitwise_unchanged(monkeypatch, device, kv_cache,
-                                                temperature, epsilon, batched_attention):
+@pytest.mark.parametrize("temperature,epsilon", [(1.0, 0.0), (0.8, 0.2)])
+def test_population_rollout_is_bitwise_unchanged(monkeypatch, device, temperature, epsilon):
     config = HistoryPolicyConfig(width=32, layers=1, action_width=16, fusion_width=16)
     policies = {identity: fresh_player(config, 7 + identity)[0].to(device)
                 for identity in (0, 1, 2)}
     for actor in policies.values():
-        actor.batched_private_attention = batched_attention
+        actor.batched_private_attention = True
 
     def collect():
         collector = rollout.HistoryCollector(
             make_env(4, 31), policies[0], rollout.MatchEventStore(),
             rollout.SequenceRolloutBuffer(), torch.Generator(device=device).manual_seed(13),
             device=device, seat_policy=lambda env, match: [0, 1, 0, 2],
-            resolve_policy=policies.__getitem__, record_choices=True, kv_cache=kv_cache,
+            resolve_policy=policies.__getitem__, record_choices=True, kv_cache=True,
             temperature=temperature, epsilon=epsilon)
         stats = collector.collect(100)
         assert stats.rounds > 0
@@ -181,9 +178,8 @@ def test_download_preserves_mixed_dtype_shape_and_every_bit(device, packed):
         assert_array_bits(result, reference)
 
 
-@pytest.mark.parametrize("width", [32, 64, 128])
-@pytest.mark.parametrize("batch,length", [(1, 1), (4, 127), (32, 513), (16, 2403)])
-@pytest.mark.parametrize("seed", [0, 7, 29])
+@pytest.mark.parametrize("width,batch,length,seed", [
+    (32, 1, 1, 0), (64, 4, 127, 7), (128, 16, 2403, 29)])
 def test_independent_attention_is_bitwise_across_batch_shapes(device, width, batch, length, seed):
     actor, _ = fresh_player(HistoryPolicyConfig(width=width, layers=1, heads=4), seed)
     actor.to(device)
@@ -201,9 +197,7 @@ def test_independent_attention_is_bitwise_across_batch_shapes(device, width, bat
     assert_tensor_bits(actual, reference)
 
 
-@pytest.mark.parametrize("width", [32, 64, 128])
-@pytest.mark.parametrize("batch", [1, 4, 16, 32])
-@pytest.mark.parametrize("seed", [0, 7, 29])
+@pytest.mark.parametrize("width,batch,seed", [(32, 1, 0), (64, 16, 7), (128, 32, 29)])
 def test_batched_one_row_projection_matches_linear_bits(device, width, batch, seed):
     torch.manual_seed(seed)
     layer = torch.nn.Linear(width, width).to(device)

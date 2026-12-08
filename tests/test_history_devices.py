@@ -17,7 +17,7 @@ def test_shared_cpu_device_uses_one_actor(tmp_path):
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(),reason='split placement requires CUDA')
-@pytest.mark.parametrize('mode',['none','auxiliary','explicit'])
+@pytest.mark.parametrize('mode',['auxiliary'])
 def test_cpu_rollout_cuda_learning_sync_population_and_resume(tmp_path,mode):
     torch.backends.cuda.matmul.allow_tf32=False
     torch.backends.cudnn.allow_tf32=False

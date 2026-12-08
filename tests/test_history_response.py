@@ -8,7 +8,9 @@ import torch
 
 from train.history_model import HistoryPolicyConfig, PublicStream, fresh_player, load_history_checkpoint
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
-from train.history_response import PLAY_ACTION_TYPES, RESPONSE_CLASSES, opponent_response_labels
+from train.history_habit import RoundEventStore
+from train.history_response import (PLAY_ACTION_TYPES, RESPONSE_CLASSES,
+                                    _scalar_opponent_response_labels, opponent_response_labels)
 from train.history_rollout import MatchEventStore
 from train.logs import TOKEN_DIM
 
@@ -170,3 +172,34 @@ def test_real_rollout_labels_probability_parity_and_resume(tmp_path, mode, devic
 def test_invalid_prediction_config(mode, coef):
     with pytest.raises(ValueError):
         HistoryPPOConfig(response_mode=mode, response_coef=coef)
+
+
+@pytest.mark.parametrize("round_streams", [False, True])
+def test_vectorized_targets_match_scalar_for_reordered_repeated_rows(round_streams):
+    """Batched response targets equal the scalar reference on any row order."""
+    rng = np.random.default_rng(29)
+    store = RoundEventStore()
+    records, candidates = [], []
+    for env, match in [(0, 0), (1, 0), (1, 1)]:
+        full = store.stream(env, match)
+        for index in range(148):
+            rnd = index // 37
+            short = store.round_stream(env, match, rnd)
+            seat, kind = int(rng.integers(4)), int(rng.integers(11))
+            records.append(dict(env=env, match=match, round=rnd, seat=seat,
+                                prefix=short.prefix if round_streams else full.prefix,
+                                phase=0, traj=0, cand_start=len(candidates), chosen=1))
+            candidates.extend([action((kind + 1) % 11), action(kind), action((kind + 2) % 11)])
+            add(full, seat, kind, rnd)
+            add(short, seat, kind, rnd)
+    data = {field: np.array([record[field] for record in records], np.int64)
+            for field in records[0]}
+    data["cand"] = np.stack(candidates)
+    buffer = SimpleNamespace(compact=lambda: data,
+                             trajectories=[SimpleNamespace(complete=True)])
+    for rows in (np.arange(len(records)), rng.permutation(len(records)),
+                 rng.integers(len(records), size=600), np.array([0, 147, 148]),
+                 np.array([], np.int64)):
+        actual = opponent_response_labels(buffer, store, rows, round_streams)
+        expected = _scalar_opponent_response_labels(buffer, store, rows, round_streams)
+        np.testing.assert_array_equal(actual, expected)

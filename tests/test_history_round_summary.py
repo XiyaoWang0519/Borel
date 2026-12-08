@@ -20,7 +20,6 @@ from __future__ import annotations
 
 from functools import lru_cache
 import json
-import math
 
 import gd
 import numpy as np
@@ -33,7 +32,7 @@ from train.history_inference import BatchedHistoryCache, ForkedHistoryCache
 from train.history_model import (DecisionInputs, HistoryPolicyConfig, PublicStream, StreamBatch,
                                  config_record, fresh_player)
 from train.history_paged_cache import KVPagePool, PagedHistoryCache, merged_encode
-from train.history_ppo import HistoryPPOConfig, HistoryTrainer
+from train.history_ppo import HistoryPPOConfig
 from train.history_round_summary import (MAX_SUMMARY_ROUND, RoundSummarizer, plan_rounds,
                                          round_bounds)
 from train.history_snapshot_batch import SnapshotHeads
@@ -185,7 +184,7 @@ def test_ppo_config_validation_and_cli():
         HistoryPPOConfig(**base, round_summary_tokens=6)
     with pytest.raises(ValueError, match="private_decoder_layers"):
         HistoryPPOConfig(width=32, layers=1, heads=4, round_summary_tokens=4)
-    for flag in ("rollout_decision_graphs", "rollout_triton_cache", "rollout_prefill_learner_cache"):
+    for flag in ("rollout_prefill_learner_cache",):
         with pytest.raises(ValueError, match=flag):
             HistoryPPOConfig(**base, round_summary_tokens=4, rollout_kv_cache=True,
                              **{flag: True})
@@ -568,8 +567,7 @@ def collect(device, arm, steps=480, router=False, heads=4):
         torch.Generator(device=device).manual_seed(31), device=device,
         seat_policy=lambda env, match: [0, 1 + env % 3, 2, 1 + (env + match) % 3],
         resolve_policy=players.__getitem__, record_choices=True, **kwargs)
-    for _ in range(3):
-        collector.collect(steps // 3)
+    collector.test_stats = [collector.collect(steps // 3) for _ in range(3)]
     return collector
 
 
@@ -595,34 +593,24 @@ def test_collection_reaches_the_rounds_route_a_needs(device):
     assert int(rounds.max()) >= 5, "need rounds beyond max_rounds to exercise forgetting"
 
 
-def test_collection_logs_the_effective_prefix():
+def test_kv_cache_collection_matches_the_uncached_reference(device):
+    # Float noise of a cache vs the reference forward (learner rows); choices are identical.
+    collector = collect(device, "kv-cache")
+    assert_same_collection(collect(device, "uncached"), collector, float_atol=2e-5)
     # mean_prefix counts the whole match; the effective prefix is what the decoder reads.
-    players = collector_players("cpu")
-    collector = rollout.HistoryCollector(
-        make_env(6, 23), players[0], rollout.MatchEventStore(), rollout.SequenceRolloutBuffer(),
-        torch.Generator().manual_seed(31), device="cpu",
-        seat_policy=lambda env, match: [0, 1 + env % 3, 2, 1 + (env + match) % 3],
-        resolve_policy=players.__getitem__)
-    stats = collector.collect(480)
-    data = collector.buffer.compact()
     # The streams have grown past each row since, so cut every row at its own prefix.
+    data = collector.buffer.compact()
     expected = np.asarray([
         min(r, 4) * 4 + p - round_bounds(collector.store.stream(e, m).rounds, p, r)[0]
         for e, m, r, p in zip(data["env"].tolist(), data["match"].tolist(),
                               data["round"].tolist(), data["prefix"].tolist())])
-    assert int(data["round"].max()) >= 5
-    assert stats.effective_prefix_sum == int(expected.sum())
-    assert stats.effective_prefix_max == int(expected.max())
-    assert stats.mean_effective_prefix < stats.mean_prefix
+    stats = collector.test_stats
+    assert sum(s.effective_prefix_sum for s in stats) == int(expected.sum())
+    assert max(s.effective_prefix_max for s in stats) == int(expected.max())
+    assert all(s.mean_effective_prefix < s.mean_prefix for s in stats)
 
 
-def test_kv_cache_collection_matches_the_uncached_reference(device):
-    # Float noise of a cache vs the reference forward (learner rows); choices are identical.
-    assert_same_collection(collect(device, "uncached"), collect(device, "kv-cache"),
-                           float_atol=2e-5)
-
-
-@pytest.mark.parametrize("arm", [a for a in ARMS if a not in ("uncached", "kv-cache")])
+@pytest.mark.parametrize("arm", ["paged-decoder-kv", "merged-encoder-snapshot-decoder-kv"])
 def test_collector_arms_match_the_plain_kv_cache(device, arm):
     plain, fast = collect(device, "kv-cache"), collect(device, arm)
     # Paged storage runs the same kernels: bitwise on the CPU. Merged snapshot arms and page
@@ -645,10 +633,11 @@ def test_triton_paged_attention_arm_matches():
 
 
 def test_candidate_router_collection_matches(device):
-    reference = collect(device, "uncached", router=True)
-    assert_same_collection(reference, collect(device, "kv-cache", router=True), float_atol=2e-5)
-    assert_same_collection(collect(device, "kv-cache", router=True),
-                           collect(device, "merged-encoder-snapshot-decoder-kv", router=True),
+    reference = collect(device, "uncached", steps=160, router=True)
+    plain = collect(device, "kv-cache", steps=160, router=True)
+    assert_same_collection(reference, plain, float_atol=2e-5)
+    assert_same_collection(plain,
+                           collect(device, "merged-encoder-snapshot-decoder-kv", steps=160, router=True),
                            float_atol=2e-5 if device == "cpu" else 2e-6)
 
 
@@ -687,71 +676,17 @@ def test_a_late_decision_trains_the_early_rounds_and_the_summarizer():
     assert collect_list[0][0].shape[0] == 5
 
 
-# ---- 7. training -------------------------------------------------------------------------
-
-def trainer_config(**overrides) -> HistoryPPOConfig:
-    values = dict(width=32, layers=1, heads=4, num_envs=4, steps_per_update=300, seed=3,
-                  updates=2, epochs=1, minibatch_matches=2, max_rounds=4, private_decoder_layers=1,
-                  round_summary_tokens=4, aux_heads="next,belief,outcome,lead", aux_coef=0.1,
-                  tf32=True, action_width=16, fusion_width=16, critic_width=16, critic_layers=1,
-                  rollout_kv_cache=True, **ROUTER)
-    values.update(overrides)
-    return HistoryPPOConfig(**values)
-
-
-def test_router_aux_heads_tf32_training_checkpoint_and_resume(tmp_path):
-    output = tmp_path / "run"
-    trainer = HistoryTrainer(trainer_config(), output)
-    before = {n: p.detach().clone() for n, p in trainer.actor.round_summarizer.named_parameters()}
-    assert trainer.actor.round_summarizer is not None and trainer.actor.config.round_summary_tokens == 4
-    lines = [trainer.update() for _ in range(2)]
-    assert trainer.buffer.compact()["round"].max() >= 1, "the learner must see summarized rounds"
-    for line in lines:
-        for key in ("loss", "next_loss", "belief_loss", "outcome_loss", "lead_loss"):
-            if key in line:
-                assert math.isfinite(line[key]), key
-    for parameter in list(trainer.actor.parameters()) + list(trainer.critic.parameters()):
-        assert torch.isfinite(parameter).all()
-    after = dict(trainer.actor.round_summarizer.named_parameters())
-    assert any(not torch.equal(before[n], after[n]) for n in before), "summarizer must learn"
-    trainer.save()
-    manifest = json.loads((output / "manifest.json").read_text())
-    assert manifest["config"]["round_summary_tokens"] == 4
-    payload = torch.load(output / "latest.pt", weights_only=False)
-    assert payload["config"]["round_summary_tokens"] == 4
-
-    # A resume keeps the checkpoint's architecture whatever the command line says.
-    resumed = HistoryTrainer(trainer_config(round_summary_tokens=8, updates=3), tmp_path / "resumed",
-                             resume=output / "latest.pt")
-    assert resumed.actor.config.round_summary_tokens == 4
-    assert resumed.config.round_summary_tokens == 4
-    for (name, p), q in zip(resumed.actor.state_dict().items(), payload["model"].values()):
-        assert torch.equal(p, q), name
-    resumed.update()
-    for parameter in resumed.actor.parameters():
-        assert torch.isfinite(parameter).all()
-
-
 # ---- 8. boundaries -----------------------------------------------------------------------
 
 def test_unsupported_consumers_refuse_route_a():
     from eval.botzone.numpy_actor import validate_architecture
-    from train.history_cuda_graphs import PrivateDecisionGraphs
-    from train.history_decision_graphs import DecoderDecisionGraphs
-    from train.history_triton_cache import TritonHistoryCache
 
     actor = route_a_actor(13)
     record = config_record(actor.config)
     with pytest.raises(ValueError, match="round summaries"):
         validate_architecture(record)
-    with pytest.raises(ValueError, match="round summaries"):
-        PrivateDecisionGraphs(actor)
-    with pytest.raises(ValueError, match="round summaries"):
-        DecoderDecisionGraphs(actor)
-    with pytest.raises(ValueError, match="round summaries"):
-        TritonHistoryCache(actor, enabled=False)
     players = collector_players("cpu", ids=(0,))
-    for flag in ("private_graphs", "decision_graphs", "triton_cache", "prefill_learner_cache"):
+    for flag in ("prefill_learner_cache",):
         with pytest.raises(ValueError, match="round summaries"):
             rollout.HistoryCollector(make_env(2, 1), players[0], rollout.MatchEventStore(),
                                      rollout.SequenceRolloutBuffer(), torch.Generator(),

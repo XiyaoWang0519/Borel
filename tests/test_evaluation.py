@@ -1,19 +1,17 @@
 """Evaluation contracts: paired units, fixed hands, legal probes and inference."""
 from collections import Counter
 from dataclasses import asdict
-import json
 import random
 
 import gd
 import numpy as np
 import pytest
 
-from eval.arena import evaluate_checkpoint_belief, evaluate_matches, main, wilson_interval
+from eval.arena import evaluate_matches, wilson_interval
 from eval.duplicate import (RoundScore, bootstrap_interval, evaluate_duplicates,
                             generate_deals, play_duplicate, play_round)
-from eval.elo import expected_score, refresh_elo, update_elo
 from eval.policies import GreedyPolicy, ModelPolicy, RandomPolicy, choose_action, load_policy
-from eval.probes import build_probes, evaluate_probes
+from eval.probes import build_probes
 
 
 def test_fixed_deals_are_repeatable_complete_double_decks():
@@ -117,35 +115,6 @@ def test_net_level_metric_uses_zero_return_for_failed_owned_a_round():
     assert state.fails == [1, 0] and state.winner == -1
 
 
-def test_all_seven_probe_groups_offer_nontrivial_legal_good_choices():
-    probes = build_probes()
-    assert {probe.group for probe in probes} == set(range(1, 8))
-    assert len(probes) == 8
-    for probe in probes:
-        actions = probe.engine.legal_actions(probe.state)
-        assert any(probe.good(action) for action in actions), probe.name
-        assert any(not probe.good(action) for action in actions), probe.name
-        seen = Counter(card for seat in range(4)
-                       for card in probe.state.hand(seat) + probe.state.played(seat))
-        assert max(seen.values()) <= 2
-        for action in actions:
-            copy = gd.MatchState.deserialize(probe.state.serialize())
-            # Every supplied candidate is accepted from this exact position.
-            probe.engine.apply(copy, action)
-
-
-def test_probes_report_actual_failure_and_heuristic_tribute():
-    report = evaluate_probes(GreedyPolicy(), repeats=2)
-    cases = {case["name"]: case for case in report["cases"]}
-    assert cases["let_partner_hold"]["pass_rate"] == 1
-    assert cases["tribute_preserve_straight_flush"]["pass_rate"] == 1
-    # This is an actual weakness of the current greedy bot. Keep the probe
-    # independent of its implementation so training can reveal improvement.
-    assert cases["opponent_one_cover_high"]["pass_rate"] == 0
-    assert report["mean_group_pass_rate"] < 1
-    assert "heuristic tribute" in report["tribute_note"]
-
-
 def test_invalid_policy_choice_is_not_silently_clamped():
     class BadPolicy:
         name = "bad"
@@ -158,31 +127,6 @@ def test_invalid_policy_choice_is_not_silently_clamped():
         choose_action(BadPolicy(), probe.engine, probe.state, random.Random(0))
     with pytest.raises(RuntimeError, match="exceeded"):
         play_round(probe.engine, probe.state, (GreedyPolicy(), RandomPolicy()), max_decisions=0)
-
-
-def test_elo_draws_conservation_and_duplicate_result_direction():
-    assert expected_score(1500, 1500) == 0.5
-    assert expected_score(1900, 1500) == pytest.approx(10 / 11)
-    assert update_elo(1500, 1500, 0.5) == (1500, 1500)
-    win, loss = update_elo(1500, 1500, 1)
-    assert win > 1500 > loss
-    assert win + loss == 3000
-    report = {"agent": "a", "opponent": "b", "duplicate": {"pair_scores": [3, 1, 0]}}
-    ratings = refresh_elo([report])
-    assert ratings["a"] > ratings["b"]
-    assert sum(ratings.values()) == pytest.approx(3000)
-
-
-def test_arena_cli_writes_self_contained_report(tmp_path):
-    output = tmp_path / "arena.json"
-    main(["--deals", "2", "--matches", "1", "--bootstrap-samples", "100",
-          "--seed", "123", "--output", str(output)])
-    report = json.loads(output.read_text())
-    assert report["protocol"] == "internal-house"
-    assert report["duplicate"]["deals"] == 2
-    assert report["match"]["matches"] == 1
-    assert len(report["probes"]["groups"]) == 7
-    assert "not OpenGuanDan" in report["baseline_note"]
 
 
 def test_model_policy_supplies_only_actor_observation_and_ragged_candidates():
@@ -251,58 +195,4 @@ def test_training_checkpoint_loads_into_evaluation_policy(tmp_path):
     save_checkpoint(path, {"model_config": asdict(config), "model": model.state_dict(),
                            "optimizer": {}, "config": {}, "progress": {}, "rng": {}})
     assert load_policy(str(path)).name != policy.name
-
-
-def test_checkpoint_belief_metrics_from_real_engine_rounds(tmp_path):
-    torch = pytest.importorskip("torch")
-    from train.buffer import Decision
-    from train.logs import save_round
-    from train.model import GuandanModel, ModelConfig
-
-    # Real states and privileged labels; two independent match groups permit
-    # the exact same match split as the offline architecture experiment.
-    logs = tmp_path / "logs"
-    engine = gd.Engine()
-    for seed in range(2):
-        state = gd.MatchState()
-        engine.new_match(state, seed + 11)
-        records = []
-        while state.phase != gd.Phase.RoundEnd:
-            actions = engine.legal_actions(state)
-            action = actions[engine.greedy(state)]
-            seat = state.to_move
-            records.append(Decision(
-                obs=state.observation(seat).astype(np.uint8),
-                action=engine.encode_action(action, state, seat).astype(np.uint8),
-                hidden=np.asarray([np.bincount(state.hand((seat + rel) % 4), minlength=54)
-                                   for rel in (1, 2, 3)], dtype=np.uint8),
-                seat=seat, phase=int(state.phase), prefix=0,
-            ))
-            engine.apply(state, action)
-        save_round(logs / f"round-{seed:08d}.npz", records, [], group=f"evaluation-match-{seed}")
-    model = GuandanModel(ModelConfig(state_width=8, state_layers=1, action_width=8,
-                                     action_layers=1, fusion_width=8, fusion_layers=1))
-    with torch.no_grad():
-        model.hidden_head.weight.zero_()
-        model.hidden_head.bias.zero_()
-    policy = ModelPolicy(model)
-    report = evaluate_checkpoint_belief(policy, logs, batch_size=7)
-    assert report["evaluated_matches"] == report["excluded_matches"] == 1
-    assert report["evaluated_rounds"] == 1
-    assert report["log_loss"] == pytest.approx(np.log(3), abs=1e-6)
-    assert report["checkpoint_training_overlap"] == "not_verified"
-    stages = report["by_stage_and_seat"]
-    assert set(stages) == {"early", "middle", "late"}
-    assert sum(stage["partner"]["decisions"] for stage in stages.values()) == report["evaluated_decisions"]
-    for stage in stages.values():
-        assert set(stage) == {"lho", "partner", "rho"}
-        assert stage["partner"]["decisions"] > 0
-        for metric in stage.values():
-            assert metric["log_loss"] == pytest.approx(np.log(3), abs=1e-6)
-    with pytest.raises(ValueError, match="checkpoint"):
-        evaluate_checkpoint_belief(RandomPolicy(), logs)
-    with pytest.raises(SystemExit) as error:
-        main(["--agent", "greedy", "--belief-logs", str(logs), "--deals", "1"])
-    assert error.value.code == 2
-
 

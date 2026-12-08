@@ -204,10 +204,6 @@ def test_candidate_router_config_validation(overrides, message):
     ({"candidate_context": True}, "candidate_router replaces candidate_context"),
     ({"response_mode": "explicit"}, "candidate_router does not support explicit"),
     ({"factor_scorer_input": True}, "factor_scorer_input applies only"),
-    ({"rollout_private_graphs": True, "rollout_kv_cache": True},
-     "rollout_private_graphs does not support candidate_router"),
-    ({"rollout_decision_graphs": True, "rollout_kv_cache": True,
-      "rollout_paged_cache": True}, "rollout_decision_graphs does not support candidate_router"),
 ])
 def test_candidate_router_incompatible_options(overrides, message):
     with pytest.raises(ValueError, match=message):
@@ -240,3 +236,20 @@ def test_candidate_router_architecture_not_resume_overridable(flag, value):
     assert flag not in RESUME_OVERRIDES
     with pytest.raises(ValueError):
         parse_resume_overrides([f"{flag}={value}"])
+
+
+def test_checkpoint_config_with_retired_rollout_options_loads():
+    # Checkpoints saved before the non-paged Triton cache and the CUDA-graph
+    # paths were removed (Dec 7, 2026) carry their fields; off, they are dropped.
+    from train.history_config import RETIRED_SETTINGS, RETIRED_SWITCHES
+
+    stored = asdict(HistoryPPOConfig(rollout_kv_cache=True, rollout_paged_cache=True))
+    old = dict(stored, rollout_private_graphs=False, rollout_decision_graphs=False,
+               rollout_triton_cache=False, rollout_graph_budget_mb=512,
+               rollout_graph_policy_budget_mb=128, rollout_triton_min_batch=4)
+    assert set(old) - set(stored) == set(RETIRED_SWITCHES) | set(RETIRED_SETTINGS)
+    assert HistoryPPOConfig.from_payload(old, updates=9) == HistoryPPOConfig.from_payload(
+        stored, updates=9)
+    for key in RETIRED_SWITCHES:
+        with pytest.raises(ValueError, match=key):
+            HistoryPPOConfig.from_payload(dict(old, **{key: True}))

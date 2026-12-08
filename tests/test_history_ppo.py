@@ -15,6 +15,7 @@ from train import history_ppo
 from train.ckpt import save_checkpoint
 from train.history_model import load_history_checkpoint
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
+from train.history_rollout import HIDDEN_DIM, MatchEventStore, SequenceRolloutBuffer, compute_gae
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = (ROOT / "train" / "history_ppo.py", ROOT / "train" / "history_rollout.py")
@@ -116,9 +117,16 @@ def test_update_boundary_mid_match_keeps_full_prefix(tmp_path):
 
 def test_checkpoint_interruption_and_resume(tmp_path, monkeypatch):
     output = tmp_path / "run"
-    trainer = HistoryTrainer(small_config(updates=2), output)
+    trainer = HistoryTrainer(small_config(
+        updates=2, wild_usage="minimal", snapshot_updates=1, population_archive_every=1,
+        population_archive_filter="nearest_pair", population_behavior_probe_rows=8,
+        population_behavior_probe_seed=42), output)
     trainer.run()
     assert trainer.progress["updates"] == 2
+    assert trainer.lr_scale(5) == 1.0, "no schedule: constant rates"
+    manifest = json.loads((output / "manifest.json").read_text())
+    assert manifest["wild_usage"] == manifest["config"]["wild_usage"] == "minimal"
+    assert trainer.population.behavior_probe_meta["wild_usage"] == "minimal"
     good = torch.load(output / "latest.pt", weights_only=False)
     calls = {"n": 0}
     real = torch.save
@@ -158,6 +166,28 @@ def test_checkpoint_interruption_and_resume(tmp_path, monkeypatch):
     assert [l["update"] for l in lines] == [3]
     final = torch.load(output / "resumed" / "latest.pt", weights_only=False)
     assert final["progress"]["updates"] == 3 and final["lineage"] == good["lineage"]
+
+    # A resume may set a linear, absolute learning-rate decay and switch wild_usage
+    # (which drops the minimal-mode behaviour probe and rebuilds it under "all").
+    overrides = history_ppo.parse_resume_overrides(
+        ["lr_final=3e-5", "lr_decay_start=2", "lr_decay_updates=4", "wild-usage=all"])
+    changed = HistoryTrainer(small_config(updates=4), output / "changed",
+                             resume=output / "latest.pt", resume_overrides=overrides)
+    assert changed.lr_scale(0) == pytest.approx(1.0)
+    assert changed.lr_scale(4) == pytest.approx(1.0 - 0.9 * 0.5)
+    assert changed.lr_scale(6) == pytest.approx(0.1) == changed.lr_scale(100)
+    assert changed.config.wild_usage == "all"
+    assert changed.config_changes[-1]["changes"]["wild_usage"] == ["minimal", "all"]
+    assert changed.population.behavior_probe is None
+    lines = [changed.update() for _ in range(2)]
+    assert [l["lr_scale"] for l in lines] == pytest.approx([1.0, 1.0 - 0.9 * 0.25])
+    assert changed.actor_optimizer.param_groups[0]["lr"] == pytest.approx(3e-4 * (1 - 0.9 * 0.25))
+    assert changed.critic_optimizer.param_groups[0]["lr"] == pytest.approx(3e-4 * (1 - 0.9 * 0.25))
+    assert changed.population.behavior_probe_meta["wild_usage"] == "all"
+    changed.save()
+    assert json.loads((output / "changed" / "manifest.json").read_text())["wild_usage"] == "all"
+    with pytest.raises(ValueError):
+        small_config(lr_decay_updates=4, lr_final=1e-3)
 
 
 def test_resume_under_other_source_only_on_request(tmp_path):
@@ -249,97 +279,6 @@ def test_window_control_passthrough_keeps_ratio_parity(tmp_path):
     assert trainer.learn()["encoder_grad_norm"] > 0
 
 
-class _FakeTrainer:
-    def __init__(self, fail=False):
-        self.fail, self.stop_requested, self.calls = fail, False, 0
-
-    def run(self):
-        self.calls += 1
-        sum(i * i for i in range(1000))
-        if self.fail:
-            raise RuntimeError("boom")
-
-
-def test_cprofile_hook_is_off_by_default_and_writes_rank_profiles(tmp_path, monkeypatch):
-    import pstats
-    monkeypatch.delenv(history_ppo.CPROFILE_ENV, raising=False)
-    trainer = _FakeTrainer()
-    history_ppo.run_profiled(trainer, 3)
-    assert trainer.calls == 1 and not any(tmp_path.iterdir())
-    monkeypatch.setenv(history_ppo.CPROFILE_ENV, str(tmp_path / "prof"))
-    history_ppo.run_profiled(trainer, 1)
-    stats = pstats.Stats(str(tmp_path / "prof" / "rank-1.prof"))
-    assert any(name == "run" for _, _, name in stats.stats)
-    # A failing run still leaves its profile, then re-raises.
-    with pytest.raises(RuntimeError, match="boom"):
-        history_ppo.run_profiled(_FakeTrainer(fail=True), 0)
-    assert (tmp_path / "prof" / "rank-0.prof").stat().st_size > 0
-
-
-def test_cprofile_hook_profiles_the_cli_trainer(tmp_path, monkeypatch):
-    import pstats
-    monkeypatch.setenv(history_ppo.CPROFILE_ENV, str(tmp_path / "prof"))
-    assert history_ppo.main(["--output", str(tmp_path / "run"), "--updates", "1",
-                             "--num-envs", "2", "--steps-per-update", "4", "--width", "16",
-                             "--layers", "1", "--heads", "2", "--snapshot-updates", "0"]) == 0
-    stats = pstats.Stats(str(tmp_path / "prof" / "rank-0.prof"))
-    ours = {name for path, _, name in stats.stats if path.endswith("history_ppo.py")}
-    assert {"run", "update", "collect", "learn", "save"} <= ours
-
-
-def test_lr_decay_is_linear_absolute_and_set_on_resume(tmp_path):
-    output = tmp_path / "run"
-    trainer = HistoryTrainer(small_config(updates=2), output)
-    trainer.run()
-    assert trainer.lr_scale(5) == 1.0, "no schedule: constant rates"
-    overrides = history_ppo.parse_resume_overrides(
-        ["lr_final=3e-5", "lr_decay_start=2", "lr_decay_updates=4"])
-    resumed = HistoryTrainer(small_config(updates=4), output / "resumed",
-                             resume=output / "latest.pt", resume_overrides=overrides)
-    assert resumed.lr_scale(0) == pytest.approx(1.0)
-    assert resumed.lr_scale(4) == pytest.approx(1.0 - 0.9 * 0.5)
-    assert resumed.lr_scale(6) == pytest.approx(0.1) == resumed.lr_scale(100)
-    lines = []
-    for _ in range(2):
-        lines.append(resumed.update())
-    assert [l["lr_scale"] for l in lines] == pytest.approx([1.0, 1.0 - 0.9 * 0.25])
-    assert resumed.actor_optimizer.param_groups[0]["lr"] == pytest.approx(3e-4 * (1 - 0.9 * 0.25))
-    assert resumed.critic_optimizer.param_groups[0]["lr"] == pytest.approx(3e-4 * (1 - 0.9 * 0.25))
-    with pytest.raises(ValueError):
-        small_config(lr_decay_updates=4, lr_final=1e-3)
-
-
-def test_wild_usage_cli_manifest_and_resume_override_rebinds_probe(tmp_path):
-    run_min = tmp_path / "run_min"
-    cfg = small_config(
-        updates=2,
-        wild_usage="minimal",
-        snapshot_updates=1,
-        population_archive_every=1,
-        population_archive_filter="nearest_pair",
-        population_behavior_probe_rows=8,
-        population_behavior_probe_seed=42,
-    )
-    trainer = HistoryTrainer(cfg, run_min)
-    trainer.run()
-    manifest = json.loads((run_min / "manifest.json").read_text())
-    assert manifest["wild_usage"] == "minimal"
-    assert manifest["config"]["wild_usage"] == "minimal"
-    assert trainer.population.behavior_probe_meta["wild_usage"] == "minimal"
-
-    overrides = history_ppo.parse_resume_overrides(["wild-usage=all"])
-    resumed = HistoryTrainer(small_config(updates=3), tmp_path / "run_all",
-                             resume=run_min / "latest.pt", resume_overrides=overrides)
-    assert resumed.config.wild_usage == "all"
-    assert resumed.config_changes[-1]["changes"]["wild_usage"] == ["minimal", "all"]
-    # Switching wild_usage drops the minimal-mode probe and rebuilds under all.
-    assert resumed.population.behavior_probe is None
-    resumed.run()
-    assert resumed.population.behavior_probe_meta["wild_usage"] == "all"
-    resumed_manifest = json.loads((tmp_path / "run_all" / "manifest.json").read_text())
-    assert resumed_manifest["wild_usage"] == "all"
-
-
 def test_resume_uses_effective_torch_threads(tmp_path):
     before = torch.get_num_threads()
     try:
@@ -356,7 +295,6 @@ def test_resume_uses_effective_torch_threads(tmp_path):
         torch.set_num_threads(before)
 
 
-
 def test_metrics_and_manifest_record_schema(tmp_path):
     trainer = HistoryTrainer(small_config(torch_threads=1, steps_per_update=192), tmp_path)
     line = trainer.update()
@@ -367,7 +305,7 @@ def test_metrics_and_manifest_record_schema(tmp_path):
         mean_prefix max_prefix mean_effective_prefix max_effective_prefix store_matches
         store_tokens pruned_matches carried_rows
         elapsed_seconds population policy_version_min cuda_peak_allocated_bytes
-        cuda_peak_reserved_bytes cache_bytes cache collection_cache private_graphs
+        cuda_peak_reserved_bytes cache_bytes cache collection_cache
         cache_transfers collection_phase_seconds collection_profile_synchronized
         collection_group_phase_seconds collection_policy_call_rows collection_policy_batches
         collection_steps rollout_batch_snapshot_policies rollout_trim_cuda_cache cuda_trim
@@ -393,3 +331,40 @@ def test_metrics_and_manifest_record_schema(tmp_path):
         float32_precision inference resume parameters torch device rollout_device
         weight_transfer created
     """.split())
+
+
+# ---- training signal: round boundaries in the batch and in GAE --------------------------
+
+def test_training_batch_keeps_previous_rounds_but_excludes_future_suffix():
+    store = MatchEventStore()
+    stream = store.stream(0, 0)
+    token = np.zeros(186, np.uint8)
+    token[0] = token[158] = 1
+    for k in [0, 0, 0, 0, 1, 1]:
+        stream.append_token(token, k, 3)
+    b = SequenceRolloutBuffer()
+
+    def add(k, prefix):
+        b.add_step(keep=np.array([True]), env_id=np.array([0]), match_id=np.array([0]),
+                   round_index=np.array([k]), seat=np.array([0]), phase=np.array([3]),
+                   obs=np.zeros((1, 1849), np.uint8), hidden=np.zeros((1, HIDDEN_DIM), np.uint8),
+                   cand=np.zeros((1, 154), np.uint8), offsets=np.array([0, 1]),
+                   chosen=np.array([0]), logp=np.array([0.]), prefix=np.array([prefix]), version=1)
+
+    add(0, 2)
+    b.finish_round(0, 0, 0, [1, -1, 1, -1])
+    add(1, 5)
+    batch = b.training_batch(np.array([1]), store, "cpu", fields=(), length_groups=2, width=32)
+    assert batch.inputs.prefix.tolist() == [5]
+    assert batch.inputs.streams.rounds.tolist() == [[0, 0, 0, 0, 1]]
+    assert batch.inputs.streams.lengths.tolist() == [5]
+
+
+def test_round_boundary_blocks_later_reward_credit():
+    values = np.zeros((1, 4))
+    rewards = np.array([[0., 1., 0., 100.]])
+    done = np.array([[False, True, False, True]])
+    mask = np.ones((1, 4), bool)
+    advantages, _ = compute_gae(values, rewards, done, 1., .95, mask=mask)
+    assert np.isclose(advantages[0, 0], .95) and advantages[0, 1] == 1
+    assert advantages[0, 3] == 100

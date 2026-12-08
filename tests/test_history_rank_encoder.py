@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 import hashlib
+import json
+import math
 from types import SimpleNamespace
 
 import gd
@@ -204,18 +206,8 @@ def test_invalid_configurations_are_refused(overrides, message):
 def test_unsupported_fast_paths_refuse(tmp_path):
     from eval.botzone.export import export
     from eval.botzone.numpy_actor import validate_architecture
-    from train.history_cuda_graphs import PrivateDecisionGraphs
-    from train.history_decision_graphs import DecoderDecisionGraphs
 
-    for flag in ("rollout_decision_graphs", "rollout_private_graphs"):
-        with pytest.raises(ValueError):
-            HistoryPPOConfig(**(BASE | RANK | {flag: True}))
     no_router = rank_config(candidate_router_rounds=0, candidate_rank_readout=False)
-    actor = fresh_player(no_router, 1)[0]
-    with pytest.raises(ValueError, match="rank field"):
-        DecoderDecisionGraphs(actor)
-    with pytest.raises(ValueError):
-        PrivateDecisionGraphs(actor)
     with pytest.raises(ValueError, match="rank field"):
         validate_architecture(config_record(no_router))
     actor, critic = fresh_player(no_router, 1)
@@ -618,11 +610,17 @@ def test_policy_gradient_reaches_every_new_parameter():
         assert layer.B_power_rel.grad.abs().sum() > 0
 
 
-# ---- 7. trainer: Route A + router + CPU snapshots, save, slim, resume ----------------------
+# ---- 7. trainer: the shared live-recipe end-to-end ------------------------------------------
+# Every live option that runs on a small CPU model: Route A, the rank frontend and readout,
+# the router, slope + hidden norm, afterstate, critic seat identity, full observations, the
+# chosen-only response auxiliary, all four auxiliary heads, TF32, the cached and merged
+# rollout paths and the nearest-pair archive. One update, save, slim, resume.
 
 def e2e_config(**overrides) -> HistoryPPOConfig:
     return trainer_config(**(dict(round_summary_tokens=4, num_envs=4, steps_per_update=200,
                                   seed=3, minibatch_matches=2, snapshot_greedy=False,
+                                  critic_seat_identity=True, private_obs_mode="full",
+                                  learner_chosen_response=True, tf32=True, updates=1,
                                   batch_snapshot_encoder=True, rollout_page_span=True,
                                   rollout_decoder_kv_cache=True,
                                   rollout_snapshot_decoder_kv_cache=True,
@@ -638,11 +636,23 @@ def test_trainer_trains_saves_slims_and_resumes(tmp_path, device, monkeypatch):
     from make_slim import make_slim
 
     monkeypatch.setattr(HistoryTrainer, "stacked_snapshot_device", lambda self: "cpu")
-    trainer = HistoryTrainer(e2e_config(), tmp_path / "run", device=device)
+    output = tmp_path / "run"
+    trainer = HistoryTrainer(e2e_config(), output, device=device)
     trainer._snapshot_population()
-    lines = [trainer.update() for _ in range(2)]
-    assert all(np.isfinite(line["actor_grad_norm"]) for line in lines)
-    assert lines[-1]["snapshot_heads"]["slots"]
+    summarizer = {n: p.detach().clone() for n, p in trainer.actor.round_summarizer.named_parameters()}
+    line = trainer.update()
+    assert np.isfinite(line["actor_grad_norm"]) and line["critic_grad_norm"] > 0
+    for key in ("policy_loss", "value_loss", "response_loss", "next_loss", "belief_loss",
+                "outcome_loss", "lead_loss"):
+        if key in line:
+            assert math.isfinite(line[key]), key
+    assert line["snapshot_heads"]["slots"]
+    assert trainer.buffer.compact()["round"].max() >= 1, "the learner must see summarized rounds"
+    assert trainer.collector.seat_lookup_misses == 0
+    for parameter in list(trainer.actor.parameters()) + list(trainer.critic.parameters()):
+        assert torch.isfinite(parameter).all()
+    after = dict(trainer.actor.round_summarizer.named_parameters())
+    assert any(not torch.equal(summarizer[n], after[n]) for n in summarizer), "summarizer must learn"
     assert all(device_of(m).type == "cpu" for m in trainer.population.models.values())
     heads = trainer.collector.snapshot_heads
     assert any(name.startswith("rk.") for name in heads.tensors)
@@ -650,6 +660,8 @@ def test_trainer_trains_saves_slims_and_resumes(tmp_path, device, monkeypatch):
     checkpoint = trainer.save()
     payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
     assert {k: payload["model_config"][k] for k in NEW_FIELDS} == RANK
+    assert payload["config"]["round_summary_tokens"] == 4
+    assert json.loads((output / "manifest.json").read_text())["config"]["round_summary_tokens"] == 4
     assert any(k.startswith("rank_encoder.") for k in payload["model"])
 
     slim = tmp_path / "slim.pt"
@@ -659,9 +671,11 @@ def test_trainer_trains_saves_slims_and_resumes(tmp_path, device, monkeypatch):
     assert weights_digest(actor.state_dict()) == weights_digest(
         {k: v.cpu() for k, v in trainer.actor.state_dict().items()})
 
-    resumed = HistoryTrainer(e2e_config(updates=3), tmp_path / "resumed", device=device,
-                             resume=checkpoint)
+    # A resume keeps the checkpoint's architecture whatever the command line says.
+    resumed = HistoryTrainer(e2e_config(updates=2, round_summary_tokens=8), tmp_path / "resumed",
+                             device=device, resume=checkpoint)
     assert resumed.lineage == trainer.lineage
+    assert resumed.config.round_summary_tokens == resumed.actor.config.round_summary_tokens == 4
     assert all(device_of(m).type == "cpu" for m in resumed.population.models.values())
     for a, b in zip(trainer.actor.parameters(), resumed.actor.parameters()):
         assert torch.equal(a, b)

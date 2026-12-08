@@ -522,11 +522,6 @@ class HistoryTrainer:
                                                  if self.critic.config.critic_seat_identity
                                                  else None),
                                 kv_cache=config.rollout_kv_cache,
-                                private_graphs=config.rollout_private_graphs,
-                                private_graph_budget_mb=config.rollout_graph_budget_mb,
-                                private_graph_policy_budget_mb=config.rollout_graph_policy_budget_mb,
-                                triton_cache=config.rollout_triton_cache,
-                                triton_min_batch=config.rollout_triton_min_batch,
                                 profile=self.collection_profiled(),
                                 temperature=config.rollout_temperature,
                                 epsilon=config.rollout_epsilon,
@@ -548,7 +543,6 @@ class HistoryTrainer:
                                 row_style=(self.population.style
                                            if self.actor.config.style_input else None),
                                 prefill_learner_cache=config.rollout_prefill_learner_cache,
-                                decision_graphs=config.rollout_decision_graphs,
                                 candidate_loop_steps=parse_loop_steps(config.candidate_loop_steps))
 
     def snapshot_batching(self) -> bool:
@@ -572,8 +566,8 @@ class HistoryTrainer:
     def trim_cuda_cache(self, point: str, trims: dict[str, dict]) -> None:
         """``torch.cuda.empty_cache()`` with reserved/allocated bytes before and
         after and the seconds it took, recorded under ``trims[point]``. Only free
-        cached blocks are returned to the driver; live tensors, KV caches and
-        captured graphs are untouched, so nothing computed changes. A no-op
+        cached blocks are returned to the driver; live tensors and KV caches
+        are untouched, so nothing computed changes. A no-op
         (zero bytes) without CUDA."""
         devices = [d for d in (self.rollout_device, self.device) if d.type == "cuda"]
         begin = time.perf_counter()
@@ -733,17 +727,11 @@ class HistoryTrainer:
                           "rollout_kv_cache": self.collector.kv_cache,
                           "rollout_batched_attention": self.rollout_actor.batched_private_attention,
                           "rollout_wide_projection": self.rollout_actor.wide_private_projection,
-                          "rollout_private_graphs": self.collector.private_graphs,
-                          "rollout_decision_graphs": self.collector.learner_graphs_enabled,
                           "learner_batched_attention": self.actor.batched_match_attention,
                           "learner_length_groups": self.config.learner_length_groups,
                           "learner_chosen_response": self.config.learner_chosen_response,
                           "factor_scorer_input": self.actor.factor_scorer_input,
                           "candidate_router_triton": self.actor.candidate_router_triton,
-                          "rollout_graph_budget_mb": self.config.rollout_graph_budget_mb,
-                          "rollout_graph_policy_budget_mb": self.config.rollout_graph_policy_budget_mb,
-                          "rollout_triton_cache": self.collector.triton_cache,
-                          "rollout_triton_min_batch": self.collector.triton_min_batch,
                           "rollout_paged_cache": self.collector.paged_cache,
                           "batch_snapshot_encoder": self.collector.batch_snapshot_encoder,
                           "rollout_page_span": self.collector.page_span,
@@ -762,8 +750,7 @@ class HistoryTrainer:
                                              "learn (None: with the merged-snapshot arm); "
                                              "allocator timing only",
                           "snapshot_batching": "merged head over stacked snapshot weights; "
-                                               "per-identity public KV cache; snapshot seats "
-                                               "bypass private graphs",
+                                               "per-identity public KV cache",
                           "reuse_cache_lengths": self.collector.reuse_cache_lengths,
                           "cache_boundary": "public-only; separate policy/env/match; learner invalidated before learn"},
             "resume": "restore optimizer/RNG/population; discard partial rounds and assignments; "
@@ -1344,13 +1331,9 @@ class HistoryTrainer:
         # so learn (the phase with the highest device readings) starts from the
         # live set rather than on top of collection's freed variable-shape
         # blocks; after learn, so collection does not sit on the learner's
-        # activation cache. Switching the merged arm on releases the snapshot
-        # private graphs; their pools only return to the driver on a trim.
+        # activation cache.
         trim = self.cuda_cache_trimmed()
         trims: dict[str, dict] = {}
-        if trim and self.collector.batch_snapshot_policies:
-            if self.collector.release_snapshot_graphs():
-                self.trim_cuda_cache("graphs_released", trims)
         t0 = time.perf_counter()
         with self.torch_profile("collect"):
             collected = self.collect()
@@ -1412,7 +1395,6 @@ class HistoryTrainer:
             "cache_bytes": self.collector.cache_metrics()["bytes"],
             "cache": self.collector.cache_metrics(),
             "collection_cache": collection_cache,
-            "private_graphs": self.collector.graph_metrics(),
             "cache_transfers": self.collector.transfer_metrics(),
             "collection_phase_seconds": collected.phase_seconds,
             "collection_profile_synchronized": self.collector.profile,

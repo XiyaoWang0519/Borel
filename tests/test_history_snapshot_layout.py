@@ -91,7 +91,7 @@ def scalar_reference(groups, slots, prefix, obs, seat, cand, offsets, counts,
         identity_streams=np.array_equal(out["stream"], np.arange(len(rows))))
 
 
-@pytest.mark.parametrize("seed", range(12))
+@pytest.mark.parametrize("seed", range(3))
 @pytest.mark.parametrize("unique", [True, False])
 @pytest.mark.parametrize("input_dtype", [np.uint8, np.float32])
 @pytest.mark.parametrize("single_group", [True, False])

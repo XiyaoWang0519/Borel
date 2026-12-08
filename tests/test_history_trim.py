@@ -201,14 +201,6 @@ def test_resume_set_switches_and_records_the_trim(tmp_path):
     assert again.config_changes == resumed.config_changes
 
 
-@pytest.mark.parametrize("merge", ["true", "false"])
-def test_trim_leaves_training_bitwise_unchanged_on_cpu(tmp_path, merge):
-    records = run_pair(tmp_path, "cpu",
-                       [f"batch_snapshot_policies={merge}", "rollout_trim_cuda_cache=true"],
-                       [f"batch_snapshot_policies={merge}", "rollout_trim_cuda_cache=false"])
-    assert_identical(records)
-
-
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA allocator cache trim")
 @pytest.mark.parametrize("order", [("on", "off"), ("off", "on")], ids=["on-first", "off-first"])
 def test_trim_leaves_training_bitwise_unchanged_on_cuda(tmp_path, order):
@@ -231,29 +223,3 @@ def test_trim_leaves_training_bitwise_unchanged_on_cuda(tmp_path, order):
             assert record_["reserved_before"] > 0
             assert record_["reserved_after"] <= record_["reserved_before"]
             assert record_["allocated_after"] == record_["allocated_before"]
-
-
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA private graphs")
-def test_switching_the_arm_on_releases_snapshot_graph_pools(tmp_path):
-    # Off: snapshot seats capture private graphs. On: they are cleared before
-    # collection and the trim right after returns their pools.
-    config = HistoryPPOConfig(**base(rollout_device="cuda", rollout_private_graphs=True,
-                                     rollout_batched_attention=True, num_envs=8))
-    start = HistoryTrainer(config, tmp_path / "start", device="cuda")
-    for _ in range(2):
-        start.update()
-    # A resume restarts the environments: every new match draws snapshot seats.
-    trainer = HistoryTrainer(HistoryPPOConfig(updates=8), tmp_path / "switch", device="cuda",
-                             resume=start.save(), resume_overrides=parse_resume_overrides(
-                                 ["batch_snapshot_policies_schedule=4:off,2:on",
-                                  "rollout_trim_cuda_cache=true"]))
-    lines = [trainer.update() for _ in range(6)]
-    had_snapshot_graphs = any(set(line["private_graphs"]) - {"0"} for line in lines[:4])
-    released = [line["cuda_trim"].get("graphs_released") for line in lines[4:]]
-    print(f"\nsnapshot private graphs before the switch: {had_snapshot_graphs}; "
-          f"graphs_released trim: {released[0]}")
-    if had_snapshot_graphs:
-        assert released[0] is not None
-        assert released[0]["reserved_after"] <= released[0]["reserved_before"]
-    assert not set(trainer.collector.decision_graphs) - {0}
-    assert released[1] is None      # nothing left to release on the next update

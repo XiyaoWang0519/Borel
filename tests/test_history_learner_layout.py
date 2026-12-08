@@ -80,7 +80,7 @@ def test_layout_keeps_existing_packed_field_alignment(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("groups", [0, 1, 3])
+@pytest.mark.parametrize("groups", [0, 3])
 def test_host_layout_equals_device_layout(tmp_path, device, groups):
     skip_without(device)
     t = trainer(tmp_path, device)

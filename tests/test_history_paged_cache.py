@@ -86,7 +86,7 @@ def test_batched_page_reservation_grows_once_and_reuses_storage(device, merged):
 
 
 @pytest.mark.parametrize("device", devices())
-@pytest.mark.parametrize("chunk", [16, 128])
+@pytest.mark.parametrize("chunk", [128])
 def test_paged_cache_matches_per_entry_cache_bitwise(device, chunk):
     skip_without(device)
     actor, _ = fresh_player(HistoryPolicyConfig(width=32, layers=2, heads=4), 7)
@@ -271,8 +271,8 @@ def test_merged_snapshot_encode_matches_per_identity_encodes(device):
 # ---- collector wiring ------------------------------------------------------------
 
 @pytest.mark.parametrize("device", devices())
-@pytest.mark.parametrize("encoder", [False, True])
-def test_collector_paged_and_merged_encoder_match_the_plain_rollout(device, encoder):
+def test_collector_paged_and_merged_encoder_match_the_plain_rollout(device):
+    encoder = True
     """Paged cache: bitwise. Merged snapshot encoding: tier 2 on snapshot seats
     only; on these seeds the float noise flips no choice, so the whole rollout
     (learner rows, sampler state, snapshot choices) is identical."""

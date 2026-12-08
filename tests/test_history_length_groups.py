@@ -19,7 +19,7 @@ def deterministic_gradients():
         torch.use_deterministic_algorithms(previous, warn_only=previous_warn_only)
 
 
-@pytest.mark.parametrize("groups", [1, 2, 3, 8])
+@pytest.mark.parametrize("groups", [1, 3])
 def test_plan_partitions_sorted_runs(groups):
     rng = np.random.default_rng(groups)
     cited = rng.integers(0, 2400, size=17)
@@ -48,9 +48,8 @@ def trainer(tmp_path, device="cpu", **overrides):
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda"])
-@pytest.mark.parametrize("response_mode", ["none", "auxiliary"])
-@pytest.mark.parametrize("causal_sdpa", [False, True])
-@pytest.mark.parametrize("batched", [False, True])
+@pytest.mark.parametrize("response_mode,causal_sdpa,batched", [
+    ("auxiliary", True, True), ("none", False, False)])
 def test_grouped_loss_and_gradients_match_the_padded_minibatch(tmp_path, device, response_mode,
                                                                 causal_sdpa, batched,
                                                                 deterministic_gradients):

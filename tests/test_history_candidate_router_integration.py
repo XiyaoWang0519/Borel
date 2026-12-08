@@ -20,8 +20,6 @@ from eval.policies import load_policy
 from eval.private_attention_audit import capture
 from tests.test_history_snapshot_batch import Step, _merged_decoder
 from train.history_config import parse_resume_overrides
-from train.history_cuda_graphs import PrivateDecisionGraphs
-from train.history_decision_graphs import DecoderDecisionGraphs
 from train.history_inference import BatchedHistoryCache
 from train.history_model import (
     HistoryPolicyConfig, PublicStream, checkpoint_payload, config_record,
@@ -296,7 +294,9 @@ def verify_probabilities(actor, buffer, store, rows, cfg):
         assert not torch.equal(batch.fields["logp"], batch.fields["behaviour_logp"])
 
 
-@pytest.mark.parametrize("shared", [False, True], ids=["option-a", "shared-loop"])
+# The option-a arm (no shared loop) is covered by the live-recipe end-to-end in
+# test_history_rank_encoder; the shared loop's sampled depths are tested only here.
+@pytest.mark.parametrize("shared", [True], ids=["shared-loop"])
 def test_ppo_auxiliaries_and_resume(tmp_path, shared, monkeypatch):
     overrides = (dict(candidate_router_rounds=3, candidate_loop_steps="1:0.25,2:0.35,3:0.40",
                       rollout_temperature=1.25, rollout_epsilon=0.05) if shared else {})
@@ -404,14 +404,10 @@ def test_checkpoint_head_extension_slope_and_explicit_rejections(tmp_path, share
         assert torch.isfinite(changed).all() and not torch.equal(original, changed)
     for use in (lambda: validate_architecture(config_record(cfg)),
                 lambda: export(path, tmp_path / "must-not-exist.npz"),
-                lambda: PrivateDecisionGraphs(actor), lambda: DecoderDecisionGraphs(actor),
                 lambda: capture(actor, None)):
         with pytest.raises(ValueError, match="candidate_router"):
             use()
     assert not (tmp_path / "must-not-exist.npz").exists()
-    for flag in ("rollout_private_graphs", "rollout_decision_graphs"):
-        with pytest.raises(ValueError, match="candidate_router"):
-            trainer_config(shared, **{flag: True})
     if not shared:
         with pytest.raises(ValueError, match="shared"):
             load_policy(f"loop=2:{path}")

@@ -37,6 +37,24 @@ def test_single_rank_matches_base_trainer(tmp_path):
         torch.use_deterministic_algorithms(previous[0], warn_only=previous[1])
 
 
+def _resume_one_lineage(first, rank, root):
+    """Rank 0 saves; every rank resumes the same lineage and takes one more update."""
+    path = os.path.join(root, "latest.pt")
+    if rank == 0:
+        first.save(path)
+    dist.barrier()
+    before = dict(first.progress)
+    second = HistoryDDPTrainer(small_config(updates=4), os.path.join(root, f"b-{rank}"), rank=rank,
+                               world_size=dist.get_world_size(), resume=path)
+    resumed_progress = dict(second.progress)
+    line = second.update()
+    return dict(same_lineage=second.lineage == first.lineage,
+                updates_before=before["updates"], updates_resumed=resumed_progress["updates"],
+                update_after=line["update"],
+                resumed_checksum=float(sum(p.detach().double().sum() for p in second.parameters_all())),
+                resumed_snapshots=sorted(m["sha256"] for m in second.population.metadata.values()))
+
+
 def _worker(rank, world, port, root, queue):
     os.environ.update(MASTER_ADDR="127.0.0.1", MASTER_PORT=str(port))
     dist.init_process_group("gloo", rank=rank, world_size=world)
@@ -64,12 +82,12 @@ def _worker(rank, world, port, root, queue):
                        snapshots=snapshots, minibatches=[l["minibatches"] for l in lines],
                        global_update_seconds=lines[-1]["global_update_seconds"],
                        global_update_dps=lines[-1]["global_update_decisions_per_sec"],
-                       ddp_backend=lines[-1]["ddp_backend"]))
+                       ddp_backend=lines[-1]["ddp_backend"], **_resume_one_lineage(trainer, rank, root)))
     finally:
         dist.destroy_process_group()
 
 
-def test_two_ranks_stay_synchronized_and_learn(tmp_path):
+def test_two_ranks_stay_synchronized_learn_and_resume_one_lineage(tmp_path):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -96,56 +114,12 @@ def test_two_ranks_stay_synchronized_and_learn(tmp_path):
     assert a["ddp_backend"] == b["ddp_backend"] == "gloo"
     # Different environments and seat RNG per rank.
     assert not np.array_equal(a["first_obs"], b["first_obs"])
-
-
-def _resume_worker(rank, world, port, root, queue):
-    os.environ.update(MASTER_ADDR="127.0.0.1", MASTER_PORT=str(port))
-    dist.init_process_group("gloo", rank=rank, world_size=world)
-    torch.set_num_threads(1)
-    try:
-        config = small_config(updates=4)
-        first = HistoryDDPTrainer(config, os.path.join(root, f"a-{rank}"), rank=rank, world_size=world)
-        for _ in range(2):
-            first.update()
-        path = os.path.join(root, "latest.pt")
-        if rank == 0:
-            first.save(path)
-        dist.barrier()
-        before = dict(first.progress)
-        lineage = first.lineage
-        second = HistoryDDPTrainer(config, os.path.join(root, f"b-{rank}"), rank=rank,
-                                   world_size=world, resume=path)
-        resumed_progress = dict(second.progress)
-        line = second.update()
-        queue.put(dict(rank=rank, lineage=second.lineage, same_lineage=second.lineage == lineage,
-                       updates_before=before["updates"], updates_resumed=resumed_progress["updates"],
-                       update_after=line["update"],
-                       checksum=float(sum(p.detach().double().sum() for p in second.parameters_all())),
-                       snapshots=sorted(m["sha256"] for m in second.population.metadata.values())))
-    finally:
-        dist.destroy_process_group()
-
-
-def test_two_ranks_resume_one_lineage(tmp_path):
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    context = mp.get_context("spawn")
-    queue = context.Queue()
-    processes = [context.Process(target=_resume_worker, args=(r, 2, port, str(tmp_path), queue))
-                 for r in range(2)]
-    for p in processes:
-        p.start()
-    results = sorted((queue.get(timeout=600) for _ in processes), key=lambda r: r["rank"])
-    for p in processes:
-        p.join(timeout=60)
-        assert p.exitcode == 0
-    a, b = results
-    assert a["same_lineage"] and b["same_lineage"] and a["lineage"] == b["lineage"]
+    # Resume: one lineage, the same counters and weights on every rank.
+    assert a["same_lineage"] and b["same_lineage"]
     assert a["updates_resumed"] == b["updates_resumed"] == a["updates_before"] == 2
     assert a["update_after"] == b["update_after"] == 3
-    assert a["checksum"] == b["checksum"]
-    assert a["snapshots"] == b["snapshots"] and a["snapshots"]
+    assert a["resumed_checksum"] == b["resumed_checksum"]
+    assert a["resumed_snapshots"] == b["resumed_snapshots"] and a["resumed_snapshots"]
 
 
 def test_cuda_index_accepts_bare_cuda():
@@ -154,11 +128,12 @@ def test_cuda_index_accepts_bare_cuda():
     assert cuda_index("cuda:1") == 1
 
 
-@pytest.mark.parametrize("response_mode", ["none", "auxiliary"])
+@pytest.mark.parametrize("response_mode", ["auxiliary"])
 def test_global_minibatch_matches_one_union_minibatch(tmp_path, monkeypatch, response_mode):
     """Two rank minibatches with ddp_global_minibatch give the gradient of one
     minibatch over their union (emulated in one process: the all-reduce adds
-    the other half's statistics, the gradient average divides by two)."""
+    the other half's statistics, the gradient average divides by two), with and
+    without match microbatches."""
     import train.history_ddp as history_ddp
     config = small_config(ddp_global_minibatch=True, num_envs=6, response_mode=response_mode)
     trainer = HistoryDDPTrainer(config, tmp_path / "t", rank=0, world_size=1)
@@ -180,43 +155,29 @@ def test_global_minibatch_matches_one_union_minibatch(tmp_path, monkeypatch, res
             monkeypatch.setattr(history_ddp.dist, "all_reduce",
                                 lambda t, op=None: t.add_(torch.from_numpy(extra)))
             scale = trainer.global_minibatch(part)
-            terms = trainer.minibatch_loss(part)
+            # Match microbatches keep the cross-rank advantage moments set above.
+            trainer._accumulate_chunks(part, scale / 2)
             trainer.advantage_moments = None
-            ((scale / 2) * terms["policy_total"]).backward()
-            ((scale / 2) * terms["value_total"]).backward()
         return [p.grad.detach().clone() for p in params]
 
     emulated = gradient(halves)
+    trainer.config = small_config(ddp_global_minibatch=True, num_envs=6, response_mode=response_mode,
+                                  microbatch_matches=1)
+    microbatched = gradient(halves)
+    trainer.config = config
     for p in params:
         p.grad = None
     terms = trainer.minibatch_loss(rows)
     terms["policy_total"].backward()
     terms["value_total"].backward()
     reference = [p.grad.detach().clone() for p in params]
-    for a, b in zip(emulated, reference):
+    for a, m, b in zip(emulated, microbatched, reference):
         torch.testing.assert_close(a, b, rtol=1e-4, atol=1e-6)
+        torch.testing.assert_close(m, b, rtol=1e-4, atol=1e-6)
     # Without the flag each rank normalizes its own half: a different gradient.
     trainer.config = small_config(num_envs=6, response_mode=response_mode)
     local = gradient(halves)
     assert any(not torch.allclose(a, b, rtol=1e-4, atol=1e-6) for a, b in zip(local, reference))
-
-
-def test_launcher_runs_ranks_and_checkpoints_rank_zero(tmp_path):
-    from train.history_ddp import main
-    output = tmp_path / "run"
-    code = main(["--output", str(output), "--world-size", "2", "--ddp-global-minibatch",
-                 "--num-envs", "3", "--steps-per-update", "90", "--width", "32", "--layers", "1",
-                 "--heads", "4", "--updates", "2", "--minibatch-matches", "1",
-                 "--snapshot-updates", "1", "--seed", "5", "--torch-threads", "1"])
-    assert code == 0
-    assert (output / "latest.pt").exists() and (output / "update-000002.pt").exists()
-    assert not (output / "rank-1" / "latest.pt").exists()
-    lines = [__import__("json").loads(l) for l in (output / "metrics.jsonl").read_text().splitlines()]
-    other = (output / "rank-1" / "metrics.jsonl").read_text().splitlines()
-    assert [l["update"] for l in lines] == [1, 2] and len(other) == 2
-    assert lines[-1]["global_step_decisions"] > lines[-1]["step_decisions"]
-    manifest = __import__("json").loads((output / "manifest.json").read_text())
-    assert manifest["config"]["ddp_global_minibatch"] is True
 
 
 def test_launcher_sigterm_stops_all_ranks_and_saves(tmp_path):
@@ -266,6 +227,8 @@ def test_resume_overrides_change_layout_and_are_recorded(tmp_path):
 
 
 def test_launcher_continues_single_process_lineage_with_global_counters(tmp_path):
+    """The launcher runs two ranks, checkpoints on rank 0 only, and continues a
+    single-process lineage with global counters."""
     import json
     from train.history_ddp import main
     base = HistoryTrainer(small_config(num_envs=4), tmp_path / "base")
@@ -280,7 +243,9 @@ def test_launcher_continues_single_process_lineage_with_global_counters(tmp_path
     assert code == 0
     lines = [json.loads(l) for l in (output / "metrics.jsonl").read_text().splitlines()]
     other = [json.loads(l) for l in (output / "rank-1" / "metrics.jsonl").read_text().splitlines()]
-    assert [l["update"] for l in lines] == [2, 3]
+    assert [l["update"] for l in lines] == [2, 3] and len(other) == 2
+    assert (output / "latest.pt").exists() and not (output / "rank-1" / "latest.pt").exists()
+    assert lines[-1]["global_step_decisions"] > lines[-1]["step_decisions"]
     steps = sum(a["step_decisions"] + b["step_decisions"] for a, b in zip(lines, other))
     assert lines[-1]["decisions"] == other[-1]["decisions"] == before["decisions"] + steps
     payload = torch.load(output / "latest.pt", map_location="cpu", weights_only=False)

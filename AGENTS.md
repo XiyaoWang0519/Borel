@@ -114,15 +114,15 @@ Before committing, check in proportion to what changed. Documentation only
 (Markdown, report data and figures): `$PY scripts/check_docs.py` is enough.
 Any code, test, script or build file: run `./scripts/check.sh` in full once.
 Run it earlier when the change is to shared code whose users you cannot list
-(the engine, the model forward pass, rollout, config). The full check takes about a minute and
-a half on the owner's Mac, nearly all of it pytest (November 30, 2026);
+(the engine, the model forward pass, rollout, config). The full check takes under a minute on
+the owner's Mac; pytest is about 35 s of it (December 7, 2026);
 `check.sh` uses 8 pytest workers there and `PYTEST_WORKERS` overrides it.
 
 Always pass `-DPython_EXECUTABLE` on a fresh configure: CMake otherwise picks
 a system Python that lacks torch and builds an extension the environment
-cannot import. About 430 tests skip on the Mac because they need CUDA or
-Linux; a green local run says nothing about the CUDA paths. CI adds a legacy
-MLP training smoke (`scripts/preflight.sh`) and Linux sanitizers. Details and
+cannot import. About 230 tests skip on the Mac because they need CUDA or
+Linux; a green local run says nothing about the CUDA paths. CI adds Linux
+sanitizers. Details and
 how to recreate the environment: [TRAINING.md](docs/TRAINING.md).
 
 Sanitizer build. `-DGD_SANITIZE=ON` is address plus undefined; the variable

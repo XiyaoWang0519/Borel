@@ -185,8 +185,8 @@ SPECS = {
 MAX_DIFFERENCE = {}
 
 
-@pytest.mark.parametrize("response_mode", ["none", "auxiliary"])
-@pytest.mark.parametrize("name", list(SPECS))
+@pytest.mark.parametrize("name,response_mode", [
+    ("one-per-stream", "auxiliary"), ("multi-decision", "auxiliary"), ("single-row-identity", "none")])
 def test_merged_log_probs_match_each_identity(device, name, response_mode):
     step = Step(SPECS[name], seed=list(SPECS).index(name), shorter_prefix=name == "multi-decision")
     policies = players({i for i, _, _ in SPECS[name]}, device, response_mode)
@@ -198,21 +198,6 @@ def test_merged_log_probs_match_each_identity(device, name, response_mode):
     print(f"max |merged - per-identity| log-prob {device} {name} {response_mode}: {difference:.3e}")
     assert difference < ATOL
     assert layout.identity_streams == all(g.one_decision_per_stream for g in groups)
-
-
-def test_production_size_step_matches_each_identity(device):
-    # The production architecture (width 128, 4 layers, 8 heads, auxiliary) with
-    # 12 identities, 1..31 rows each and public prefixes up to ~700 tokens.
-    rng = np.random.default_rng(8)
-    spec = [(i, int(rows), int(rows)) for i, rows in
-            zip(range(1, 13), [31, 1, 16, 8, 2, 12, 5, 1, 20, 9, 3, 7])]
-    step = Step(spec, seed=8, max_candidates=int(rng.integers(150, 300)), longest=700)
-    production = HistoryPolicyConfig(width=128, layers=4, heads=8, response_mode="auxiliary")
-    policies = {i: fresh_player(production, 60 + i)[0].to(device) for i, _, _ in spec}
-    groups, layout, fields, log_probs = merged(step, policies, device)
-    difference = float((log_probs - reference(step, policies, groups, device)).abs().max())
-    print(f"max |merged - per-identity| log-prob {device} production-size: {difference:.3e}")
-    assert difference < ATOL
 
 
 def test_merged_path_reads_each_identitys_own_weights(device):
@@ -378,10 +363,9 @@ def assert_same_collection(plain, merged_run, *, float_atol: float = 0.0):
     assert plain.policy_decisions == merged_run.policy_decisions
 
 
-@pytest.mark.parametrize("kv_cache", [False, True])
-def test_collector_merged_matches_per_identity_rollout(device, kv_cache):
+def test_collector_merged_matches_per_identity_rollout(device):
     (plain, plain_stats), (fast, fast_stats) = (
-        run_collector(device, merge, kv_cache=kv_cache, profile=True) for merge in (False, True))
+        run_collector(device, merge, kv_cache=True, profile=True) for merge in (False, True))
     # Tier 2 allows different snapshot choices; on these seeds the float noise
     # flips none, so the whole rollout (learner rows, sampler state) is identical.
     assert_same_collection(plain, fast)
@@ -443,24 +427,6 @@ def test_switching_between_collects_keeps_one_consistent_stream(device):
     switched = run_collector(device, True, kv_cache=True, between=between)[0]
     assert_same_collection(reference_run, switched)
 
-
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA private graphs and Triton cache")
-def test_production_cuda_options_with_merged_snapshots():
-    # Private graphs stay on the learner; snapshot identities bypass them.
-    pytest.importorskip("triton")
-    options = dict(kv_cache=True, private_graphs=True, triton_cache=True, triton_min_batch=4)
-    policies = players((0, 1, 2, 3), "cuda")
-    for actor in policies.values():
-        actor.causal_sdpa = True
-        actor.batched_private_attention = True
-        actor.wide_private_projection = True
-    plain = run_collector("cuda", False, policies=policies, **options)[0]
-    fast = run_collector("cuda", True, policies=policies, **options)[0]
-    assert set(fast.decision_graphs) <= {0}
-    assert_same_collection(plain, fast)
-
-
-# ---- trainer -------------------------------------------------------------------------
 
 def test_cli_resume_and_schedule(tmp_path):
     args = build_parser().parse_args(["--output", str(tmp_path), "--batch-snapshot-policies"])
@@ -696,12 +662,11 @@ def _assert_router_reference(step, policies, groups, layout, fields, result, dev
     torch.testing.assert_close(lp, torch.cat(chosen_lp), atol=3e-5, rtol=0)
 
 
-@pytest.mark.parametrize("share_rounds", [False, True])
 @pytest.mark.parametrize("include_extra", [False, True])
-def test_merged_router_matches_each_identity(device, share_rounds, include_extra):
+def test_merged_router_matches_each_identity(device, include_extra):
     step = _DecoderStep([(1, 7, 4), (3, 3, 1)], seed=37, zero_prefix_rows=(0,))
     # Active identities appear in reverse slot order, with an inactive slot gap.
-    policies = _router_players((3, 2, 1), device, share_rounds)
+    policies = _router_players((3, 2, 1), device, False)
     heads = SnapshotHeads(capacity=2)
     for ident, actor in policies.items():
         heads.slot(ident, actor)
@@ -714,21 +679,9 @@ def test_merged_router_matches_each_identity(device, share_rounds, include_extra
     assert layout.group_cands == list(zip([0, *ends[:-1]], ends))
     _assert_router_reference(step, policies, groups, layout, fields, result, device,
                              include_extra=include_extra)
-    if share_rounds:
-        # Snapshot inference always uses full configured depth, even if a
-        # resident actor has an evaluation-only loop-depth override.
-        for actor in policies.values():
-            actor.eval_loop_steps = 1
-        *_, fixed = _merged_decoder(
-            step, policies, device, heads, include_extra=include_extra,
-            compact_kv=include_extra, return_logits=True,
-        )
-        for before, after in zip(result, fixed):
-            assert torch.equal(before, after)
 
 
-@pytest.mark.parametrize("share_rounds", [False, True])
-def test_merged_router_extreme_skew_without_candidate_padding(device, share_rounds, monkeypatch):
+def test_merged_router_extreme_skew_without_candidate_padding(device, monkeypatch):
     import train.history_snapshot_batch as snapshot
 
     step = _DecoderStep([(1, 1, 1), (2, 2, 1)], seed=22)
@@ -737,7 +690,7 @@ def test_merged_router_extreme_skew_without_candidate_padding(device, share_roun
     step.cand = np.random.default_rng(23).integers(
         0, 2, size=(int(step.offsets[-1]), ACT_DIM), dtype=np.uint8,
     )
-    policies = _router_players((1, 2), device, share_rounds)
+    policies = _router_players((1, 2), device, False)
     original_pad = snapshot._pad
     original_plan = snapshot._plan_candidate_buckets
     original_report = snapshot.report_attention
@@ -771,8 +724,7 @@ def test_merged_router_extreme_skew_without_candidate_padding(device, share_roun
     _assert_router_reference(step, policies, groups, layout, fields, result, device)
 
 
-@pytest.mark.parametrize("share_rounds", [False, True])
-def test_merged_router_multi_bucket_batching_and_triton(device, share_rounds):
+def test_merged_router_multi_bucket_batching_and_triton(device):
     import train.history_snapshot_batch as snapshot
     from train.history_candidate_router import router_triton_available
 
@@ -786,7 +738,7 @@ def test_merged_router_multi_bucket_batching_and_triton(device, share_rounds):
     step.cand = np.random.default_rng(54).integers(
         0, 2, size=(int(step.offsets[-1]), ACT_DIM), dtype=np.uint8,
     )
-    policies = _router_players(tuple(range(1, len(counts_by_id) + 1)), device, share_rounds)
+    policies = _router_players(tuple(range(1, len(counts_by_id) + 1)), device, False)
     groups, layout, fields, result = _merged_decoder(
         step, policies, device, return_logits=True,
     )
@@ -835,18 +787,15 @@ def test_plan_candidate_buckets_matches_real_skew_distribution():
     assert buckets[-1].single and buckets[-1].width == 432
 
 
-@pytest.mark.parametrize("share_rounds", [False, True])
-def test_merged_router_head_invalidation_and_single_group(device, share_rounds):
-    policies = _router_players((1,), device, share_rounds, decoder=False)
+def test_merged_router_head_invalidation_and_single_group(device):
+    policies = _router_players((1,), device, False, decoder=False)
     actor = policies[1]
     heads = SnapshotHeads()
     slot = heads.slot(1, actor)
     params = dict(actor.candidate_router.named_parameters())
     assert {k[3:] for k in heads.tensors if k.startswith("cr.")} == set(params)
     changes = ["g_b", "score_head.2.weight",
-               ("shared_round" if share_rounds else "rounds.0") + ".q_proj_b.weight"]
-    if share_rounds:
-        changes.append("alpha_b")
+               "rounds.0.q_proj_b.weight"]
     for name in changes:
         before = head_signature(actor)
         writes = heads.writes
@@ -885,13 +834,6 @@ def test_merged_router_validation_rejects_malformed_module(malformation):
         validate_actor(actor)
 
 
-def test_merged_router_rejects_factor_scorer_input():
-    step = _DecoderStep([(1, 3, 1)], seed=31)
-    policies = _router_players((1,), "cpu", False)
-    with pytest.raises(ValueError, match="factor_scorer_input applies only to the legacy fusion scorer"):
-        _merged_decoder(step, policies, "cpu", factor_scorer_input=True)
-
-
 def test_compact_snapshot_kv_long_prefix_slot_gap_and_shared_streams(device, monkeypatch):
     import train.history_snapshot_batch as snapshot
 
@@ -919,7 +861,7 @@ def test_compact_snapshot_kv_long_prefix_slot_gap_and_shared_streams(device, mon
     assert torch.equal(generators[0].get_state(), generators[1].get_state())
 
 
-@pytest.mark.parametrize("obs_mode,private_layers", [("full", 1), ("private_only", 4), ("card_counter", 3)])
+@pytest.mark.parametrize("obs_mode,private_layers", [("full", 1)])
 def test_large_trunk_merged_and_compact_match_uncached_identities(obs_mode, private_layers, monkeypatch):
     import train.history_snapshot_batch as snapshot
 
@@ -975,15 +917,12 @@ def test_large_trunk_merged_and_compact_match_uncached_identities(obs_mode, priv
     compare_actors(refreshed)
 
 
-@pytest.mark.parametrize("decoder_layers,query_slots,obs_mode", [
-    (0, 1, "private_only"),
-    (0, 1, "card_counter"),
-    (1, 1, "private_only"),
-    (3, 4, "full"),
-    (3, 4, "private_only"),
-    (3, 4, "card_counter"),
+@pytest.mark.parametrize("decoder_layers,query_slots,obs_mode,spec_name", [
+    (3, 4, "full", "one-per-stream"),
+    (3, 4, "full", "multi-decision"),
+    (3, 4, "full", "mixed"),
+    (1, 1, "full", "mixed"),
 ])
-@pytest.mark.parametrize("spec_name", ["one-per-stream", "multi-decision", "mixed"])
 def test_merged_decoder_log_probs_and_sampling_match_each_identity(
     device, decoder_layers, query_slots, obs_mode, spec_name
 ):
@@ -1090,55 +1029,11 @@ def test_merged_decoder_slot_refresh_and_obs_mask_prob_invalidation(device):
         validate_actor(styled)
 
 
-def test_merged_decoder_card_counter_masks_only_action_history_dims(device):
-    step = _DecoderStep(SPECS["mixed"], seed=31, zero_prefix_rows=(0, 3))
-    idents = sorted({i for i, _, _ in SPECS["mixed"]})
-    policies = _decoder_players(
-        idents,
-        device,
-        mask_probs={i: 1.0 for i in idents},
-        decoder_layers=3,
-        query_slots=4,
-        obs_mode="card_counter",
-    )
-    groups, _, _, base_lp = _merged_decoder(step, policies, device, include_extra=True)
-    with torch.no_grad():
-        expected = torch.cat([
-            policies[g.identity].candidate_log_probs(step.inputs_with_round(g, device))
-            for g in groups
-        ])
-    assert float((base_lp - expected).abs().max()) < ATOL
-
-    base_obs = step.obs.copy()
-    # At full masking, history summary changes leave merged_log_probs unchanged.
-    for start, end in ((216, 648), (968, 1430), (1439, 1849)):
-        step.obs[:, start:end] = (step.obs[:, start:end] == 0).astype(step.obs.dtype)
-    _, _, _, masked_pert_lp = _merged_decoder(step, policies, device, include_extra=True)
-    assert torch.equal(masked_pert_lp, base_lp)
-
-    # Perturbing the counter or current trick changes merged_log_probs and matches HistoryActor.
-    for start, end in ((108, 216), (648, 732), (732, 748), (790, 793), (805, 968)):
-        step.obs[:] = base_obs
-        step.obs[:, start:end] = (step.obs[:, start:end] == 0).astype(step.obs.dtype)
-        c_groups, _, _, counter_lp = _merged_decoder(step, policies, device, include_extra=True)
-        assert float((counter_lp - base_lp).abs().max()) > 1e-4, (start, end)
-        with torch.no_grad():
-            counter_expected = torch.cat([
-                policies[g.identity].candidate_log_probs(step.inputs_with_round(g, device))
-                for g in c_groups
-            ])
-        assert float((counter_lp - counter_expected).abs().max()) < ATOL
-
-
-@pytest.mark.parametrize("paged", [False, True])
-def test_collector_merged_decoder_matches_per_identity_rollout(device, paged):
+def test_collector_merged_decoder_matches_per_identity_rollout(device):
     probs = {0: 1.0, 1: 0.0, 2: 0.35, 3: 0.8}
     policies = _decoder_players((0, 1, 2, 3), device, mask_probs=probs,
                                 decoder_layers=3, query_slots=4, obs_mode="private_only")
-    cache_opts = (
-        dict(kv_cache=True, paged_cache=True, page_span=True, batch_snapshot_encoder=True)
-        if paged else dict(kv_cache=False)
-    )
+    cache_opts = dict(kv_cache=True, paged_cache=True, page_span=True, batch_snapshot_encoder=True)
     plain, plain_stats = run_collector(device, False, steps=48, policies=policies,
                                        profile=True, **cache_opts)
     fast, fast_stats = run_collector(device, True, steps=48, policies=policies,

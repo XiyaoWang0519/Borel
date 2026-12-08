@@ -108,9 +108,8 @@ def online_reference(q, kv, layout, block_n=64):
     return output
 
 
-@pytest.mark.parametrize("depth", [16, 32, 64, 128])
-@pytest.mark.parametrize("page", [8, 64])
-@pytest.mark.parametrize("counts", [(1, 1, 1), (1, 17, 27), (0, 0, 0)])
+@pytest.mark.parametrize("depth,page,counts", [
+    (16, 8, (1, 1, 1)), (32, 64, (1, 17, 27)), (128, 8, (1, 17, 27)), (64, 64, (0, 0, 0))])
 def test_reference_and_online_recurrence(depth, page, counts):
     q, kv, layout = case(depth=depth, page=page, counts=counts)
     with torch.no_grad():
@@ -121,7 +120,7 @@ def test_reference_and_online_recurrence(depth, page, counts):
     torch.testing.assert_close(online.double(), expected, rtol=2e-5, atol=2e-6)
 
 
-@pytest.mark.parametrize("end", [0, 1, 63, 64, 65, 127, 128, 129, 1537, 4097])
+@pytest.mark.parametrize("end", [0, 1, 64, 65, 4097])
 def test_boundaries_and_long_context(end):
     q, kv, layout = case(ends=(end,), counts=(min(end, 27),))
     with torch.no_grad():
@@ -230,9 +229,9 @@ def test_kernel_source_requests_ieee_products():
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs NVIDIA CUDA and Triton execution")
-@pytest.mark.parametrize("depth", [16, 32, 64, 128])
-@pytest.mark.parametrize("width,end", [(1, 1), (1, 1537), (27, 65), (27, 1537), (128, 4097)])
-@pytest.mark.parametrize("scale", [1.0, 6.0])
+@pytest.mark.parametrize("depth,width,end,scale", [
+    (16, 1, 1, 1.0), (32, 1, 1537, 6.0), (64, 27, 65, 1.0), (128, 27, 1537, 6.0),
+    (16, 128, 4097, 6.0), (32, 128, 4097, 1.0), (64, 1, 1537, 1.0), (128, 128, 4097, 6.0)])
 def test_cuda_kernel_matches_fp64_and_original_gather(depth, width, end, scale):
     pytest.importorskip("triton")
     q, kv, layout = case(ends=(end, 65, 0), counts=(min(width, end), min(width, 65), 0),

@@ -720,19 +720,11 @@ class HistoryCollector:
     the generator, and their stored log-probability is that candidate's.
     ``reuse_cache_lengths`` reuses uploaded prefixes for matching KV metadata;
     disable it to compare against the original separate lengths upload.
-    ``private_graphs`` checks actor storage and structure once per synchronous
-    ``collect`` call. Actor weights, structure and hooks must stay fixed during
-    that call; normal PPO updates happen between calls. Direct ``step`` calls
-    retain the full graph validation on every inference.
-    ``decision_graphs`` (opt-in, CUDA with the paged cache) runs the learner's
-    decision forward, private decoder included, through bucketed CUDA graphs
-    (``train.history_decision_graphs``) under the same once-per-``collect``
-    validation; sampling stays eager. FP32 reduction-order noise (tier 2).
     ``batch_snapshot_policies`` (opt-in) evaluates all non-learner identities'
     play rows of a vector step in one merged actor call over stacked head
     weights (``train.history_snapshot_batch``). Each identity's public KV cache
     still encodes its own streams; the learner's call, rows and sampling are
-    unchanged; snapshot seats bypass private graphs. Snapshot uniforms are
+    unchanged. Snapshot uniforms are
     drawn per identity in identity order after the learner, as before, so the
     generator advances identically; snapshot log-probabilities carry FP32
     reduction-order noise (acceptance tier 2). It may be switched between
@@ -757,10 +749,7 @@ class HistoryCollector:
                  identity_update: Callable[[int], int] | None = None,
                  kv_cache: bool = False, profile: bool = False,
                  temperature: float = 1.0, epsilon: float = 0.0,
-                 reuse_cache_lengths: bool = True, private_graphs: bool = False,
-                 private_graph_budget_mb: int = 512, private_graph_policy_budget_mb: int = 128,
-                 triton_cache: bool = False,
-                 triton_min_batch: int = 1,
+                 reuse_cache_lengths: bool = True,
                  batch_snapshot_policies: bool = False,
                  paged_cache: bool = False,
                  batch_snapshot_encoder: bool = False,
@@ -773,7 +762,6 @@ class HistoryCollector:
                  factor_scorer_input: bool = False,
                  candidate_router_triton: bool = False,
                  snapshot_greedy: bool = False,
-                 decision_graphs: bool = False,
                  candidate_loop_steps: Sequence[tuple[int, float]] = ()) -> None:
         self.env = env
         self.actor = actor
@@ -791,10 +779,6 @@ class HistoryCollector:
         self.seat_updates: dict[tuple[int, int], np.ndarray] = {}
         self.seat_lookup_misses = 0
         if actor.config.candidate_router_rounds > 0:
-            if private_graphs:
-                raise ValueError("private CUDA graphs do not support candidate_router")
-            if decision_graphs:
-                raise ValueError("decision graphs do not support candidate_router")
             if factor_scorer_input:
                 raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
         self.set_candidate_loop_steps(candidate_loop_steps)
@@ -803,10 +787,7 @@ class HistoryCollector:
         # effective-prefix statistic of round-summary actors.
         self._round_start: dict[int, tuple[int, int, int]] = {}
         if self.round_summary:
-            for enabled, name in ((private_graphs, "private CUDA graphs"),
-                                  (decision_graphs, "decision graphs"),
-                                  (triton_cache, "Triton cache copies"),
-                                  (round_streams, "per-round habit streams"),
+            for enabled, name in ((round_streams, "per-round habit streams"),
                                   (prefill_learner_cache, "learner cache prefill")):
                 if enabled:
                     raise ValueError(f"round summaries (round_summary_tokens > 0) do not support {name}")
@@ -815,20 +796,12 @@ class HistoryCollector:
                                  "the rollout KV cache")
         if kv_cache and actor.config.window:
             raise ValueError("rollout KV cache requires full history")
-        if private_graphs and (not kv_cache or self.device.type != "cuda"):
-            raise ValueError("private CUDA graphs require CUDA rollout and the full-history KV cache")
-        if triton_cache and (not kv_cache or self.device.type != "cuda"):
-            raise ValueError("Triton cache copies require CUDA rollout and the full-history KV cache")
-        if paged_cache and (not kv_cache or triton_cache):
-            raise ValueError("the paged KV cache requires the KV cache and replaces Triton copies")
+        if paged_cache and not kv_cache:
+            raise ValueError("the paged KV cache requires the KV cache")
         if batch_snapshot_encoder and not paged_cache:
             raise ValueError("merged snapshot encoding requires the paged KV cache")
-        if page_span and (not paged_cache or private_graphs):
-            raise ValueError("page-padded spans require the paged KV cache and no private graphs")
-        if triton_min_batch < 1:
-            raise ValueError("Triton minimum batch must be positive")
-        if private_graph_budget_mb < 1 or private_graph_policy_budget_mb < 1:
-            raise ValueError("private graph memory budget must be positive")
+        if page_span and not paged_cache:
+            raise ValueError("page-padded spans require the paged KV cache")
         # Planted-habit views of the learner (train/history_habit.py): ``round_streams``
         # reads a RoundEventStore's current-round stream; ``row_style`` gives the
         # opponents' z of a match for a style-input actor. Snapshot seats unchanged.
@@ -836,16 +809,6 @@ class HistoryCollector:
             raise ValueError("round streams need a RoundEventStore")
         if actor.config.style_input and row_style is None:
             raise ValueError("a style-input learner needs the opponents' style per match")
-        if actor.config.style_input and private_graphs:
-            raise ValueError("private graphs do not capture the style input")
-        if private_graphs and (actor.config.private_decoder_layers > 0
-                               or actor.config.private_obs_mode != "full"):
-            raise ValueError("private CUDA graphs do not support sequence decoder or "
-                             "private-only obs masking")
-        if decision_graphs and (not paged_cache or self.device.type != "cuda" or private_graphs
-                                or actor.config.style_input):
-            raise ValueError("decision graphs need CUDA rollout with the paged KV cache, "
-                             "no private graphs and no style input")
         if prefill_learner_cache and (not kv_cache or round_streams):
             raise ValueError("learner cache prefill requires the match-keyed KV cache")
         self.prefill_learner_cache = bool(prefill_learner_cache)
@@ -853,16 +816,6 @@ class HistoryCollector:
         self.row_style = row_style
         self.kv_cache = kv_cache
         self.reuse_cache_lengths = reuse_cache_lengths
-        self.private_graphs = private_graphs
-        self.private_graph_budget_bytes = private_graph_budget_mb << 20
-        self.private_graph_policy_budget_bytes = private_graph_policy_budget_mb << 20
-        self.decision_graphs = {}
-        self._graph_collecting = False
-        # Bucketed graphs of the learner's decision forward (train.history_decision_graphs).
-        self.learner_graphs_enabled = bool(decision_graphs)
-        self.learner_graphs = None
-        self.triton_cache = triton_cache
-        self.triton_min_batch = triton_min_batch
         self.paged_cache = paged_cache
         self.kv_pool = None             # shared by the snapshot identities' paged caches
         self.learner_pool = None        # the learner's own pages, returned before each learn
@@ -978,61 +931,8 @@ class HistoryCollector:
                 self.caches.pop(identity).clear()   # paged caches return their pages
             else:
                 self.caches[identity].prune(active[identity])
-        for identity in list(self.decision_graphs):
-            if identity not in active:
-                self.decision_graphs.pop(identity).clear()
         if self.snapshot_heads is not None:
             self.snapshot_heads.retain(set(active) - {LEARNER})
-
-    @torch.no_grad()
-    def _graph_log_probs(self, identity, actor, inputs, encoded):
-        """Collector-owned graphs never become actor or checkpoint state."""
-        from train.history_cuda_graphs import PrivateDecisionGraphs
-        graph = self.decision_graphs.get(identity)
-        if graph is not None and graph.actor is not actor:
-            self.decision_graphs.pop(identity).clear()
-            graph = None
-        other_bytes = sum(g.bytes for key, g in self.decision_graphs.items() if key != identity)
-        available = min(self.private_graph_policy_budget_bytes,
-                        self.private_graph_budget_bytes - other_bytes)
-        if available < 1:
-            return actor.candidate_log_probs(inputs, encoded=encoded)
-        if graph is None:
-            graph = PrivateDecisionGraphs(actor, max_entries=32, max_bytes=available,
-                                          admit_after=3, integer_alignment_agnostic=True)
-            self.decision_graphs[identity] = graph
-            if self._graph_collecting:
-                graph.begin_interval()
-        graph.set_memory_budget(available)
-        return graph.log_probs(inputs, encoded)
-
-    def graph_metrics(self) -> dict:
-        metrics = {str(identity): graph.metrics() for identity, graph in self.decision_graphs.items()}
-        if self.learner_graphs is not None:
-            metrics["learner_decision"] = self.learner_graphs.metrics()
-        return metrics
-
-    @torch.no_grad()
-    def _learner_graph_log_probs(self, actor, inputs, encoded):
-        """The learner's candidate log-probabilities through bucketed decision graphs."""
-        graphs = self.learner_graphs
-        if graphs is not None and graphs.actor is not actor:
-            graphs.clear()
-            graphs = self.learner_graphs = None
-        if graphs is None:
-            from train.history_decision_graphs import DecoderDecisionGraphs
-            graphs = self.learner_graphs = DecoderDecisionGraphs(actor)
-            if self._graph_collecting:
-                graphs.begin_interval()
-        return graphs.log_probs(inputs, encoded)
-
-    def release_snapshot_graphs(self) -> int:
-        """Clear every non-learner identity's private graphs; returns how many.
-        Their pool blocks become free allocator cache (empty_cache returns them)."""
-        released = [identity for identity in self.decision_graphs if identity != LEARNER]
-        for identity in released:
-            self.decision_graphs.pop(identity).clear()
-        return len(released)
 
     def snapshot_head_metrics(self) -> dict:
         return self.snapshot_heads.metrics() if self.snapshot_heads is not None else {}
@@ -1058,10 +958,6 @@ class HistoryCollector:
                 cache = PagedHistoryCache(actor, getattr(self, name), page_span=self.page_span,
                                           attention_backend="triton" if self.triton_paged_attention else None,
                                           device=self.device)
-            # Contiguous Triton cache; otherwise the standard batched Torch cache.
-            elif self.triton_cache:
-                from train.history_triton_cache import TritonHistoryCache
-                cache = TritonHistoryCache(actor, min_batch=self.triton_min_batch)
             else:
                 cache = BatchedHistoryCache(actor)
             self.caches[int(identity)] = cache
@@ -1431,11 +1327,6 @@ class HistoryCollector:
                 np.asarray([self.row_style(e, m) for e, m in
                             zip(r.env_id[group.rows].tolist(), r.match_id[group.rows].tolist())],
                            np.int64), device=self.device)
-        inference = {}
-        if self.private_graphs:
-            inference["inference_log_probs"] = self._graph_log_probs(identity, actor, inputs, encoded)
-        elif self.learner_graphs_enabled and identity == LEARNER:
-            inference["inference_log_probs"] = self._learner_graph_log_probs(actor, inputs, encoded)
         if identity == LEARNER:
             if self.candidate_loop_steps:
                 if len(self.candidate_loop_steps) == 1:
@@ -1450,7 +1341,7 @@ class HistoryCollector:
                 inputs.loop_steps = k_tensor
             sample = actor.explore(inputs, self.generator, temperature=self.temperature,
                                    epsilon=self.epsilon, encoded=encoded,
-                                   max_candidates=group.max_candidates, **inference)
+                                   max_candidates=group.max_candidates)
             downloads = (sample.choice, sample.logp.float(), sample.behaviour_logp.float(),
                          sample.uniform_pick.sum(), sample.behaviour_entropy.double().sum())
             if inputs.loop_steps is not None:
@@ -1458,7 +1349,7 @@ class HistoryCollector:
         else:
             choice, chosen_logp = actor.act(inputs, self.generator, self.snapshot_greedy,
                                            encoded=encoded,
-                                           max_candidates=group.max_candidates, **inference)
+                                           max_candidates=group.max_candidates)
             downloads = (choice, chosen_logp.float())
         mark("actor_and_sampling", label)
         self._count_call(stats, label, [group])
@@ -1645,31 +1536,10 @@ class HistoryCollector:
                 validate_actor(self.actor)
                 if self.batch_snapshot_encoder:
                     validate_encoder(self.actor)
-            # Snapshot seats no longer use private graphs; free their budget.
-            self.release_snapshot_graphs()
         if self.prefill_learner_cache:
             if not self.kv_cache or self.round_streams:
                 raise ValueError("learner cache prefill requires the match-keyed KV cache")
             self._prefill_learner(stats)
-        if not self.private_graphs and not self.learner_graphs_enabled:
-            for _ in range(int(steps)):
-                self.step(stats)
-            return stats
-        if self._graph_collecting:
-            raise RuntimeError("nested graph collection is unsupported")
-        self._graph_collecting = True
-        graphs = list(self.decision_graphs.values())
-        if self.learner_graphs is not None:
-            graphs.append(self.learner_graphs)
-        try:
-            for graph in graphs:
-                graph.begin_interval()
-            for _ in range(int(steps)):
-                self.step(stats)
-        finally:
-            self._graph_collecting = False
-            for graph in self.decision_graphs.values():
-                graph.end_interval()
-            if self.learner_graphs is not None:
-                self.learner_graphs.end_interval()
+        for _ in range(int(steps)):
+            self.step(stats)
         return stats

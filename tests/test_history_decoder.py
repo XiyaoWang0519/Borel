@@ -25,7 +25,7 @@ from train.history_decoder import (
     mask_public_obs,
     private_obs_keep_mask,
 )
-from train.history_model import DecisionInputs, HistoryActor, HistoryPolicyConfig, StreamBatch
+from train.history_model import StreamBatch
 from train.public_history import TOKEN_DIM
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -668,86 +668,3 @@ def test_reset_for_migration(query_slots: int) -> None:
     for name, param in dec.named_parameters():
         assert param.grad is not None and torch.isfinite(param.grad).all(), f"bad grad for {name}"
         assert param.grad.abs().sum().item() > 0, f"zero grad for {name}"
-
-
-def test_history_actor_card_counter_mode_masking_and_gradients() -> None:
-    torch.manual_seed(42)
-    cfg = HistoryPolicyConfig(
-        width=32,
-        layers=1,
-        heads=4,
-        private_decoder_layers=2,
-        private_query_slots=2,
-        private_obs_mode="card_counter",
-    )
-    actor = HistoryActor(cfg)
-    assert hasattr(actor, "obs_mask_prob")
-    actor.obs_mask_prob.fill_(1.0)
-
-    streams, _, _ = _make_synthetic_streams([6, 8], max_rounds=cfg.max_rounds, seed=11)
-    n = 3
-    obs = torch.rand((n, 1849), dtype=torch.float32)
-    cand = torch.randn((7, 154), dtype=torch.float32)
-    offsets = torch.tensor([0, 3, 5, 7], dtype=torch.long)
-    inputs = DecisionInputs(
-        streams=streams,
-        match_index=torch.tensor([0, 0, 1], dtype=torch.long),
-        prefix=torch.tensor([3, 6, 5], dtype=torch.long),
-        obs=obs,
-        seat=torch.tensor([0, 2, 1], dtype=torch.long),
-        cand=cand,
-        offsets=offsets,
-        round_index=torch.tensor([0, 1, 0], dtype=torch.long),
-    )
-
-    with torch.no_grad():
-        base_lp = actor.candidate_log_probs(inputs)
-        # Perturb every masked public dimension; the output must be invariant.
-        obs_masked_pert = obs.clone()
-        for start, end in ((216, 648), (968, 1430), (1439, 1849)):
-            obs_masked_pert[:, start:end] += 3.5
-        pert_masked_inputs = DecisionInputs(
-            streams=streams,
-            match_index=inputs.match_index,
-            prefix=inputs.prefix,
-            obs=obs_masked_pert,
-            seat=inputs.seat,
-            cand=cand,
-            offsets=offsets,
-            round_index=inputs.round_index,
-        )
-        assert torch.equal(actor.candidate_log_probs(pert_masked_inputs), base_lp)
-
-        # Perturbing the counter or current trick must affect policy outputs.
-        for start, end in ((108, 216), (648, 732), (732, 748), (790, 793), (805, 968)):
-            obs_counter_pert = obs.clone()
-            obs_counter_pert[:, start:end] += 2.0
-            counter_inputs = DecisionInputs(
-                streams=streams,
-                match_index=inputs.match_index,
-                prefix=inputs.prefix,
-                obs=obs_counter_pert,
-                seat=inputs.seat,
-                cand=cand,
-                offsets=offsets,
-                round_index=inputs.round_index,
-            )
-            diff = float((actor.candidate_log_probs(counter_inputs) - base_lp).abs().max().item())
-            assert diff > 1e-4, f"kept card_counter slice [{start}:{end}] had zero effect"
-
-    actor.zero_grad(set_to_none=True)
-    lp = actor.candidate_log_probs(inputs)
-    loss = lp.pow(2).sum()
-    loss.backward()
-    for module_name, module in (
-        ("private", actor.private),
-        ("private_decoder", actor.private_decoder),
-        ("stream", actor.stream),
-        ("action_tower", actor.action_tower),
-        ("fusion", actor.fusion),
-    ):
-        assert module is not None
-        grads = [p.grad for p in module.parameters() if p.grad is not None]
-        assert grads, f"missing grads in {module_name}"
-        assert all(torch.isfinite(g).all() for g in grads), f"non-finite grad in {module_name}"
-        assert sum(float(g.abs().sum().item()) for g in grads) > 0.0, f"zero grad in {module_name}"

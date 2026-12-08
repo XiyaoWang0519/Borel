@@ -61,7 +61,7 @@
 - 规则字段在 `cpp/include/gd/config.h` 的 `RuleConfig`、`ActionConfig`（双贡平点方向是 `tribute_tie`）；依据和测试向量见 [RULES.md](../RULES.md)。`RuleConfig.botzone()` 是平台的贡牌、还牌和首出规则，`RuleConfig.ogd()` 只用于对照。
 - 当前训练脚本没有传任何出法开关：`train/history_config.py` 的 `action_config()` 固定用完整出法，`wild_usage` 默认 `all`。`train/history_population.py` 的 `HOUSE_ACTION_SET` 已改为 `full_face_multisets_v2`，旧标签的行为探针会重建。
 - **旧存档怎么评**：报告说关掉 `pure_wild_declarations` 并用旧的出法设置。现在的评测命令只有 `--wild-usage`，没有给 `pure_wild_declarations`、`suit_dedup`、`prune_dominated_readings` 的开关（11 月 29 日在 `eval/` 和 `train/` 里查过，没有引用）；要复现旧评测得在代码里传规则，或用旧提交。
-- 固定的进贡还贡规则在 `cpp/src/bots.cpp` 的 `tribute_bot`，训练、评测、网页都用它。评测工具 `eval/tribute.py`、`eval/back_return_trial.py` 还在；学进贡的训练代码 `train/tribute.py` 已删（[清理记录](../reports/code-cleanup-2026-11-29.md)）。
+- 固定的进贡还贡规则在 `cpp/src/bots.cpp` 的 `tribute_bot`，训练、评测、网页都用它。评测工具 `eval/tribute.py` 还在，还贡试验的 `eval/back_return_*.py` 已于 12 月 7 日删除；学进贡的训练代码 `train/tribute.py` 已删（[清理记录](../reports/code-cleanup-2026-11-29.md)）。
 - Botzone：`eval/botzone/`（`bot.py` 入口、`pyengine.py` 纯 Python 规则、`mirror.py` 还原牌局、`search.py` 搜索、`numpy_actor.py` 推理、`pack.py` 打包）。`tests/fixtures/botzone_guandan_judge.py` 是平台原裁判的副本。
 
 `eval/botzone/numpy_actor.py` 实现两种结构：旧主线的单读取器，和 11 月 30 日这一轮的解码器结构（`private_hidden`、`private_decoder_layers`、`private_obs_mode` 遮蔽、`negative_slope`、`hidden_norm`、`candidate_afterstate`、`candidate_context`）。`validate_architecture` 在导出和加载时仍拒绝 `window`、`response_mode` 为 `explicit`、`style_input`、`private_qk_norm` 非 `none`、`private_fusion` 非 `sum`，以及只开 `private_hidden` 或只开解码器的组合。`tests/test_botzone.py` 对两种结构都和 torch 对照（2026-12-04）。

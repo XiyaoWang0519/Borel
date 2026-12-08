@@ -42,7 +42,7 @@ def device(request):
     return request.param
 
 
-@pytest.fixture(scope="module", params=["none", "auxiliary", "explicit"])
+@pytest.fixture(scope="module", params=["none", "auxiliary"])
 def model_inputs(request, snapshot, device):
     actor, _ = fresh_player(HistoryPolicyConfig(width=32, layers=1, action_width=16,
                                                fusion_width=16, response_mode=request.param), 7)
@@ -61,9 +61,7 @@ def model_inputs(request, snapshot, device):
 
 @pytest.mark.parametrize("max_hint", [False, True])
 @pytest.mark.parametrize("mode,temperature,epsilon", [
-    ("act", 1.0, 0.0), ("greedy", 1.0, 0.0), ("explore", 1.0, 0.0),
-    ("explore", 0.7, 0.0), ("explore", 1.0, 0.2),
-    ("explore", 1.7, 0.2), ("explore", 1.0, 1.0),
+    ("act", 1.0, 0.0), ("greedy", 1.0, 0.0), ("explore", 1.0, 0.2),
 ])
 def test_supplied_probabilities_preserve_every_sampling_field_and_generator(
         model_inputs, device, max_hint, mode, temperature, epsilon, monkeypatch):

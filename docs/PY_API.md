@@ -282,9 +282,9 @@ override; environments without the new method also keep the scalar path.
 
 ## Round-log schema 2
 
-`train/logs.save_round` writes schema 1 when called without `meta`. Its only
-caller outside the tests is the legacy MLP trainer (`train/dmc.py`, into the
-run's `belief/` directory); the history trainer writes no round logs. Passing
+`train/logs.save_round` writes schema 1 when called without `meta`. Nothing outside
+the tests calls it since the legacy MLP trainer was removed (December 7, 2026);
+the history trainer writes no round logs. Passing
 `meta` gives schema 2, which adds styled-opponent labels. Nothing outside the
 tests passes `meta` today; archived datasets from the belief experiments use it.
 

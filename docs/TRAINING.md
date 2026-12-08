@@ -79,7 +79,6 @@ Module maps: [train/README.md](../train/README.md), [eval/README.md](../eval/REA
 | `python -m eval.search`, `python -m eval.search_sweep` | Test-time search probes |
 | `python -m eval.botzone.export`, `python -m eval.botzone.pack`, `python -m eval.botzone.judge` | Botzone weights, upload package, local referee |
 | `python -m play.server`, `play/share.sh` | Play against a checkpoint in the browser |
-| `./scripts/preflight.sh cpu .work/preflight` | **Legacy** MLP smoke used by CI; says nothing about the Transformer |
 
 ## 3. The live recipe
 
@@ -160,6 +159,9 @@ critic **4,172,801**. Action set: every distinguishable legal play (`full_face_m
   `negative_slope`); treat them as experiments. Only `lead` can be appended to a decoder model; adding an earlier head is refused
   because optimizer state is stored by position.
 - `--allow-source-change` is needed when any hashed source file differs from the checkpoint's ([what is
+- Rollout options removed on Dec 7, 2026 (`rollout_triton_cache`, `rollout_private_graphs`, `rollout_decision_graphs` and their
+  budgets) are dropped from an older checkpoint's config when off; a checkpoint that had one switched on is refused
+  (`RETIRED_SWITCHES` in `train/history_config.py`).
   hashed](../train/README.md#source-identity)). It is recorded in `source_changes`.
 - The **engine digest must match even with that flag**. It hashes the bytes of `cpp/include/gd/*.h` and `cpp/src/*.cpp` except
   `search.h`/`search.cpp`, so a comment edit there also changes it. `--allow-engine-change` (which includes
@@ -177,8 +179,7 @@ current round as raw events and every finished round as 4 per-seat summary vecto
 architecture choice: `--resume-set` refuses it, a resume keeps the checkpoint's value, and the default 0 leaves the model, its
 config record and old checkpoints unchanged. It runs with `--rollout-kv-cache`, `--rollout-paged-cache`, `--rollout-page-span`,
 `--rollout-decoder-kv-cache`, `--rollout-snapshot-decoder-kv-cache`, `--batch-snapshot-policies`, `--batch-snapshot-encoder`,
-`--candidate-router-rounds`, `--aux-heads` and `--tf32`; it is refused with `--rollout-triton-cache`, `--rollout-private-graphs`,
-`--rollout-decision-graphs`, `--rollout-prefill-learner-cache` and `--habit-pack`, and a checkpoint with summaries cannot be
+`--candidate-router-rounds`, `--aux-heads` and `--tf32`; it is refused with `--rollout-prefill-learner-cache` and `--habit-pack`, and a checkpoint with summaries cannot be
 exported to Botzone. Matches are limited to 254 rounds. After a first checkpoint, `python -m bench.round_summary_probe --checkpoint
 CKPT` measures whether the actor reads its summaries. The CUDA variants (including `--rollout-triton-paged-attention`) have tests
 that skip on a CPU host; run them on a GPU before a real launch. In the update log, `mean_prefix`/`max_prefix` still count the
@@ -204,8 +205,7 @@ MLP with 16 x 16 attention over 15 rank drawers (2..A, two jokers) and one globa
 observation; `--candidate-rank-readout` (with `--candidate-router-rounds`) adds each candidate's rank tokens to its router
 input ([plan](reports/rank-field-frontend-plan-2026-12-06.md), `train/history_rank_encoder.py`). Like Route A it is an
 architecture choice: `--resume-set` refuses it and the defaults leave the model and old checkpoints unchanged. It runs with the
-paged cache, Route A, the router (Triton included) and fully merged snapshots; it is refused with `--rollout-private-graphs`,
-`--rollout-decision-graphs`, Botzone export and the private attention audit.
+paged cache, Route A, the router (Triton included) and fully merged snapshots; it is refused by Botzone export and the private attention audit.
 
 ## 4. Where we run
 
@@ -573,5 +573,5 @@ therefore still needs that setup or new code. Background: [play-support review](
 - **Changing the model.** Follow the [checklist in
   train/README.md](../train/README.md#checklist-adding-a-model-input-or-changing-the-actor): no private information in public inputs or
   caches, and every legal play stays selectable.
-- **Legacy.** `train.dmc` and `train/configs/*.json` serve the CI preflight and old MLP checkpoints. They are not a starting point for
-  anything new.
+- **Legacy.** The MLP model code (`train/model.py`) stays so old MLP checkpoints load as evaluation opponents; the MLP trainer
+  `train.dmc` and its configs were removed on December 7, 2026.

@@ -141,7 +141,7 @@ Rollout collection is bound by the Python host thread, not by the GPU, so most o
 | `cpp/` | `gd_core` C++20 engine, unit tests, fuzzer |
 | `python/gd/` | pybind11 package (`gd._gd_core`) |
 | `oracle/` | independent Python rules oracle, used only in tests |
-| `train/` | PPO trainer, history Transformer, KV caches, CUDA Graphs, Triton kernel, actor ranks |
+| `train/` | PPO trainer, history Transformer, KV caches, Triton kernels, actor ranks |
 | `eval/` | duplicate-deal arenas, external-agent bridges, test-time search |
 | `play/` | browser table to play a full match with and against the model |
 | `tests/` | pytest suites, including the oracle cross-checks |

@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # Release build, C++/oracle/Python suites, three fuzz profiles and documentation.
-# CI also runs legacy learner preflight and Linux sanitizers. Fails on first error.
+# CI also runs Linux sanitizers. Fails on first error.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # A relative PY is relative to the caller; a bare name is left for PATH lookup.

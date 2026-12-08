@@ -256,13 +256,13 @@ def large_config(**overrides) -> HistoryPPOConfig:
 
 def test_resume_adds_the_head_to_a_trained_large_model(tmp_path):
     output = tmp_path / "base"
-    trainer = HistoryTrainer(large_config(updates=2), output)
+    trainer = HistoryTrainer(large_config(updates=1), output)
     trainer.run()
     assert trainer.population.models, "a snapshot must exist to exercise the population load"
     saved_actor, _, payload = load_history_checkpoint(output / "latest.pt")
     assert payload["model_config"]["aux_heads"] == "next,belief,outcome"
 
-    resumed = HistoryTrainer(large_config(updates=3), tmp_path / "lead", resume=output / "latest.pt",
+    resumed = HistoryTrainer(large_config(updates=2), tmp_path / "lead", resume=output / "latest.pt",
                              resume_overrides={"aux_heads": "next,belief,outcome,lead"})
     assert resumed.actor.aux_head_names == ("next", "belief", "outcome", "lead")
     assert resumed.config_changes[-1]["changes"]["aux_heads"] == [
@@ -297,7 +297,7 @@ def test_resume_adds_the_head_to_a_trained_large_model(tmp_path):
     resumed.save()
     reloaded, _, record = load_history_checkpoint(tmp_path / "lead" / "latest.pt")
     assert record["model_config"]["aux_heads"] == "next,belief,outcome,lead"
-    again = HistoryTrainer(large_config(updates=4), tmp_path / "again",
+    again = HistoryTrainer(large_config(updates=3), tmp_path / "again",
                            resume=tmp_path / "lead" / "latest.pt")
     assert np.isfinite(again.update()["lead_loss"])
 

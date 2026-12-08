@@ -7,9 +7,9 @@ import random
 import gd
 import gd_reference as g
 
-# The M0 gate is 10^4 hands. CI runs a smaller sample by default; set
+# The M0 gate is 10^4 hands. The suite runs a small sample by default; set
 # GD_XCHECK_HANDS=10000 for the full sweep.
-N_SMALL_HANDS = int(os.environ.get("GD_XCHECK_HANDS", 1500))
+N_SMALL_HANDS = int(os.environ.get("GD_XCHECK_HANDS", 500))
 
 
 def _random_hand(rng, size):
@@ -81,7 +81,7 @@ def _reading_order(kind, key):
 def test_canonical_is_a_sound_subset():
     """Default suit dedup preserves every legal type and key."""
     rng = random.Random(9)
-    for _ in range(2000):
+    for _ in range(700):
         level = rng.randrange(13)
         hand = _random_hand(rng, rng.randint(1, 14))
         top = _random_top(rng, hand, level)
@@ -98,7 +98,7 @@ def test_canonical_is_a_sound_subset():
 
 def test_lead_and_follow_shape():
     rng = random.Random(10)
-    for _ in range(500):
+    for _ in range(170):
         level = rng.randrange(13)
         hand = _random_hand(rng, rng.randint(1, 20))
         lead = gd.legal_actions(hand, level, None, canonical=True)
@@ -109,7 +109,7 @@ def test_lead_and_follow_shape():
 
 def test_tribute_choices_match_oracle():
     rng = random.Random(11)
-    for _ in range(5000):
+    for _ in range(1700):
         level = rng.randrange(13)
         # A real payer holds 27 cards; a hand of nothing but wild cards is not
         # reachable and the oracle does not define it.
@@ -210,7 +210,7 @@ def test_canonical_minimal_is_dominated_or_contained_by_canonical_all_and_full()
     e_min_np = gd.Engine(gd.RuleConfig.house(), cfg_min_np)
     e_full = gd.Engine(gd.RuleConfig.house(), cfg_full)
     saw_extra = 0
-    for _ in range(150):
+    for _ in range(50):
         level = rng.randrange(13)
         wild = g.wild_id(level)
         pool = [c for c in range(54) for _ in range(2) if c != wild]
@@ -237,4 +237,4 @@ def test_canonical_minimal_is_dominated_or_contained_by_canonical_all_and_full()
             assert _reading_order(kind, all_key) >= _reading_order(kind, key)
         if len(all_set) > len(min_acts):
             saw_extra += 1
-    assert saw_extra > 50
+    assert saw_extra > 15

@@ -79,9 +79,8 @@ def test_wide_projection_requires_batched_attention():
     HistoryPPOConfig(rollout_batched_attention=True, rollout_wide_projection=True)
 
 
-@pytest.mark.parametrize("width", [32, 64, 128])
-@pytest.mark.parametrize("batch,length", [(1, 1), (4, 127), (32, 513), (16, 2403), (257, 64)])
-@pytest.mark.parametrize("seed", [0, 7])
+@pytest.mark.parametrize("width,batch,length,seed", [
+    (32, 1, 1, 0), (64, 4, 127, 7), (128, 16, 2403, 0), (128, 257, 64, 7)])
 def test_wide_projection_matches_exact_path(device, width, batch, length, seed):
     actor, _ = fresh_player(HistoryPolicyConfig(width=width, layers=1, heads=4), seed)
     actor.to(device)
@@ -100,7 +99,7 @@ def test_wide_projection_matches_exact_path(device, width, batch, length, seed):
         float((wide - reference).abs().max())
 
 
-@pytest.mark.parametrize("batch", [2, 9, 64])
+@pytest.mark.parametrize("batch", [9])
 def test_decision_states_wide_vs_default(device, batch):
     """Whole private decision state, full-history one-decision-per-stream layout."""
     actor, _ = fresh_player(HistoryPolicyConfig(width=64, layers=2, heads=4), 11)

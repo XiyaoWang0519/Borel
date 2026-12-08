@@ -2,9 +2,8 @@
 
 Evaluation, shared playing code, the Botzone player and adapters to outside opponents.
 Run modules from the repo root with `PYTHONPATH=python:oracle:.`; modules are called by
-path from local kits, so do not rename them. `danlm.arena`, `danlm.batched_arena`,
-`crossplay`, `stage_b_baseline` and `ogd_adapter.probe_rules` refuse to start without
-`--output` (`crossplay` and `stage_b_baseline` also accept `--out`), so none of them can
+path from local kits, so do not rename them. `danlm.arena`, `danlm.batched_arena`
+and `ogd_adapter.probe_rules` refuse to start without `--output`, so none of them can
 write over a tracked file by default. Naming an existing file does overwrite it, except
 through `scripts/eval_danlm.sh`, which refuses.
 
@@ -109,12 +108,6 @@ Nothing from these projects is vendored.
 |---|---|
 | `history_entropy.py` | Policy entropy of a checkpoint by decision type |
 | `private_attention_audit.py` | CPU audit of the actor's private attention; single-layer-reader checkpoints only |
-| `back_return_trial.py` | Sampled-play test of one return-tribute decision |
-| `back_return_worlds.py` | Samples deals consistent with the returner's information |
-| `back_return_summary.py` | Summarizes that trial |
 | `tribute_review.py` | Standalone script over recorded DanLM games: `python eval/tribute_review.py RECORDS_DIR OUT_DIR` |
 | `tribute.py` | Learned against heuristic tribute on paired deals (MLP era) |
-| `stage_b_baseline.py` | The M1 MLP against the fixed opponent suite |
-| `crossplay.py` | Whether a model cooperates only with copies of itself (MLP era) |
 | `probes.py` | Small scripted legal-play scenarios used by `arena.py` |
-| `record_games.py` | Records matches as a JSON game log (default players are old local checkpoints) |

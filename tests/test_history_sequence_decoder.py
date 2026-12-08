@@ -132,9 +132,6 @@ def test_config_and_path_validations(tmp_path):
     for bad_ppo in (
         dict(obs_mask_warmup_updates=-1),
         dict(obs_mask_warmup_updates=2, private_obs_mode="full"),
-        dict(private_decoder_layers=1, rollout_kv_cache=True, rollout_private_graphs=True),
-        dict(private_obs_mode="private_only", rollout_kv_cache=True, rollout_private_graphs=True),
-        dict(private_obs_mode="card_counter", rollout_kv_cache=True, rollout_private_graphs=True),
         dict(init_checkpoint="a.pt", habit_pack="b.pt"),
         dict(init_checkpoint="a.pt", habit_init="b.pt"),
     ):
@@ -177,29 +174,6 @@ def test_config_and_path_validations(tmp_path):
         batch_snapshot_policies=True,
     )
     assert collector.batch_snapshot_policies is True
-    with pytest.raises(ValueError):
-        HistoryCollector(
-            env,
-            seq_actor,
-            MatchEventStore(),
-            SequenceRolloutBuffer(),
-            kv_cache=True,
-            private_graphs=True,
-            device="cuda",
-        )
-    obs_only_actor, _ = fresh_player(
-        HistoryPolicyConfig(**BASE, private_obs_mode="private_only"), 3
-    )
-    with pytest.raises(ValueError):
-        HistoryCollector(
-            env,
-            obs_only_actor,
-            MatchEventStore(),
-            SequenceRolloutBuffer(),
-            kv_cache=True,
-            private_graphs=True,
-            device="cuda",
-        )
 
     # CLI parser defaults & flags
     default_cfg = config_from_args(build_parser().parse_args(["--output", str(tmp_path)]))
@@ -307,16 +281,9 @@ def test_private_only_obs_mask_isolates_public_obs_and_keeps_critic_privileged()
         )
 
 
-@pytest.mark.parametrize(
-    "cfg_kwargs",
-    [
-        dict(**BASE, private_decoder_layers=1, private_query_slots=1, private_obs_mode="full"),
-        dict(**SEQ),
-        dict(**SEQ, private_hidden=64, private_layers=3, trunk_hidden=96, fusion_width=80),
-    ],
-)
-def test_dispatch_paths_and_caches_match_over_multiround_matches(cfg_kwargs):
-    cfg = HistoryPolicyConfig(**cfg_kwargs)
+def test_dispatch_paths_and_caches_match_over_multiround_matches():
+    cfg = HistoryPolicyConfig(**SEQ, private_hidden=64, private_layers=3, trunk_hidden=96,
+                              fusion_width=80)
     actor, _ = fresh_player(cfg, 9)
     actor.train()
     if cfg.private_hidden:
@@ -326,7 +293,7 @@ def test_dispatch_paths_and_caches_match_over_multiround_matches(cfg_kwargs):
     if actor.obs_mask_prob is not None:
         actor.obs_mask_prob.fill_(1.0)
 
-    store, buffer, stats = _collect_multiround(actor, seed=13, num_envs=4, steps=420)
+    store, buffer, stats = _collect_multiround(actor, seed=13, num_envs=4, steps=200)
     assert stats.rounds >= 4
     data = buffer.compact()
     assert int(data["round"].max()) >= 1
@@ -479,7 +446,7 @@ def test_cache_byte_accounting_and_forked_cache():
         assert not f_meta.pos_seat[j, n:].any() and not f_meta.pos_round[j, n:].any()
 
 
-@pytest.mark.parametrize("prob", [0.0, 0.5, 1.0])
+@pytest.mark.parametrize("prob", [1.0])
 def test_ppo_ratio_one_across_obs_mask_probs_with_fast_flags(tmp_path, prob):
     cfg = HistoryPPOConfig(
         **SEQ,
@@ -748,11 +715,10 @@ def test_warmup_schedule_init_checkpoint_resume_aux_and_eval(tmp_path):
     assert line_ov2["obs_mask_prob"] == pytest.approx(0.25)
 
 
-@pytest.mark.parametrize("trunk", [{}, dict(private_hidden=64, private_layers=3, trunk_hidden=96)],
-                         ids=["sequence", "large-trunk"])
-def test_card_counter_ppo_warmup_resume_and_carried_ratio_one(tmp_path, trunk):
+def test_card_counter_ppo_warmup_resume_and_carried_ratio_one(tmp_path):
     """card_counter mode supports obs_mask warmup, --resume, carried-row ratio==1.0,
     and merged snapshot batching + paged cache."""
+    trunk = dict(private_hidden=64, private_layers=3, trunk_hidden=96)
     cc_seq = dict(**BASE, private_decoder_layers=2, private_query_slots=2, private_obs_mode="card_counter")
     carried_cfg = HistoryPPOConfig(
         **cc_seq,

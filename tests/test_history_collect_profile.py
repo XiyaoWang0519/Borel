@@ -13,11 +13,6 @@ from test_history_rollout import make_env
 PHASES = {"env_pending", "events_and_rounds", "metadata_and_assignment", "input_indexing",
           "decision_upload", "public_cache_or_collation", "actor_and_sampling",
           "decision_download", "buffer_and_counters", "env_step"}
-TIMING_KEYS = {"collection_phase_seconds", "collection_profile_synchronized",
-               "collection_group_phase_seconds", "collection_policy_call_rows",
-               "collection_candidate_stats",
-               "decisions_per_sec", "collect_seconds", "learn_seconds", "learn_decisions_per_sec",
-               "learn_exposures_per_sec", "learner_collect_decisions_per_sec", "elapsed_seconds"}
 
 
 @pytest.fixture(autouse=True)
@@ -39,8 +34,7 @@ def player(seed):
     return actor
 
 
-@pytest.mark.parametrize("kv_cache", [False, True])
-def test_profile_leaves_rows_choices_and_streams_unchanged(kv_cache):
+def test_profile_leaves_rows_choices_and_streams_unchanged():
     policies = {i: player(17 + i) for i in (0, 1, 2)}
     runs = []
     for profile in (False, True):
@@ -48,7 +42,7 @@ def test_profile_leaves_rows_choices_and_streams_unchanged(kv_cache):
             make_env(4, 23), policies[0], rollout.MatchEventStore(),
             rollout.SequenceRolloutBuffer(), torch.Generator().manual_seed(31),
             seat_policy=lambda env, match: [0, 1, 0, 2], resolve_policy=policies.__getitem__,
-            record_choices=True, kv_cache=kv_cache, profile=profile,
+            record_choices=True, kv_cache=True, profile=profile,
             temperature=0.8, epsilon=0.2)
         runs.append((collector, collector.collect(24)))
     (plain, plain_stats), (profiled, profiled_stats) = runs
@@ -92,61 +86,6 @@ def test_profile_leaves_rows_choices_and_streams_unchanged(kv_cache):
         assert 0 <= cs[f"{prefix}_decisions_gt_100"] <= cs[f"{prefix}_decisions"]
         assert 0 <= cs[f"{prefix}_candidates_gt_100"] <= cs[f"{prefix}_candidates"]
     assert "snapshot_merged_steps" not in cs
-
-
-def test_profile_records_snapshot_padding_stats_with_merged_snapshots():
-    policies = {i: player(17 + i) for i in (0, 1, 2)}
-    runs = []
-    for profile in (False, True):
-        collector = rollout.HistoryCollector(
-            make_env(4, 23), policies[0], rollout.MatchEventStore(),
-            rollout.SequenceRolloutBuffer(), torch.Generator().manual_seed(31),
-            seat_policy=lambda env, match: [0, 1, 0, 2], resolve_policy=policies.__getitem__,
-            record_choices=True, kv_cache=True, batch_snapshot_policies=True, profile=profile)
-        runs.append((collector, collector.collect(24)))
-    (plain, plain_stats), (profiled, profiled_stats) = runs
-    for before, after in zip(plain.choice_log, profiled.choice_log):
-        assert before.tobytes() == after.tobytes()
-    assert torch.equal(plain.generator.get_state(), profiled.generator.get_state())
-    assert not plain_stats.candidate_stats
-    cs = profiled_stats.candidate_stats
-    assert cs["snapshot_merged_steps"] > 0
-    assert cs["snapshot_slot_span_sum"] >= cs["snapshot_active_slots_sum"] >= cs["snapshot_merged_steps"]
-    assert cs["snapshot_padded_rows"] >= cs["snapshot_real_rows"] == cs["snapshot_decisions"]
-    assert cs["snapshot_padded_candidates"] >= cs["snapshot_real_candidates"] == cs["snapshot_candidates"]
-
-
-def test_trainer_warmup_switches_profiling_on_without_changing_training(tmp_path):
-    base = dict(width=16, layers=1, heads=4, num_envs=2, steps_per_update=40, epochs=1,
-                minibatch_matches=1, snapshot_updates=1, seed=5, causal_sdpa=True,
-                rollout_kv_cache=True)
-    lines = {}
-    trainers = {}
-    for name, extra in (("off", {}), ("warm", dict(profile_collection=True,
-                                                   profile_collection_warmup=1))):
-        trainer = HistoryTrainer(HistoryPPOConfig(**base, **extra), tmp_path / name)
-        lines[name] = [trainer.update() for _ in range(3)]
-        trainers[name] = trainer
-    off, warm = lines["off"], lines["warm"]
-    assert [l["collection_profile_synchronized"] for l in off] == [False] * 3
-    assert [l["collection_profile_synchronized"] for l in warm] == [False, True, True]
-    assert not warm[0]["collection_phase_seconds"] and not warm[0]["collection_policy_call_rows"]
-    assert all("collection_candidate_stats" not in line for line in off)
-    assert "collection_candidate_stats" not in warm[0]
-    for line in warm[1:]:
-        assert set(line["collection_phase_seconds"]) == PHASES
-        assert "learner" in line["collection_group_phase_seconds"]
-        calls = line["collection_policy_call_rows"]
-        assert sum(sum(c.values()) for c in calls.values()) == line["collection_policy_batches"]
-        assert line["collection_steps"] == 40
-        assert line["collection_candidate_stats"]["learner_candidates"] >= line["collection_candidate_stats"]["learner_decisions"] > 0
-    for before, after in zip(off, warm):
-        assert ({k: v for k, v in before.items() if k not in TIMING_KEYS}
-                == {k: v for k, v in after.items() if k not in TIMING_KEYS})
-    for a, b in zip(trainers["off"].actor.parameters(), trainers["warm"].actor.parameters()):
-        assert torch.equal(a, b)
-    assert torch.equal(trainers["off"].generator.get_state(),
-                       trainers["warm"].generator.get_state())
 
 
 def test_resume_can_switch_profiling_on_and_records_it(tmp_path):

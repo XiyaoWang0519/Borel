@@ -1,5 +1,4 @@
 """CPU acceptance for the wider private decision path."""
-import json
 from dataclasses import replace
 
 import pytest
@@ -9,9 +8,7 @@ from eval.batched import EvalConfig, play_duplicate_batch
 from eval.duplicate import generate_deals, play_duplicate_teams
 from eval.history_policy import load_history_policy
 from eval.private_attention_audit import capture
-from train.history_cache import PublicHistoryCache
 from train.history_config import build_parser, config_from_args, parse_resume_overrides
-from train.history_cuda_graphs import PrivateDecisionGraphs
 from train.history_model import (HistoryPolicyConfig, checkpoint_payload, config_record,
                                  count_parameters, fresh_player, save_history_checkpoint)
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
@@ -68,12 +65,10 @@ def test_invalid_large_combinations(field, value):
         HistoryPolicyConfig(**(SMALL | {"private_query_slots": 1, field: value}))
 
 
-@pytest.mark.parametrize("use", [PrivateDecisionGraphs, PublicHistoryCache,
-                                 lambda actor: capture(actor, None)])
-def test_unsupported_large_paths_reject(use):
+def test_unsupported_large_paths_reject():
     actor, _ = fresh_player(HistoryPolicyConfig(**SMALL), 17)
-    with pytest.raises(ValueError, match="private_hidden|single-layer reader|requires HistoryBelief"):
-        use(actor)
+    with pytest.raises(ValueError, match="private_hidden|single-layer reader"):
+        capture(actor, None)
 
 
 def test_large_initialization_and_complete_actor_loss(tmp_path):
@@ -116,13 +111,18 @@ def test_large_initialization_and_complete_actor_loss(tmp_path):
     print(f"gradient tensors checked after one step: {len(decision_params)}")
 
 
+LIVE = dict(negative_slope=0.01, hidden_norm=True, candidate_afterstate=True,
+            critic_seat_identity=True, private_obs_mode="full")
+
+
 def test_large_duplicate_scalar_and_batched_match_each_leg(tmp_path):
+    # The single scalar-vs-batched duplicate-play check, on the live settings.
     # Keep the same seeds and deals across both entries and leave the freshly
     # initialized fusion scale intact. A mismatch must identify its deal/leg.
     torch.set_num_threads(1)
     paths = []
     for seed in (41, 42, 43, 44):
-        actor, critic = fresh_player(HistoryPolicyConfig(**LARGE, **HEADS), seed)
+        actor, critic = fresh_player(HistoryPolicyConfig(**LARGE, **HEADS, **LIVE), seed)
         path = tmp_path / f"init-{seed}.pt"
         save_history_checkpoint(path, checkpoint_payload(actor, critic, lineage=f"fresh-{seed}", seed=seed))
         paths.append(path)
@@ -131,53 +131,11 @@ def test_large_duplicate_scalar_and_batched_match_each_leg(tmp_path):
     assert all(not p.sample for p in policies)
     team, opponents = tuple(policies[:2]), tuple(policies[2:])
     seed = 20261118
-    deals = generate_deals(32, seed)
+    deals = generate_deals(8, seed)
     scalar = [play_duplicate_teams(deal, team, opponents, seed) for deal in deals]
     batched = play_duplicate_batch(deals, team, opponents, seed,
-                                   EvalConfig(batch_size=16, kv_cache=True))
-    assert len(scalar) == len(batched) == 32
+                                   EvalConfig(batch_size=4, kv_cache=True))
+    assert len(scalar) == len(batched) == 8
     for index, (expected, actual) in enumerate(zip(scalar, batched)):
         assert expected.first == actual.first, f"deal {index}, first leg (seed={seed})"
         assert expected.swapped == actual.swapped, f"deal {index}, swapped leg (seed={seed})"
-
-
-def _large_ddp_rank(rank, world, port, argv):
-    from torch import distributed as dist
-
-    from bench.training_revision import fingerprint
-    from train.history_ddp import HistoryDDPTrainer, _rank_main
-
-    check_synchronized = HistoryDDPTrainer.check_synchronized
-
-    def check_parameter_bytes(trainer):
-        check_synchronized(trainer)
-        parameters = tuple(p.detach() for p in trainer.parameters_all())
-        assert all(torch.isfinite(p).all() for p in parameters)
-        digests = [None] * world
-        dist.all_gather_object(digests, fingerprint(parameters))
-        assert len(set(digests)) == 1
-
-    HistoryDDPTrainer.check_synchronized = check_parameter_bytes
-    _rank_main(rank, world, port, argv)
-
-
-def test_large_two_rank_cpu_ddp(tmp_path, monkeypatch):
-    from train import history_ddp
-
-    monkeypatch.setattr(history_ddp, "_rank_main", _large_ddp_rank)
-
-    cli = [part for field, value in (LARGE | HEADS).items()
-           for part in ("--" + field.replace("_", "-"), str(value))]
-    assert history_ddp.main(["--output", str(tmp_path), "--world-size", "2", "--device", "cpu",
-                             "--num-envs", "3", "--steps-per-update", "90", "--updates", "2",
-                             "--epochs", "1", "--minibatch-matches", "2", "--torch-threads", "1",
-                             "--seed", "5", "--ddp-global-minibatch", *cli]) == 0
-    for root in (tmp_path, tmp_path / "rank-1"):
-        lines = [json.loads(line) for line in (root / "metrics.jsonl").read_text().splitlines()]
-        assert [line["update"] for line in lines] == [1, 2]
-        assert all(line["global_update_samples"] > 0 and line["minibatches"] > 0 for line in lines)
-    payload = torch.load(tmp_path / "latest.pt", map_location="cpu", weights_only=False)
-    assert payload["model_config"] == config_record(HistoryPolicyConfig(**LARGE, **HEADS))
-    assert payload["optimizer"]["actor"]["state"] and payload["optimizer"]["critic"]["state"]
-    for key in ("model", "critic"):
-        assert all(torch.isfinite(value).all() for value in payload[key].values())

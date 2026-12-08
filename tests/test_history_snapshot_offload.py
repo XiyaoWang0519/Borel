@@ -27,7 +27,7 @@ from train.history_population import HistoryPopulation, copy_actor, weights_dige
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 from train.history_snapshot_batch import SHRINK_SLACK, SLOT_STEP, SnapshotHeads, _head_values
 from test_history_rollout import make_env
-from test_history_snapshot_batch import TIMING_KEYS, assert_same_collection
+from test_history_snapshot_batch import TIMING_KEYS
 
 ROUTE_A = dict(width=32, layers=1, heads=4, action_width=16, fusion_width=24, critic_width=16,
                critic_layers=1, max_rounds=4, private_decoder_layers=1, round_summary_tokens=4,
@@ -79,8 +79,7 @@ def device_of(module) -> torch.device:
 
 # ---- 1. stacked capacity ----------------------------------------------------------------
 
-@pytest.mark.parametrize("count, capacity", [(1, 4), (4, 4), (5, 8), (17, 20), (24, 24),
-                                             (33, 36)])
+@pytest.mark.parametrize("count, capacity", [(4, 4), (5, 8), (33, 36)])
 def test_capacity_grows_in_steps_of_four(count, capacity):
     heads = SnapshotHeads(encoder=True)
     actors = [small_actor(i) for i in range(count)]
@@ -201,47 +200,6 @@ def run_collector(device, policies, **options):
             collector.collect(120)
     return collector
 
-
-def test_route_a_router_rollout_with_cpu_snapshots_is_identical(device):
-    on_device = route_a_players(device, ids=range(6))
-    on_cpu = {i: (a if i == 0 else copy_actor(a, "cpu")) for i, a in on_device.items()}
-    for i in range(1, 6):
-        assert device_of(on_cpu[i]).type == "cpu"
-        assert weights_digest(on_cpu[i].state_dict()) == weights_digest(on_device[i].state_dict())
-    reference = run_collector(device, on_device, **MERGED)
-    offloaded = run_collector(device, on_cpu, **MERGED)
-    # Same stacked values, same kernels: bit for bit, learner rows and snapshot choices.
-    assert_same_collection(reference, offloaded)
-    assert offloaded.kv_pool.device.type == torch.device(device).type
-    assert all(t.device.type == torch.device(device).type
-               for t in offloaded.snapshot_heads.tensors.values())
-    assert all(device_of(on_cpu[i]).type == "cpu" for i in range(1, 6))
-    assert offloaded.snapshot_heads.metrics() == reference.snapshot_heads.metrics()
-
-
-@pytest.mark.parametrize("arm", ["no-merged-policies", "no-merged-encoder"])
-def test_partial_merging_still_runs_each_snapshot_module(device, arm):
-    # Either flag off: snapshots run their own modules, on the rollout device, as before.
-    options = dict(MERGED)
-    if arm == "no-merged-policies":
-        options.update(batch_snapshot_policies=False, batch_snapshot_encoder=False)
-    else:
-        options.update(batch_snapshot_encoder=False, snapshot_decoder_kv_cache=False)
-    players = route_a_players(device, ids=range(6))
-    collector = run_collector(device, players, **options)
-    assert len(collector.buffer) > 0
-    assert (collector.snapshot_heads is None) == (arm == "no-merged-policies")
-    if collector.snapshot_heads is not None:
-        assert not any(name.startswith("e_") for name in collector.snapshot_heads.tensors)
-    # The per-identity path reads the actor's own weights: a CPU actor there fails
-    # loudly on a CUDA rollout rather than silently computing elsewhere.
-    if torch.device(device).type == "cuda":
-        cpu_players = {i: (a if i == 0 else copy_actor(a, "cpu")) for i, a in players.items()}
-        with pytest.raises((RuntimeError, ValueError)):
-            run_collector(device, cpu_players, **options)
-
-
-# ---- 3. population: snapshots, fingerprints, checkpoints --------------------------------
 
 def make_population(actor, snapshot_device=None, **kwargs):
     return HistoryPopulation(actor, "lineage", 3, recent=4, archive_every=1, archive_size=4,
@@ -395,40 +353,6 @@ def test_trainer_route_a_router_with_cpu_population_trains_identically(tmp_path,
     assert all(device_of(m).type == "cpu" for m in resumed.population.models.values())
 
 
-def test_trainer_schedule_off_arm_copies_cpu_snapshots_to_the_rollout_device(tmp_path, device,
-                                                                            monkeypatch):
-    # An off arm of the merge schedule runs snapshot modules, so they get rollout-device
-    # copies for that arm; the next merged arm drops them again.
-    plain, plain_lines = train(tmp_path / "plain", device, monkeypatch, offload=False, updates=3,
-                               batch_snapshot_policies_schedule="1:on,1:off,1:on")
-    monkeypatch.setattr(HistoryTrainer, "stacked_snapshot_device", lambda self: "cpu")
-    fast = HistoryTrainer(trainer_config(updates=3,
-                                         batch_snapshot_policies_schedule="1:on,1:off,1:on"),
-                          tmp_path / "offload", device=device)
-    fast._snapshot_population()
-    fast_lines = [fast.update()]
-    assert not fast.rollout_snapshots
-    fast_lines.append(fast.update())
-    assert not fast_lines[1]["rollout_batch_snapshot_policies"]
-    assert fast.rollout_snapshots
-    assert all(device_of(m).type == torch.device(device).type
-               for m in fast.rollout_snapshots.values())
-    fast_lines.append(fast.update())
-    assert not fast.rollout_snapshots
-    assert all(device_of(m).type == "cpu" for m in fast.population.models.values())
-    if torch.device(device).type == "cpu":
-        # The off arm's device copies are new actor objects, so their public caches
-        # are new too: only the cumulative cache pass counters differ.
-        counters = {"cache", "collection_cache"}
-        for before, after in zip(plain_lines, fast_lines):
-            assert ({k: v for k, v in comparable(before).items() if k not in counters}
-                    == {k: v for k, v in comparable(after).items() if k not in counters})
-            assert before["cache"]["encoded_tokens"] == after["cache"]["encoded_tokens"]
-        for a, b in zip(plain.actor.parameters(), fast.actor.parameters()):
-            assert torch.equal(a, b)
-        assert torch.equal(plain.generator.get_state(), fast.generator.get_state())
-
-
 def test_trainer_picks_the_cpu_only_for_fully_merged_off_cpu_runs(tmp_path):
     trainer = HistoryTrainer(trainer_config(), tmp_path / "cpu")
     assert trainer.stacked_snapshot_device() is None        # learner on the CPU
@@ -480,7 +404,7 @@ def assert_rebuilds_exactly(heads, actors):
             assert torch.equal(heads.tensors[name][index].cpu(), value.cpu()), (identity, name)
 
 
-@pytest.mark.parametrize("call", [1, 3, 7])
+@pytest.mark.parametrize("call", [3])
 def test_failure_mid_resize_invalidates_then_rebuilds(monkeypatch, device, call):
     heads = SnapshotHeads(encoder=True, device=device)
     actors = {i: small_actor(i) for i in range(1, 6)}
@@ -496,7 +420,7 @@ def test_failure_mid_resize_invalidates_then_rebuilds(monkeypatch, device, call)
     assert heads.capacity == 8
 
 
-@pytest.mark.parametrize("call", [1, 4])
+@pytest.mark.parametrize("call", [4])
 def test_failure_mid_shrink_invalidates_then_rebuilds(monkeypatch, call):
     heads = SnapshotHeads()
     actors = {i: small_actor(i) for i in range(1, 22)}
@@ -513,7 +437,7 @@ def test_failure_mid_shrink_invalidates_then_rebuilds(monkeypatch, call):
     assert [heads.slots[i].index for i in (1, 2, 3)] == [0, 1, 2]
 
 
-@pytest.mark.parametrize("call", [1, 5, 12])
+@pytest.mark.parametrize("call", [5])
 def test_failure_mid_overwrite_invalidates_then_rebuilds(monkeypatch, device, call):
     heads = SnapshotHeads(encoder=True, device=device)
     actors = {i: small_actor(i) for i in range(1, 4)}

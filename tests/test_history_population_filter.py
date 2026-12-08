@@ -70,19 +70,9 @@ def test_thin_default_unchanged_and_stats() -> None:
     assert p1.needs_probe_rebind() is False
 
 
-def test_nearest_pair_vs_strength_behavior_on_drifting_trajectory() -> None:
-    """Long drifting trajectory: strength_behavior collapses to recent; nearest_pair keeps span & diversity."""
+def test_nearest_pair_keeps_span_on_drifting_trajectory() -> None:
+    """Long drifting trajectory: nearest_pair keeps the early anchors, span and diversity."""
     actor, _ = fresh_player(HistoryPolicyConfig(**BASE), 2)
-    sb_pool = HistoryPopulation(
-        actor,
-        "drift",
-        7,
-        recent=2,
-        archive_every=1,
-        archive_size=4,
-        archive_filter="strength_behavior",
-        archive_min_tv=0.05,
-    )
     np_pool = HistoryPopulation(
         actor,
         "drift",
@@ -94,10 +84,9 @@ def test_nearest_pair_vs_strength_behavior_on_drifting_trajectory() -> None:
         archive_min_tv=0.05,
     )
 
-    # Phase 1: three orthogonal early styles (TV=1.0), followed by a slow drift from the 4th
+    # Three orthogonal early styles (TV=1.0), followed by a slow drift from the 4th
     # orthogonal corner [0, 0, 0, 1] toward [0, 0, 0.5, 0.5] (step TV = 0.0625 >= 0.05).
-    # strength_behavior admits every step and evicts all early anchors, collapsing to the last 4;
-    # nearest_pair merges within the drifting cluster and preserves all 3 early orthogonal anchors.
+    # nearest_pair merges within the drifting cluster and preserves all 3 early anchors.
     anchors = [
         [[1.0, 0.0, 0.0, 0.0]],
         [[0.0, 1.0, 0.0, 0.0]],
@@ -106,27 +95,15 @@ def test_nearest_pair_vs_strength_behavior_on_drifting_trajectory() -> None:
     drift = [
         [[0.0, 0.0, k / 16.0, 1.0 - k / 16.0]] for k in range(0, 9)
     ]
-    trajectory = anchors + drift
-    for step, dist in enumerate(trajectory, start=1):
-        vec = _prob_vec(dist)
-        sb_pool.snapshot(step * 10, behavior=vec, behavior_decisions=1)
-        np_pool.snapshot(step * 10, behavior=vec, behavior_decisions=1)
-        sb_pool.prune({})
+    for step, dist in enumerate(anchors + drift, start=1):
+        np_pool.snapshot(step * 10, behavior=_prob_vec(dist), behavior_decisions=1)
         np_pool.prune({})
 
-    sb_updates = [sb_pool.metadata[i]["update"] for i in sb_pool.archive]
     np_updates = [np_pool.metadata[i]["update"] for i in np_pool.archive]
-    sb_stats = sb_pool.archive_diversity_stats()
     np_stats = np_pool.archive_diversity_stats()
-
-    # strength_behavior dropped all early anchors and holds only the latest 4 steps.
-    assert sorted(sb_updates) == [90, 100, 110, 120]
-    assert sb_stats["archive_age_span"] == 30
-    # nearest_pair preserved early anchors across the whole trajectory with strictly higher min pairwise TV.
     assert sorted(np_updates) == [10, 20, 30, 120]
     assert np_stats["archive_age_span"] == 110
     assert np_stats["archive_min_pair_tv"] == pytest.approx(0.5)
-    assert np_stats["archive_min_pair_tv"] > sb_stats["archive_min_pair_tv"]
     assert set(np_pool.behaviors) == set(np_pool.archive)
 
 

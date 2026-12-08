@@ -61,15 +61,11 @@ floating-point summation order). Background: [docs/topics/speed.md](../docs/topi
 
 | File | Status | What it is |
 |---|---|---|
-| `history_inference.py` | prod | **"cache" 2**, batched KV (attention key/value) cache: one set of tensors per policy and match. Base class of 3 and 4; also used by `eval.batched` and search |
+| `history_inference.py` | prod | **"cache" 2**, batched KV (attention key/value) cache: one set of tensors per policy and match. Base class of 3; also used by `eval.batched` and search |
 | `history_paged_cache.py` | prod | **"cache" 3**, the same computation stored in pages of one shared pool (`--rollout-paged-cache`). With `--rollout-decoder-kv-cache` (learner) or `--rollout-snapshot-decoder-kv-cache` (snapshot seats, opt-in) the pages also hold each private-decoder layer's projected key/value, written once per token instead of re-projected at every decision |
-| `history_triton_cache.py` | opt-in | **"cache" 4**, non-paged cache whose copies are Triton GPU kernels (`--rollout-triton-cache`); cannot be combined with the paged cache; refuses round summaries |
-| `history_cache.py` | test only | **"cache" 1**, single-environment reference cache for the old offline history tower in `belief_model.py`; only tests import it |
 | `history_paged_attention.py` | prod | Backend choice for attention read straight from the pages (`--rollout-triton-paged-attention`) |
 | `history_paged_attention_kernel.py` | prod | The Triton kernel behind it (CUDA only) |
 | `history_snapshot_batch.py` | prod | One merged actor call over the stacked weights of all snapshot opponents (`--batch-snapshot-policies`). With `--batch-snapshot-encoder` too, the stacked copy (`SnapshotHeads`, grown 4 slots at a time) is the only one on the GPU: the trainer keeps population snapshots on the CPU (`HistoryPopulation(snapshot_device="cpu")`) |
-| `history_cuda_graphs.py` | opt-in | CUDA graph capture of the decision path (`--rollout-private-graphs`); refuses the current architecture and round summaries |
-| `history_decision_graphs.py` | opt-in | Bucketed CUDA graphs of the learner's decision forward, private decoder included (`--rollout-decision-graphs`); measured slower under MPS (docs/reports/speed-hf-rtx6000-2026-12-04.md); refuses round summaries |
 | `history_transfers.py` | prod | Packs mixed-dtype arrays into one host/GPU copy |
 
 ### Legacy MLP
@@ -77,20 +73,18 @@ floating-point summation order). Background: [docs/topics/speed.md](../docs/topi
 The Transformer training path still imports some of these, so "legacy" does not mean
 removable: `history_model.py` imports `mlp` and `select_actions` from `model.py` and the
 checkpoint reader/writer from `ckpt.py`; `history_ppo.py` imports the RNG helpers from
-`ckpt.py`. It imports none of `policy.py`, `dmc.py`, `logs.py`, `buffer.py`, `styles.py`
+`ckpt.py`. It imports none of `policy.py`, `logs.py`, `buffer.py`, `styles.py`
 or the belief modules.
 
 | File | What it is | Used by |
 |---|---|---|
-| `model.py` | MLP scoring towers (DMC and Stage B players) | `eval.policies`, `eval.batched`, history actor |
+| `model.py` | MLP scoring towers (old DMC and Stage B players) | `eval.policies`, `eval.batched`, history actor |
 | `ckpt.py` | Atomic checkpoint save/load and RNG state | **all** trainers and loaders |
-| `logs.py` | Round logs for offline probes | `dmc.py`, tests |
-| `buffer.py` | Replay buffer of completed rounds | `dmc.py`, `logs.py` |
+| `logs.py` | Round logs for offline probes; `public_token` | tests |
+| `buffer.py` | Round record type (`Decision`) | `logs.py` |
 | `policy.py` | Stage B policy: softmax over a set pruned by the frozen M1 MLP | `eval.policies`, `eval.batched` |
-| `dmc.py` | Stage A trainer (Deep Monte Carlo) | `scripts/preflight.sh` in CI, `eval.stage_b_baseline` |
-| `styles.py` | Style vectors of heuristic bots | `eval.policies` (`styled:`), `eval.crossplay`, `eval.stage_b_baseline` |
-| `belief_model.py` | Offline hidden-hand ("belief") towers | `history_cache.py`, tests |
-| `belief_probe.py` | Offline belief comparison CLI | `eval.arena --belief-logs`, `belief_model.py` |
+| `styles.py` | Style vectors of heuristic bots | `eval.policies` (`styled:`) |
+| `belief_probe.py` | Offline belief comparison CLI | `eval.arena --belief-logs` |
 
 ## Where the training recipe lives
 
@@ -98,8 +92,7 @@ There is **no config file** for the Transformer. A run is defined by command-lin
 `python -m train.history_ddp --help`. Most are declared in `build_parser`
 (`history_config.py`); `history_ddp.build_parser` adds `--world-size`, `--spread-gpus`,
 `--ddp-backend` and `--ddp-global-minibatch`. The flags of the live run are recorded in
-[docs/TRAINING.md](../docs/TRAINING.md). [configs/*.json](configs/README.md) are for the
-legacy DMC trainer only.
+[docs/TRAINING.md](../docs/TRAINING.md).
 
 ## Three contracts of a config option
 
@@ -168,20 +161,19 @@ Steps, in order:
    - training: `history_rollout.py` (buffer storage, `training_batch`, `_infer_group`),
      `history_population.py` (`freeze_decision_inputs`, `decision_inputs_on_device`,
      `serialize_`/`deserialize_decision_inputs`: the behaviour probe is saved in
-     checkpoints), `history_cuda_graphs.py`;
+     checkpoints);
    - evaluation: `eval/history_policy.py` (`decision_inputs`, `batch_inputs`),
-     `eval/batched.py`, `eval/danlm/batched_arena.py`, `eval/back_return_trial.py`,
+     `eval/batched.py`, `eval/danlm/batched_arena.py`,
      `eval/private_attention_audit.py`.
 5. **Parallel forward implementations:**
 
    | Implementation | What to do |
    |---|---|
    | `history_snapshot_batch.py` | Reimplements the decision path over stacked weights. Update `merged_log_probs`, the stacked parameter lists and `validate_actor` |
-   | `history_cuda_graphs.py` | Pass the input through the captured graph, or reject in `PrivateDecisionGraphs.__init__` / config validation |
-   | `history_inference.py`, `history_paged_cache.py` (`_append`, `_merged_append`), `SlabHistoryCache` in `eval/danlm/batched_arena.py` | Only if the public stream **encoder** changes: each has its own incremental append. `history_triton_cache.py` reuses the base append |
+   | `history_inference.py`, `history_paged_cache.py` (`_append`, `_merged_append`), `SlabHistoryCache` in `eval/danlm/batched_arena.py` | Only if the public stream **encoder** changes: each has its own incremental append |
    | `history_paged_attention.py`, `history_paged_attention_kernel.py` | Only if the encoder's **attention** itself changes: they recompute it straight from the cache pages (FP32, head depths in `DEPTHS`). `require_triton` refuses what they do not support |
-   | Route A, `round_summary_tokens > 0` (all of the above) | Implemented in the reference forward, `BatchedHistoryCache`, `PagedHistoryCache` (page span, decoder K/V pages), the merged snapshot encoder and its decoder K/V, the collector and the learner; the DanLM `SlabHistoryCache` serves round 0 only. Rejected by the Triton cache, both CUDA-graph classes, the forked search cache, the NumPy Botzone actor, `habit_pack`, learner cache prefill and per-round habit streams |
-   | Rank field frontend, `private_rank_layers > 0` | The reference model and the merged snapshot head (`rk.*` / `rr.*` stacked tensors, each layer's two attention bias tables pre-assembled per round level when a slot is written; `rank_field_stacked`). The caches only encode the public stream, so they are unchanged. Rejected by both CUDA-graph classes, the NumPy Botzone actor and its export, and the private attention audit |
+   | Route A, `round_summary_tokens > 0` (all of the above) | Implemented in the reference forward, `BatchedHistoryCache`, `PagedHistoryCache` (page span, decoder K/V pages), the merged snapshot encoder and its decoder K/V, the collector and the learner; the DanLM `SlabHistoryCache` serves round 0 only. Rejected by the forked search cache, the NumPy Botzone actor, `habit_pack`, learner cache prefill and per-round habit streams |
+   | Rank field frontend, `private_rank_layers > 0` | The reference model and the merged snapshot head (`rk.*` / `rr.*` stacked tensors, each layer's two attention bias tables pre-assembled per round level when a slot is written; `rank_field_stacked`). The caches only encode the public stream, so they are unchanged. Rejected by the NumPy Botzone actor and its export, and the private attention audit |
    | `eval/botzone/numpy_actor.py` | Pure NumPy copy for Botzone. Reject in `validate_architecture` (called at export and at load) what it does not implement; if it does implement it, check `POLICY_PREFIXES` in `eval/botzone/export.py`. It implements the current decoder architecture (Dec 4, 2026); `tests/test_botzone.py` checks it against torch |
 
 6. **Callers of the scorer.** Check these when `candidate_logits` / `candidate_outputs`
@@ -190,8 +182,8 @@ Steps, in order:
    | Call | Callers |
    |---|---|
    | `candidate_outputs` | `history_ppo.py` (`minibatch_loss`) |
-   | `candidate_logits` | `history_cuda_graphs.py`, `eval/batched.py`, `eval/danlm/batched_arena.py`, `eval/search.py`, `eval/back_return_trial.py`, `eval/private_attention_audit.py` (the audit refuses decoder actors) |
-   | `candidate_log_probs` (wraps the above) | `history_model.py` (`act`, `explore`), `history_ppo.py`, `history_rollout.py`, `history_population.py`, `history_habit.py`, `eval/history_entropy.py`, `play/server.py` |
+   | `candidate_logits` | `eval/batched.py`, `eval/danlm/batched_arena.py`, `eval/search.py`, `eval/private_attention_audit.py` (the audit refuses decoder actors) |
+   | `candidate_log_probs` (wraps the above) | `history_model.py` (`act`, `explore`), `history_ppo.py`, `history_population.py`, `history_habit.py`, `eval/history_entropy.py`, `play/server.py` |
 
    An actor with `candidate_rank_readout` needs the rank tokens of the same call: pass
    `rank_out=actor.rank_out()` to `decision_states` and `rank_tokens=actor.rank_tokens(rank_out)`
@@ -244,8 +236,8 @@ Rules every caller must follow:
   reuse the same stacked code (`summarize_stacked`).
 
 Boundaries: not in `RESUME_OVERRIDES` (a fresh-lineage choice), omitted from `config_record` at 0
-(old checkpoints load unchanged, same-seed weights and outputs bit for bit), and rejected by the
-Triton cache, CUDA graphs, decision graphs, the forked search cache, the NumPy Botzone actor,
+(old checkpoints load unchanged, same-seed weights and outputs bit for bit), and rejected by
+the forked search cache, the NumPy Botzone actor,
 `habit_pack` and learner cache prefill. The DanLM arena serves a route A actor in round 0 only
 (a DanLM game is one round). `bench/round_summary_probe.py` asks whether a trained actor reads its
 summaries (swap/zero flips, attention mass); acceptance is `tests/test_history_round_summary.py`.

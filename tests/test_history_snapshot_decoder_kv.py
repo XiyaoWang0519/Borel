@@ -63,14 +63,7 @@ def router_players(device, rounds=4):
     return policies
 
 
-def legacy_players(device):
-    """``PrivateCrossDecoder`` actors with the legacy fusion scorer."""
-    return snapshot_tests._decoder_players((0, 1, 2, 3), device, decoder_layers=3,
-                                           query_slots=4, obs_mode="private_only",
-                                           mask_probs={0: 1.0, 1: 0.0, 2: 0.35, 3: 0.8})
-
-
-PLAYERS = {"router4": router_players, "legacy": legacy_players}
+PLAYERS = {"router4": router_players}
 
 
 def collect(device, policies, *, cached, merge=True, encoder=True, steps=48, **kwargs):
@@ -108,8 +101,7 @@ def check_pages(collector):
 
 
 @pytest.mark.parametrize("players", list(PLAYERS))
-@pytest.mark.parametrize("encoder", [False, True])
-def test_cached_snapshot_decoder_matches_projection(device, players, encoder, monkeypatch):
+def test_cached_snapshot_decoder_matches_projection(device, players, monkeypatch):
     policies = PLAYERS[players](device)
     compared = []
     original = snapshot_batch.merged_log_probs
@@ -126,13 +118,13 @@ def test_cached_snapshot_decoder_matches_projection(device, players, encoder, mo
         return result
 
     monkeypatch.setattr(snapshot_batch, "merged_log_probs", both)
-    fast, _ = collect(device, policies, cached=True, encoder=encoder)
+    fast, _ = collect(device, policies, cached=True)
     monkeypatch.setattr(snapshot_batch, "merged_log_probs", original)
     assert compared and sum(compared) > 100
     assert fast.kv_pool.decoder_layers == 3 and fast.kv_pool.decoder_kv is not None
     assert fast.learner_pool.decoder_layers == 0          # the learner flag is separate
     assert check_pages(fast) > 0
-    plain, _ = collect(device, policies, cached=False, encoder=encoder)
+    plain, _ = collect(device, policies, cached=False)
     assert plain.kv_pool.decoder_layers == 0 and plain.kv_pool.decoder_kv is None
     # Tier 2 allows different snapshot choices; on these seeds the float noise
     # flips none, so the rollouts (learner rows, sampler state) are identical

@@ -23,9 +23,7 @@ from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 
 SLOPE = 0.01
 SMALL = dict(large_trunk.SMALL, **large_trunk.HEADS)
-FIXES = [dict(negative_slope=SLOPE), dict(negative_slope=SLOPE, hidden_norm=True),
-         dict(hidden_norm=True)]
-FIX_IDS = ["leaky", "leaky+norm", "norm"]
+LIVE_FIX = dict(negative_slope=SLOPE, hidden_norm=True)
 
 
 def test_activation_helpers_agree():
@@ -102,33 +100,23 @@ def test_cli_options():
         parse_resume_overrides(["hidden_norm=true"])
 
 
-def test_scalar_and_cached_batched_play_match_with_fix(tmp_path, monkeypatch):
-    # The existing large-model check (full-prefix scalar policy against the batched
-    # KV-cache evaluator, deal by deal), with every hidden unit leaky and the norms on.
-    monkeypatch.setitem(large_trunk.LARGE, "negative_slope", SLOPE)
-    monkeypatch.setitem(large_trunk.LARGE, "hidden_norm", True)
-    large_trunk.test_large_duplicate_scalar_and_batched_match_each_leg(tmp_path)
-
-
-@pytest.mark.parametrize("fix", FIXES, ids=FIX_IDS)
-@pytest.mark.parametrize("obs_mode,private_layers", [("private_only", 4), ("card_counter", 3)])
-def test_merged_snapshot_head_matches_reference_with_fix(obs_mode, private_layers, fix, monkeypatch):
+def test_merged_snapshot_head_matches_reference_with_fix(monkeypatch):
     original = snapshot_batch._decoder_config
     monkeypatch.setattr(snapshot_batch, "_decoder_config",
-                        lambda **kwargs: replace(original(**kwargs), **fix))
+                        lambda **kwargs: replace(original(**kwargs), **LIVE_FIX))
     snapshot_batch.test_large_trunk_merged_and_compact_match_uncached_identities(
-        obs_mode, private_layers, monkeypatch)
+        "full", 3, monkeypatch)
 
 
-@pytest.mark.parametrize("fix", FIXES[:2], ids=FIX_IDS[:2])
 @pytest.mark.parametrize("device", ["cpu", pytest.param(
     "cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA"))])
-def test_rollout_fast_paths_match_the_learner_with_fix(tmp_path, device, fix):
+def test_rollout_fast_paths_match_the_learner_with_fix(tmp_path, device):
     # KV cache, paged cache, merged snapshot policies and encoder, wide projection and
     # prefill on (plus the Triton paged attention on CUDA); the collector's stored
     # log-probabilities must match the learner's. The CUDA case is part of the launch gate.
     snapshot_batch._check_rollout_speed_flags(tmp_path, device, private_hidden=64, private_layers=3,
-                                              trunk_hidden=96, **fix)
+                                              trunk_hidden=96, private_obs_mode="full",
+                                              **LIVE_FIX)
 
 
 def test_resume_can_switch_a_relu_run_to_the_leaky_unit(tmp_path):

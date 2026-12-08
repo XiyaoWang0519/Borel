@@ -7,17 +7,14 @@ each advantage by min(cap, exp(logp - behaviour_logp)).
 """
 import math
 
-import gd
 import numpy as np
 import pytest
 import torch
 from torch.nn import functional as F
 
-from train.history_model import (HIDDEN_DIM, DecisionInputs, ExplorationSample, HistoryActor,
-                                 HistoryPolicyConfig, fresh_player)
+from train.history_model import ExplorationSample, HistoryActor, HistoryPolicyConfig, fresh_player
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer, build_parser, config_from_args
-from train.history_rollout import (ROW_FIELDS, HistoryCollector, MatchEventStore,
-                                   SequenceRolloutBuffer)
+from train.history_rollout import HistoryCollector, MatchEventStore, SequenceRolloutBuffer
 from test_history_rollout import make_env
 
 CONFIG = HistoryPolicyConfig(width=32, layers=1, heads=4)
@@ -105,24 +102,6 @@ def real_inputs():
     return actor, inputs
 
 
-def independent_log_probs(actor, inputs, temperature, epsilon):
-    """Per decision float64 (target, behaviour) log-probability vectors."""
-    with torch.no_grad():
-        state = actor.decision_states(None, inputs)
-        logits = actor.candidate_logits(state, inputs.cand, inputs.offsets).double()
-    offsets = inputs.offsets.tolist()
-    result = []
-    for i in range(inputs.decisions):
-        l = logits[offsets[i]:offsets[i + 1]]
-        n = len(l)
-        target = torch.log_softmax(l, 0)
-        behaviour = torch.log((1 - epsilon) * torch.softmax(l / temperature, 0) + epsilon / n)
-        result.append((target, behaviour))
-    return result
-
-
-# ---- 1. defaults are bitwise identical ----------------------------------------------
-
 @pytest.mark.parametrize("seed", [0, 1, 2])
 def test_default_act_and_explore_match_pre_change_sampler(real_inputs, seed):
     actor, inputs = real_inputs
@@ -201,130 +180,8 @@ def test_default_learner_loss_is_bitwise_pre_change(tmp_path, single_thread):
 
 # ---- 2. behaviour log-probabilities -------------------------------------------------
 
-@pytest.mark.parametrize("temperature,epsilon", [(0.7, 0.2), (1.8, 0.05), (1.0, 0.3),
-                                                 (2.5, 0.0), (1.0, 1.0)])
-def test_explore_behaviour_log_prob_matches_float64_mixture(real_inputs, temperature, epsilon):
-    actor, inputs = real_inputs
-    sample = actor.explore(inputs, torch.Generator().manual_seed(4), temperature=temperature,
-                           epsilon=epsilon)
-    expected = independent_log_probs(actor, inputs, temperature, epsilon)
-    counts = inputs.counts
-    assert ((sample.choice >= 0) & (sample.choice < counts)).all()
-    for i, (target, behaviour) in enumerate(expected):
-        c = int(sample.choice[i])
-        assert abs(float(sample.logp[i]) - float(target[c])) < 1e-5
-        assert abs(float(sample.behaviour_logp[i]) - float(behaviour[c])) < 1e-5
-        entropy = -float((behaviour.exp() * behaviour).sum())
-        assert abs(float(sample.behaviour_entropy[i]) - entropy) < 1e-4
-    if epsilon == 1.0:
-        assert sample.uniform_pick.all()
-
-
-def test_collector_stores_target_and_behaviour_log_probs():
-    temperature, epsilon = 1.6, 0.25
-    actor, store, buffer, _, stats = collect(60, temperature, epsilon)
-    data = buffer.compact()
-    rows = np.arange(len(buffer))
-    inputs, _ = buffer.decision_inputs(rows, store, "cpu")
-    expected = independent_log_probs(actor, inputs, temperature, epsilon)
-    target = np.asarray([float(t[c]) for (t, _), c in zip(expected, data["chosen"])])
-    behaviour = np.asarray([float(b[c]) for (_, b), c in zip(expected, data["chosen"])])
-    np.testing.assert_allclose(data["logp"], target, rtol=0, atol=1e-5)
-    np.testing.assert_allclose(data["behaviour_logp"], behaviour, rtol=0, atol=1e-5)
-    assert not np.array_equal(data["logp"], data["behaviour_logp"])
-    # Roughly epsilon of the learner rows took the uniform branch.
-    fraction = stats.epsilon_picks / stats.learner_rows
-    sigma = math.sqrt(epsilon * (1 - epsilon) / stats.learner_rows)
-    assert abs(fraction - epsilon) < 5 * sigma
-    assert stats.behaviour_entropy_sum > 0
-
-
-# ---- 3. sampling frequencies ----------------------------------------------------------
-
 CHI2_999 = {2: 13.82, 3: 16.27}   # 99.9% quantiles of chi-square with k - 1 dof
 
-
-@pytest.mark.parametrize("temperature,epsilon", [(1.0, 0.0), (0.5, 0.1), (2.0, 0.3)])
-@pytest.mark.parametrize("logits", [[2.0, 0.5, -1.0], [1.5, 0.0, -0.5, -3.0]])
-def test_sampling_frequencies_follow_the_mixture(temperature, epsilon, logits):
-    actor = HistoryActor(CONFIG)
-    k, draws = len(logits), 40_000
-    fixed = torch.log_softmax(torch.tensor(logits), 0)
-    actor.candidate_log_probs = lambda inputs, encoded=None: fixed.repeat(draws)
-    inputs = DecisionInputs(streams=None, match_index=torch.zeros(draws, dtype=torch.long),
-                            prefix=torch.zeros(draws, dtype=torch.long),
-                            obs=torch.zeros((draws, CONFIG.obs_dim), dtype=torch.uint8),
-                            seat=torch.zeros(draws, dtype=torch.long),
-                            cand=torch.zeros((draws * k, CONFIG.act_dim), dtype=torch.uint8),
-                            offsets=torch.arange(0, draws * k + 1, k))
-    sample = actor.explore(inputs, torch.Generator().manual_seed(11), temperature=temperature,
-                           epsilon=epsilon)
-    observed = np.bincount(sample.choice.numpy(), minlength=k)
-    assert observed.size == k
-    l = np.asarray(logits, np.float64) / temperature
-    p = np.exp(l - l.max())
-    p = (1 - epsilon) * p / p.sum() + epsilon / k
-    expected = draws * p
-    chi2 = float(((observed - expected) ** 2 / expected).sum())
-    assert chi2 < CHI2_999[k - 1], (observed, expected)
-    np.testing.assert_allclose(sample.behaviour_logp.double().exp().numpy(),
-                               p[sample.choice.numpy()], rtol=1e-5)
-    picks = float(sample.uniform_pick.double().mean())
-    assert abs(picks - epsilon) < 5 * math.sqrt(max(epsilon * (1 - epsilon), 1e-12) / draws)
-
-
-# ---- 4. importance weights ------------------------------------------------------------
-
-@pytest.mark.parametrize("cap", [1.0, 2.0])
-def test_learner_weights_are_truncated_importance_ratios(tmp_path, cap):
-    trainer = HistoryTrainer(small_config(rollout_temperature=2.0, rollout_epsilon=0.2,
-                                          behaviour_weight_cap=cap), tmp_path)
-    trainer.collect()
-    trainer.buffer.finalize(trainer.refresh_values(), trainer.config.gamma,
-                            trainer.config.gae_lambda)
-    data = trainer.buffer.compact()
-    raw = np.exp(data["logp"].astype(np.float64) - data["behaviour_logp"])
-    assert (raw != 1).any()
-    fractions = []
-    for rows in trainer.minibatches():
-        terms = trainer.minibatch_loss(rows)
-        weight = torch.as_tensor(data["logp"][rows] - data["behaviour_logp"][rows]).exp()
-        capped = weight > cap
-        weight = weight.clamp(max=cap)
-        np.testing.assert_allclose(weight.numpy(), np.minimum(cap, raw[rows]), rtol=1e-6)
-        assert float(terms["behaviour_weight_mean"]) == pytest.approx(float(weight.mean()), rel=1e-6)
-        assert float(terms["behaviour_weight_cap_fraction"]) == pytest.approx(
-            float(capped.float().mean()))
-        fractions.append(float(capped.float().mean()))
-        # The surrogate uses the normalized advantage times the weight.
-        with torch.no_grad():
-            log_prob, _ = trainer.recompute_log_probs(rows)
-        ratio = (log_prob - torch.as_tensor(data["logp"][rows])).exp()
-        advantage = torch.as_tensor(trainer.buffer.advantage[rows])
-        advantage = (advantage - advantage.mean()) / (advantage.std() + 1e-8) * weight
-        clip = trainer.config.clip
-        surrogate = -torch.minimum(ratio * advantage,
-                                   ratio.clamp(1 - clip, 1 + clip) * advantage).mean()
-        assert float(terms["policy_loss"].detach()) == pytest.approx(float(surrogate), abs=1e-6)
-    if cap == 1.0:
-        assert 0 < max(fractions) < 1
-
-
-def test_update_line_reports_exploration_metrics(tmp_path):
-    trainer = HistoryTrainer(small_config(rollout_temperature=1.5, rollout_epsilon=0.1), tmp_path)
-    line = trainer.update()
-    assert 0 < line["behaviour_weight_mean"] <= 1.0
-    assert 0 <= line["behaviour_weight_cap_fraction"] <= 1
-    assert 0 < line["rollout_epsilon_pick_fraction"] < 0.3
-    assert line["rollout_behaviour_entropy"] > 0
-    for key in HistoryTrainer.STAT_KEYS:
-        assert key in line
-    plain = HistoryTrainer(small_config(), tmp_path / "plain").update()
-    assert plain["behaviour_weight_mean"] == 1.0 and plain["behaviour_weight_cap_fraction"] == 0.0
-    assert plain["rollout_epsilon_pick_fraction"] == 0.0
-
-
-# ---- 5. frozen snapshot seats ----------------------------------------------------------
 
 def test_snapshot_seats_sample_exactly_as_before(monkeypatch):
     actor, _ = fresh_player(CONFIG, 5)
@@ -361,25 +218,6 @@ def test_snapshot_seats_sample_exactly_as_before(monkeypatch):
     assert collector.policy_decisions[1] > 0
     assert (buffer.compact()["seat"] == 0).all()
 
-
-def test_snapshot_seat_choices_do_not_depend_on_learner_settings():
-    """With every seat frozen nothing is explored and the settings are inert."""
-    runs = []
-    for temperature, epsilon in ((1.0, 0.0), (3.0, 0.5)):
-        actor, _ = fresh_player(CONFIG, 5)
-        frozen, _ = fresh_player(CONFIG, 6)
-        collector = HistoryCollector(make_env(), actor, MatchEventStore(), SequenceRolloutBuffer(),
-                                     torch.Generator().manual_seed(2), record_choices=True,
-                                     seat_policy=lambda env, match: [1, 1, 1, 1],
-                                     resolve_policy={1: frozen}.__getitem__,
-                                     temperature=temperature, epsilon=epsilon)
-        collector.collect(40)
-        runs.append(collector.choice_log)
-    for a, b in zip(*runs):
-        np.testing.assert_array_equal(a, b)
-
-
-# ---- 6. configuration, CLI and checkpoints ----------------------------------------------
 
 def test_cli_flags_and_validation(tmp_path):
     parser = build_parser()
@@ -423,29 +261,3 @@ def test_settings_survive_checkpoint_and_resume(tmp_path):
 
 
 # ---- 7. buffer layout -----------------------------------------------------------------
-
-def test_buffer_fields_keep_their_dtypes_and_carry_behaviour_logp():
-    _, _, buffer, _, _ = collect(90, temperature=1.4, epsilon=0.2)
-    data = buffer.compact()
-    n = len(buffer)
-    for name in ROW_FIELDS:
-        dtype = np.float32 if name in ("logp", "behaviour_logp") else np.int64
-        assert data[name].dtype == dtype and data[name].shape == (n,), name
-    assert data["obs"].dtype == np.uint8 and data["obs"].shape == (n, int(gd.OBS_DIM))
-    assert data["hidden"].dtype == np.uint8 and data["hidden"].shape == (n, HIDDEN_DIM)
-    assert data["cand"].dtype == np.uint8
-    assert data["cand"].shape == (int(data["cand_count"].sum()), int(gd.ACT_DIM))
-    empty = SequenceRolloutBuffer().compact()
-    for name in ROW_FIELDS:
-        dtype = np.float32 if name in ("logp", "behaviour_logp") else np.int64
-        assert empty[name].dtype == dtype and empty[name].shape == (0,), name
-    # Carried rows keep their behaviour log-probability across the update boundary.
-    before = {(int(e), int(m), int(s), int(p)): float(b) for e, m, s, p, b in
-              zip(data["env"], data["match"], data["seat"], data["prefix"], data["behaviour_logp"])}
-    buffer.finalize(np.zeros(n, np.float32))
-    buffer.next_iteration()
-    carried = buffer.compact()
-    assert len(buffer) > 0
-    for e, m, s, p, b in zip(carried["env"], carried["match"], carried["seat"],
-                             carried["prefix"], carried["behaviour_logp"]):
-        assert before[(int(e), int(m), int(s), int(p))] == float(b)

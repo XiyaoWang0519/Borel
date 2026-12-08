@@ -27,9 +27,8 @@ from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 
 SMALL = dict(large_trunk.SMALL, **large_trunk.HEADS)
 NEW = dict(candidate_afterstate=True, candidate_context=True, critic_seat_identity=True)
-ARMS = [dict(candidate_afterstate=True), dict(candidate_context=True), dict(NEW),
-        dict(NEW, negative_slope=0.01, hidden_norm=True)]
-ARM_IDS = ["afterstate", "context", "all", "all+fix"]
+LIVE = dict(candidate_afterstate=True, critic_seat_identity=True, negative_slope=0.01,
+            hidden_norm=True)
 OBS_LEVEL = 748      # kObsLevels: round level one-hot, then own and other team
 
 
@@ -205,35 +204,24 @@ def test_afterstate_actor_needs_the_observations_and_context_couples_one_decisio
     assert torch.isfinite(segment_log_softmax(logits, inputs.rows, inputs.decisions)).all()
 
 
-def test_scalar_and_cached_batched_play_match_with_new_inputs(tmp_path, monkeypatch):
-    # Full-prefix scalar policy against the batched KV-cache evaluator, deal by deal.
-    for name, value in dict(NEW, private_obs_mode="card_counter_tribute", negative_slope=0.01,
-                            hidden_norm=True).items():
-        monkeypatch.setitem(large_trunk.LARGE, name, value)
-    large_trunk.test_large_duplicate_scalar_and_batched_match_each_leg(tmp_path)
-
-
-@pytest.mark.parametrize("arm", ARMS, ids=ARM_IDS)
-@pytest.mark.parametrize("obs_mode,private_layers", [("card_counter", 3), ("card_counter_tribute", 3)])
-def test_merged_snapshot_head_matches_reference_with_new_inputs(obs_mode, private_layers, arm,
-                                                                monkeypatch):
+def test_merged_snapshot_head_matches_reference_with_new_inputs(monkeypatch):
     original = snapshot_batch._decoder_config
     monkeypatch.setattr(snapshot_batch, "_decoder_config",
-                        lambda **kwargs: replace(original(**kwargs), **arm))
+                        lambda **kwargs: replace(original(**kwargs), **LIVE))
     snapshot_batch.test_large_trunk_merged_and_compact_match_uncached_identities(
-        obs_mode, private_layers, monkeypatch)
+        "full", 3, monkeypatch)
 
 
-@pytest.mark.parametrize("arm", [ARMS[2], ARMS[3]], ids=["all", "all+fix"])
 @pytest.mark.parametrize("device", ["cpu", pytest.param(
     "cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA"))])
-def test_rollout_fast_paths_match_the_learner_with_new_inputs(tmp_path, device, arm):
+def test_rollout_fast_paths_match_the_learner_with_new_inputs(tmp_path, device):
     # Every rollout speed flag of the main run on (plus the Triton paged attention on
     # CUDA); the collector's stored log-probabilities must match the learner's
-    # recomputation. The CUDA case is part of the launch gate.
+    # recomputation. The CUDA case is part of the launch gate. The arm adds the
+    # retired candidate_context so its fast path keeps one reference check.
     snapshot_batch._check_rollout_speed_flags(
         tmp_path, device, private_hidden=64, private_layers=3, trunk_hidden=96,
-        private_obs_mode="card_counter_tribute", **arm)
+        private_obs_mode="full", **NEW, negative_slope=0.01, hidden_norm=True)
 
 
 def test_critic_seat_input_reaches_the_learner(tmp_path):

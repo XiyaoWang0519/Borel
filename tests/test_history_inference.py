@@ -224,17 +224,3 @@ def test_long_match_cache_keeps_all_2403_tokens(device):
     append(stream, 2, 2403)
     cache.encode([(0, 6)], [stream])
     assert cache.encoded_tokens == 2406
-
-
-def test_benchmark_cpu_training_guard_and_weighted_summary(tmp_path):
-    from bench.history_stack import main, summarize
-    with pytest.raises(SystemExit) as rejected:
-        main(["--device", "cpu", "--output", str(tmp_path)])
-    assert rejected.value.code == 2
-    base = dict(learn_seconds=1, update_samples=100, mean_prefix=800, max_prefix=1000,
-                cuda_peak_allocated_bytes=10, cuda_peak_reserved_bytes=20,
-                collection_cache={"bytes": 5}, collection_phase_seconds={})
-    result = summarize([dict(base, collect_seconds=1, step_decisions=100),
-                        dict(base, collect_seconds=3, step_decisions=300)])
-    assert result["collect_dps"] == 100
-    assert result["unique_rows_per_collect_learn_second"] == 200/6
