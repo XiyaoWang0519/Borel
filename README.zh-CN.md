@@ -22,12 +22,12 @@
   <tr>
     <td align="center" valign="top" width="50%">
       <br><a href="https://www.velocityincubator.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsor-velocity-dark.png"><img src="docs/assets/sponsor-velocity-light.png" alt="滑铁卢大学 Velocity" height="44"></picture></a><br><br>
-      <sub>滑铁卢大学 Velocity GPU 集群</sub><br><br>
+      <b>滑铁卢大学 Velocity GPU 集群</b><br><br>
       训练了 Borel 1 Sketch，正在训练 Borel 1 Lemma。<br>本项目几乎所有模型都在这里训练。<br><br>
     </td>
     <td align="center" valign="top" width="50%">
       <br><a href="https://www.cloudrift.ai/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsor-cloudrift-dark.png"><img src="docs/assets/sponsor-cloudrift-light.png" alt="CloudRift" height="44"></picture></a><br><br>
-      <sub>AI Builder Grant</sub><br><br>
+      <b>AI Builder Grant</b><br><br>
       为我们最大的模型 Borel 1 Theorem<br>提供训练用的 GPU。<br><br>
     </td>
   </tr>
@@ -38,7 +38,6 @@
 <p align="center">
   <img src="docs/assets/play-table-2026-12-08-zh.png" alt="浏览器对局牌桌：你执底家手牌，其余三家由 Borel 操控；支持中英文切换、记牌器与可选的 Borel 视角，展示模型推断的其余三家手牌、本局己方胜率及它对当前手牌的出牌建议" width="100%">
 </p>
-<p align="center"><sub>在浏览器中与 Borel 打完一整场掼蛋。牌桌支持中英文切换与记牌器，打开可选的 <i>Borel 视角</i> 还能实时看到模型推断的其余三家手牌、本局己方胜率，以及它会如何打你手中的牌。</sub></p>
 
 ## 评测结果
 
@@ -51,12 +50,12 @@
   </picture>
 </p>
 
-掼蛋里每局的胜方升级，从 2 一路打到 A，因此最自然的棋力指标是**每局净升级数**：己方升的级数减去对方升的级数，按局取平均。以下所有对局均采用**复式发牌**：同一副牌双方换位各打一次，抵消牌运波动。方括号内为 95% 置信区间。
+掼蛋里每局的胜方升级，从 2 一路打到 A，因此最自然的棋力指标是**每局净升级数**：己方升的级数减去对方升的级数，按局取平均。所有对局均采用**复式发牌**：同一副牌双方换位各打一次，抵消牌运波动。
 
-| Borel 1 Sketch vs 公开最强的掼蛋 AI | 牌局数 | 每局净升级数 | 胜局比例 |
-|---|---:|---:|---:|
-| `u33728`（2.21B 次自博弈决策，已发布） | 20,000 | **+0.198** [+0.182, +0.214] | 52.8% |
-| `u36000`（2.36B 次决策，训练终点） | 20,000 | **+0.200** [+0.184, +0.215] | 52.0% |
+| Borel 1 Sketch 权重 | 自博弈决策数 | 对公开最强 AI 的牌局数 | 每局净升级数 [95% 置信区间] | 胜局比例 |
+|---|---:|---:|---:|---:|
+| [`u33728`](https://github.com/XiyaoWang0519/GuanZero/releases/download/models/u33728.slim.pt) | 2.21B | 20,000 | **+0.198** [+0.182, +0.214] | 52.8% |
+| `u36000`，训练终点 | 2.36B | 20,000 | **+0.200** [+0.184, +0.215] | 52.0% |
 
 每个模型都从零开始训练，棋力随自博弈规模持续攀升：训练量每翻一倍，每局净升级数提升约 0.16 至 0.28 级。
 
@@ -73,11 +72,11 @@
 
 模型以数学家 Émile Borel 命名，他正是在研究不完全信息牌类游戏时奠定了数学博弈论。模型规模按数学证明的阶梯命名：
 
-| 模型 | 参数量 | 状态 |
-|---|---:|---|
-| **Borel 1 Sketch** | 6.9M | 概念验证，已完成：对参考 AI 每局净胜 +0.20 级 |
-| **Borel 1 Lemma** | 43.3M | 正式规模的主力模型，正在滑铁卢大学 Velocity 集群训练 |
-| **Borel 1 Theorem** | 92.2M | 旗舰模型，正在 CloudRift 训练 |
+| 模型 | 参数量 | 定位 | 结构 | 状态 |
+|---|---:|---|---|---|
+| **Borel 1 Sketch** | 6.9M | 概念验证 | 历史 Transformer（[架构图](#它是如何学习的)） | 已完成：对参考 AI 每局净胜 +0.20 级 |
+| **Borel 1 Lemma** | 43.3M | 正式规模的主力模型 | 加入按点数组织的牌面视图，以及多轮候选出牌比对（[DESIGN.md](docs/DESIGN.md)） | 正在滑铁卢大学 Velocity 集群训练 |
+| **Borel 1 Theorem** | 92.2M | 旗舰模型 | 与 Lemma 结构相同，规模更大 | 正在 CloudRift 训练 |
 
 ## 上手对局
 
@@ -92,7 +91,13 @@ curl -LO https://github.com/XiyaoWang0519/GuanZero/releases/download/models/u337
 PYTHONPATH=python:oracle:. python -m play.server --host 127.0.0.1 --checkpoint u33728.slim.pt
 ```
 
-启动后访问 <http://localhost:18688>。牌桌支持中英文切换，快捷键：`H` 提示、`Enter` 出牌、`Space` 过牌、`V` 切换 Borel 视角。公网分享对局给朋友的方式见 [play/README.md](play/README.md)。
+启动后访问 <http://localhost:18688>。牌桌提供：
+
+- 中文和英文界面，以及记牌器；
+- **Borel 视角**（`V`）：Borel 猜的其余三家手牌、本局己方胜率，以及它在你位置上会怎么出；一局结束后标出哪些牌猜对了；
+- 快捷键：`H` 提示、`Enter` 出牌、`Space` 过牌。
+
+想在公网上和朋友对局，见 [play/README.md](play/README.md)。
 
 ## 掼蛋为什么难
 
@@ -137,6 +142,13 @@ flowchart LR
     TRUNK -.-> BEL["牌面推断：未知牌归属<br/>终局预测：本局净收益"]
     SCORE -.->|所选动作| LEAD["下一轮谁领出<br/>对手的应对动作"]
     CRIT["Critic<br/>完整状态 + 隐藏手牌<br/>+ 座位快照标记"] --> V["V(s)"]
+    subgraph TRAIN["仅训练时运行 · 只有 Critic 能看到隐藏手牌"]
+        NEXT
+        BEL
+        LEAD
+        CRIT
+        V
+    end
 
     classDef input fill:#ffffff,stroke:#56616b,color:#0b0c0d
     classDef core fill:#eaf0f6,stroke:#3d86cf,color:#0b0c0d
@@ -146,9 +158,8 @@ flowchart LR
     class ENC,DEC,PRIV,TRUNK,CMLP,CTX core
     class SCORE head
     class NEXT,BEL,LEAD,CRIT,V aux
+    style TRAIN fill:none,stroke:#3f6b46,stroke-dasharray:4 3
 ```
-
-实线路径负责实际选牌；虚线辅助头与 Critic 仅在训练期运行，且只有 Critic 能看到隐藏手牌。Borel 1 Lemma 与 Theorem 在此基础上加入了按点数组织的牌面视图，以及多轮候选出牌之间的相互比对，详见 [DESIGN.md](docs/DESIGN.md)。
 
 </details>
 
@@ -218,23 +229,21 @@ python -m pytest -q tests           # Python 测试套件与规则基准交叉�
 
 推理权重发布在 [`models` release](https://github.com/XiyaoWang0519/GuanZero/releases/tag/models)。可通过 `eval.policies.load_policy(path)` 加载、用 `play.server --checkpoint` 启动对局，或用 `scripts/eval_danlm.sh CHECKPOINT OUTPUT` 对参考 AI 进行标准评测。
 
-| 文件 | 模型 | 自博弈决策数 | 对参考 AI |
+| 文件 | 模型 | 自博弈决策数 | 对参考 AI 每局净升级数 [95% 置信区间] |
 |---|---|---:|---:|
 | `u33728.slim.pt` | **Borel 1 Sketch** | 2.21B | **+0.198** [+0.182, +0.214] |
 | `u16740.slim.pt` | Borel 1 Sketch（训练中期） | 1.10B | −0.056 [−0.09, −0.02] |
 
 <details>
-<summary>早期研究权重</summary>
+<summary>早期研究权重：2026 年 11 月 29 日规则修订前训练</summary>
 
 <br>
 
-以下权重来自 2026 年 11 月 29 日合法动作规则修订前的早期训练版本。当前代码仍可加载，但它们会遇到训练时未见过的出牌，得分偏低；如需复现下表数据，请切换到提交 `0fe5b3d`。
-
-| 文件 | 自博弈决策数 | 对参考 AI（旧规则） |
-|---|---:|---:|
-| `u195450.slim.pt` | 12.8B | −0.131 |
-| `u234993.slim.pt` | 15.4B | −0.154 |
-| `m7-u73780.slim.pt` | 4.84B | −0.33 |
+| 文件 | 自博弈决策数 | 对参考 AI 每局净升级数 | 复现用的提交 |
+|---|---:|---:|---|
+| `u195450.slim.pt` | 12.8B | −0.131 | `0fe5b3d` |
+| `u234993.slim.pt` | 15.4B | −0.154 | `0fe5b3d` |
+| `m7-u73780.slim.pt` | 4.84B | −0.33 | `0fe5b3d` |
 
 </details>
 

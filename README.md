@@ -20,12 +20,12 @@ Download a checkpoint and play a full match against it in your browser.</p>
   <tr>
     <td align="center" valign="top" width="50%">
       <br><a href="https://www.velocityincubator.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsor-velocity-dark.png"><img src="docs/assets/sponsor-velocity-light.png" alt="University of Waterloo and Velocity" height="44"></picture></a><br><br>
-      <sub>Velocity GPU cluster, University of Waterloo</sub><br><br>
+      <b>Velocity GPU cluster, University of Waterloo</b><br><br>
       Trained Borel 1 Sketch and is training Borel 1 Lemma.<br>Almost every model in this project was trained here.<br><br>
     </td>
     <td align="center" valign="top" width="50%">
       <br><a href="https://www.cloudrift.ai/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsor-cloudrift-dark.png"><img src="docs/assets/sponsor-cloudrift-light.png" alt="CloudRift" height="44"></picture></a><br><br>
-      <sub>AI Builder Grant</sub><br><br>
+      <b>AI Builder Grant</b><br><br>
       Provides the GPUs training Borel 1 Theorem,<br>our largest model.<br><br>
     </td>
   </tr>
@@ -36,7 +36,6 @@ Download a checkpoint and play a full match against it in your browser.</p>
 <p align="center">
   <img src="docs/assets/play-table-2026-12-08.png" alt="The browser table: you hold the bottom hand while three Borel seats play the others, with an English/Chinese switch, a card tracker, and the optional Borel view showing estimated opponent hands, team win probability, and suggested plays" width="100%">
 </p>
-<p align="center"><sub>Play a full match against Borel in the browser. The table has an English/中文 switch, a card tracker, and an optional <i>Borel view</i> showing the hands the model believes each other player holds, your team's chance to win the round, and how it would play your hand.</sub></p>
 
 ## Results
 
@@ -49,12 +48,12 @@ These results are for **Borel 1 Sketch**, the small 6.9M-parameter model we buil
   </picture>
 </p>
 
-In Guandan, the winning team of each round climbs levels from 2 toward A, so strength is measured in **net levels per round**: levels gained by our team minus levels gained by the opponents, averaged over rounds. Every match below uses **duplicate deals**: each deal is played twice with the teams swapped, canceling out card luck. Brackets show 95% confidence intervals.
+In Guandan, the winning team of each round climbs levels from 2 toward A, so strength is measured in **net levels per round**: levels gained by our team minus levels gained by the opponents, averaged over rounds. Every match uses **duplicate deals**: each deal is played twice with the teams swapped, canceling out card luck.
 
-| Borel 1 Sketch vs reference agent | Deals | Net levels per round | Rounds won |
-|---|---:|---:|---:|
-| `u33728` (2.21B self-play decisions, on the release) | 20,000 | **+0.198** [+0.182, +0.214] | 52.8% |
-| `u36000` (2.36B, end of the run) | 20,000 | **+0.200** [+0.184, +0.215] | 52.0% |
+| Borel 1 Sketch checkpoint | Self-play decisions | Deals vs reference agent | Net levels per round [95% CI] | Rounds won |
+|---|---:|---:|---:|---:|
+| [`u33728`](https://github.com/XiyaoWang0519/GuanZero/releases/download/models/u33728.slim.pt) | 2.21B | 20,000 | **+0.198** [+0.182, +0.214] | 52.8% |
+| `u36000`, last of the run | 2.36B | 20,000 | **+0.200** [+0.184, +0.215] | 52.0% |
 
 Every model starts from scratch, and strength scales steadily with compute: each doubling of self-play added 0.16 to 0.28 levels per round.
 
@@ -71,11 +70,11 @@ Details: [latest evaluation](docs/reports/greedy-fresh-u33728-2026-12-05.md) · 
 
 Named after Émile Borel, who founded mathematical game theory by studying imperfect-information card games. Model sizes follow a mathematical ladder:
 
-| Model | Parameters | Status |
-|---|---:|---|
-| **Borel 1 Sketch** | 6.9M | Proof of concept, finished: beats the reference agent by +0.20 levels per round |
-| **Borel 1 Lemma** | 43.3M | Full-size workhorse, training on the University of Waterloo Velocity cluster |
-| **Borel 1 Theorem** | 92.2M | Flagship, training on CloudRift |
+| Model | Parameters | Role | Design | Status |
+|---|---:|---|---|---|
+| **Borel 1 Sketch** | 6.9M | Proof of concept | History Transformer ([diagram](#how-it-learns)) | Finished: +0.20 levels per round against the reference agent |
+| **Borel 1 Lemma** | 43.3M | Full-size workhorse | Adds a per-rank view of the cards and multi-round comparison of candidate plays ([DESIGN.md](docs/DESIGN.md)) | Training on the University of Waterloo Velocity cluster |
+| **Borel 1 Theorem** | 92.2M | Flagship | Lemma's design at larger scale | Training on CloudRift |
 
 ## Play against it
 
@@ -90,7 +89,13 @@ curl -LO https://github.com/XiyaoWang0519/GuanZero/releases/download/models/u337
 PYTHONPATH=python:oracle:. python -m play.server --host 127.0.0.1 --checkpoint u33728.slim.pt
 ```
 
-Open <http://localhost:18688> in your browser. The table switches between English and 中文, includes a card tracker, and supports keyboard shortcuts (`H` hint, `Enter` play, `Space` pass, `V` Borel view). See [play/README.md](play/README.md) to share a match over the internet.
+Open <http://localhost:18688> in your browser. The table has:
+
+- an English and a 中文 interface, and a card tracker;
+- the **Borel view** (`V`): the hands Borel believes each other player holds, your team's chance to win the round, and how it would play your hand; when the round ends it marks which of its guesses were right;
+- shortcuts: `H` hint, `Enter` play, `Space` pass.
+
+To share a match over the internet, see [play/README.md](play/README.md).
 
 ## Why Guandan is hard
 
@@ -135,6 +140,13 @@ flowchart LR
     TRUNK -.-> BEL["Belief: who holds each unseen card<br/>Outcome: round return"]
     SCORE -.->|chosen play| LEAD["Who leads next<br/>Opponent's reply"]
     CRIT["Critic<br/>full state + hidden hands<br/>+ which seats are snapshots"] --> V["V(s)"]
+    subgraph TRAIN["Training only · the critic alone sees hidden hands"]
+        NEXT
+        BEL
+        LEAD
+        CRIT
+        V
+    end
 
     classDef input fill:#ffffff,stroke:#56616b,color:#0b0c0d
     classDef core fill:#eaf0f6,stroke:#3d86cf,color:#0b0c0d
@@ -144,9 +156,8 @@ flowchart LR
     class ENC,DEC,PRIV,TRUNK,CMLP,CTX core
     class SCORE head
     class NEXT,BEL,LEAD,CRIT,V aux
+    style TRAIN fill:none,stroke:#3f6b46,stroke-dasharray:4 3
 ```
-
-Solid arrows choose the play; dotted heads and the critic run only during training, and only the critic sees hidden hands. Borel 1 Lemma and Theorem add a per-rank view of the cards and multi-round comparison across candidate plays; see [DESIGN.md](docs/DESIGN.md).
 
 </details>
 
@@ -216,23 +227,21 @@ python -m pytest -q tests           # Python suites and oracle cross-checks
 
 Inference weights are on the [`models` release](https://github.com/XiyaoWang0519/GuanZero/releases/tag/models). Load a checkpoint with `eval.policies.load_policy(path)`, play it with `play.server --checkpoint`, or evaluate it against the reference agent with `scripts/eval_danlm.sh CHECKPOINT OUTPUT`.
 
-| File | Model | Self-play decisions | vs reference agent |
+| File | Model | Self-play decisions | Net levels per round vs reference agent [95% CI] |
 |---|---|---:|---:|
 | `u33728.slim.pt` | **Borel 1 Sketch** | 2.21B | **+0.198** [+0.182, +0.214] |
 | `u16740.slim.pt` | Borel 1 Sketch, mid-training | 1.10B | −0.056 [−0.09, −0.02] |
 
 <details>
-<summary>Older research checkpoints</summary>
+<summary>Older research checkpoints, trained under the rules before November 29, 2026</summary>
 
 <br>
 
-These checkpoints come from an earlier training run scored before a November 29, 2026 legal-play rules update. Current code still loads them, though they encounter plays they never trained on; to reproduce their original scores, check out commit `0fe5b3d`.
-
-| File | Self-play decisions | vs reference agent (old rules) |
-|---|---:|---:|
-| `u195450.slim.pt` | 12.8B | −0.131 |
-| `u234993.slim.pt` | 15.4B | −0.154 |
-| `m7-u73780.slim.pt` | 4.84B | −0.33 |
+| File | Self-play decisions | Net levels per round vs reference agent | Reproduce at commit |
+|---|---:|---:|---|
+| `u195450.slim.pt` | 12.8B | −0.131 | `0fe5b3d` |
+| `u234993.slim.pt` | 15.4B | −0.154 | `0fe5b3d` |
+| `m7-u73780.slim.pt` | 4.84B | −0.33 | `0fe5b3d` |
 
 </details>
 
