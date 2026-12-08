@@ -16,7 +16,25 @@
 它从随机出牌起步，完全依靠自我博弈学习：没有人类牌谱、没有模仿学习、没有手写牌理策略。<br>
 6.9M 参数的概念验证模型 Borel 1 Sketch 已经击败公开最强的掼蛋 AI，正式规模的模型正在训练中。支持在浏览器中直接对局。</p>
 
-<p align="center"><sub>算力支持来自<b>滑铁卢大学（University of Waterloo）</b>Velocity 集群与 <a href="https://www.cloudrift.ai/"><b>CloudRift</b></a>。</sub></p>
+<h3 align="center">感谢我们的算力赞助方</h3>
+
+<table align="center">
+  <tr>
+    <td align="center" width="50%">
+      <a href="https://uwaterloo.ca/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsor-uwaterloo-dark.png"><img src="docs/assets/sponsor-uwaterloo-light.png" alt="滑铁卢大学 University of Waterloo" height="56"></picture></a><br>
+      <b>滑铁卢大学</b><br>
+      <sub>Velocity GPU 集群</sub><br><br>
+      训练了 Borel 1 Sketch，正在训练 Borel 1 Lemma。<br>本项目几乎所有模型都在这里训练。
+    </td>
+    <td align="center" width="50%">
+      <a href="https://www.cloudrift.ai/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsor-cloudrift-dark.png"><img src="docs/assets/sponsor-cloudrift-light.png" alt="CloudRift" height="40"></picture></a><br><br>
+      <sub>AI Builder Grant</sub><br><br>
+      为我们最大的模型 Borel 1 Theorem<br>提供训练用的 GPU。
+    </td>
+  </tr>
+</table>
+
+<p align="center">没有他们，就没有 Borel。衷心感谢。</p>
 
 <p align="center">
   <img src="docs/assets/play-table-2026-12-08-zh.png" alt="浏览器对局牌桌：你执底家手牌，其余三家由 Borel 操控；支持中英文切换、记牌器与可选的 Borel 视角，展示模型推断的其余三家手牌、本局己方胜率及它对当前手牌的出牌建议" width="100%">
@@ -223,7 +241,13 @@ python -m pytest -q tests           # Python 测试套件与规则基准交叉�
 
 ## 致谢
 
-本项目大部分模型训练运行在**滑铁卢大学（University of Waterloo）Velocity GPU 集群**；Borel 1 Theorem 的训练算力由 **[CloudRift](https://www.cloudrift.ai/) AI Builder Grant** 提供。谨向两方对项目的支持致以诚挚感谢。
+我们要特别感谢两家赞助方。
+
+**滑铁卢大学（University of Waterloo）** 和它的 **Velocity GPU 集群**从项目开始就一直支撑着我们：包括 Borel 1 Sketch 在内，本项目几乎所有模型都在 Velocity 上训练，Borel 1 Lemma 现在也在那里训练。
+
+**[CloudRift](https://www.cloudrift.ai/)** 通过 **AI Builder Grant** 支持本项目，为我们最大的模型 Borel 1 Theorem 提供训练用的 GPU。
+
+衷心感谢两方让这项工作成为可能。
 
 ## 引用
 

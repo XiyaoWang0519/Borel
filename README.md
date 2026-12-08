@@ -14,7 +14,24 @@
 It starts from random play and learns only by playing itself, with no human games, no imitation and no hand-written strategy. Borel 1 Sketch, a 6.9M-parameter proof of concept, already beats the strongest published Guandan agent; the full-size models are training now.<br>
 Download a checkpoint and play a full match against it in your browser.</p>
 
-<p align="center"><sub>Compute support from the <b>University of Waterloo</b> Velocity cluster and <a href="https://www.cloudrift.ai/"><b>CloudRift</b></a>.</sub></p>
+<h3 align="center">Thank you to our compute sponsors</h3>
+
+<table align="center">
+  <tr>
+    <td align="center" width="50%">
+      <a href="https://uwaterloo.ca/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsor-uwaterloo-dark.png"><img src="docs/assets/sponsor-uwaterloo-light.png" alt="University of Waterloo" height="56"></picture></a><br>
+      <sub>Velocity GPU cluster</sub><br><br>
+      Trained Borel 1 Sketch and is training Borel 1 Lemma.<br>Almost every model in this project was trained here.
+    </td>
+    <td align="center" width="50%">
+      <a href="https://www.cloudrift.ai/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsor-cloudrift-dark.png"><img src="docs/assets/sponsor-cloudrift-light.png" alt="CloudRift" height="40"></picture></a><br><br>
+      <sub>AI Builder Grant</sub><br><br>
+      Provides the GPUs training Borel 1 Theorem,<br>our largest model.
+    </td>
+  </tr>
+</table>
+
+<p align="center">Borel would not exist without them. Thank you.</p>
 
 <p align="center">
   <img src="docs/assets/play-table-2026-12-08.png" alt="The browser table: you hold the bottom hand while three Borel seats play the others, with an English/Chinese switch, a card tracker, and the optional Borel view showing estimated opponent hands, team win probability, and suggested plays" width="100%">
@@ -221,7 +238,13 @@ These checkpoints come from an earlier training run scored before a November 29,
 
 ## Acknowledgements
 
-Training runs on the **Velocity GPU cluster at the University of Waterloo**, where most of the project's models were trained, and on GPUs provided through an **AI Builder Grant from [CloudRift](https://www.cloudrift.ai/)**, which is training Borel 1 Theorem. Thank you to both for supporting the project.
+Our deepest thanks go to two sponsors.
+
+The **University of Waterloo** and its **Velocity GPU cluster** have carried this project from the start: almost every model here, including Borel 1 Sketch, was trained on Velocity, and Borel 1 Lemma is training there now.
+
+**[CloudRift](https://www.cloudrift.ai/)** supports the project through an **AI Builder Grant**, which provides the GPUs that are training Borel 1 Theorem, our largest model.
+
+Thank you both for making this work possible.
 
 ## Citation
 
