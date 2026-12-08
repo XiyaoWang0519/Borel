@@ -12,9 +12,21 @@ from __future__ import annotations
 
 import numpy as np
 
+import gd
+
+EXCHANGE_PHASES = (int(gd.Phase.Tribute), int(gd.Phase.BackTribute))
 PLAY_ACTION_TYPES = 11   # encoder.h: Pass .. JokerBomb; excludes exchanges
 RESPONSE_CLASSES = 1 + 2 * PLAY_ACTION_TYPES
 RESPONSE_SCHEMA = "first_opponent_before_observer_or_round_end_v1"
+
+
+def _require_play_rows(buffer, rows: np.ndarray, name: str) -> None:
+    """Response and lead targets exist for executed Play actions only. A
+    simultaneous exchange row's prefix need not hold its own event (the
+    teammate's may come first), so exchange rows must be filtered out first."""
+    if len(rows) and np.isin(buffer.compact()["phase"][rows], EXCHANGE_PHASES).any():
+        raise ValueError(f"{name} labels are defined for Play rows only; "
+                         "filter Tribute/BackTribute rows before labelling")
 
 
 def opponent_response_labels(buffer, store, rows: np.ndarray,
@@ -26,6 +38,7 @@ def opponent_response_labels(buffer, store, rows: np.ndarray,
     events, since a response never crosses the round boundary.
     """
     rows = np.asarray(rows, np.int64)
+    _require_play_rows(buffer, rows, "response")
     if len(rows) < 8:
         return _scalar_opponent_response_labels(buffer, store, rows, round_streams)
     data = buffer.compact()
@@ -176,6 +189,7 @@ def next_leader_labels(buffer, store, rows: np.ndarray,
     and the public event at the row's prefix must be the stored action.
     """
     rows = np.asarray(rows, np.int64)
+    _require_play_rows(buffer, rows, "lead")
     data = buffer.compact()
     labels = np.full(len(rows), LEAD_ROUND_END, np.int64)
     if any(not buffer.trajectories[trajectory].complete

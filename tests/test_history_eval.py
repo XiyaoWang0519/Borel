@@ -18,6 +18,7 @@ from eval.arena import play_matches
 from eval.batched import (BatchActor, EvalConfig, play_duplicate_batch, play_match_slots_batch,
                           play_matches_batch)
 from eval.duplicate import generate_deals, play_duplicate, play_duplicate_teams, play_round_seats
+from eval.history_events import held_exchange_count
 from eval.history_policy import (HistoryPolicy, HistoryStreamStore, apply_and_observe,
                                  history_listeners, resolve_forced_passes)
 from eval.policies import GreedyPolicy, load_policy
@@ -202,7 +203,11 @@ REAL_ENGINE = gd.Engine
 
 
 def spy_scalar(monkeypatch, policy):
-    """Record (round_index, prefix, applied since start_match) at every select."""
+    """Record (applied since start_match, round_index, prefix) at every select.
+
+    A held decision of a simultaneous double exchange is applied but not yet
+    public (RULES.md 9.2), so it is left out of the applied count.
+    """
     CountingEngine.created.clear()
     monkeypatch.setattr(gd, "Engine", CountingEngine)
     marks, seen = {}, []
@@ -213,7 +218,8 @@ def spy_scalar(monkeypatch, policy):
         marks[id(self)] = CountingEngine.created[-1].applied
 
     def select(self, engine, state, actions, rng):
-        seen.append((engine.applied - marks[id(self)], state.round_index, self.events_seen))
+        applied = engine.applied - marks[id(self)] - held_exchange_count(state)
+        seen.append((applied, state.round_index, self.events_seen))
         return real_select(self, engine, state, actions, rng)
 
     monkeypatch.setattr(HistoryPolicy, "start_match", start_match)

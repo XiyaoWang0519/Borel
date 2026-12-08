@@ -107,6 +107,19 @@ def validate_architecture(config: dict) -> None:
         raise ValueError("negative_slope must be in [0, 1)")
 
 
+def exported_tribute_policy(config: dict) -> str:
+    """Who chooses tribute and back-tribute for these weights.
+
+    ``tribute_policy`` when the export wrote it; older exports carry only
+    ``heuristic_tribute`` (or nothing, which means the heuristic)."""
+    policy = config.get("tribute_policy")
+    if policy is None:
+        policy = "heuristic" if config.get("heuristic_tribute", True) else "learned"
+    if policy not in ("heuristic", "learned"):
+        raise ValueError("unknown tribute_policy %r" % (policy,))
+    return policy
+
+
 def decoder_buckets(pos_seat: np.ndarray, pos_round: np.ndarray, prefix: int, seat: int,
                     my_round: int, max_rounds: int):
     """(allowed, seat, round, step) buckets ``[S]`` of one decision's stream positions."""
@@ -164,6 +177,7 @@ class NumpyHistoryActor(object):
         validate_architecture(config)
         self.w = {k: np.asarray(v, dtype=np.float32) for k, v in weights.items()}
         self.config = dict(config)
+        self.tribute_policy = exported_tribute_policy(config)
         self.width = int(config["width"])
         self.heads = int(config["heads"])
         self.layers = int(config["layers"])

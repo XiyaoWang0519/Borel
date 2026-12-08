@@ -202,6 +202,13 @@ void encode_observation(const MatchState& m, int seat, std::span<float> dst,
     if (t.payer == seat && t.receiver == partner_of(seat)) dst[kObsRoles + 5] = 1.0f;
     if (t.receiver == seat && t.payer == partner_of(seat)) dst[kObsRoles + 5] = 1.0f;
   }
+  // Before any card moves, the payer of a single tribute already knows the
+  // receiver: open_tribute fills it in. A double tribute leaves the receivers
+  // at -1 until both cards are chosen, and they are opponents anyway.
+  if (r.phase == Phase::Tribute)
+    for (int i = 0; i < 2; ++i)
+      if (r.tribute_payers[i] == seat && r.tribute_receivers[i] == partner_of(seat))
+        dst[kObsRoles + 5] = 1.0f;
 
   for (int i = 0; i < r.num_tribute_moves && i < 4; ++i) {
     const TributeMove& t = r.tribute_moves[i];

@@ -35,6 +35,7 @@ comparison, the first 4,000 for a quick curve point.
 | `random`, `greedy`, `styled:bomb-happy` | Scripted bots (style names: `train.styles.FIXED_STYLES`) |
 | `path/to/latest.pt` | The checkpoint, greedy; the saved stage picks the loader (MLP or history Transformer) |
 | `sample:path.pt` | Sample from the policy. `sample=0.5:path.pt` sets a temperature for MLP checkpoints only; a Transformer checkpoint rejects it |
+| `tribute=learned:path.pt`, `tribute=heuristic:path.pt` | Who chooses tribute and back-tribute, overriding the checkpoint's `tribute_policy` (also the `tribute_policy=` argument of `load_policy` / `load_history_policy`); scripted bots refuse `learned` |
 | `search:path.pt`, `search@unseen_threshold=30,trigger=hand:path.pt` | Search wrapper around that policy; keys are `eval.search.SearchConfig` fields. Values are read by the field's type: strings (`sampler=belief`, `selection`, `trigger`), `true`/`false` for booleans, otherwise numbers (a decimal point means float, else int; float fields also take `1e2`) |
 
 ## Shared libraries
@@ -44,7 +45,7 @@ comparison, the first 4,000 for a quick curve point.
 | `__init__.py` | Package marker |
 | `policies.py` | `Policy` interface, spec parsing, loader dispatch, re-exports `model_digest` from `infra.model_identity` |
 | `history_policy.py` | The Transformer adapter: keeps the public stream of a match, builds model inputs |
-| `history_events.py` | Delivers every public engine action to history policies; resets streams |
+| `history_events.py` | Delivers every public engine action to history policies; resets streams. A double tribute or back-tribute is simultaneous: the first choice is held until the phase settles, as in `VecEnv` |
 | `arena.py` | Duplicate rounds and full matches between two policies; also a CLI |
 | `batched.py` | `VecEnv`-based batched evaluator (`arena.py` is the scalar reference) |
 | `duplicate.py` | Fixed deals, duplicate scoring, paired bootstrap intervals |
@@ -109,5 +110,5 @@ Nothing from these projects is vendored.
 | `history_entropy.py` | Policy entropy of a checkpoint by decision type |
 | `private_attention_audit.py` | CPU audit of the actor's private attention; single-layer-reader checkpoints only |
 | `tribute_review.py` | Standalone script over recorded DanLM games: `python eval/tribute_review.py RECORDS_DIR OUT_DIR` |
-| `tribute.py` | Learned against heuristic tribute on paired deals (MLP era) |
+| `tribute.py` | Learned against heuristic tribute on paired deals: `--checkpoint` compares a history checkpoint with itself (learned vs heuristic exchanges), `--agent`/`--opponent` the old Stage A2 MLP pair; reports the partner single-tribute subgroup separately |
 | `probes.py` | Small scripted legal-play scenarios used by `arena.py` |

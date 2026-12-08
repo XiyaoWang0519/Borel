@@ -130,7 +130,17 @@ class BatchActor:
         if isinstance(policy, GreedyPolicy):
             return out
         phases = np.asarray(batch.phase)
-        rows = index[phases[index] == PLAY] if getattr(policy, "heuristic_tribute", True) else index
+        if getattr(policy, "heuristic_tribute", True):
+            rows = index[phases[index] == PLAY]
+        elif isinstance(policy, HistoryPolicy):
+            # Learned exchanges: a forced one-candidate exchange keeps choice 0
+            # without a forward pass, as HistoryPolicy.select does. A double
+            # exchange's second row reads a stream without the first's choice:
+            # VecEnv holds it until the phase settles.
+            counts = np.diff(np.asarray(batch.offsets))[index]
+            rows = index[(phases[index] == PLAY) | (counts > 1)]
+        else:
+            rows = index
         if not len(rows):
             return out
         positions = np.searchsorted(index, rows)

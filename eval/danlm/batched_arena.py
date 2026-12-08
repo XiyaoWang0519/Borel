@@ -508,8 +508,11 @@ def _make_slot_policy(base_cls):
                 raise RuntimeError(f"{self.name}: select() before start_match()")
             self.verify_stream(state)
             self.decisions += 1
-            if self.heuristic_tribute and int(state.phase) != PLAY:
-                return engine.greedy(state)
+            if int(state.phase) != PLAY:
+                if self.heuristic_tribute:
+                    return engine.greedy(state)
+                if len(actions) == 1:
+                    return 0
             seat = int(state.to_move)
             obs = np.asarray(state.observation(seat), dtype=np.float32)
             cand = np.stack([engine.encode_action(a, state, seat) for a in actions])

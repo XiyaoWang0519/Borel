@@ -41,7 +41,7 @@ from eval.danlm.bridge import (BIG_JOKER, NormalizedPlay, PlayIndex, card_ours_t
                                level_ours_to_theirs, normalize_action)
 from eval.danlm.platform import danlm_root as _danlm_root_path, require_danlm_platform
 from eval.duplicate import bootstrap_interval, deal_set_sha256
-from eval.history_events import apply_and_observe, needs_history
+from eval.history_events import apply_and_observe, held_exchange_count, needs_history
 from infra.history_artifacts import sha256, source_identity
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -223,8 +223,12 @@ class LockstepRound:
             apply_and_observe(self.engine_full, self.state, action, (self.history,))
 
     def check_history(self) -> None:
-        """Every action applied to the mirror this round reached the history policy."""
-        if self.history is not None and self.history.events_seen != self.applied:
+        """Every action applied to the mirror this round reached the history policy.
+
+        A held decision of a simultaneous double exchange is not public yet."""
+        if self.history is None:
+            return
+        if self.history.events_seen + held_exchange_count(self.state) != self.applied:
             raise RuntimeError(f"{self.round_id}: history policy saw {self.history.events_seen} "
                                f"events for {self.applied} applied mirror actions")
 
@@ -262,6 +266,10 @@ class LockstepRound:
         gives: dict[int, int] = {}          # payer -> DanLM card
         give_records: list = []
         receivers: dict[int, int] = {}      # payer -> receiver
+        # Back-tributes are simultaneous (RULES.md 9.2): both returners decide
+        # from the record as it stood when the phase opened; their returns
+        # join the record together once the phase settles.
+        back_records: list = []
         steps = 0
         while self.state.phase in (gd.Phase.Tribute, gd.Phase.BackTribute) and steps < 8:
             steps += 1
@@ -309,7 +317,10 @@ class LockstepRound:
                         give_records.append(TributeRecord(payer, receivers[payer], gives[payer]))
             else:
                 back_to = next((payer for payer, r in receivers.items() if r == seat), p4)
-                give_records.append(TributeRecord(seat, back_to, card_t))
+                back_records.append(TributeRecord(seat, back_to, card_t))
+                if self.state.phase != gd.Phase.BackTribute:
+                    give_records.extend(back_records)
+                    back_records = []
         if self.state.phase != gd.Phase.Play:
             self.note("tribute_phase_stuck", f"phase {self.state.phase}")
         # Referee leader by DanLM's rule.

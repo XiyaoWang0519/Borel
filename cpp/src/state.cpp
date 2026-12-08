@@ -78,6 +78,7 @@ uint64_t RoundState::hash() const {
     mix(h, static_cast<uint64_t>(tribute_payers[i] + 2));
     mix(h, static_cast<uint64_t>(tribute_receivers[i] + 2));
     mix(h, static_cast<uint64_t>(tribute_cards[i] + 2));
+    mix(h, static_cast<uint64_t>(back_tribute_cards[i] + 2));
   }
   mix(h, static_cast<uint64_t>(tribute_step));
   mix(h, static_cast<uint64_t>(first_leader + 2));
@@ -263,6 +264,8 @@ void Engine::open_tribute(MatchState& m) const {
     r.tribute_payers = {static_cast<int8_t>(dweller), -1};
     r.tribute_receivers = {static_cast<int8_t>(banker), -1};
   }
+  r.tribute_cards = {-1, -1};
+  r.back_tribute_cards = {-1, -1};
   r.tribute_step = 0;
   r.phase = Phase::Tribute;
   r.to_move = r.tribute_payers[0];
@@ -470,20 +473,30 @@ void Engine::apply_tribute(MatchState& m, const Action& a) const {
   r.to_move = r.tribute_receivers[0];
 }
 
+// Mirrors apply_tribute: a double back-tribute is chosen simultaneously
+// (RULES.md 9.2). The first returner's card is only recorded; no card moves
+// and nothing becomes public until every returner has chosen. The transfers
+// then settle together, in pending-list order (index 0 first), which is also
+// the order of the back-tribute entries in `tribute_moves`.
 void Engine::apply_back_tribute(MatchState& m, const Action& a) const {
   RoundState& r = m.round;
-  const int giver = r.to_move;
   const CardId card = static_cast<CardId>(std::countr_zero(a.cards.has1));
-  const int receiver = r.tribute_payers[r.tribute_step];
-  r.hands[giver].remove(card);
-  r.hands[receiver].add(card);
-  r.tribute_moves[r.num_tribute_moves++] = TributeMove{
-      static_cast<int8_t>(giver), static_cast<int8_t>(receiver), card, true};
+  r.back_tribute_cards[r.tribute_step] = static_cast<int16_t>(card);
   ++r.tribute_step;
 
   if (r.tribute_step < 2 && r.tribute_payers[r.tribute_step] >= 0) {
     r.to_move = r.tribute_receivers[r.tribute_step];
     return;
+  }
+  for (int i = 0; i < 2; ++i) {
+    if (r.tribute_payers[i] < 0) continue;
+    const int giver = r.tribute_receivers[i];
+    const int receiver = r.tribute_payers[i];
+    const CardId c = static_cast<CardId>(r.back_tribute_cards[i]);
+    r.hands[giver].remove(c);
+    r.hands[receiver].add(c);
+    r.tribute_moves[r.num_tribute_moves++] = TributeMove{
+        static_cast<int8_t>(giver), static_cast<int8_t>(receiver), c, true};
   }
   r.phase = Phase::Play;
   r.to_move = r.first_leader;

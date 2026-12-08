@@ -209,13 +209,32 @@ def _parse_checkpoint_spec(spec: str) -> tuple[str, bool, float | None, int | No
     return spec, sample, temperature, loop_steps
 
 
+def _parse_tribute_prefix(spec: str) -> tuple[str | None, str]:
+    """``tribute=<heuristic|learned>:<rest>`` -> (value, rest); (None, spec) otherwise."""
+    if not spec.startswith("tribute="):
+        return None, spec
+    head, sep, rest = spec.partition(":")
+    value = head.removeprefix("tribute=")
+    if value not in ("heuristic", "learned"):
+        raise ValueError("tribute= must be heuristic or learned")
+    if not sep or not rest:
+        raise ValueError("tribute policy override requires a policy spec")
+    return value, rest
+
+
 def checkpoint_path_from_spec(spec: str) -> Path:
-    """Return the checkpoint file path, without sampling or loop-depth prefixes."""
+    """Return the checkpoint file path, without tribute, sampling or loop-depth prefixes."""
+    _, spec = _parse_tribute_prefix(spec)
     path, _, _, _ = _parse_checkpoint_spec(spec)
     return Path(path)
 
 
-def load_policy(spec: str, device: str = "cpu", margin: float = 0.0) -> Policy:
+def _resolve_tribute(trained: str, override: str | None) -> str:
+    return trained if override is None else override
+
+
+def load_policy(spec: str, device: str = "cpu", margin: float = 0.0,
+                tribute_policy: str | None = None) -> Policy:
     """Load a policy from a spec string.
 
     - ``random`` / ``greedy``: the scripted baselines.
@@ -236,9 +255,24 @@ def load_policy(spec: str, device: str = "cpu", margin: float = 0.0) -> Policy:
     - ``loop=<K>:<path>``: override the evaluation depth of a shared-round
       candidate-router history checkpoint. May be combined with ``sample:``
       in either order.
+    - ``tribute=<heuristic|learned>:<spec>``: the ``tribute_policy`` override.
+
+    ``tribute_policy`` chooses who makes tribute and back-tribute decisions
+    of a checkpoint: None keeps the checkpoint's own marker, ``"heuristic"``
+    forces the engine heuristic, ``"learned"`` forces the network. Scripted
+    bots always use the heuristic and refuse ``"learned"``.
     """
     if not math.isfinite(margin) or margin < 0:
         raise ValueError("sampling margin must be nonnegative and finite")
+    prefix, spec = _parse_tribute_prefix(spec)
+    if prefix is not None:
+        if tribute_policy is not None and tribute_policy != prefix:
+            raise ValueError("conflicting tribute policy overrides")
+        tribute_policy = prefix
+    if tribute_policy not in (None, "heuristic", "learned"):
+        raise ValueError("tribute_policy must be heuristic, learned or None")
+    if (spec in ("random", "greedy") or spec.startswith("styled:")) and tribute_policy == "learned":
+        raise ValueError(f"{spec} has no learned tribute")
     if spec == "random":
         return RandomPolicy()
     if spec == "greedy":
@@ -281,7 +315,8 @@ def load_policy(spec: str, device: str = "cpu", margin: float = 0.0) -> Policy:
                         raise ValueError(f"search setting {item!r} must be finite")
         if not checkpoint_path:
             raise ValueError("search policy requires a checkpoint path")
-        return SearchPolicy(load_policy(checkpoint_path, device, margin), SearchConfig(**overrides))
+        return SearchPolicy(load_policy(checkpoint_path, device, margin, tribute_policy),
+                            SearchConfig(**overrides))
     from train.ckpt import load_checkpoint
     from train.model import GuandanModel, ModelConfig
 
@@ -296,15 +331,15 @@ def load_policy(spec: str, device: str = "cpu", margin: float = 0.0) -> Policy:
         from .history_policy import load_history_policy_payload
 
         return load_history_policy_payload(path, checkpoint, device, margin, sample, temperature,
-                                           loop_steps=loop_steps)
+                                           loop_steps=loop_steps, tribute_policy=tribute_policy)
     if loop_steps is not None:
         raise ValueError("loop depth override requires a history_ppo checkpoint")
-    tribute_policy = checkpoint.get("tribute_policy", "heuristic")
-    if (stage, tribute_policy) not in (("dmc", "heuristic"), ("a2", "learned"),
-                                       ("ppo", "heuristic"), ("ppo", "learned")):
+    trained = checkpoint.get("tribute_policy", "heuristic")
+    if (stage, trained) not in (("dmc", "heuristic"), ("a2", "learned"),
+                                ("ppo", "heuristic"), ("ppo", "learned")):
         raise ValueError("unsupported checkpoint stage/tribute policy marker")
     if stage == "ppo" or sample:
-        return _load_pruned(path, checkpoint, device, margin, sample, temperature)
+        return _load_pruned(path, checkpoint, device, margin, sample, temperature, tribute_policy)
     base_id = checkpoint.get("base_checkpoint_id")
     if stage == "a2" and (not isinstance(base_id, str) or len(base_id) != 64
                           or any(char not in "0123456789abcdef" for char in base_id)):
@@ -319,12 +354,13 @@ def load_policy(spec: str, device: str = "cpu", margin: float = 0.0) -> Policy:
     # Hashing this payload also avoids racing an atomic replacement of path.
     digest = model_digest(checkpoint["model"])
     name = f"{path.name}@{digest[:16]}"
-    if tribute_policy == "learned":
-        name += "/tribute=learned"
+    chosen = _resolve_tribute(trained, tribute_policy)
+    if chosen != "heuristic" or trained != "heuristic":
+        name += f"/tribute={chosen}"
     if margin:
         name += f"/margin={margin:g}"
     policy = ModelPolicy(model, name=name, device=device, margin=margin,
-                         heuristic_tribute=tribute_policy == "heuristic")
+                         heuristic_tribute=chosen == "heuristic")
     policy.checkpoint_id = digest
     policy.training_seed = checkpoint.get("config", {}).get("seed")
     policy.action_mode = action_mode
@@ -336,7 +372,8 @@ def load_policy(spec: str, device: str = "cpu", margin: float = 0.0) -> Policy:
 
 
 def _load_pruned(path: Path, checkpoint: dict, device: str, margin: float,
-                 sample: bool, temperature: float | None) -> Policy:
+                 sample: bool, temperature: float | None,
+                 override: str | None = None) -> Policy:
     from dataclasses import replace
 
     from train.model import GuandanModel, ModelConfig
@@ -358,14 +395,15 @@ def _load_pruned(path: Path, checkpoint: dict, device: str, margin: float,
     name = f"{path.name}@{digest[:16]}"
     if stage == "ppo":
         name += "/ppo"
-    if tribute_policy == "learned":
-        name += "/tribute=learned"
+    chosen = _resolve_tribute(tribute_policy, override)
+    if chosen != "heuristic" or tribute_policy != "heuristic":
+        name += f"/tribute={chosen}"
     if sample:
         name += f"/sample={stage_b.config.temperature:g}"
     if margin:
         name += f"/margin={margin:g}"
     policy = PrunedPolicy(stage_b, name=name, device=device, margin=margin, sample=sample,
-                          heuristic_tribute=tribute_policy == "heuristic")
+                          heuristic_tribute=chosen == "heuristic")
     policy.checkpoint_id = digest
     policy.training_seed = checkpoint.get("config", {}).get("seed")
     policy.action_mode = checkpoint.get("config", {}).get("action_mode", "canonical")

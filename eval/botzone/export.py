@@ -26,32 +26,36 @@ def policy_weights(state_dict: dict) -> dict[str, np.ndarray]:
             for key, value in state_dict.items() if key.startswith(POLICY_PREFIXES)}
 
 
-def export(checkpoint: str | Path, out: str | Path) -> dict:
+def export(checkpoint: str | Path, out: str | Path, tribute_policy: str | None = None) -> dict:
+    """Write the actor; ``tribute_policy`` overrides the checkpoint's own setting."""
     from eval.history_policy import load_history_policy
 
-    policy = load_history_policy(checkpoint, device="cpu")
+    policy = load_history_policy(checkpoint, device="cpu", tribute_policy=tribute_policy)
     actor = policy.actor
     config = dict(actor.config.__dict__)
     from eval.botzone.numpy_actor import validate_architecture
 
     validate_architecture(config)
     config.update(checkpoint=str(checkpoint), checkpoint_id=policy.checkpoint_id,
-                  heuristic_tribute=policy.heuristic_tribute)
+                  heuristic_tribute=policy.heuristic_tribute,
+                  tribute_policy=policy.tribute_policy)
     weights = policy_weights(actor.state_dict())
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     np.savez(out, __config__=np.array(json.dumps(config)), **weights)
     return {"out": str(out), "bytes": out.stat().st_size, "tensors": len(weights),
             "parameters": int(sum(v.size for v in weights.values())),
-            "checkpoint_id": policy.checkpoint_id}
+            "checkpoint_id": policy.checkpoint_id, "tribute_policy": policy.tribute_policy}
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("checkpoint")
     parser.add_argument("out")
+    parser.add_argument("--tribute-policy", choices=("heuristic", "learned"), default=None,
+                        help="override the checkpoint's tribute_policy (default: keep it)")
     args = parser.parse_args(argv)
-    print(json.dumps(export(args.checkpoint, args.out), indent=2))
+    print(json.dumps(export(args.checkpoint, args.out, args.tribute_policy), indent=2))
 
 
 if __name__ == "__main__":

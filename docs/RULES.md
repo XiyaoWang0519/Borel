@@ -190,6 +190,7 @@ Applies from round 2 on. Let `B, F, T, D` be the previous round's Banker, Follow
 3. Each receiver returns a back-tribute card to the player whose card they received.
 4. The payer of the higher tribute leads.
 5. If both tribute cards have equal power, tribute goes clockwise: each loser pays its upstream neighbour, the seat that plays right before it ("贡左还右"). So the Banker's downstream seat `(B + 1) % 4`, the seat that plays right after the Banker, pays the Banker and leads, and the Banker's upstream seat `(B + 3) % 4` pays `F`. This is `tribute_tie = downstream`, the official competition rule (decided, O1). The previous house rule, where the Banker's upstream seat pays the Banker and leads, remains available as `tribute_tie = upstream`.
+6. Both tributes are chosen simultaneously, and so are both back-tributes (December 8, 2026, the learned-tribute plan; T-FLOW-14). Neither payer sees the other's card before choosing, and neither receiver sees the other's return. Both cards of a phase are revealed together and move together once the second one is chosen; until then no card moves and nothing about the first choice is public. The engine still asks the two seats one after the other, so an implementation holds the first choice unrevealed and publishes both, from the settled hands, when the phase ends. They are published in pending order: tributes as the Third's then the Dweller's, back-tributes as the receiver of the Third's card then the receiver of the Dweller's card. The settled `tribute_moves` follow the same order.
 
 ### 9.3 Which cards may move
 
@@ -197,7 +198,7 @@ Applies from round 2 on. Let `B, F, T, D` be the previous round's Banker, Follow
 
 **Back-tribute card.** Any card of natural rank 2 to 10 that is not a level card. Level cards rank above the ace, so they do not count as ten or lower even when their face value is small (decided, O2). If no card qualifies, which is nearly impossible, any card of the lowest power in hand.
 
-All four cards involved are public information. Hands are back to 27 cards each when play starts.
+All four cards involved are public information, revealed phase by phase as described in 9.2. Hands are back to 27 cards each when play starts.
 
 ## 10. What each player can observe
 
@@ -385,6 +386,7 @@ These need the state machine, so the oracle does not cover them.
 | T-FLOW-11 | both teams at A, team 1 owns the round, team 0 finishes first and second | no match win. Team 1 failure count 1. Team 0 owns the next round. |
 | T-FLOW-12 | owner at A with 2 failures loses the round | house (`a_fail_limit = 0`): owner stays at A with count 3, the winners promote. With `a_fail_limit = 3`: owner resets to level 2 with count 0, the winners promote. |
 | T-FLOW-13 | team at A wins a round played at the other team's level K | no match win and no failure. It owns the next round, played at A. |
+| T-FLOW-14 | simultaneous exchange (9.2 item 6). Previous double win by 0 and 2, level A: seat 1 holds `SK DK S6`, seat 3 `SB S9 D9`, seat 2 `S7 D7 S8`, seat 0 `S3 D3 S4` | Seat 1 giving `SK` or `DK` leaves seat 3's observation and legal actions identical and moves no card; both tribute events are published only after seat 3 pays. Seat 2 returns first; whichever of `S7 D7 S8` it holds back, seat 0's observation and legal actions are identical and no hand changes until seat 0 returns. Then both returns move together, recorded seat 2 before seat 0, each event counting the post-exchange hand (with 27-card hands: 26 for both payers, 27 for both returners). |
 
 ## 13. Decisions and remaining parity checks
 

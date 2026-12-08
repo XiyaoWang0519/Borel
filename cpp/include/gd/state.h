@@ -59,6 +59,11 @@ struct RoundState {
   std::array<int8_t, 2> tribute_payers{{-1, -1}};
   std::array<int8_t, 2> tribute_receivers{{-1, -1}};
   std::array<int16_t, 2> tribute_cards{{-1, -1}};
+  // Back-tribute cards chosen so far, indexed like `tribute_receivers`. A
+  // double back-tribute is chosen simultaneously (RULES.md 9.2): the first
+  // returner's card is held here, out of every hand and every public record,
+  // until the second returner has chosen too.
+  std::array<int16_t, 2> back_tribute_cards{{-1, -1}};
   int8_t tribute_step = 0;           // index into the pending list
   int8_t first_leader = -1;
 
