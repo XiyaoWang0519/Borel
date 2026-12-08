@@ -18,15 +18,15 @@ Download a checkpoint and play a full match against it in your browser.</p>
 
 <table align="center">
   <tr>
-    <td align="center" width="50%">
-      <a href="https://uwaterloo.ca/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsor-uwaterloo-dark.png"><img src="docs/assets/sponsor-uwaterloo-light.png" alt="University of Waterloo" height="56"></picture></a><br>
-      <sub>Velocity GPU cluster</sub><br><br>
-      Trained Borel 1 Sketch and is training Borel 1 Lemma.<br>Almost every model in this project was trained here.
+    <td align="center" valign="top" width="50%">
+      <br><a href="https://www.velocityincubator.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsor-velocity-dark.png"><img src="docs/assets/sponsor-velocity-light.png" alt="University of Waterloo and Velocity" height="44"></picture></a><br><br>
+      <sub>Velocity GPU cluster, University of Waterloo</sub><br><br>
+      Trained Borel 1 Sketch and is training Borel 1 Lemma.<br>Almost every model in this project was trained here.<br><br>
     </td>
-    <td align="center" width="50%">
-      <a href="https://www.cloudrift.ai/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsor-cloudrift-dark.png"><img src="docs/assets/sponsor-cloudrift-light.png" alt="CloudRift" height="40"></picture></a><br><br>
+    <td align="center" valign="top" width="50%">
+      <br><a href="https://www.cloudrift.ai/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsor-cloudrift-dark.png"><img src="docs/assets/sponsor-cloudrift-light.png" alt="CloudRift" height="44"></picture></a><br><br>
       <sub>AI Builder Grant</sub><br><br>
-      Provides the GPUs training Borel 1 Theorem,<br>our largest model.
+      Provides the GPUs training Borel 1 Theorem,<br>our largest model.<br><br>
     </td>
   </tr>
 </table>

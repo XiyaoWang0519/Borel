@@ -20,16 +20,15 @@
 
 <table align="center">
   <tr>
-    <td align="center" width="50%">
-      <a href="https://uwaterloo.ca/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsor-uwaterloo-dark.png"><img src="docs/assets/sponsor-uwaterloo-light.png" alt="滑铁卢大学 University of Waterloo" height="56"></picture></a><br>
-      <b>滑铁卢大学</b><br>
-      <sub>Velocity GPU 集群</sub><br><br>
-      训练了 Borel 1 Sketch，正在训练 Borel 1 Lemma。<br>本项目几乎所有模型都在这里训练。
+    <td align="center" valign="top" width="50%">
+      <br><a href="https://www.velocityincubator.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsor-velocity-dark.png"><img src="docs/assets/sponsor-velocity-light.png" alt="滑铁卢大学 Velocity" height="44"></picture></a><br><br>
+      <sub>滑铁卢大学 Velocity GPU 集群</sub><br><br>
+      训练了 Borel 1 Sketch，正在训练 Borel 1 Lemma。<br>本项目几乎所有模型都在这里训练。<br><br>
     </td>
-    <td align="center" width="50%">
-      <a href="https://www.cloudrift.ai/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsor-cloudrift-dark.png"><img src="docs/assets/sponsor-cloudrift-light.png" alt="CloudRift" height="40"></picture></a><br><br>
+    <td align="center" valign="top" width="50%">
+      <br><a href="https://www.cloudrift.ai/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsor-cloudrift-dark.png"><img src="docs/assets/sponsor-cloudrift-light.png" alt="CloudRift" height="44"></picture></a><br><br>
       <sub>AI Builder Grant</sub><br><br>
-      为我们最大的模型 Borel 1 Theorem<br>提供训练用的 GPU。
+      为我们最大的模型 Borel 1 Theorem<br>提供训练用的 GPU。<br><br>
     </td>
   </tr>
 </table>
