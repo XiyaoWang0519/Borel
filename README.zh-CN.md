@@ -8,8 +8,8 @@
 
 <p align="center">
   <a href="https://github.com/XiyaoWang0519/GuanZero/actions/workflows/ci.yml"><img src="https://github.com/XiyaoWang0519/GuanZero/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1f66ad.svg" alt="MIT License"></a>
-  <a href="https://github.com/XiyaoWang0519/GuanZero/releases/tag/models"><img src="https://img.shields.io/badge/models-download-3f6b46.svg" alt="Download models"></a>
+  <a href="LICENSE"><img src="docs/assets/badge-license.svg" alt="MIT License"></a>
+  <a href="https://github.com/XiyaoWang0519/GuanZero/releases/tag/models"><img src="docs/assets/badge-models.svg" alt="Download models"></a>
 </p>
 
 <p align="center"><b>Borel</b> 是一个面向四人双人配合纸牌游戏「掼蛋」的开源 AI。<br>
