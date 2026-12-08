@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner-2026-12-08-zh.svg" alt="GuanZero Borel：纯自我博弈学习掼蛋" width="100%">
+  <img src="docs/assets/banner-2026-12-08b-zh.svg" alt="Borel：只靠自我博弈学会掼蛋。三档：Sketch 6.9M 参数，已完成；Lemma 43.3M 和 Theorem 92.2M，训练中" width="100%">
 </p>
 
 <p align="center">
@@ -45,8 +45,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/stats-2026-12-08-zh-dark.svg">
-    <img src="docs/assets/stats-2026-12-08-zh-light.svg" alt="相比此前最强版本，自博弈决策量减少 12 倍且棋力更强；对公开最强的掼蛋 AI 达到每局 +0.20 级（此前为 −2.05）；胜率 52.8%；与此前最强版本正面对决每局净胜 +0.15 级" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/stats-2026-12-08b-zh-dark.svg">
+    <img src="docs/assets/stats-2026-12-08b-zh-light.svg" alt="Borel 1 Sketch，6.9M 参数，22.1 亿次决策：对公开最强的掼蛋 AI 每局净升 0.20 级、单局胜率 52.8%；训练量只要此前最强版本的十二分之一，正面对决每局净升 0.15 级" width="100%">
   </picture>
 </p>
 
@@ -61,8 +61,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/progress-2026-12-08-zh-dark.svg">
-    <img src="docs/assets/progress-2026-12-08-zh-light.svg" alt="四组训练对参考 AI 的每局净升级数随自博弈决策数（对数坐标）的变化曲线。Borel 1 Sketch 从 146M 次决策时的 −0.66 升至 2.21B 次时的 +0.20；训练量每翻一倍提升约 0.16 至 0.28 级" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/progress-2026-12-08b-zh-dark.svg">
+    <img src="docs/assets/progress-2026-12-08b-zh-light.svg" alt="Borel 1 Sketch 超过了公开最强的掼蛋 AI：每局净升级从 1.46 亿次决策时的 −0.66 升到 22.1 亿次时的 +0.20；此前最强的一条线要 128 亿次才到 −0.13，Borel 1 Sketch 在 11 亿次就超过了" width="100%">
   </picture>
 </p>
 
@@ -111,8 +111,8 @@ PYTHONPATH=python:oracle:. python -m play.server --host 127.0.0.1 --checkpoint u
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/loop-2026-12-08-zh-dark.svg">
-    <img src="docs/assets/loop-2026-12-08-zh-light.svg" alt="自我博弈闭环：四个座位在 C++20 规则引擎上对局；对局记录送入 PPO 更新策略与辅助预测头；新版本进入历史快照池充当对手；对局时可选的搜索复用同一策略" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/loop-2026-12-08b-zh-dark.svg">
+    <img src="docs/assets/loop-2026-12-08b-zh-light.svg" alt="自我博弈闭环：训练从随机权重开始；四家互相对打；公开出牌和隐藏手牌送进 PPO 更新；过去的版本留下来当对手。对局时策略可以直接出牌，也可以加搜索" width="100%">
   </picture>
 </p>
 
@@ -262,7 +262,7 @@ python -m pytest -q tests           # Python 测试套件与规则基准交叉�
 ```bibtex
 @software{guanzero2026,
   author = {Wang, Xiyao},
-  title  = {GuanZero: Borel, a Guandan agent learned from self-play},
+  title  = {Borel: a Guandan agent learned from self-play},
   year   = {2026},
   url    = {https://github.com/XiyaoWang0519/GuanZero}
 }

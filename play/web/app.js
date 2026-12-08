@@ -88,7 +88,7 @@ const STR = {
     gotIt: "知道了",
     newTitle: "开始新比赛？", newBody: "当前比赛进度会丢失。",
     restored: "已恢复上次的比赛",
-    title: (b) => `${b} · GuanZero 掼蛋`,
+    title: (b) => `${b} · 掼蛋`,
   },
   en: {
     seats: ["You", "Right", "Partner", "Left"],
@@ -162,7 +162,7 @@ const STR = {
     gotIt: "Got it",
     newTitle: "Start a new match?", newBody: "The current match will be lost.",
     restored: "Resumed your last match",
-    title: (b) => `${b} · GuanZero Guandan`,
+    title: (b) => `${b} · Guandan`,
   },
 };
 
@@ -247,7 +247,7 @@ function applyBrand(data) {
   if (data.model_brand) S.modelBrand = data.model_brand;
   if (data.model) S.modelName = data.model;
   $("brand-tier").textContent = S.modelBrand.replace(/^Borel\s*1?\s*/i, "");
-  $("brand").title = S.modelName ? `${S.modelBrand} (${S.modelName}) · GuanZero` : `${S.modelBrand} · GuanZero`;
+  $("brand").title = S.modelName ? `${S.modelBrand} (${S.modelName})` : S.modelBrand;
   document.title = tr("title", S.modelBrand);
 }
 

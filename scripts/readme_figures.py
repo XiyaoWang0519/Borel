@@ -37,11 +37,7 @@ import sys
 from html import escape
 from pathlib import Path
 
-import uharfbuzz as hb
-from fontTools.pens.svgPathPen import SVGPathPen
-from fontTools.pens.transformPen import TransformPen
-
-STAMP = "2026-12-08"
+STAMP = "2026-12-08b"
 
 # ---------------------------------------------------------------- tokens
 
@@ -72,9 +68,15 @@ FONT_FILES = {
 }
 _faces: dict[str, tuple[hb.Face, set[int]]] = {}
 FONT_DIR = Path(".")
+# Outline cache for machines without the fonts (scripts/live_figures.py):
+# "style|size|weight|text" -> [width, path d at the origin]. GLYPHS set means
+# read from it; RECORD set means write every outline drawn into it.
+GLYPHS: dict[str, list] | None = None
+RECORD: dict[str, list] | None = None
 
 
 def _face(key: str) -> tuple[hb.Face, set[int]]:
+    import uharfbuzz as hb
     if key not in _faces:
         path = FONT_DIR / FONT_FILES[key]
         if not path.exists():  # GitHub raw downloads keep the brackets percent-encoded
@@ -87,17 +89,22 @@ def _face(key: str) -> tuple[hb.Face, set[int]]:
 
 # Text styles from the design system: (family, size px, weight, letter spacing em, opsz).
 STYLES = {
-    "display_xl": ("serif", 92, 380, -0.02, 72),
-    "display": ("serif", 44, 400, -0.015, 60),
-    "headline": ("serif", 22, 440, -0.01, 24),
-    "body_lg": ("serif", 21, 400, 0.0, 16),
-    "loop_center": ("serif", 34, 400, -0.01, 36),
-    "title": ("sans", 15, 600, 0.0, None),
-    "ui": ("sans", 13, 450, 0.0, None),
-    "caption": ("sans", 12.5, 450, 0.0, None),
-    "value": ("sans", 12.5, 600, 0.0, None),
-    "label": ("mono500", 11, 500, 0.08, None),
-    "tick": ("mono", 11, 400, 0.0, None),
+    "hero": ("serif", 112, 380, -0.025, 72),
+    "tagline": ("sans", 20, 450, 0.0, None),
+    "tier": ("serif", 24, 400, 0.0, 24),
+    "param": ("mono500", 14, 500, 0.0, None),
+    "headline": ("serif", 24, 440, -0.01, 24),
+    "name": ("serif", 20, 440, 0.0, 20),
+    "head": ("sans", 15, 500, 0.0, None),
+    "big": ("serif", 58, 400, -0.015, 60),
+    "num": ("serif", 46, 400, -0.01, 48),
+    "unit": ("sans", 15, 450, 0.0, None),
+    "axis": ("sans", 13, 500, 0.0, None),
+    "tick": ("mono", 12, 400, 0.0, None),
+    "series": ("sans", 14, 600, 0.0, None),
+    "node": ("sans", 16, 600, 0.0, None),
+    "entry": ("sans", 14, 500, 0.0, None),
+    "value": ("serif", 20, 440, 0.0, 20),
 }
 CJK = {"serif": "cjk_serif", "sans": "cjk_sans", "mono": "cjk_sans", "mono500": "cjk_sans"}
 
@@ -115,6 +122,7 @@ def _runs(s: str, fam: str) -> list[tuple[str, str]]:
 
 
 def _font(key: str, size: float, weight: float, opsz: float | None) -> hb.Font:
+    import uharfbuzz as hb
     face, _ = _face(key)
     font = hb.Font(face)
     axes = {a.tag for a in face.axis_infos}
@@ -130,20 +138,17 @@ def _font(key: str, size: float, weight: float, opsz: float | None) -> hb.Font:
     return font
 
 
-def text(s: str, x: float, y: float, style: str, fill: str, anchor: str = "start",
-         size: float | None = None, weight: float | None = None) -> str:
-    """Outline `s` with its baseline at y. Returns an SVG <path>."""
-    fam, sz, wt, ls, opsz = STYLES[style]
-    sz = size or sz
-    wt = weight or wt
-    if style == "label":
-        s = s.upper()
-    glyphs = []  # (font, gid, x offset px, y offset px)
+def _shape(s: str, style: str, sz: float, wt: float) -> list[float | str]:
+    """Outline `s` at the origin with harfbuzz. Returns [width, path d]."""
+    import uharfbuzz as hb
+    from fontTools.pens.svgPathPen import SVGPathPen
+    from fontTools.pens.transformPen import TransformPen
+    fam, _, _, ls, opsz = STYLES[style]
+    glyphs = []  # (font, gid, x offset px, y offset px, scale)
     pen_x = 0.0
     for key, run in _runs(s, fam):
         font = _font(key, sz, wt, opsz)
-        upem = font.face.upem
-        scale = sz / upem
+        scale = sz / font.face.upem
         buf = hb.Buffer()
         buf.add_str(run)
         buf.guess_segment_properties()
@@ -153,29 +158,51 @@ def text(s: str, x: float, y: float, style: str, fill: str, anchor: str = "start
                            -pos.y_offset * scale, scale))
             pen_x += pos.x_advance * scale + ls * sz
     width = pen_x - (ls * sz if s else 0)
-    x0 = x - (width / 2 if anchor == "middle" else width if anchor == "end" else 0)
-    pen = SVGPathPen(None, ntos=lambda v: f"{v:.1f}".rstrip("0").rstrip("."))
+    pen = SVGPathPen(None, ntos=lambda v: f"{v:.2f}".rstrip("0").rstrip("."))
     for font, gid, gx, gy, scale in glyphs:
-        tp = TransformPen(pen, (scale, 0, 0, -scale, x0 + gx, y + gy))
-        font.draw_glyph_with_pen(gid, tp)
-    d = pen.getCommands()
-    return f'<path fill="{fill}" d="{d}"/>' if d else ""
+        font.draw_glyph_with_pen(gid, TransformPen(pen, (scale, 0, 0, -scale, gx, gy)))
+    return [round(width, 2), pen.getCommands()]
 
 
-def text_width(s: str, style: str, size: float | None = None) -> float:
-    fam, sz, wt, ls, opsz = STYLES[style]
+def _key(s: str, style: str, sz: float, wt: float) -> str:
+    return f"{style}|{sz:g}|{wt:g}|{s}"
+
+
+def _outline(s: str, style: str, size: float | None, weight: float | None) -> tuple[float, list]:
+    """Width and [(dx, path d)] pieces of `s` set in `style`, baseline at 0."""
+    _, sz, wt, ls, _ = STYLES[style]
     sz = size or sz
+    wt = weight or wt
     if style == "label":
         s = s.upper()
-    w = 0.0
-    for key, run in _runs(s, fam):
-        font = _font(key, sz, wt, opsz)
-        buf = hb.Buffer()
-        buf.add_str(run)
-        buf.guess_segment_properties()
-        hb.shape(font, buf, {"kern": True})
-        w += sum(p.x_advance for p in buf.glyph_positions) * sz / font.face.upem + ls * sz * len(run)
-    return w - ls * sz
+    if GLYPHS is None:
+        out = _shape(s, style, sz, wt)
+        if RECORD is not None:
+            RECORD[_key(s, style, sz, wt)] = out
+        return out[0], [(0.0, out[1])]
+    hit = GLYPHS.get(_key(s, style, sz, wt))
+    if hit:
+        return hit[0], [(0.0, hit[1])]
+    pieces, x = [], 0.0  # not cached whole: set it letter by letter (no kerning)
+    for ch in s:
+        w, d = GLYPHS[_key(ch, style, sz, wt)]
+        if d:
+            pieces.append((x, d))
+        x += w + ls * sz
+    return x - (ls * sz if s else 0), pieces
+
+
+def text(s: str, x: float, y: float, style: str, fill: str, anchor: str = "start",
+         size: float | None = None, weight: float | None = None) -> str:
+    """Outline `s` with its baseline at y. Returns SVG <path> elements."""
+    width, pieces = _outline(s, style, size, weight)
+    x0 = x - (width / 2 if anchor == "middle" else width if anchor == "end" else 0)
+    return "".join(f'<path fill="{fill}" transform="translate({x0 + dx:.2f} {y:.2f})" d="{d}"/>'
+                   for dx, d in pieces if d)
+
+
+def text_width(s: str, style: str, size: float | None = None, weight: float | None = None) -> float:
+    return _outline(s, style, size, weight)[0]
 
 
 # ---------------------------------------------------------------- strings
@@ -286,94 +313,72 @@ def svg(w: int, h: int, title: str, desc: str, body: list[str]) -> str:
 
 T = {
     "en": {
-        "banner_title": "Borel by GuanZero: learning Guandan by self-play",
-        "banner_desc": "Borel, on the way to SGI: Super Guandan Intelligence. Thirteen columns of strings for "
-                       "the levels 2 to A, open lines on the left closing into rings on the right.",
-        "kicker": "GuanZero",
-        "tagline": "On the way to SGI: Super Guandan Intelligence.",
-        "tiers": "Sketch · Lemma · Theorem",
-        "kind": "Self-play Transformer",
-        "levels": "levels 2 to A",
-        "stats_title": "Borel 1 Sketch, the 6.9M-parameter proof of concept",
-        "stats_desc": "12x fewer self-play decisions than our earlier best checkpoint, and stronger than it; "
-                      "+0.20 levels per round against the strongest published agent, up from -2.05; "
-                      "52.8% of rounds won; +0.15 levels per round head-to-head against our earlier best.",
-        "stats_head": "Borel 1 Sketch · 6.9M parameters · proof of concept",
-        "stats": [
-            ("12×", ["fewer self-play decisions", "than our earlier best,", "and stronger than it"]),
-            ("+0.20", ["levels per round against", "the strongest published", "agent, up from −2.05"]),
-            ("52.8%", ["of rounds won against", "the strongest published", "agent, no search"]),
-            ("+0.15", ["levels per round", "head-to-head against", "our earlier best"]),
-        ],
-        "prog_title": "Against the strongest published Guandan agent",
-        "prog_sub": "Net levels per round on duplicate deals · policy alone, no search · log scale",
-        "prog_desc": "Net levels per round against self-play decisions on a logarithmic axis. Main line: -2.05 at 172M "
-                     "to -0.13 at 12.8B. Wider decision network: -2.29 at 33M to -0.48 at 2.33B. New recipe: -0.99 at "
-                     "33M to -0.28 at 479M. Borel 1 Sketch: -0.66 at 146M, -0.06 at 1.10B, +0.20 at 2.21B and 2.36B; "
-                     "each doubling of training added 0.16 to 0.28 levels.",
-        "legend": ["Borel 1 Sketch", "new recipe (Nov 27)", "wider decision network", "main line"],
-        "equal": "equal strength",
+        "banner_title": "Borel: Guandan, learned from self-play alone",
+        "banner_desc": "Borel learns Guandan from self-play alone, in three sizes: Sketch, 6.9M parameters, "
+                       "finished (one closed ring); Lemma, 43.3M, training (six bending arcs); Theorem, 92.2M, "
+                       "training (thirteen open lines). One string stands for about 7M parameters.",
+        "tagline": "Guandan, learned from self-play alone",
+        "stats_title": "Borel 1 Sketch in four numbers",
+        "stats_desc": "Borel 1 Sketch, 6.9M parameters, after 2.21B self-play decisions: +0.20 net levels per round "
+                      "and 52.8% of rounds won against the strongest published Guandan agent; against our earlier "
+                      "best checkpoint, 12 times less training and +0.15 net levels per round head-to-head.",
+        "decisions": "2.21B decisions",
+        "vs_ref": "Against the strongest published agent",
+        "vs_old": "Against our earlier best",
+        "units": ["net levels per round", "rounds won", "less training", "net levels per round"],
+        "old_num": "12×",
+        "prog_title": "Borel 1 Sketch overtakes the strongest published Guandan agent",
+        "prog_desc": "Net levels per round against the strongest published Guandan agent, by self-play decisions "
+                     "on a log scale. Borel 1 Sketch rises from −0.66 at 146M decisions to +0.20 at 2.21B. Our "
+                     "earlier best line needed 12.8B decisions to reach −0.13, a level Borel 1 Sketch passed at 1.10B.",
+        "yaxis": "Net levels per round",
+        "xaxis": "Self-play decisions",
+        "ref": "Strongest published agent",
+        "old": "Earlier best",
         "gap": "12× less training",
-        "xaxis": "self-play decisions",
-        "doubling": "Borel 1 Sketch: each doubling of training added +0.16 to +0.28 levels",
         "loop_title": "The self-play loop",
-        "loop_desc": "Four seats play on the C++20 rules engine; game records feed a PPO update of the policy and "
-                     "auxiliary heads; new versions join the snapshot pool of opponents; test-time search uses "
-                     "the same policy at play time.",
-        "center": "self-play",
-        "center_sub": "from random weights, no human games",
-        "nodes": [
-            ("1", "Self-play", "four seats on the C++20 rules engine"),
-            ("2", "Game records", "every move, reward and hidden hand"),
-            ("3", "PPO update", "policy and auxiliary heads"),
-            ("4", "Snapshot pool", "past versions become opponents"),
-        ],
-        "side": ("At play time", "Test-time search", "the same policy looks ahead"),
+        "loop_desc": "Training starts from random weights. Four seats play each other; the public moves and the "
+                     "hidden hands feed a PPO update; past versions stay on as opponents. At play time the policy "
+                     "plays directly or with optional search.",
+        "loop": ["Four-seat self-play", ["Public moves", "and hidden hands"], "PPO update",
+                 ["Past versions", "as opponents"]],
+        "entry": "Random weights",
+        "direct": "Plays directly",
+        "search": "Optional search",
     },
     "zh": {
-        "banner_title": "GuanZero 的 Borel：靠自我博弈学会掼蛋",
-        "banner_desc": "Borel，通往 SGI（超级掼蛋智能）的路上。十三列弦对应 2 到 A 的级数，左边是张开的线，往右逐渐闭合成环。",
-        "kicker": "GuanZero · 掼蛋",
-        "tagline": "通往 SGI 的路上：超级掼蛋智能。",
-        "tiers": "Sketch · Lemma · Theorem",
-        "kind": "自我博弈 Transformer",
-        "levels": "级数 2 到 A",
-        "stats_title": "Borel 1 Sketch：6.9M 参数的概念验证模型",
-        "stats_desc": "自我博弈决策量只有此前最强版本的十二分之一，且更强；对公开最强的掼蛋 AI 每局 +0.20 级（此前 −2.05）；"
-                      "胜率 52.8%；与此前最强版本正面对决每局 +0.15 级。",
-        "stats_head": "Borel 1 Sketch · 6.9M 参数 · 概念验证",
-        "stats": [
-            ("12×", ["自我博弈决策量", "只有此前最强版本的 1/12，", "而且更强"]),
-            ("+0.20", ["对公开最强的掼蛋 AI", "每局净升级数，", "此前为 −2.05"]),
-            ("52.8%", ["对公开最强的掼蛋 AI", "的单局胜率，", "不用搜索"]),
-            ("+0.15", ["与此前最强版本", "正面对决的", "每局净升级数"]),
-        ],
-        "prog_title": "对公开最强的掼蛋 AI",
-        "prog_sub": "复式发牌的每局净升级数 · 只用策略，不搜索 · 对数坐标",
-        "prog_desc": "每局净升级数随自我博弈决策数（对数坐标）的变化。主线：172M 时 −2.05，12.8B 时 −0.13。加宽决策网络："
-                     "33M 时 −2.29，2.33B 时 −0.48。新配方：33M 时 −0.99，479M 时 −0.28。Borel 1 Sketch：146M 时 −0.66，"
-                     "1.10B 时 −0.06，2.21B 和 2.36B 时 +0.20；训练量每翻一倍提升 0.16 到 0.28 级。",
-        "legend": ["Borel 1 Sketch", "新配方（11 月 27 日）", "加宽决策网络", "主线"],
-        "equal": "实力相当",
-        "gap": "训练量少 12 倍",
+        "banner_title": "Borel：只靠自我博弈学会掼蛋",
+        "banner_desc": "Borel 只靠自我博弈学会掼蛋，分三档：Sketch 6.9M 参数，已完成（一个闭合的环）；Lemma 43.3M，"
+                       "训练中（六条弯起的弧）；Theorem 92.2M，训练中（十三条张开的线）。一根弦约代表 7M 参数。",
+        "tagline": "只靠自我博弈，从零学会掼蛋",
+        "stats_title": "Borel 1 Sketch 的四个数字",
+        "stats_desc": "Borel 1 Sketch，6.9M 参数，22.1 亿次自我博弈决策：对公开最强的掼蛋 AI 每局净升 0.20 级、"
+                      "单局胜率 52.8%；对此前最强版本，训练量只要十二分之一，正面对决每局净升 0.15 级。",
+        "decisions": "22.1 亿次决策",
+        "vs_ref": "对公开最强的掼蛋 AI",
+        "vs_old": "对此前最强版本",
+        "units": ["每局净升级", "单局胜率", "的训练量", "每局净升级"],
+        "old_num": "1/12",
+        "prog_title": "Borel 1 Sketch 超过了公开最强的掼蛋 AI",
+        "prog_desc": "对公开最强掼蛋 AI 的每局净升级数，横轴是自我博弈决策数（对数坐标）。Borel 1 Sketch 从 146M 时的 "
+                     "−0.66 升到 2.21B 时的 +0.20。此前最强的一条线要 12.8B 才到 −0.13，Borel 1 Sketch 在 1.10B 就超过了。",
+        "yaxis": "每局净升级",
         "xaxis": "自我博弈决策数",
-        "doubling": "Borel 1 Sketch：训练量每翻一倍，提升 0.16 到 0.28 级",
+        "ref": "公开最强的掼蛋 AI",
+        "old": "此前最强",
+        "gap": "训练量少 12 倍",
         "loop_title": "自我博弈闭环",
-        "loop_desc": "四个座位在 C++20 规则引擎上对局；对局记录送入 PPO，更新策略和辅助预测头；新版本进入历史快照池充当对手；"
-                     "对局时可选的搜索复用同一个策略。",
-        "center": "自我博弈",
-        "center_sub": "从随机权重开始，不用人类对局",
-        "nodes": [
-            ("1", "自我博弈", "四个座位在 C++20 规则引擎上对局"),
-            ("2", "对局记录", "每一步、奖励和隐藏手牌"),
-            ("3", "PPO 更新", "策略和辅助预测头"),
-            ("4", "快照池", "过去的版本成为对手"),
-        ],
-        "side": ("对局时", "搜索", "同一个策略向前推演"),
+        "loop_desc": "训练从随机权重开始。四家互相对打；公开出牌和隐藏手牌送进 PPO 更新；过去的版本留下来当对手。"
+                     "对局时策略可以直接出牌，也可以加搜索。",
+        "loop": ["四家自我博弈", ["公开出牌", "与隐藏手牌"], "PPO 更新", ["过去的版本", "留下当对手"]],
+        "entry": "随机权重",
+        "direct": "直接出牌",
+        "search": "可选搜索",
     },
 }
 
-RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"]
+# Model ladder: (name, parameters, strings on the grid, stage, bend up)
+LADDER = [("Sketch", "6.9M", 1, 1.0), ("Lemma", "43.3M", 6, 0.5), ("Theorem", "92.2M", 13, 0.06)]
 
 
 def banner(lang: str) -> str:
@@ -382,42 +387,36 @@ def banner(lang: str) -> str:
     W, H = 1200, 380
     ink = c["on_sky"]
     b = [f'<rect width="{W}" height="{H}" fill="{c["sky"]}"/>']
-    b.append(text(t["kicker"], 72, 92, "label", ink, size=13))
-    b.append(text("Borel", 66, 188, "display_xl", ink))
-    b.append(text(t["tagline"], 72, 240, "body_lg", ink))
-    b.append(text(t["tiers"], 72, 306, "label", ink, size=12))
-    b.append(text(t["kind"], 72, 326, "label", ink, size=12))
-    # The field: 13 columns (levels 2..A) of strings closing left to right.
-    pitch, L = 37, 25
-    x0 = W - 72 - pitch * 12
-    rows = [118, 160, 202, 244]
-    rng = random.Random(7)
-    for ci in range(13):
-        for ri, y in enumerate(rows):
-            p = ci / 12 + (ri - 1.5) * 0.045 + rng.uniform(-0.03, 0.03)
-            stage = min(max(p, 0.0), 1.0)
-            b.append(string(x0 + ci * pitch, y, L, stage, ink, seed=ci * 31 + ri * 7 + 3, w=1.8))
-    for ci, r in enumerate(RANKS):
-        b.append(text(r, x0 + ci * pitch, 300, "tick", ink, "middle", size=12))
-    b.append(text(t["levels"], x0 + 12 * pitch + 6, 326, "label", ink, "end", size=11))
+    b.append(text("Borel", 64, 204, "hero", ink))
+    b.append(text(t["tagline"], 72, 252, "tagline", ink))
+    # The ladder: one string is about 7M parameters; a closed ring is a finished model.
+    for i, (name, params, n, stage) in enumerate(LADDER):
+        cy = 128 + 70 * i
+        b.append(text(name, 540, cy + 8, "tier", ink))
+        b.append(text(params, 732, cy + 5, "param", ink, "end"))
+        for k in range(n):
+            b.append(string(768 + 29 * k, cy, 20, stage, ink, seed=17 * i + k * 5 + 3, w=2.0, up=True))
     return svg(W, H, t["banner_title"], t["banner_desc"], b)
 
 
 def stats(lang: str, theme: str) -> str:
     t = T[lang]
     c = THEMES[theme]
-    W, H = 880, 214
+    W, H = 880, 236
     b = [f'<rect width="{W}" height="{H}" rx="3" fill="{c["raised"]}"/>']
-    b.append(text(t["stats_head"], 32, 40, "label", c["string_ink"]))
-    b.append(f'<rect x="32" y="56" width="{W - 64}" height="1" fill="{c["hairline"]}"/>')
-    col = (W - 64) / 4
-    for i, (num, lines) in enumerate(t["stats"]):
-        x = 32 + col * i + 4 + (12 if i else 0)
-        b.append(text(num, x, 118, "display", c["ink"]))
-        for j, ln in enumerate(lines):
-            b.append(text(ln, x, 146 + j * 18, "caption", c["muted"]))
-        if i:
-            b.append(f'<rect x="{32 + col * i:.1f}" y="80" width="1" height="104" fill="{c["hairline"]}"/>')
+    b.append(string(42, 31, 16, 1.0, c["string"], seed=4, w=1.8))
+    b.append(text("Borel 1 Sketch", 62, 38, "name", c["ink"]))
+    b.append(text("6.9M", 62 + text_width("Borel 1 Sketch", "name") + 12, 37, "param", c["muted"]))
+    b.append(text(t["decisions"], W - 32, 37, "unit", c["muted"], "end"))
+    b.append(f'<rect x="32" y="58" width="{W - 64}" height="1" fill="{c["hairline"]}"/>')
+    b.append(f'<rect x="460" y="80" width="1" height="132" fill="{c["hairline"]}"/>')
+    b.append(text(t["vs_ref"], 32, 96, "head", c["string_ink"]))
+    b.append(text(t["vs_old"], 492, 96, "head", c["muted"]))
+    nums = [("+0.20", 32, "big", c["string_ink"]), ("52.8%", 256, "num", c["ink"]),
+            (t["old_num"], 492, "num", c["ink"]), ("+0.15", 682, "num", c["ink"])]
+    for (num, x, style, fill), unit in zip(nums, t["units"]):
+        b.append(text(num, x, 166, style, fill))
+        b.append(text(unit, x + 2, 196, "unit", c["ink"] if style == "big" else c["muted"]))
     return svg(W, H, t["stats_title"], t["stats_desc"], b)
 
 
@@ -431,8 +430,6 @@ MAIN = [
     (7287.7, -0.256), (8525, -0.188), (10174.3, -0.196), (12067.8, -0.204),
     (12809.0, -0.131), (15400.5, -0.154),
 ]
-WIDE = [(32.5, -2.294), (260, -1.923), (1300, -1.009), (1734, -0.766), (2332, -0.476)]
-NEW = [(32.5, -0.993), (300.7, -0.440), (354.2, -0.331), (479.5, -0.276)]
 SKETCH = [(146.3, -0.655), (300.7, -0.411), (341.3, -0.359), (349.4, -0.348), (577.0, -0.219),
           (1097.0, -0.056), (1325, 0.019), (1690, 0.093), (1812, 0.124),
           (1877, 0.089), (2040, 0.113), (2210, 0.198), (2359.3, 0.200)]
@@ -441,10 +438,10 @@ SKETCH = [(146.3, -0.655), (300.7, -0.411), (341.3, -0.359), (349.4, -0.348), (5
 def progress(lang: str, theme: str) -> str:
     t = T[lang]
     c = THEMES[theme]
-    W, H = 880, 590
-    X0, X1, Y0, Y1 = 84, 836, 150, 520
-    YTOP, YBOT = 0.35, -2.45
-    LMIN, LMAX = math.log10(20), math.log10(22000)
+    W, H = 880, 520
+    X0, X1, Y0, Y1 = 76, 744, 112, 440
+    YTOP, YBOT = 0.4, -2.2
+    LMIN, LMAX = math.log10(100), math.log10(20000)
 
     def px(x: float) -> float:
         return X0 + (math.log10(x) - LMIN) / (LMAX - LMIN) * (X1 - X0)
@@ -452,119 +449,110 @@ def progress(lang: str, theme: str) -> str:
     def py(y: float) -> float:
         return Y0 + (YTOP - y) / (YTOP - YBOT) * (Y1 - Y0)
 
-    # Colours: Borel 1 Sketch leads in deep blue; older runs recede.
-    if theme == "light":
-        col = {"s": c["string_ink"], "n": c["leaf"], "w": "#7d8892", "m": "#7d8892"}
-    else:
-        col = {"s": c["string_ink"], "n": c["leaf"], "w": "#7a858f", "m": "#7a858f"}
-    dashes = {"w": "5 4"}  # the two older runs share a grey; the wider network is dashed
-    width = {"s": 2.6, "n": 1.8, "w": 1.8, "m": 1.8}
+    grey = "#7d8892" if theme == "light" else "#7a858f"
+    blue = c["string_ink"]
     b = [f'<rect width="{W}" height="{H}" rx="3" fill="{c["raised"]}"/>']
-    b.append(text(t["prog_title"], 32, 46, "headline", c["ink"]))
-    b.append(text(t["prog_sub"], 32, 70, "caption", c["muted"]))
-    lx = 32
-    for key, name in zip("snwm", t["legend"]):
-        b.append(f'<path d="M{lx},97 h24" stroke="{col[key]}" stroke-width="{width[key]}" '
-                 f'stroke-dasharray="{dashes.get(key, "none")}"/>')
-        b.append(text(name, lx + 30, 101, "ui", c["ink"] if key == "s" else c["muted"]))
-        lx += 30 + text_width(name, "ui") + 28
+    b.append(text(t["prog_title"], 32, 48, "headline", c["ink"]))
+    b.append(text(t["yaxis"], X0, 92, "axis", c["muted"]))
     for y in (-0.5, -1.0, -1.5, -2.0):
         b.append(f'<rect x="{X0}" y="{py(y):.1f}" width="{X1 - X0}" height="1" fill="{c["hairline"]}"/>')
         b.append(text(f"{y:.1f}".replace("-", "−"), X0 - 10, py(y) + 4, "tick", c["muted"], "end"))
-    for x, lab in ((30, "30M"), (100, "100M"), (300, "300M"), (1000, "1B"), (3000, "3B"), (10000, "10B")):
+    for x, lab in ((100, "100M"), (300, "300M"), (1000, "1B"), (3000, "3B"), (10000, "10B")):
         b.append(f'<rect x="{px(x):.1f}" y="{Y0}" width="1" height="{Y1 - Y0}" fill="{c["hairline"]}" opacity=".6"/>')
-        b.append(text(lab, px(x), Y1 + 22, "tick", c["muted"], "middle"))
+        b.append(text(lab, px(x), Y1 + 24, "tick", c["muted"], "middle"))
     b.append(f'<rect x="{X0}" y="{Y1}" width="{X1 - X0}" height="1" fill="{c["muted"]}"/>')
-    b.append(text(t["xaxis"], X1, Y1 + 50, "ui", c["muted"], "end"))
+    b.append(text(t["xaxis"], X1, Y1 + 56, "axis", c["muted"], "end"))
     z = py(0)
     b.append(f'<rect x="{X0}" y="{z - 0.75:.1f}" width="{X1 - X0}" height="1.5" fill="{c["ink"]}"/>')
     b.append(text("0", X0 - 10, z + 4, "tick", c["ink"], "end"))
-    b.append(text(t["equal"], X0 + 8, z + 18, "ui", c["muted"]))
-    # u16740 (1.10B) beat the main line's best u195450 (12.8B) head-to-head.
+    b.append(text(t["ref"], X0 + 8, z - 10, "axis", c["ink"]))
+    # Borel 1 Sketch passed the earlier best's peak (-0.13 at 12.8B) at 1.10B.
     gy = py(-0.131)
-    x_from, x_to = px(1097.0) + 8, px(12809.0) - 10
-    dash = "".join(f'<rect x="{x:.1f}" y="{gy - 0.75:.1f}" width="5" height="1.5" fill="{col["s"]}"/>'
-                   for x in [x_from + i * 9 for i in range(int((x_to - x_from - 6) // 9))])
-    b.append(dash)
-    b.append(f'<path fill="{col["s"]}" d="M{x_to + 2:.1f},{gy:.1f} l-8,-4.5 l0,9 z"/>')
-    b.append(text(t["gap"], px(2300), gy + 22, "value", col["s"], "middle"))
+    x_from, x_to = px(1097.0) + 10, px(12809.0) - 8
+    b.append(f'<path d="M{x_to:.1f},{gy:.1f} H{x_from + 6:.1f}" stroke="{blue}" stroke-width="1.5" '
+             f'stroke-dasharray="5 4" fill="none"/>')
+    b.append(f'<path fill="{blue}" d="M{x_from:.1f},{gy:.1f} l8,-4.5 l0,9 z"/>')
+    b.append(text(t["gap"], (x_from + x_to) / 2, gy + 24, "series", blue, "middle"))
 
-    def series(points: list[tuple[float, float]], key: str) -> None:
+    def line(points: list[tuple[float, float]], colour: str, w: float) -> None:
         d = " L".join(f"{px(x):.1f},{py(y):.1f}" for x, y in points)
-        b.append(f'<path d="M{d}" fill="none" stroke="{col[key]}" stroke-width="{width[key]}" '
-                 f'stroke-dasharray="{dashes.get(key, "none")}" stroke-linejoin="round" stroke-linecap="round"/>')
-        r = 3.6 if key == "s" else 3.0
-        for i, (x, y) in enumerate(points):  # points are small closed strings
-            b.append(f'<circle cx="{px(x):.1f}" cy="{py(y):.1f}" r="{r}" fill="{c["raised"]}" '
-                     f'stroke="{col[key]}" stroke-width="{1.6 if key == "s" else 1.3}"/>')
+        b.append(f'<path d="M{d}" fill="none" stroke="{colour}" stroke-width="{w}" '
+                 'stroke-linejoin="round" stroke-linecap="round"/>')
 
-    series(MAIN, "m")
-    series(WIDE, "w")
-    series(NEW, "n")
-    series(SKETCH, "s")
-
-    def lab(x: float, y: float, dx: float, dy: float, s: str, key: str, anchor: str = "start") -> None:
-        b.append(text(s, px(x) + dx, py(y) + dy, "value", c["muted"] if key in "mw" else col[key], anchor))
-
-    lab(*SKETCH[-1], 10, -8, "+0.20", "s")
-    lab(*SKETCH[0], 6, 22, "−0.66", "s")
-    lab(*NEW[0], 0, -12, "−0.99", "n", "middle")
-    lab(*NEW[-1], 0, 22, "−0.28", "n", "middle")
-    lab(*WIDE[-1], 10, 5, "−0.48", "w")
-    lab(*WIDE[0], -10, 4, "−2.29", "w", "end")
-    lab(*MAIN[0], 0, 22, "−2.05", "m", "middle")
-    lab(12809.0, -0.131, 0, 24, "−0.13", "m", "middle")
-    b.append(text(t["doubling"], px(24), Y0 - 14, "value", col["s"]))
+    line(MAIN, grey, 1.8)
+    b.append(f'<circle cx="{px(12809.0):.1f}" cy="{gy:.1f}" r="3" fill="{grey}"/>')
+    b.append(text(t["old"], px(MAIN[-1][0]) + 10, py(MAIN[-1][1]) + 18, "series", grey))
+    line(SKETCH, blue, 2.6)
+    for x, y in SKETCH[:-1]:
+        b.append(f'<circle cx="{px(x):.1f}" cy="{py(y):.1f}" r="3.2" fill="{c["raised"]}" '
+                 f'stroke="{blue}" stroke-width="1.5"/>')
+    ex, ey = px(SKETCH[-1][0]), py(SKETCH[-1][1])
+    b.append(f'<circle cx="{ex:.1f}" cy="{ey:.1f}" r="7.5" fill="{c["raised"]}"/>')
+    b.append(string(ex, ey, 13, 1.0, blue, seed=9, w=2.0))
+    b.append(text("Borel 1 Sketch  +0.20", ex + 16, ey - 10, "series", blue))
     return svg(W, H, t["prog_title"], t["prog_desc"], b)
+
+
+def _arrow(x: float, y: float, ang: float, fill: str, size: float = 8) -> str:
+    """A small filled arrowhead pointing along `ang` (radians) with its tip at (x, y)."""
+    ca, sa = math.cos(ang), math.sin(ang)
+    bx, by = x - ca * size, y - sa * size
+    return (f'<path fill="{fill}" d="M{x:.1f},{y:.1f} L{bx - sa * size * .55:.1f},{by + ca * size * .55:.1f} '
+            f'L{bx + sa * size * .55:.1f},{by - ca * size * .55:.1f} Z"/>')
 
 
 def loop(lang: str, theme: str) -> str:
     t = T[lang]
     c = THEMES[theme]
     W, H = 880, 440
-    cx, cy, r = 440, 232, 140
+    cx, cy, r = 340, 226, 118
     b = [f'<rect width="{W}" height="{H}" rx="3" fill="{c["raised"]}"/>']
-    b.append(ring_path(cx, cy, r, c["string"], 2.4, seed=5))
-    # Direction marks: small chevrons, clockwise, between the nodes.
-    for ang in (-45, 45, 135, 225):
+    b.append(ring_path(cx, cy, r, c["string"], 2.4, seed=5, start=1.1))
+    for ang in (-45, 45, 135, 225):  # clockwise chevrons
         a = math.radians(ang)
         x, y = cx + r * math.cos(a), cy + r * math.sin(a)
-        tx, ty = -math.sin(a), math.cos(a)  # clockwise tangent
+        tx, ty = -math.sin(a), math.cos(a)
         nx, ny = math.cos(a), math.sin(a)
         p1 = (x - tx * 9 + nx * 6, y - ty * 9 + ny * 6)
         p2 = (x - tx * 9 - nx * 6, y - ty * 9 - ny * 6)
         b.append(f'<path d="M{p1[0]:.1f},{p1[1]:.1f} L{x:.1f},{y:.1f} L{p2[0]:.1f},{p2[1]:.1f}" fill="none" '
                  f'stroke="{c["string"]}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>')
-    b.append(text(t["center"], cx, cy + 6, "loop_center", c["ink"], "middle"))
-    b.append(text(t["center_sub"], cx, cy + 32, "caption", c["muted"], "middle"))
-    # North and south sit on the ring; east and west sit just outside it.
-    for i, (num, head, sub) in enumerate(t["nodes"]):
-        w = max(text_width(head, "title"), text_width(sub, "caption")) + 36
-        if i == 0:
-            x, y = cx, cy - r
-        elif i == 2:
-            x, y = cx, cy + r
-        elif i == 1:
-            x, y = cx + r + 18 + w / 2, cy
-            b.append(f'<rect x="{cx + r:.1f}" y="{cy - 0.75}" width="18" height="1.5" fill="{c["string"]}"/>')
+    # The table: the seat being trained holds a known hand; the other three are unseen.
+    seats = [(cx, cy + 40, "own"), (cx, cy - 40, "partner"), (cx - 46, cy, "opp"), (cx + 46, cy, "opp")]
+    for x, y, who in seats:
+        wd, ht = (26, 16) if who != "opp" else (16, 26)
+        if who == "own":
+            b.append(f'<rect x="{x - wd / 2:.1f}" y="{y - ht / 2:.1f}" width="{wd}" height="{ht}" rx="2" '
+                     f'fill="{c["string"]}"/>')
         else:
-            x, y = cx - r - 18 - w / 2, cy
-            b.append(f'<rect x="{cx - r - 18:.1f}" y="{cy - 0.75}" width="18" height="1.5" fill="{c["string"]}"/>')
-        b.append(f'<rect x="{x - w / 2:.1f}" y="{y - 31}" width="{w:.1f}" height="62" rx="3" '
-                 f'fill="{c["paper"]}" stroke="{c["hairline"]}"/>')
-        b.append(text(num, x - w / 2 + 12, y - 12, "label", c["string_ink"], size=10))
-        b.append(text(head, x, y - 2, "title", c["ink"], "middle"))
-        b.append(text(sub, x, y + 18, "caption", c["muted"], "middle"))
-    # Test-time search: off the loop, joined by an open string.
-    sx, sy = 742, 74
-    kick, head, sub = t["side"]
-    w = max(text_width(head, "title"), text_width(sub, "caption")) + 36
-    b.append(open_line(cx + 120, cy - r + 6, sx - w / 2 - 6, sy + 6, c["leaf"], 1.8, seed=11))
-    b.append(f'<rect x="{sx - w / 2:.1f}" y="{sy - 38}" width="{w:.1f}" height="76" rx="3" '
-             f'fill="{c["paper"]}" stroke="{c["hairline"]}"/>')
-    b.append(text(kick, sx, sy - 16, "label", c["leaf_ink"], "middle", size=10))
-    b.append(text(head, sx, sy + 6, "title", c["ink"], "middle"))
-    b.append(text(sub, sx, sy + 26, "caption", c["muted"], "middle"))
+            stroke = c["string"] if who == "partner" else c["muted"]
+            b.append(f'<rect x="{x - wd / 2:.1f}" y="{y - ht / 2:.1f}" width="{wd}" height="{ht}" rx="2" '
+                     f'fill="none" stroke="{stroke}" stroke-width="1.6" stroke-dasharray="4 3"/>')
+    top, right, bottom, left = t["loop"]
+    b.append(text(top, cx, cy - r - 22, "node", c["ink"], "middle"))
+    b.append(text(right[0], cx + r + 20, cy - 4, "node", c["ink"]))
+    b.append(text(right[1], cx + r + 20, cy + 18, "node", c["ink"]))
+    b.append(text(bottom, cx, cy + r + 36, "node", c["ink"], "middle"))
+    b.append(text(left[0], cx - r - 20, cy - 4, "node", c["ink"], "end"))
+    b.append(text(left[1], cx - r - 20, cy + 18, "node", c["ink"], "end"))
+    # The only way in: random weights.
+    a = math.radians(-135)
+    tx, ty = cx + (r + 5) * math.cos(a), cy + (r + 5) * math.sin(a)
+    ey = ty - 40
+    b.append(text(t["entry"], tx - 52, ey + 5, "entry", c["muted"], "end"))
+    b.append(open_line(tx - 44, ey, tx - 5, ty - 5, c["muted"], 1.8, seed=21))
+    b.append(_arrow(tx, ty, math.atan2(ty - ey, 44), c["muted"]))
+    # Play time, right of the divider: the policy plays directly or with search.
+    b.append(f'<rect x="626" y="64" width="1" height="312" fill="{c["hairline"]}"/>')
+    a = math.radians(-30)
+    sx, sy = cx + (r + 4) * math.cos(a), cy + (r + 4) * math.sin(a)
+    b.append(f'<path d="M{sx:.1f},{sy:.1f} H690" stroke="{c["string"]}" stroke-width="2" fill="none"/>')
+    b.append(_arrow(698, sy, 0, c["string"]))
+    b.append(text(t["direct"], 710, sy + 6, "node", c["ink"]))
+    b.append(f'<path d="M650,{sy:.1f} C650,{sy + 80:.1f} 656,{sy + 118:.1f} 690,{sy + 118:.1f}" '
+             f'stroke="{c["leaf"]}" stroke-width="1.8" stroke-dasharray="5 4" fill="none"/>')
+    b.append(_arrow(698, sy + 118, 0, c["leaf"]))
+    b.append(text(t["search"], 710, sy + 124, "node", c["leaf_ink"] if theme == "light" else c["leaf"]))
     return svg(W, H, t["loop_title"], t["loop_desc"], b)
 
 

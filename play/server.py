@@ -412,7 +412,7 @@ class Game:
 
 
 def model_brand(actor: Any) -> str:
-    """Display name for a loaded history actor in GuanZero's Borel family."""
+    """Display name for a loaded history actor in the Borel family."""
     cfg = getattr(actor, "config", None)
     params = sum(p.numel() for p in actor.parameters())
     rank_layers = getattr(cfg, "private_rank_layers", 0)

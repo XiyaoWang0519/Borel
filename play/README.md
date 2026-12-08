@@ -1,7 +1,7 @@
 # Play against Borel in a browser
 
 `play/server.py` serves a single-page Guandan table (`play/web/`) against
-GuanZero's **Borel** model family. One person sits at the bottom seat; the
+the **Borel** model family. One person sits at the bottom seat; the
 partner and both opponents are the same history Transformer checkpoint (the
 table automatically labels `Borel 1 Sketch`, `Borel 1 Lemma` or `Borel 1
 Theorem` from the loaded checkpoint). A game is a full match from level 2

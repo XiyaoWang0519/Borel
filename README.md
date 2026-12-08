@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner-2026-12-08-en.svg" alt="Borel by GuanZero: learning Guandan by self-play" width="100%">
+  <img src="docs/assets/banner-2026-12-08b-en.svg" alt="Borel: Guandan, learned from self-play alone. Three sizes: Sketch, 6.9M parameters, finished; Lemma, 43.3M, and Theorem, 92.2M, training" width="100%">
 </p>
 
 <p align="center"><b>English</b> | <a href="README.zh-CN.md">简体中文</a></p>
@@ -43,8 +43,8 @@ These results are for **Borel 1 Sketch**, the small 6.9M-parameter model we buil
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/stats-2026-12-08-en-dark.svg">
-    <img src="docs/assets/stats-2026-12-08-en-light.svg" alt="12x fewer self-play decisions than our earlier best checkpoint, and stronger than it; +0.20 levels per round against the strongest published agent, up from −2.05; 52.8% of rounds won; +0.15 levels per round head-to-head against our earlier best" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/stats-2026-12-08b-en-dark.svg">
+    <img src="docs/assets/stats-2026-12-08b-en-light.svg" alt="Borel 1 Sketch, 6.9M parameters, after 2.21B decisions: +0.20 net levels per round and 52.8% of rounds won against the strongest published agent; 12 times less training than our earlier best, and +0.15 net levels per round against it" width="100%">
   </picture>
 </p>
 
@@ -59,8 +59,8 @@ Every model starts from scratch, and strength scales steadily with compute: each
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/progress-2026-12-08-en-dark.svg">
-    <img src="docs/assets/progress-2026-12-08-en-light.svg" alt="Net levels per round against the reference agent versus self-play decisions on a log scale, for four training runs. The Borel 1 Sketch run rises from −0.66 at 146M decisions to +0.20 at 2.21B; each doubling of training added 0.16 to 0.28 levels" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/progress-2026-12-08b-en-dark.svg">
+    <img src="docs/assets/progress-2026-12-08b-en-light.svg" alt="Borel 1 Sketch overtakes the strongest published Guandan agent: net levels per round rise from −0.66 at 146M self-play decisions to +0.20 at 2.21B; our earlier best needed 12.8B decisions to reach −0.13, a level Borel 1 Sketch passed at 1.10B" width="100%">
   </picture>
 </p>
 
@@ -109,8 +109,8 @@ Two decks, 108 cards, four players in two partnerships. Partners sit across from
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/loop-2026-12-08-en-dark.svg">
-    <img src="docs/assets/loop-2026-12-08-en-light.svg" alt="The self-play loop: four seats play on the C++20 rules engine; game records feed a PPO update of the policy and auxiliary heads; new versions join the snapshot pool of opponents; test-time search uses the same policy at play time" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/loop-2026-12-08b-en-dark.svg">
+    <img src="docs/assets/loop-2026-12-08b-en-light.svg" alt="The self-play loop: training starts from random weights; four seats play each other; public moves and hidden hands feed a PPO update; past versions stay on as opponents. At play time the policy plays directly or with optional search" width="100%">
   </picture>
 </p>
 
@@ -260,7 +260,7 @@ Thank you both for making this work possible.
 ```bibtex
 @software{guanzero2026,
   author = {Wang, Xiyao},
-  title  = {GuanZero: Borel, a Guandan agent learned from self-play},
+  title  = {Borel: a Guandan agent learned from self-play},
   year   = {2026},
   url    = {https://github.com/XiyaoWang0519/GuanZero}
 }
