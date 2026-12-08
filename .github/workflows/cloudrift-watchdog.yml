@@ -1,0 +1,61 @@
+# Ends the rental of the CloudRift machine that trains the C tier
+# (scale-c-2026-12-07) once training has stopped. The machine bills by the
+# hour whether or not the trainer is alive. Logic and decision rules:
+# .github/scripts/cloudrift_watchdog.py.
+#
+# Needs the secrets CLOUDRIFT_API_KEY, HF_UPLOAD_TOKEN, HF_UPLOAD_REPO and
+# WANDB_API_KEY, and the repository variable CLOUDRIFT_C_INSTANCE_ID. Without
+# the variable every run exits at once, so clear it when the rental is over.
+name: cloudrift-watchdog
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print the decision without terminating the machine
+        type: boolean
+        default: true
+      stale_secs:
+        description: Heartbeat age in seconds that counts as stale (lower it to rehearse the W&B check)
+        default: '7200'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudrift-watchdog
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: vars.CLOUDRIFT_C_INSTANCE_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install readers
+        run: python -m pip install --quiet huggingface_hub wandb
+      - name: Check the machine
+        env:
+          CLOUDRIFT_API_KEY: ${{ secrets.CLOUDRIFT_API_KEY }}
+          CLOUDRIFT_INSTANCE_ID: ${{ vars.CLOUDRIFT_C_INSTANCE_ID }}
+          HF_TOKEN: ${{ secrets.HF_UPLOAD_TOKEN }}
+          HF_REPO: ${{ secrets.HF_UPLOAD_REPO }}
+          HF_PREFIX: scale-c-2026-12-07/
+          WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
+          WANDB_PROJECT: guanzero
+          WANDB_RUN_ID: scale-c-2026-12-07
+          WANDB_SILENT: 'true'
+          # Training stops itself at 2026-12-18T00:26Z; four hours later the
+          # rental ends whatever the machine reports.
+          HARD_STOP_UTC: '2026-12-18T04:30:00Z'
+          STALE_SECS: ${{ inputs.stale_secs || '7200' }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '0' }}
+        run: python .github/scripts/cloudrift_watchdog.py
