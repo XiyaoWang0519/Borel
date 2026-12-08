@@ -15,7 +15,7 @@ Sketch**, the final checkpoint of the November 30 run, +0.200 levels per deal
 against DanLM ([evaluation](../docs/reports/greedy-fresh-u33728-2026-12-05.md)).
 It is local evidence, not tracked in git. `CHECKPOINT` swaps it, for example
 for `u33728.slim.pt` from the
-[`models` release](https://github.com/XiyaoWang0519/GuanZero/releases/tag/models)
+[`models` release](https://github.com/XiyaoWang0519/Borel/releases/tag/models)
 ([list](../README.md#checkpoints)) or a `Borel 1 Lemma` / `Borel 1 Theorem`
 checkpoint.
 

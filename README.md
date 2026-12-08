@@ -5,9 +5,9 @@
 <p align="center"><b>English</b> | <a href="README.zh-CN.md">简体中文</a></p>
 
 <p align="center">
-  <a href="https://github.com/XiyaoWang0519/GuanZero/actions/workflows/ci.yml"><img src="https://github.com/XiyaoWang0519/GuanZero/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/XiyaoWang0519/Borel/actions/workflows/ci.yml"><img src="https://github.com/XiyaoWang0519/Borel/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="docs/assets/badge-license.svg" alt="MIT License"></a>
-  <a href="https://github.com/XiyaoWang0519/GuanZero/releases/tag/models"><img src="docs/assets/badge-models.svg" alt="Download models"></a>
+  <a href="https://github.com/XiyaoWang0519/Borel/releases/tag/models"><img src="docs/assets/badge-models.svg" alt="Download models"></a>
 </p>
 
 <p align="center"><b>Borel</b> is an open-source AI for Guandan, the four-player Chinese team card game.<br>
@@ -52,7 +52,7 @@ In Guandan, the winning team of each round climbs levels from 2 toward A, so str
 
 | Borel 1 Sketch checkpoint | Self-play decisions | Deals vs reference agent | Net levels per round [95% CI] | Rounds won |
 |---|---:|---:|---:|---:|
-| [`u33728`](https://github.com/XiyaoWang0519/GuanZero/releases/download/models/u33728.slim.pt) | 2.21B | 20,000 | **+0.198** [+0.182, +0.214] | 52.8% |
+| [`u33728`](https://github.com/XiyaoWang0519/Borel/releases/download/models/u33728.slim.pt) | 2.21B | 20,000 | **+0.198** [+0.182, +0.214] | 52.8% |
 | `u36000`, last of the run | 2.36B | 20,000 | **+0.200** [+0.184, +0.215] | 52.0% |
 
 Every model starts from scratch, and strength scales steadily with compute: each doubling of self-play added 0.16 to 0.28 levels per round.
@@ -76,16 +76,23 @@ Named after Émile Borel, who founded mathematical game theory by studying imper
 | **Borel 1 Lemma** | 43.3M | Full-size workhorse | Adds a per-rank view of the cards and multi-round comparison of candidate plays ([DESIGN.md](docs/DESIGN.md)) | Training on the University of Waterloo Velocity cluster |
 | **Borel 1 Theorem** | 92.2M | Flagship | Lemma's design at larger scale | Training on CloudRift |
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/XiyaoWang0519/Borel/raw/live/training-en-dark.svg">
+    <img src="https://github.com/XiyaoWang0519/Borel/raw/live/training-en-light.svg" alt="Borel 1 Lemma and Borel 1 Theorem while they train, refreshed every five minutes: self-play decisions so far next to the finished Borel 1 Sketch, and how well each reads who holds the unseen cards and who leads the next trick" width="100%">
+  </picture>
+</p>
+
 ## Play against it
 
 Requires Python 3.11 or 3.12 with PyTorch, CMake, and Ninja.
 
 ```sh
-git clone https://github.com/XiyaoWang0519/GuanZero.git && cd GuanZero
+git clone https://github.com/XiyaoWang0519/Borel.git && cd Borel
 python -m pip install -r requirements-dev.txt -r requirements-train.txt
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$(command -v python)"
 cmake --build build -j
-curl -LO https://github.com/XiyaoWang0519/GuanZero/releases/download/models/u33728.slim.pt
+curl -LO https://github.com/XiyaoWang0519/Borel/releases/download/models/u33728.slim.pt
 PYTHONPATH=python:oracle:. python -m play.server --host 127.0.0.1 --checkpoint u33728.slim.pt
 ```
 
@@ -225,7 +232,7 @@ python -m pytest -q tests           # Python suites and oracle cross-checks
 
 ## Checkpoints
 
-Inference weights are on the [`models` release](https://github.com/XiyaoWang0519/GuanZero/releases/tag/models). Load a checkpoint with `eval.policies.load_policy(path)`, play it with `play.server --checkpoint`, or evaluate it against the reference agent with `scripts/eval_danlm.sh CHECKPOINT OUTPUT`.
+Inference weights are on the [`models` release](https://github.com/XiyaoWang0519/Borel/releases/tag/models). Load a checkpoint with `eval.policies.load_policy(path)`, play it with `play.server --checkpoint`, or evaluate it against the reference agent with `scripts/eval_danlm.sh CHECKPOINT OUTPUT`.
 
 | File | Model | Self-play decisions | Net levels per round vs reference agent [95% CI] |
 |---|---|---:|---:|
@@ -262,7 +269,7 @@ Thank you both for making this work possible.
   author = {Wang, Xiyao},
   title  = {Borel: a Guandan agent learned from self-play},
   year   = {2026},
-  url    = {https://github.com/XiyaoWang0519/GuanZero}
+  url    = {https://github.com/XiyaoWang0519/Borel}
 }
 ```
 

@@ -14,7 +14,7 @@
 #   GZ_LIVE_EVERY  seconds between rounds (default 300)
 #   WANDB_API_KEY or GZ_WANDB_KEY_FILE
 set -u
-REPO="${GZ_LIVE_REPO:-git@github.com:XiyaoWang0519/GuanZero.git}"
+REPO="${GZ_LIVE_REPO:-git@github.com:XiyaoWang0519/Borel.git}"
 W="${GZ_LIVE_DIR:-$HOME/gz/live}"
 PY="${GZ_LIVE_PY:-python3}"
 EVERY="${GZ_LIVE_EVERY:-300}"

@@ -7,9 +7,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/XiyaoWang0519/GuanZero/actions/workflows/ci.yml"><img src="https://github.com/XiyaoWang0519/GuanZero/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/XiyaoWang0519/Borel/actions/workflows/ci.yml"><img src="https://github.com/XiyaoWang0519/Borel/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="docs/assets/badge-license.svg" alt="MIT License"></a>
-  <a href="https://github.com/XiyaoWang0519/GuanZero/releases/tag/models"><img src="docs/assets/badge-models.svg" alt="Download models"></a>
+  <a href="https://github.com/XiyaoWang0519/Borel/releases/tag/models"><img src="docs/assets/badge-models.svg" alt="Download models"></a>
 </p>
 
 <p align="center"><b>Borel</b> 是一个面向四人双人配合纸牌游戏「掼蛋」的开源 AI。<br>
@@ -54,7 +54,7 @@
 
 | Borel 1 Sketch 权重 | 自博弈决策数 | 对公开最强 AI 的牌局数 | 每局净升级数 [95% 置信区间] | 胜局比例 |
 |---|---:|---:|---:|---:|
-| [`u33728`](https://github.com/XiyaoWang0519/GuanZero/releases/download/models/u33728.slim.pt) | 2.21B | 20,000 | **+0.198** [+0.182, +0.214] | 52.8% |
+| [`u33728`](https://github.com/XiyaoWang0519/Borel/releases/download/models/u33728.slim.pt) | 2.21B | 20,000 | **+0.198** [+0.182, +0.214] | 52.8% |
 | `u36000`，训练终点 | 2.36B | 20,000 | **+0.200** [+0.184, +0.215] | 52.0% |
 
 每个模型都从零开始训练，棋力随自博弈规模持续攀升：训练量每翻一倍，每局净升级数提升约 0.16 至 0.28 级。
@@ -78,16 +78,23 @@
 | **Borel 1 Lemma** | 43.3M | 正式规模的主力模型 | 加入按点数组织的牌面视图，以及多轮候选出牌比对（[DESIGN.md](docs/DESIGN.md)） | 正在滑铁卢大学 Velocity 集群训练 |
 | **Borel 1 Theorem** | 92.2M | 旗舰模型 | 与 Lemma 结构相同，规模更大 | 正在 CloudRift 训练 |
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/XiyaoWang0519/Borel/raw/live/training-zh-dark.svg">
+    <img src="https://github.com/XiyaoWang0519/Borel/raw/live/training-zh-light.svg" alt="Borel 1 Lemma 和 Borel 1 Theorem 的实时训练情况，每五分钟更新：已下的自我博弈步数（旁边是已完成的 Borel 1 Sketch），以及猜没见过的牌在谁手里、猜下一墩谁先出的准确度" width="100%">
+  </picture>
+</p>
+
 ## 上手对局
 
 本地运行需要 Python 3.11 或 3.12（含 PyTorch）、CMake 与 Ninja。
 
 ```sh
-git clone https://github.com/XiyaoWang0519/GuanZero.git && cd GuanZero
+git clone https://github.com/XiyaoWang0519/Borel.git && cd Borel
 python -m pip install -r requirements-dev.txt -r requirements-train.txt
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$(command -v python)"
 cmake --build build -j
-curl -LO https://github.com/XiyaoWang0519/GuanZero/releases/download/models/u33728.slim.pt
+curl -LO https://github.com/XiyaoWang0519/Borel/releases/download/models/u33728.slim.pt
 PYTHONPATH=python:oracle:. python -m play.server --host 127.0.0.1 --checkpoint u33728.slim.pt
 ```
 
@@ -227,7 +234,7 @@ python -m pytest -q tests           # Python 测试套件与规则基准交叉�
 
 ## 模型权重
 
-推理权重发布在 [`models` release](https://github.com/XiyaoWang0519/GuanZero/releases/tag/models)。可通过 `eval.policies.load_policy(path)` 加载、用 `play.server --checkpoint` 启动对局，或用 `scripts/eval_danlm.sh CHECKPOINT OUTPUT` 对参考 AI 进行标准评测。
+推理权重发布在 [`models` release](https://github.com/XiyaoWang0519/Borel/releases/tag/models)。可通过 `eval.policies.load_policy(path)` 加载、用 `play.server --checkpoint` 启动对局，或用 `scripts/eval_danlm.sh CHECKPOINT OUTPUT` 对参考 AI 进行标准评测。
 
 | 文件 | 模型 | 自博弈决策数 | 对参考 AI 每局净升级数 [95% 置信区间] |
 |---|---|---:|---:|
@@ -264,7 +271,7 @@ python -m pytest -q tests           # Python 测试套件与规则基准交叉�
   author = {Wang, Xiyao},
   title  = {Borel: a Guandan agent learned from self-play},
   year   = {2026},
-  url    = {https://github.com/XiyaoWang0519/GuanZero}
+  url    = {https://github.com/XiyaoWang0519/Borel}
 }
 ```
 
