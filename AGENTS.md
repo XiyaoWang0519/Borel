@@ -2,7 +2,7 @@
 
 Shared instructions for Codex and Claude Code. Codex reads this file directly;
 Claude Code imports it from `CLAUDE.md`. Maintain project instructions here,
-not in two independent copies. Updated December 4, 2026.
+not in two independent copies. Updated December 7, 2026.
 
 ## Start here
 
@@ -20,6 +20,13 @@ not in two independent copies. Updated December 4, 2026.
    running job's state.
 
 ## Current model route and authority
+
+**GuanZero** is the project and rules engine; **Borel** is the model family
+(named after Émile Borel). Tiers follow a mathematical ladder: **Borel 1
+Sketch** (lightweight, 6.9M policy, finished Nov 30 `u36000`), **Borel 1
+Lemma** (workhorse, 43.3M total, codename `B+`), and **Borel 1 Theorem**
+(flagship, 92.2M total, codename `C`). Internal directory, module, run-id and
+CLI flag names stay unchanged for compatibility.
 
 The baseline is a history Transformer trained from random initialization by
 self-play RL. Existing MLP players are evaluation-only: no weight/critic

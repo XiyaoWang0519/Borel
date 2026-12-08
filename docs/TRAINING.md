@@ -9,14 +9,15 @@ development machine. "(cluster only, not run here)" marks a command this rewrite
 
 ## 0. Today
 
-- Current run (December 7, 2026): `scale-bplus-2026-12-07` ("B+"), job 23881, started December 7 at 03:13 Toronto time from random
+- Model family: **Borel** (`Borel 1 Sketch` = 6.9M Nov 30 `u36000`; `Borel 1 Lemma` = 43.3M `B+`; `Borel 1 Theorem` = 92.2M `C`).
+- Current cluster run (December 7, 2026): **Borel 1 Lemma** (`scale-bplus-2026-12-07`, codename "B+"), job 23881, started December 7 at 03:13 Toronto time from random
   initialization: the Route A + 4-round router + unmasked + `--tf32` base, scaled to 43,264,420 parameters (actor 33,068,451, critic
   10,195,969) with the 15-rank frontend and candidate rank readout. Fixed 2-GPU layout, `--microbatch-matches 4`. No update target;
   it runs 24-hour slices until a `STOP` file. Source `cf3b254`, archive `gz-bplus-2649e4a5c2b1.tar.gz`; metrics also stream to W&B.
 - Kit: `.work/velocity-bplus-2026-12-07/`; launch record: [bplus-run](reports/bplus-run-2026-12-07.md), which also closes the
   Route A run `routea-router4-2026-12-06` (job 23860, stopped at u2994). That run's kit is `.work/velocity-routea-2026-12-06/` and its
   launch record [routea-run](reports/routea-run-2026-12-06.md), which closes the `router4-fresh-2026-12-05` run (stopped at u7123).
-- Strongest finished model: u36000 of `full-actions-greedy-fresh-2026-11-30` ([launch record](reports/greedy-fresh-run-2026-11-30.md),
+- Strongest finished model: **Borel 1 Sketch** (`u36000` of `full-actions-greedy-fresh-2026-11-30`, [launch record](reports/greedy-fresh-run-2026-11-30.md),
   [evaluation](reports/greedy-fresh-u33728-2026-12-05.md)).
 - Live state: [STATUS.md](STATUS.md) and section 6, not this page.
 

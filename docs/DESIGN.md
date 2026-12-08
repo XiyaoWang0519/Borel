@@ -440,21 +440,28 @@ regression at larger K is a result to retain, not a reason to tune the test.
 
 ### 7.6 Current implementation (November 2026)
 
-> Status 2026-12-07: this section describes the model of the November 30 run
-> (u36000, the strongest finished checkpoint), which is also what Botzone and
-> `play/` load by default. The run training since December 7 (job 23881, "B+",
-> [launch record](reports/bplus-run-2026-12-07.md)) changes five parts and
-> keeps the rest: the observation is unmasked (`--private-obs-mode full`);
-> the candidate context is replaced by the 4-round candidate router (width
-> 384, 8 adviser slots); the private decoder reads the current round's events
-> plus 4 per-seat summaries of each finished round instead of the whole match
-> (Route A, [plan](reports/route-a-round-summary-plan-2026-12-06.md),
+> Status 2026-12-07: the model family trained under GuanZero is named **Borel**
+> (after Émile Borel). This section describes **Borel 1 Sketch** (the November 30
+> run, `u36000`, 6.9M actor parameters, the strongest finished checkpoint and the
+> default for Botzone and `play/`). The larger runs training since December 7
+> are **Borel 1 Lemma** (job 23881, codename `B+`,
+> [launch record](reports/bplus-run-2026-12-07.md)) and **Borel 1 Theorem**
+> (codename `C`, [launch record](reports/c-tier-run-2026-12-07.md)). Borel 1 Lemma changes five parts and keeps the rest: the
+> observation is unmasked (`--private-obs-mode full`); the candidate context is
+> replaced by the 4-round candidate router (width 384, 8 adviser slots); the
+> private decoder reads the current round's events plus 4 per-seat summaries of
+> each finished round instead of the whole match (Route A,
+> [plan](reports/route-a-round-summary-plan-2026-12-06.md),
 > [code map](../train/README.md#route-a-round-summaries)); the private MLP is
 > replaced by the 15-rank frontend, attention over 15 rank drawers and one
 > global drawer, and each candidate's rank tokens feed the router
 > ([plan](reports/rank-field-frontend-plan-2026-12-06.md)); the networks are
 > wider (trunk 2048, action width 256, critic `1536 × 4`). Actor 33,068,451
-> parameters, critic 10,195,969. Its exact flags are in
+> parameters, critic 10,195,969 (43,264,420 total). **Borel 1 Theorem** uses the
+> same recipe scaled to 6 encoder layers (`width 256`), 6 rank-frontend layers
+> (`width 256`), 6 router rounds (`width 512`), action width 384 and critic
+> `2048 × 4` (actor 75,422,915, critic 16,740,353; 92,163,268 total). Exact
+> flags for Lemma are in
 > [TRAINING.md section 3](TRAINING.md#3-the-live-recipe). The Route A run
 > before it (job 23860, stopped at u2994) had the first three changes without
 > the rank frontend, at 14,092,131 + 4,172,801 parameters. The Botzone NumPy

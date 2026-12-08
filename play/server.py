@@ -411,6 +411,21 @@ class Game:
         return out
 
 
+def model_brand(actor: Any) -> str:
+    """Display name for a loaded history actor in GuanZero's Borel family."""
+    cfg = getattr(actor, "config", None)
+    params = sum(p.numel() for p in actor.parameters())
+    rank_layers = getattr(cfg, "private_rank_layers", 0)
+    router_rounds = getattr(cfg, "candidate_router_rounds", 0)
+    if params >= 55_000_000 or (rank_layers >= 6 and router_rounds >= 6):
+        return "Borel 1 Theorem"
+    if params >= 20_000_000 or rank_layers > 0:
+        return "Borel 1 Lemma"
+    if router_rounds == 0:
+        return "Borel 1 Sketch"
+    return "Borel 1"
+
+
 class PlayServer:
     def __init__(self, checkpoint: str) -> None:
         import torch
@@ -419,6 +434,7 @@ class PlayServer:
         policy = load_history_policy(checkpoint, device="cpu")
         self.actor = policy.actor
         self.model_name = Path(checkpoint).stem.removesuffix(".slim")
+        self.model_brand = model_brand(self.actor)
         self.win_mapping = win_mapping(getattr(policy, "checkpoint_id", None))
         self.lock = threading.Lock()        # model inference
         self.games_lock = threading.Lock()  # game table and per-game moves
@@ -470,6 +486,9 @@ def make_handler(server: PlayServer):
 
         def do_GET(self) -> None:
             path = urlparse(self.path).path
+            if path == "/api/info":
+                self.send_json({"model": server.model_name, "model_brand": server.model_brand})
+                return
             if path in ("/", "/index.html"):
                 path = "/index.html"
             target = (WEB / path.lstrip("/")).resolve()
@@ -494,7 +513,7 @@ def make_handler(server: PlayServer):
                 body = json.loads(self.rfile.read(length) or b"{}")
                 if path == "/api/new":
                     game = server.new_game()
-                    self.send_json({**game.view(), "model": server.model_name})
+                    self.send_json({**game.view(), "model": server.model_name, "model_brand": server.model_brand})
                     return
                 game = server.game(str(body.get("id", "")))
                 since = int(body.get("since", 0))
@@ -517,7 +536,8 @@ def make_handler(server: PlayServer):
                     else:
                         self.send_error(404)
                         return
-                    self.send_json({**out, **game.view(since), "model": server.model_name})
+                    self.send_json({**out, **game.view(since), "model": server.model_name,
+                                    "model_brand": server.model_brand})
             except KeyError:
                 self.send_json({"error": "对局不存在（服务器可能重启过），请开新局", "lost": True}, 404)
             except ValueError as exc:
@@ -535,7 +555,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     server = PlayServer(args.checkpoint)
     httpd = ThreadingHTTPServer((args.host, args.port), make_handler(server))
-    print(f"model {server.model_name}; open http://localhost:{args.port}/", flush=True)
+    print(f"{server.model_brand} ({server.model_name}); open http://localhost:{args.port}/", flush=True)
     httpd.serve_forever()
 
 

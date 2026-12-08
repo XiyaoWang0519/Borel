@@ -32,7 +32,21 @@ const S = {
   played: new Array(54).fill(0),   // cards played this round, every seat
   insight: null, insightKey: -1,   // model view from this seat at the last decision
   since: { 1: [], 2: [], 3: [] },  // cards each seat played after that view
+  modelBrand: "Borel",
+  modelName: "",
 };
+
+function applyBrand(data) {
+  if (!data) return;
+  if (data.model_brand) S.modelBrand = data.model_brand;
+  if (data.model) S.modelName = data.model;
+  const tier = S.modelBrand.replace(/^Borel\s*/i, "");
+  const tierEl = $("brand-tier");
+  if (tierEl) tierEl.textContent = tier;
+  const brandEl = $("brand");
+  if (brandEl) brandEl.title = S.modelName ? `${S.modelBrand} (${S.modelName}) · GuanZero` : `${S.modelBrand} · GuanZero`;
+  document.title = `${S.modelBrand} · GuanZero 掼蛋`;
+}
 
 // ---------- card helpers ----------
 const isJoker = (id) => id >= 52;
@@ -345,6 +359,7 @@ async function playEvents(events) {
 }
 
 async function handle(data) {
+  applyBrand(data);
   const events = data.events || [];
   S.eventCount = data.event_count;
   // Hand changes are the player's own; show them at once, then replay the table.
@@ -607,7 +622,7 @@ function renderSubject() {
   const p = sub.play;
   const title = document.createElement("div");
   title.className = "mi-title";
-  title.innerHTML = `${sub.mine ? "你选的" : "AI 首选"} <b>${p.type}</b> <span class="mi-prob">AI 选它 ${pct(p.prob)}</span>`;
+  title.innerHTML = `${sub.mine ? "你选的" : "Borel 首选"} <b>${p.type}</b> <span class="mi-prob">Borel 选它 ${pct(p.prob)}</span>`;
   box.appendChild(title);
   if (p.cards.length) box.appendChild(miniRow(p.cards));
   if (p.lead) {
@@ -650,7 +665,7 @@ function renderAIList() {
   if (!S.showInsight) { body.innerHTML = ""; return; }
   const live = myPlayTurn() && S.insight && S.insightKey === S.eventCount;
   if (!live) {
-    body.innerHTML = `<div class="ai-empty">轮到你出牌时，这里列出 AI 在你这个位置上出每一手牌的概率。</div>`;
+    body.innerHTML = `<div class="ai-empty">轮到你出牌时，这里列出 Borel 在你这个位置上出每一手牌的概率。</div>`;
     return;
   }
   const list = S.insight.plays;
@@ -664,7 +679,7 @@ function renderAIList() {
       <span class="ai-pct">${p}%</span><span class="ai-type">${h.type}</span>`;
     if (h.cards.length) row.appendChild(miniRow(h.cards));
     row.onclick = () => {
-      if (h.pass) { S.selected.clear(); renderHand(); toast("AI 认为可以不出：点「不出」"); }
+      if (h.pass) { S.selected.clear(); renderHand(); toast("Borel 认为可以不出：点「不出」"); }
       else selectIds(h.cards);
     };
     body.appendChild(row);
@@ -778,7 +793,7 @@ function showResult(v) {
   const usWin = r.winning_team === 0;
   const box = document.createElement("div");
   const title = v.match_over
-    ? (v.winner === 0 ? "🎉 比赛结束：你们赢了！" : "比赛结束：AI 对手赢了")
+    ? (v.winner === 0 ? "🎉 比赛结束：你们赢了！" : "比赛结束：Borel 对手赢了")
     : (usWin ? `本局我方胜，升 ${r.gain} 级` : `本局对方胜，升 ${r.gain} 级`);
   box.innerHTML = `<h2 class="${(v.match_over ? v.winner === 0 : usWin) ? "win" : ""}">${title}</h2>`;
   const table = document.createElement("table");
@@ -806,10 +821,11 @@ async function nextRound() {
 }
 
 function showWelcome() {
-  modal(`<h2>和 GuanZero AI 打掼蛋</h2>
-    <p>你坐在下方，<b>队友（上）</b>和两个<b>对手（左右）</b>都是同一个 AI 模型（GuanZero 最新版）。一整场从 2 打到 A，可以随时刷新页面继续。</p>
+  const modelLabel = S.modelName ? `${S.modelBrand}（${S.modelName}）` : S.modelBrand;
+  modal(`<h2>和 ${S.modelBrand} 打掼蛋</h2>
+    <p>你坐在下方，<b>队友（上）</b>和两个<b>对手（左右）</b>都是同一个 <b>${modelLabel}</b> 模型（GuanZero 纯自博弈训练）。一整场从 2 打到 A，可以随时刷新页面继续。</p>
     <p><b>选牌</b>：点击或在牌上滑动选牌；<b>理牌</b>：选中几张牌后点「理牌」把它们放成一列，「还原」恢复自动排序；「同花顺」会帮你找同花顺。</p>
-    <p><b>提示</b>按 AI 认为最好的顺序给出可出的牌。红桃级牌（标「配」）是逢人配万能牌。</p>`,
+    <p><b>提示</b>按 Borel 认为最好的顺序给出可出的牌。红桃级牌（标「配」）是逢人配万能牌。</p>`,
     [{ text: "开始比赛", onclick: newGame }]);
 }
 
@@ -927,11 +943,16 @@ async function boot() {
   setup();
   renderCounter();
   renderInsight();
+  try {
+    const infoRes = await fetch("/api/info");
+    if (infoRes.ok) applyBrand(await infoRes.json());
+  } catch (e) {}
   const saved = localStorage.getItem("gz-game");
   if (saved) {
     try {
       S.gameId = saved;
       const data = await api("/api/state", { id: saved, since: 1e9 });
+      applyBrand(data);
       S.eventCount = data.event_count;
       renderSnapshot(data);
       refreshInsight();

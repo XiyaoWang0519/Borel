@@ -1,19 +1,23 @@
-# Play against the model in a browser
+# Play against Borel in a browser
 
-`play/server.py` serves a single-page Guandan table (`play/web/`). One person
-sits at the bottom seat; the partner and both opponents are the same history
-Transformer checkpoint. A game is a full match from level 2 through A, under the
-`house` rules. Model seats play greedily from their own observation plus the
-shared public stream, and use the engine tribute heuristic, as in evaluation.
+`play/server.py` serves a single-page Guandan table (`play/web/`) against
+GuanZero's **Borel** model family. One person sits at the bottom seat; the
+partner and both opponents are the same history Transformer checkpoint (the
+table automatically labels `Borel 1 Sketch`, `Borel 1 Lemma` or `Borel 1
+Theorem` from the loaded checkpoint). A game is a full match from level 2
+through A, under the `house` rules. Model seats play greedily from their own
+observation plus the shared public stream, and use the engine tribute
+heuristic, as in evaluation.
 
 The default checkpoint, in both `play/server.py` and `play/share.sh`, is
-`.work/velocity-greedy-fresh-2026-11-30/eval/u36000.slim.pt`: the final
-checkpoint of the November 30 run, +0.200 levels per deal against DanLM
-([evaluation](../docs/reports/greedy-fresh-u33728-2026-12-05.md)). It is local
-evidence, not tracked in git. `CHECKPOINT` swaps it, for example for
-`u33728.slim.pt` from the
+`.work/velocity-greedy-fresh-2026-11-30/eval/u36000.slim.pt`: **Borel 1
+Sketch**, the final checkpoint of the November 30 run, +0.200 levels per deal
+against DanLM ([evaluation](../docs/reports/greedy-fresh-u33728-2026-12-05.md)).
+It is local evidence, not tracked in git. `CHECKPOINT` swaps it, for example
+for `u33728.slim.pt` from the
 [`models` release](https://github.com/XiyaoWang0519/GuanZero/releases/tag/models)
-([list](../README.md#checkpoints)).
+([list](../README.md#checkpoints)) or a `Borel 1 Lemma` / `Borel 1 Theorem`
+checkpoint.
 
 ```sh
 play/share.sh            # local + LAN link
@@ -42,7 +46,7 @@ card played this round. The level rank sits after the jokers and its tooltip
 gives the remaining wild hearts. The model seats see the same information in
 their observation.
 
-AI 视角 (off by default, so a guest sees an ordinary table) shows what the
+Borel 视角 (off by default, so a guest sees an ordinary table) shows what the
 model would believe sitting in the player's seat, read from the checkpoint's
 own prediction heads at each of the player's play decisions (`/api/insight`):
 

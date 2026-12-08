@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="docs/assets/banner-guanzero.svg" alt="GuanZero: learning Guandan by self-play" width="100%">
+  <img src="docs/assets/banner-guanzero.svg" alt="Borel by GuanZero: learning Guandan by self-play" width="100%">
 </p>
 
-<p align="center"><i>A Guandan agent that starts from random weights and learns only by playing against itself.<br>
-No human games, no imitation, no hand-written play strategy.</i></p>
+<p align="center"><i><b>Borel</b> is GuanZero's family of Guandan models—named after Émile Borel, who founded mathematical game theory through imperfect-information card games.<br>
+Every model starts from random weights and learns only by playing against itself: no human games, no imitation, no hand-written play strategy.</i></p>
 
 <p align="center">
   <img src="docs/assets/stats-2026-12-05.svg" alt="12x fewer self-play decisions than our earlier best checkpoint, and stronger than it; +0.20 levels per round against the strongest published agent, up from −2.05; 52.8% of rounds won; +0.15 levels per round head-to-head against our earlier best" width="100%">
@@ -19,6 +19,16 @@ For an AI it combines three hard problems at once:
 - **Silent teamwork.** Partners cooperate without communicating, against a pair doing the same.
 - **A large, structured action space.** Wild cards, bombs and combinations give hundreds of legal moves in some positions.
 
+## The Borel family
+
+**GuanZero** is the engine and research project; **Borel** is the model family it trains. Sizes follow a mathematical ladder:
+
+| Model | Total params (policy / critic) | Role | Status |
+|---|---:|---|---|
+| **Borel 1 Sketch** | 6.9M *(policy)* | Fast, lightweight baseline (`u36000`, Nov 30 run) | Finished · **+0.20** [+0.18, +0.21] vs DanLM |
+| **Borel 1 Lemma** | 43.3M *(33.1M / 10.2M)* | Workhorse (`B+`): 15-rank frontend + 4-round router + round summaries | Training now ([launch record](docs/reports/bplus-run-2026-12-07.md)) |
+| **Borel 1 Theorem** | 92.2M *(75.4M / 16.7M)* | Flagship (`C`): 6-layer encoder & rank frontend + 6-round router | Training now ([launch record](docs/reports/c-tier-run-2026-12-07.md)) |
+
 ## Where it stands
 
 <p align="center">
@@ -27,16 +37,16 @@ For an AI it combines three hard problems at once:
 
 Measured against the strongest published Guandan agent on duplicate deals (every deal replayed with the teams swapped). Each run starts from random weights:
 
-| Run | Policy size | Best checkpoint | Net levels per round | Rounds won |
+| Model / run | Policy size | Best checkpoint | Net levels per round | Rounds won |
 |---|---:|---|---:|---:|
-| **November 30 run** (finished) | 6.9M | 2.21B decisions | **+0.20** [+0.18, +0.21] | 52.8% |
+| **Borel 1 Sketch** *(Nov 30 run, finished)* | 6.9M | 2.21B decisions | **+0.20** [+0.18, +0.21] | 52.8% |
 | Main line | 1.5M | 12.8B decisions | −0.13 | 47.1% |
 | New recipe | 6.8M | 479M decisions | −0.28 | 45.5% |
 | Wider decision network | 6.6M | 2.33B decisions | −0.48 | 39.3% |
 
-- **Our strongest player beats the reference agent:** +0.20 levels per round over 20,000 duplicate deals, after 2.2B self-play decisions.
+- **Borel 1 Sketch beats the reference agent:** +0.20 levels per round over 20,000 duplicate deals, after 2.2B self-play decisions (`u36000` finished at +0.200 [+0.184, +0.215], 52.03%).
 - **It learns far faster than our earlier main line:** with twelve times fewer decisions it already beat that line's best checkpoint head-to-head by +0.15 levels per round.
-- **Training now:** a 43M-parameter model from scratch (33M in the network that plays, 10M in the training-only critic). Not yet evaluated.
+- **Training now:** **Borel 1 Lemma** (43.3M total: 33.1M policy + 10.2M critic) and **Borel 1 Theorem** (92.2M total: 75.4M policy + 16.7M critic), both from random initialization. Early check on Borel 1 Lemma at 130M decisions (`u1984`): −0.323 [−0.359, −0.285] vs DanLM.
 
 Details and intervals: [latest evaluation](docs/reports/greedy-fresh-u33728-2026-12-05.md), [head-to-head](docs/reports/h2h-u16740-u195450-2026-12-03.md), [current run](docs/reports/bplus-run-2026-12-07.md), [all reports](docs/reports/README.md).
 
@@ -163,10 +173,10 @@ To play a match in the browser against a local checkpoint, see [play/README.md](
 
 Inference copies (weights without the stored opponent pool) are on the [`models` release](https://github.com/XiyaoWang0519/GuanZero/releases/tag/models). `u33728` is the strongest; load any of them with `CHECKPOINT=path play/share.sh`, or score one with `scripts/eval_danlm.sh CHECKPOINT OUTPUT`.
 
-| File | Run | Self-play decisions | vs reference agent |
+| File | Model / run | Self-play decisions | vs reference agent |
 |---|---|---:|---:|
-| `u33728.slim.pt` | November 30 run | 2.21B | **+0.198** [+0.182, +0.214] |
-| `u16740.slim.pt` | November 30 run | 1.10B | −0.056 [−0.09, −0.02] |
+| `u33728.slim.pt` | **Borel 1 Sketch** *(Nov 30 run)* | 2.21B | **+0.198** [+0.182, +0.214] |
+| `u16740.slim.pt` | Borel 1 Sketch *(Nov 30 run, mid)* | 1.10B | −0.056 [−0.09, −0.02] |
 | `u195450.slim.pt` | main line, best | 12.8B | −0.131 |
 | `u234993.slim.pt` | main line, last | 15.4B | −0.154 |
 | `m7-u73780.slim.pt` | main line, October milestone | 4.84B | −0.33 |

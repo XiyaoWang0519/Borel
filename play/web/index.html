@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<title>GuanZero 掼蛋</title>
+<title>Borel · GuanZero 掼蛋</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="app">
   <header id="topbar">
-    <div class="brand">GuanZero 掼蛋</div>
+    <div class="brand" id="brand" title="Borel by GuanZero">Borel <span class="brand-tier" id="brand-tier"></span></div>
     <div id="levelbar">
       <span class="pill" id="lvl-now">打 2</span>
       <span class="pill us">我方 <b id="lvl-us">2</b></span>
@@ -19,7 +19,7 @@
     </div>
     <div class="top-actions">
       <button class="ghost" id="btn-counter" title="其他三家还没出的牌">记牌器</button>
-      <button class="ghost" id="btn-ai" title="显示模型的猜测：其他三家的手牌、胜率、下一墩谁先出（快捷键 V）">AI 视角</button>
+      <button class="ghost" id="btn-ai" title="显示 Borel 的猜测：其他三家的手牌、胜率、下一墩谁先出（快捷键 V）">Borel 视角</button>
       <button class="ghost" id="btn-log">记录</button>
       <button class="ghost" id="btn-help">规则</button>
       <button class="ghost" id="btn-new">新比赛</button>
@@ -29,17 +29,17 @@
   <main id="table">
     <div class="seat" id="seat-2" data-seat="2">
       <div class="avatar partner">友</div>
-      <div class="seat-info"><div class="name">队友 · AI</div><div class="count" id="count-2">27</div></div>
+      <div class="seat-info"><div class="name">队友 · Borel</div><div class="count" id="count-2">27</div></div>
       <div class="badge" id="badge-2"></div>
     </div>
     <div class="seat" id="seat-3" data-seat="3">
       <div class="avatar enemy">上</div>
-      <div class="seat-info"><div class="name">上家 · AI</div><div class="count" id="count-3">27</div></div>
+      <div class="seat-info"><div class="name">上家 · Borel</div><div class="count" id="count-3">27</div></div>
       <div class="badge" id="badge-3"></div>
     </div>
     <div class="seat" id="seat-1" data-seat="1">
       <div class="avatar enemy">下</div>
-      <div class="seat-info"><div class="name">下家 · AI</div><div class="count" id="count-1">27</div></div>
+      <div class="seat-info"><div class="name">下家 · Borel</div><div class="count" id="count-1">27</div></div>
       <div class="badge" id="badge-1"></div>
     </div>
 
@@ -62,7 +62,7 @@
   <section id="controls">
     <div id="me-insight" class="insight-only"></div>
     <div id="ai-panel" class="insight-only">
-      <div class="ai-head">AI 在你的位置会怎么出 <span class="ai-sub">点一行选中那些牌</span></div>
+      <div class="ai-head">Borel 在你的位置会怎么出 <span class="ai-sub">点一行选中那些牌</span></div>
       <div id="ai-body"></div>
     </div>
     <div id="prompt"></div>
