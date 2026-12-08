@@ -34,6 +34,9 @@ on:
         description: Force evaluation even if latest checkpoint was already evaluated or below the next doubling
         type: boolean
         default: false
+      updates:
+        description: Evaluate this update's slim copy (<prefix>slim/uNNNNNN.slim.pt) instead of latest.json; implies force
+        default: ''
 
 permissions:
   contents: read
@@ -68,6 +71,7 @@ jobs:
           DEALS: ${{ inputs.deals || '4000' }}
           MACHINES: ${{ inputs.machines || '20' }}
           FORCE: ${{ inputs.force || (github.event_name == 'push' && 'true') || 'false' }}
+          PICK_UPDATES: ${{ inputs.updates || '' }}
         run: |
           python3 - >> "$GITHUB_OUTPUT" <<'PYEOF'
           import json, os, sys
@@ -108,6 +112,13 @@ jobs:
           dec = int(latest["decisions"])
           model_file = str(latest["file"])
           model_sha = str(latest.get("sha256", ""))
+          pick = os.environ.get("PICK_UPDATES", "").strip()
+          if pick:
+              upd = int(pick)
+              dec = upd * 65536
+              model_file = f"{prefix}slim/u{upd:06d}.slim.pt"
+              model_sha = ""
+              force = True
 
           evaluated = set()
           last_eval_upd = 0
