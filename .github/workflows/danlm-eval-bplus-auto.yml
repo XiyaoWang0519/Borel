@@ -15,6 +15,10 @@ name: danlm-eval-bplus-auto
 on:
   schedule:
     - cron: '30 * * * *'
+  # A push to eval-request (made by the Theorem machine after it publishes a milestone
+  # slim copy) evaluates the newest file under scale-c-2026-12-07-milestones/, forced.
+  push:
+    branches: [eval-request]
   workflow_dispatch:
     inputs:
       hf_prefix:
@@ -60,10 +64,10 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_UPLOAD_TOKEN }}
           HF_REPO: ${{ secrets.HF_UPLOAD_REPO }}
-          HF_PREFIX: ${{ inputs.hf_prefix || 'scale-bplus-2026-12-07/' }}
+          HF_PREFIX: ${{ inputs.hf_prefix || (github.event_name == 'push' && 'scale-c-2026-12-07-milestones/') || 'scale-bplus-2026-12-07/' }}
           DEALS: ${{ inputs.deals || '4000' }}
           MACHINES: ${{ inputs.machines || '20' }}
-          FORCE: ${{ inputs.force || 'false' }}
+          FORCE: ${{ inputs.force || (github.event_name == 'push' && 'true') || 'false' }}
         run: |
           python3 - >> "$GITHUB_OUTPUT" <<'PYEOF'
           import json, os, sys
@@ -265,7 +269,7 @@ jobs:
           run_tag = prefix.strip("/")
 
           summary_md = (
-              f"### B+ u{upd} ({dec/1e9:.3f}B decisions) vs DanLM v1 ({deals} duplicate deals)\n"
+              f"### {run_tag} u{upd} ({dec/1e9:.3f}B decisions) vs DanLM v1 ({deals} duplicate deals)\n"
               f"- levels per round: **{r['levels_per_round']:+.4f}** [{lo:+.4f}, {hi:+.4f}]\n"
               f"- round win rate: **{r['round_win_rate']*100:.2f}%** ({r['scored_deals']} deals / {r['round_legs']} rounds)\n"
               f"- elapsed: {r['elapsed_seconds']:.0f}s across {len(r['shards'])} runners\n"
