@@ -108,7 +108,6 @@
 **等你决定：**
 
 - 自动关机还差一步，要你自己做：在终端运行 `gh secret set CLOUDRIFT_API_KEY < ~/.config/gz/cloudrift-api-key`（把 CloudRift 的 API key 存进 GitHub 仓库密钥；助手这边的安全检查不允许代做）。
-- CloudRift 致谢：12 月 7 日已写进 README 末尾（Acknowledgements）并推送；给他们的回信（链接加一句介绍）在 Gmail 草稿里，等你看过再发。
 - 要不要把“打开主目录文件卡住”这件事告诉集群管理员：根子在别人的作业，我们只能绕。[经过和实测](reports/full-actions-run-2026-11-29.md)
 - 训练节点内存里我们账号下留着 170 GB 旧文件（旧主线 139 GB），要不要核对后清掉。
 - 加宽版的最终存档 u36000、不遮挡对照的 u32116 要不要评测（都没有评过）。
