@@ -174,3 +174,7 @@ Inference copies (weights without the stored opponent pool) are on the [`models`
 The three main-line checkpoints were trained and scored before the November 29, 2026 legal-play change. Today's code still loads them, but they meet plays they never trained on and score lower; to reproduce their numbers, check out commit `0fe5b3d`, the last one before that change.
 
 The rules are specified in [docs/RULES.md](docs/RULES.md), the system design in [docs/DESIGN.md](docs/DESIGN.md), and training entry points in [docs/TRAINING.md](docs/TRAINING.md).
+
+## Acknowledgements
+
+Training of Borel 1 Theorem runs on GPUs provided through an AI Builder Grant from [CloudRift](https://www.cloudrift.ai/). Thank you for supporting the project.
