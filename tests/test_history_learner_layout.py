@@ -172,10 +172,6 @@ def test_response_rows_are_the_indexed_prediction():
                                                 response_rows=picked)
     assert torch.equal(logits, same_logits)
     torch.testing.assert_close(part, full[picked], rtol=0, atol=1e-6)
-    explicit = HistoryActor(HistoryPolicyConfig(width=32, layers=1, heads=4,
-                                                response_mode="explicit"))
-    with pytest.raises(ValueError):
-        explicit.candidate_outputs(state, cand, offsets, predict=True, response_rows=picked)
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -203,8 +199,6 @@ def test_config_resume_and_manifest(tmp_path):
     from train.history_ppo import RESUME_OVERRIDES, parse_resume_overrides
     with pytest.raises(ValueError):
         HistoryPPOConfig(learner_chosen_response=True)
-    with pytest.raises(ValueError):
-        HistoryPPOConfig(learner_chosen_response=True, response_mode="explicit")
     HistoryPPOConfig(learner_chosen_response=True, response_mode="auxiliary")
     assert "learner_chosen_response" in RESUME_OVERRIDES
     assert parse_resume_overrides(["learner_chosen_response=true"]) == {

@@ -70,9 +70,6 @@ def _assert_same_history_model(agent: HistoryPolicy, opponent: HistoryPolicy) ->
         raise ValueError("tribute evaluation requires deterministic argmax play")
     if agent.actor.config != opponent.actor.config:
         raise ValueError("history actor configurations differ")
-    if getattr(agent.actor, "eval_loop_steps", None) != getattr(opponent.actor, "eval_loop_steps",
-                                                                 None):
-        raise ValueError("history actors run different loop depths")
     if agent.actor is opponent.actor:
         return
     left, right = agent.actor.state_dict(), opponent.actor.state_dict()

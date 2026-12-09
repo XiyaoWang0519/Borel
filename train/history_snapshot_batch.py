@@ -173,8 +173,6 @@ def head_parameters(actor: HistoryActor) -> tuple[Tensor, ...]:
         a0.weight, a0.bias, a1.weight, a1.bias,
         *scorer_params,
     ))
-    if cfg.private_obs_mode != "full":
-        params.append(actor.obs_mask_prob)
     return tuple(params)
 
 
@@ -267,22 +265,6 @@ def _validate_rank_frontend(actor: HistoryActor) -> None:
 def validate_actor(actor: HistoryActor) -> None:
     """Refuse configurations the merged head does not implement exactly."""
     config = actor.config
-    if config.window:
-        raise ValueError("merged snapshot inference requires the full-history actor")
-    if config.response_mode == "explicit":
-        raise ValueError("merged snapshot inference does not implement the explicit "
-                         "response bridge")
-    if config.private_qk_norm != "none":
-        raise ValueError("merged snapshot inference does not implement private Q/K norms")
-    if config.private_fusion != "sum":
-        raise ValueError("merged snapshot inference does not implement the split "
-                         "private fusion")
-    if config.style_input:
-        raise ValueError("merged snapshot inference does not implement style_input")
-    if config.private_obs_mode != "full":
-        if (actor.obs_mask_prob is None or actor.obs_mask_prob.dtype != torch.float32
-                or actor.obs_mask_prob.numel() != 1):
-            raise ValueError("non-full obs mode requires scalar float32 obs_mask_prob buffer")
     slope = config.negative_slope
     if config.private_rank_layers == 0:
         _mlp_linears(actor.private, config.private_layers if config.private_hidden else 2, slope)
@@ -294,7 +276,7 @@ def validate_actor(actor: HistoryActor) -> None:
             actor.candidate_router, state_width=config.state_width,
             action_width=config.action_width, width=config.candidate_router_width,
             heads=config.candidate_router_heads, slots=config.candidate_router_slots,
-            rounds=config.candidate_router_rounds, share_rounds=config.candidate_share_rounds,
+            rounds=config.candidate_router_rounds,
             negative_slope=slope, eps=actor.attention_norm.eps,
         )
         scorer_norms = ()
@@ -416,8 +398,6 @@ def _head_values(actor: HistoryActor) -> dict[str, Tensor]:
             "v_b": kv_b[width:][None],
             **linear(actor.out_proj, "o"),
         })
-    if cfg.private_obs_mode != "full":
-        values["obs_mask_prob"] = actor.obs_mask_prob.reshape(1)
     return values
 
 
@@ -1189,7 +1169,6 @@ def _merged_candidate_router(
     H = cfg.candidate_router_heads
     B_slots = cfg.candidate_router_slots
     R = cfg.candidate_router_rounds
-    share_rounds = cfg.candidate_share_rounds
     d = D // H
     scale = d ** -0.5
     slope = cfg.negative_slope
@@ -1359,14 +1338,8 @@ def _merged_candidate_router(
     b, x = board_0, cand_0
 
     for t in range(R):
-        rp = "shared_round." if share_rounds else f"rounds.{t}."
-        if share_rounds:
-            a_b = tensors["cr.alpha_b"][:S, t].sigmoid().view(S, 1, 1)
-            a_x = tensors["cr.alpha_x"][cand_slots, t].sigmoid().unsqueeze(-1)
-            b_in = (1.0 - a_b) * b + a_b * board_0
-            x_in = (1.0 - a_x) * x + a_x * cand_0
-        else:
-            b_in, x_in = b, x
+        rp = f"rounds.{t}."
+        b_in, x_in = b, x
 
         # Step 1: candidates report to the 8 board slots (one unpadded call across all identities).
         b1 = board_norm(b_in, rp + "ln_b1")
@@ -1478,14 +1451,7 @@ def merged_log_probs(
     width, heads_n = cfg.width, cfg.heads
     depth = width // heads_n
     rows = len(layout.rows)
-    if cfg.private_obs_mode != "full":
-        row_slots = fields["row_pad"] // M
-        row_prob = tensors["obs_mask_prob"][row_slots, 0]
-        obs_in = mask_public_obs(
-            fields["obs"], fields["seat"], fields["prefix"], row_prob, mode=cfg.private_obs_mode
-        )
-    else:
-        obs_in = fields["obs"].float()
+    obs_in = mask_public_obs(fields["obs"], cfg.private_obs_mode)
     slope = cfg.negative_slope
     rank_tokens = None
     if cfg.private_rank_layers > 0:

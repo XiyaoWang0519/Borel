@@ -362,9 +362,6 @@ def test_trainer_picks_the_cpu_only_for_fully_merged_off_cpu_runs(tmp_path):
                       dict(batch_snapshot_encoder=False, batch_snapshot_policies=False)):
         trainer.config = trainer_config(**overrides)
         assert trainer.stacked_snapshot_device() is None
-    trainer.config = trainer_config(batch_snapshot_policies=False,
-                                    batch_snapshot_policies_schedule="2:off,1:on")
-    assert trainer.stacked_snapshot_device() == "cpu"
 
 
 # ---- 5. fault-safe stacked copy -----------------------------------------------------------

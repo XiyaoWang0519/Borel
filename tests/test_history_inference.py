@@ -119,7 +119,7 @@ def test_cached_population_rollout_choices_probabilities_and_private_isolation(d
         np.testing.assert_array_equal(a, b)
     a, b = dense.buffer.compact(), cached.buffer.compact()
     for key in a:
-        if key in ("logp", "behaviour_logp"):
+        if key == "logp":
             np.testing.assert_allclose(a[key], b[key], rtol=0, atol=2e-5)
         else:
             np.testing.assert_array_equal(a[key], b[key])
@@ -199,12 +199,6 @@ def test_forked_branch_cache_matches_full_encode_through_growth_and_chunks(devic
     assert forked.capacity == 128
     # The root entry is untouched by the branches.
     assert root_cache.entries[(0, 0)].length == root.prefix + 1
-
-
-def test_cache_rejects_window_control():
-    actor, _ = fresh_player(HistoryPolicyConfig(width=32, layers=1, window=16), 1)
-    with pytest.raises(ValueError, match="full history"):
-        BatchedHistoryCache(actor)
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda"])

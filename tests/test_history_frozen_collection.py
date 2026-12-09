@@ -79,7 +79,7 @@ def collector(policies, **extra):
                             SequenceRolloutBuffer(), torch.Generator().manual_seed(31),
                             seat_policy=lambda env, match: [0, 1, 0, 2],
                             resolve_policy=policies.__getitem__, record_choices=True,
-                            kv_cache=True, temperature=0.8, epsilon=0.2, **extra)
+                            kv_cache=True, **extra)
 
 
 @pytest.mark.parametrize('variant', ['plain', 'paged', 'merged'])

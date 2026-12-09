@@ -62,9 +62,9 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 |---|---|
 | `test_history_model.py`, `test_history_decoder.py`, `test_public_history.py` | Actor/critic contracts, private decoder, public tokens |
 | `test_history_candidate_features.py` §, `test_history_negative_slope.py` § | Opt-in scorer inputs, leaky unit and norms (the patterns for a new option) |
-| `test_history_candidate_router.py`, `test_history_candidate_router_integration.py` | `CandidateBoardRouter` core math, `segment_softmax_nd`, unpadded snapshots, random-`K` PPO parity, rejections and `loop=K:` eval |
+| `test_history_candidate_router.py`, `test_history_candidate_router_integration.py` | `CandidateBoardRouter` core math, `segment_softmax_nd`, unpadded snapshots, PPO parity and resume, rejections |
 | `test_history_aux.py`, `test_history_lead_head.py` §, `test_history_response.py` | Auxiliary heads and their labels |
-| `test_history_private_fusion.py`, `test_history_private_sdpa.py`, `test_history_qk_norm.py` | Private attention variants and its CUDA workaround |
+| `test_history_private_sdpa.py` | Private attention dispatch and its CUDA workaround |
 | `test_history_sequence_decoder.py` | The decoder through caches, masking, PPO and evaluation together |
 | `test_history_large_trunk.py` ‡ | The wider private decision path on CPU: CLI, checkpoint, rejected paths, 2-rank run |
 
@@ -72,13 +72,13 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 
 | Files | Covers |
 |---|---|
-| `test_history_config.py`, `test_advantages.py` | Config and CLI; advantage estimation |
+| `test_history_config.py`, `test_advantages.py` | Config and CLI, removed options, the stored configs of kept checkpoints; advantage estimation |
 | `test_learned_tribute_train.py` | Learned tribute/back-tribute training (`--tribute-policy learned`): simultaneous invisibility gate across caches, order-invariant simultaneous GAE gate, forced single-candidate skip, aux-head filtering, exchange metrics and resume contract |
 | `test_history_ppo.py`, `test_history_ddp.py`, `test_history_microbatch.py` | End-to-end update, resume, multi-rank, learner microbatch gradient accumulation |
 | `test_history_shared_reduce.py` | `--ddp-backend ipc` group planning; on CUDA, 4 ranks agree bitwise with each other and with the host sum |
 | `test_history_rollout.py`, `test_history_public_batch.py`, `test_history_batch_grouping.py` | Event store, prefixes, privacy, learner batches |
 | `test_history_population.py`, `test_history_population_filter.py` | Snapshot opponents, archive, behaviour probe |
-| `test_history_exploration.py`, `test_history_gradients.py`, `test_history_habit.py` | Exploration floor, gradient clipping, planted-habit diagnostic |
+| `test_history_gradients.py` | Gradient clipping |
 
 ### Caches and speed paths
 
@@ -94,10 +94,10 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 | `test_history_snapshot_decoder_kv.py` | Snapshot seats' decoder K/V pages (`--rollout-snapshot-decoder-kv-cache`): cached against projected scoring for router and legacy scorers, pruning, invalidation, release, resume |
 | `test_history_input_indexing.py` | Snapshot-head slot checks once per frozen collection: bitwise-identical collection, a weight change still fails it |
 | `test_history_tf32.py` | `--tf32`: config, resume, checkpoint and manifest record, `NVIDIA_TF32_OVERRIDE` conflicts |
-| `test_history_snapshot_offload.py` | Population snapshots on the CPU under fully merged snapshot inference: stacked slot growth in steps of 4 and per-tensor resize, cross-device slots, the cache device guard, identical Route A + router rollouts, fingerprints, checkpoints, schedule arms and trainer resume (cross-device cases on CUDA only); fault injection in the stacked copy's resize, shrink and slot write; CPU-first memory-mapped checkpoint loading and exact resume |
+| `test_history_snapshot_offload.py` | Population snapshots on the CPU under fully merged snapshot inference: stacked slot growth in steps of 4 and per-tensor resize, cross-device slots, the cache device guard, identical Route A + router rollouts, fingerprints, checkpoints and trainer resume (cross-device cases on CUDA only); fault injection in the stacked copy's resize, shrink and slot write; CPU-first memory-mapped checkpoint loading and exact resume |
 | `test_history_rank_encoder.py` | `--private-rank-layers` / `--candidate-rank-readout`: default off unchanged (init digests recorded at baed63f), lossless observation split at every level and mask, power order against the engine, candidate rank weights and the exact-zero pass addon, fail-closed scorer, scalar/cache/learner/merged and Route A parity, gradients, steering and DanLM arena callers, trainer save/slim/resume, refusals |
 | `test_history_snapshot_greedy.py` | Snapshot seats playing their top candidate (`--snapshot-greedy`): both collector paths agree, the learner still samples, resume and manifest |
-| `test_history_devices.py`, `test_history_collect_profile.py` | Split rollout/learner devices; profiling changes nothing |
+| `test_history_collect_profile.py` | Profiling changes nothing |
 | `test_paged_attention_integration.py` | Paged attention through the real cache and self-play (CUDA) |
 | `test_paged_attention_prototype.py` ‡ | The **current** paged attention reference and kernel: CPU layout checks, CUDA parity |
 | `test_history_arms_bench.py`, `test_training_revision.py`, `test_history_steady_breakdown.py` | The `bench/` tools |

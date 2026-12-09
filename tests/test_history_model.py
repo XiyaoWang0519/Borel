@@ -7,7 +7,7 @@ of the public stream, forced/tribute data kept out of tokens, checkpoint
 lineage markers, old evaluator checkpoints still loading, a disjoint critic
 and gradients reaching the stream encoder.
 """
-from dataclasses import asdict, replace
+from dataclasses import asdict
 import inspect
 from types import SimpleNamespace
 
@@ -403,46 +403,10 @@ def test_padding_does_not_change_any_match(rollout, mode):
         assert torch.allclose(log_probs, full_log_probs[keep], atol=1e-5)
 
 
-def window_snapshot(rollout, k):
-    """Middle decisions read against the later streams, keeping prefixes above k + 1
-    so that tokens outside the window exist on both sides."""
-    snap = rollout.middle_with_later_streams()
-    keep = np.nonzero(snap.prefix > k + 1)[0]
-    assert len(keep) > 0
-    return snap, keep
-
-
-@pytest.mark.parametrize("mode", ["train", "eval"])
-@pytest.mark.parametrize("k", [1, 3])
-def test_window_sees_exactly_the_last_k_tokens(rollout, mode, k):
-    actor = actor_in(mode, small_config(window=k), sharp=True)
-    snap, keep = window_snapshot(rollout, k)
-    states, log_probs = log_probs_and_states(actor, snap.inputs())
-    rng = np.random.default_rng(3)
-    future_checks = log_prob_moves = 0
-    for i in keep.tolist():
-        env, prefix = int(snap.env_id[i]), int(snap.prefix[i])
-        lo, hi = int(snap.offsets[i]), int(snap.offsets[i + 1])
-        for outside in (0, prefix - k - 1, prefix, len(snap.streams[env][0]) - 1):
-            future_checks += outside >= prefix
-            s2, lp2 = log_probs_and_states(actor, snap.inputs(streams=flip_token(snap.streams, env, outside, rng)))
-            assert torch.equal(states[i], s2[i]), \
-                f"window {k}: token {outside} reached decision {i} (prefix {prefix}): " + \
-                report_diff(states[i], s2[i])
-            assert torch.equal(log_probs[lo:hi], lp2[lo:hi])
-        for inside in (prefix - k, prefix - 1):
-            s2, lp2 = log_probs_and_states(actor, snap.inputs(streams=flip_token(snap.streams, env, inside, rng)))
-            assert not torch.equal(states[i], s2[i]), f"window {k}: token {inside} ignored"
-            log_prob_moves += not torch.equal(log_probs[lo:hi], lp2[lo:hi])
-    assert future_checks >= 2 * len(keep)
-    assert log_prob_moves > len(keep)
-
-
-@pytest.mark.parametrize("window", [0, 3])
-def test_prefix_zero_inside_a_long_stream_sees_only_bos(rollout, window):
+def test_prefix_zero_inside_a_long_stream_sees_only_bos(rollout):
     """A new match's first decision reads nothing, however long the buffer is."""
     snap = rollout.last
-    actor = actor_in("train", small_config(window=window))
+    actor = actor_in("train", small_config())
     zero = Snapshot.__new__(Snapshot)
     zero.__dict__.update(snap.__dict__)
     zero.prefix = np.zeros_like(snap.prefix)
@@ -466,20 +430,6 @@ def test_eval_and_train_modes_agree_on_behaviour_log_probs(rollout):
     offsets = torch.as_tensor(snap.offsets)
     assert torch.allclose(stored, recomputed[offsets[:-1] + choice], atol=1e-5), \
         report_diff(stored, recomputed[offsets[:-1] + choice])
-
-
-def test_windowed_actor_matches_full_actor_on_short_prefixes(rollout):
-    """A window at least as long as every prefix is the full-history actor."""
-    snap = rollout.snapshots[9]
-    longest = int(snap.prefix.max())
-    assert 0 < longest <= 12
-    config = small_config()
-    full = actor_in("train", config)
-    windowed = HistoryActor(small_config(window=longest)).train()
-    windowed.load_state_dict(full.state_dict())
-    s1, lp1 = log_probs_and_states(full, snap.inputs())
-    s2, lp2 = log_probs_and_states(windowed, snap.inputs())
-    assert torch.allclose(lp1, lp2, atol=1e-5), report_diff(lp1, lp2)
 
 
 # ---- 4. forced flag and private data cannot enter -----------------------------------------
@@ -578,7 +528,7 @@ def test_stream_batch_pads_and_records_lengths():
 # ---- 5. checkpoint marker -------------------------------------------------------------
 
 def test_history_checkpoint_round_trips_exactly(tmp_path):
-    config = small_config(window=2)
+    config = small_config()
     actor, critic = fresh_player(config, 5)
     payload = checkpoint_payload(actor, critic, lineage="test", seed=5, progress={"step": 3})
     assert payload["stage"] == "history_ppo" and payload["init"] == "random"
@@ -673,7 +623,7 @@ def test_evaluator_never_loads_a_history_checkpoint_as_an_mlp_policy(tmp_path, p
 
 
 @pytest.mark.parametrize("bad", [
-    dict(width=0), dict(layers=0), dict(heads=0), dict(width=30, heads=4), dict(window=-1),
+    dict(width=0), dict(layers=0), dict(heads=0), dict(width=30, heads=4), dict(window=3),
     dict(max_rounds=0), dict(action_width=0), dict(fusion_width=0), dict(critic_width=0),
     dict(critic_layers=0), dict(obs_dim=int(gd.OBS_DIM) + 1), dict(act_dim=int(gd.ACT_DIM) - 1),
 ])
@@ -682,10 +632,10 @@ def test_config_rejects_bad_sizes(bad):
         small_config(**bad)
 
 
-def test_config_accepts_windows_and_survives_asdict_round_trip():
-    config = small_config(window=5)
+def test_config_survives_asdict_round_trip():
+    config = small_config(max_rounds=12)
     assert HistoryPolicyConfig(**asdict(config)) == config
-    assert replace(config, window=0).window == 0
+    assert HistoryPolicyConfig.from_record(asdict(config)) == config
 
 
 # ---- 7. critic ---------------------------------------------------------------------------
@@ -715,10 +665,9 @@ def test_critic_reads_privileged_state_and_shares_nothing_with_the_actor(rollout
 
 # ---- 8. gradients ------------------------------------------------------------------------
 
-@pytest.mark.parametrize("window", [0, 3])
-def test_loss_reaches_stream_encoder_private_tower_and_fusion(rollout, window):
+def test_loss_reaches_stream_encoder_private_tower_and_fusion(rollout):
     snap = rollout.last
-    actor, _ = fresh_player(small_config(window=window), 6)
+    actor, _ = fresh_player(small_config(), 6)
     actor.train()
     inputs = snap.inputs()
     log_probs = actor.candidate_log_probs(inputs)

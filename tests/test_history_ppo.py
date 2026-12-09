@@ -49,7 +49,7 @@ def test_cold_start_source_boundary(tmp_path, monkeypatch):
     assert manifest["init"] == "random" and manifest["teacher"] is None
     assert manifest["stage"] == "history_ppo" and manifest["token_schema"]["forced_bit"] is False
     assert len(manifest["engine_digest"]) == 64
-    for name, value in history_ppo.runtime_settings(trainer.rollout_device).items():
+    for name, value in history_ppo.runtime_settings(trainer.device).items():
         assert manifest["inference"][name] == value and type(manifest["inference"][name]) is type(value)
     assert manifest["inference"]["reuse_cache_lengths"] is trainer.collector.reuse_cache_lengths
     # An old-stage checkpoint is not a resume point.
@@ -123,7 +123,6 @@ def test_checkpoint_interruption_and_resume(tmp_path, monkeypatch):
         population_behavior_probe_seed=42), output)
     trainer.run()
     assert trainer.progress["updates"] == 2
-    assert trainer.lr_scale(5) == 1.0, "no schedule: constant rates"
     manifest = json.loads((output / "manifest.json").read_text())
     assert manifest["wild_usage"] == manifest["config"]["wild_usage"] == "minimal"
     assert trainer.population.behavior_probe_meta["wild_usage"] == "minimal"
@@ -167,27 +166,21 @@ def test_checkpoint_interruption_and_resume(tmp_path, monkeypatch):
     final = torch.load(output / "resumed" / "latest.pt", weights_only=False)
     assert final["progress"]["updates"] == 3 and final["lineage"] == good["lineage"]
 
-    # A resume may set a linear, absolute learning-rate decay and switch wild_usage
-    # (which drops the minimal-mode behaviour probe and rebuilds it under "all").
-    overrides = history_ppo.parse_resume_overrides(
-        ["lr_final=3e-5", "lr_decay_start=2", "lr_decay_updates=4", "wild-usage=all"])
+    # A resume may switch wild_usage (which drops the minimal-mode behaviour
+    # probe and rebuilds it under "all").
+    overrides = history_ppo.parse_resume_overrides(["wild-usage=all"])
     changed = HistoryTrainer(small_config(updates=4), output / "changed",
                              resume=output / "latest.pt", resume_overrides=overrides)
-    assert changed.lr_scale(0) == pytest.approx(1.0)
-    assert changed.lr_scale(4) == pytest.approx(1.0 - 0.9 * 0.5)
-    assert changed.lr_scale(6) == pytest.approx(0.1) == changed.lr_scale(100)
     assert changed.config.wild_usage == "all"
     assert changed.config_changes[-1]["changes"]["wild_usage"] == ["minimal", "all"]
     assert changed.population.behavior_probe is None
-    lines = [changed.update() for _ in range(2)]
-    assert [l["lr_scale"] for l in lines] == pytest.approx([1.0, 1.0 - 0.9 * 0.25])
-    assert changed.actor_optimizer.param_groups[0]["lr"] == pytest.approx(3e-4 * (1 - 0.9 * 0.25))
-    assert changed.critic_optimizer.param_groups[0]["lr"] == pytest.approx(3e-4 * (1 - 0.9 * 0.25))
+    for _ in range(2):
+        changed.update()
+    assert changed.actor_optimizer.param_groups[0]["lr"] == pytest.approx(3e-4)
+    assert changed.critic_optimizer.param_groups[0]["lr"] == pytest.approx(3e-4)
     assert changed.population.behavior_probe_meta["wild_usage"] == "all"
     changed.save()
     assert json.loads((output / "changed" / "manifest.json").read_text())["wild_usage"] == "all"
-    with pytest.raises(ValueError):
-        small_config(lr_decay_updates=4, lr_final=1e-3)
 
 
 def test_resume_under_other_source_only_on_request(tmp_path):
@@ -266,19 +259,6 @@ def test_cli_tiny_run(tmp_path):
     assert all(torch.isfinite(p).all() for p in actor.parameters())
 
 
-def test_window_control_passthrough_keeps_ratio_parity(tmp_path):
-    trainer = HistoryTrainer(small_config(window=8), tmp_path)
-    assert trainer.actor.config.window == 8
-    manifest = json.loads((tmp_path / "manifest.json").read_text())
-    assert manifest["model_config"]["window"] == 8
-    trainer.collect()
-    rows = np.arange(len(trainer.buffer))
-    with torch.no_grad():
-        log_prob, _ = trainer.recompute_log_probs(rows)
-    assert np.abs(log_prob.numpy() - trainer.buffer.compact()["logp"][rows]).max() < 1e-5
-    assert trainer.learn()["encoder_grad_norm"] > 0
-
-
 def test_resume_uses_effective_torch_threads(tmp_path):
     before = torch.get_num_threads()
     try:
@@ -300,7 +280,7 @@ def test_metrics_and_manifest_record_schema(tmp_path):
     line = trainer.update()
     assert list(line) == """
         update decisions rounds matches step_decisions step_learner_rows step_rounds
-        step_matches round_gain lr_scale decisions_per_sec collect_seconds learn_seconds
+        step_matches round_gain decisions_per_sec collect_seconds learn_seconds
         learn_decisions_per_sec learn_exposures_per_sec learner_collect_decisions_per_sec
         mean_prefix max_prefix mean_effective_prefix max_effective_prefix store_matches
         store_tokens pruned_matches carried_rows
@@ -309,13 +289,12 @@ def test_metrics_and_manifest_record_schema(tmp_path):
         cache_transfers collection_phase_seconds collection_profile_synchronized
         collection_group_phase_seconds collection_policy_call_rows collection_policy_batches
         collection_steps rollout_batch_snapshot_policies rollout_trim_cuda_cache cuda_trim
-        cuda_trim_seconds snapshot_heads rollout_epsilon_pick_fraction
-        rollout_behaviour_entropy cuda_allocated_bytes cuda_reserved_bytes
+        cuda_trim_seconds snapshot_heads cuda_allocated_bytes cuda_reserved_bytes
         cuda_inactive_split_peak_bytes cuda_allocation_retries float32_precision
         update_samples minibatches
         policy_loss value_loss entropy approx_kl clip_fraction ratio_deviation actor_grad_norm
         encoder_grad_norm critic_grad_norm response_loss response_accuracy
-        response_event_fraction behaviour_weight_mean behaviour_weight_cap_fraction aux_loss
+        response_event_fraction aux_loss
         aux_coefficient next_loss next_type_accuracy next_seat_accuracy next_cards_exact
         belief_loss belief_baseline outcome_loss outcome_baseline lead_loss lead_accuracy
         lead_baseline mean_reward mean_abs_reward mean_return explained_variance
@@ -325,10 +304,10 @@ def test_metrics_and_manifest_record_schema(tmp_path):
     assert list(written) == list(line)
     manifest = json.loads((tmp_path / "manifest.json").read_text())
     assert set(manifest) == set("""
-        stage lineage init teacher config model_config habit init_checkpoint engine_digest
+        stage lineage init teacher config model_config engine_digest
         source source_changes config_changes engine_binary_sha256 token_schema reward
         tribute_policy response_prediction auxiliary_heads candidates wild_usage action_set seats population
-        float32_precision inference resume parameters torch device rollout_device
+        float32_precision inference resume parameters torch device
         weight_transfer created
     """.split())
     assert manifest["tribute_policy"] == manifest["config"]["tribute_policy"] == "heuristic"

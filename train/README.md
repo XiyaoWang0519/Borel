@@ -38,7 +38,7 @@ players, kept so old checkpoints load and CI runs.
 | `history_activation.py` | prod | ReLU or leaky ReLU, shared by actor, critic and fast paths |
 | `history_candidates.py` | prod | Extra candidate-scorer inputs (afterstate, context) and the critic's seat inputs |
 | `history_rank_encoder.py` | opt-in | 15-rank structured private frontend (`--private-rank-layers`): the lossless 16-drawer split of the observation, `RankFieldPrivateEncoder`, the candidate rank readout (`--candidate-rank-readout`) and the stacked forward for merged snapshots |
-| `history_candidate_router.py` | opt-in | Multi-round ISAB candidate/board interaction head (`--candidate-router-rounds`) and optional shared-round Loop mode (`--candidate-share-rounds`) |
+| `history_candidate_router.py` | opt-in | Multi-round ISAB candidate/board interaction head (`--candidate-router-rounds`), one independent module per round |
 | `history_candidate_router_kernel.py` | opt-in | Pure-FP32 Triton report/feedback forward and backward kernels (`--candidate-router-triton`, CUDA only) |
 | `history_aux.py` | prod | Auxiliary prediction heads and their labels and losses |
 | `history_response.py` | prod | Labels for the opponent-response and next-trick-leader heads, from public events |
@@ -52,7 +52,6 @@ players, kept so old checkpoints load and CI runs.
 | `history_population.py` | prod | Past snapshots of this lineage used as partners and opponents; archive and its behaviour probe |
 | `advantages.py` | prod | NumPy advantage estimation |
 | `history_gradients.py` | prod | Gradient clipping that reuses the norms for logged metrics |
-| `history_habit.py` | diag | Planted-habit experiment (`--habit-pack`): fixed styled opponents |
 
 ### Inference caches and speed paths
 
@@ -99,8 +98,21 @@ An option can matter in three separate places. Check each one.
 | Contract | Where | Consequence |
 |---|---|---|
 | Fresh run | `HistoryPPOConfig` field and `build_parser` flag (`history_config.py`); validation in `__post_init__` | Defines a new lineage |
-| Stored architecture | `HistoryPolicyConfig` (`history_model.py`), filled by `HistoryPPOConfig.policy_config`, saved as `model_config` through `config_record` (`history_model.py`) | Loading calls `HistoryPolicyConfig(**model_config)`: removing or renaming a saved field breaks old checkpoints; changing a default changes the meaning of checkpoints that omit it |
+| Stored architecture | `HistoryPolicyConfig` (`history_model.py`), filled by `HistoryPPOConfig.policy_config`, saved as `model_config` through `config_record` (`history_model.py`) | Loading calls `HistoryPolicyConfig.from_record(model_config)`: removing or renaming a saved field breaks old checkpoints unless it is listed in `RETIRED_POLICY_KEYS`; changing a default changes the meaning of checkpoints that omit it |
 | Resume | `RESUME_OVERRIDES` (`history_config.py`), used via `--resume-set KEY=VALUE` | The saved `config` replaces the command-line one; only `--updates` and these keys can change it. Absent saved keys take today's defaults, unknown ones are ignored (`HistoryPPOConfig.from_payload`) |
+
+Removing an option: list its stored key and the value it always had in `RETIRED_OPTIONS`
+(`history_config.py`) or `RETIRED_POLICY_KEYS` (`history_model.py`). A stored config with
+that value loads with the key dropped; any other value is refused with an error naming the
+key. `tests/test_history_config.py` rebuilds the stored configs of the kept checkpoints
+under `.work/` (skipped where absent). Options removed on December 9, 2026: the window
+control (`window` stays a field that must be 0), the planted-habit diagnostic and style
+input, private Q/K norms and split fusion, shared router rounds and the evaluation
+`loop=K:` depth, the explicit response bridge (`response_bridge` weights stay in the
+model, unused), rollout temperature/epsilon and the behaviour-weight cap, the
+learning-rate decay, `--init-checkpoint`, the merged-snapshot schedule, a separate
+rollout device, `--ddp-backend nccl`, the observation-mask warmup and `private_only`
+mode, and `normalize_advantages`. `--obs-mask-warmup-updates` still parses at 0.
 
 Two resume keys change the model: `aux_heads` (heads can only be added, `extend_actor`)
 and `negative_slope` (same weights, different function, `with_negative_slope`). Some
@@ -115,7 +127,6 @@ others, such as `wild_usage`, `snapshot_updates` or `snapshot_greedy`, change tr
   `run_identity`, `resume_count`, `source_changes`, `config_changes`; the RNG record
   gains `sampler` and `sampler_device`, and `float32_precision` records the requested
   and effective FP32 matmul precision (`--tf32`, `history_transfers.float32_precision_record`).
-  Only when used: `habit`, `habit_init`, `init_checkpoint`.
 - An averaged checkpoint carries `averaged_from`.
 - Contents are tensors, NumPy arrays and primitive values. No project class is pickled:
   classes are rebuilt by today's constructors, so parameter names, constructor defaults
@@ -169,7 +180,7 @@ Steps, in order:
    | `history_snapshot_batch.py` | Reimplements the decision path over stacked weights. Update `merged_log_probs`, the stacked parameter lists and `validate_actor` |
    | `history_inference.py`, `history_paged_cache.py` (`_append`, `_merged_append`), `SlabHistoryCache` in `eval/danlm/batched_arena.py` | Only if the public stream **encoder** changes: each has its own incremental append |
    | `history_paged_attention.py`, `history_paged_attention_kernel.py` | Only if the encoder's **attention** itself changes: they recompute it straight from the cache pages (FP32, head depths in `DEPTHS`). `require_triton` refuses what they do not support |
-   | Route A, `round_summary_tokens > 0` (all of the above) | Implemented in the reference forward, `BatchedHistoryCache`, `PagedHistoryCache` (page span, decoder K/V pages), the merged snapshot encoder and its decoder K/V, the collector and the learner; the DanLM `SlabHistoryCache` serves round 0 only. Rejected by the forked search cache, the NumPy Botzone actor, `habit_pack`, learner cache prefill and per-round habit streams |
+   | Route A, `round_summary_tokens > 0` (all of the above) | Implemented in the reference forward, `BatchedHistoryCache`, `PagedHistoryCache` (page span, decoder K/V pages), the merged snapshot encoder and its decoder K/V, the collector and the learner; the DanLM `SlabHistoryCache` serves round 0 only. Rejected by the forked search cache, the NumPy Botzone actor and learner cache prefill |
    | Rank field frontend, `private_rank_layers > 0` | The reference model and the merged snapshot head (`rk.*` / `rr.*` stacked tensors, each layer's two attention bias tables pre-assembled per round level when a slot is written; `rank_field_stacked`). The caches only encode the public stream, so they are unchanged. Rejected by the NumPy Botzone actor and its export |
    | `eval/botzone/numpy_actor.py` | Pure NumPy copy for Botzone. Reject in `validate_architecture` (called at export and at load) what it does not implement; if it does implement it, check `POLICY_PREFIXES` in `eval/botzone/export.py`. It implements the current decoder architecture (Dec 4, 2026); `tests/test_botzone.py` checks it against torch |
 
@@ -180,7 +191,7 @@ Steps, in order:
    |---|---|
    | `candidate_outputs` | `history_ppo.py` (`minibatch_loss`) |
    | `candidate_logits` | `eval/batched.py`, `eval/danlm/batched_arena.py`, `eval/search.py` |
-   | `candidate_log_probs` (wraps the above) | `history_model.py` (`act`, `explore`), `history_ppo.py`, `history_population.py`, `history_habit.py`, `play/server.py` |
+   | `candidate_log_probs` (wraps the above) | `history_model.py` (`act`), `history_ppo.py`, `history_population.py`, `play/server.py` |
 
    An actor with `candidate_rank_readout` needs the rank tokens of the same call: pass
    `rank_out=actor.rank_out()` to `decision_states` and `rank_tokens=actor.rank_tokens(rank_out)`
@@ -218,7 +229,7 @@ Rules every caller must follow:
 
 - **`DecisionInputs.round_index` is required** and is never inferred: the first decision of a
   round has no event of that round yet, so the last token names the wrong round. `prefix` stays the
-  public prefix (`mask_public_obs` reads it); the effective prefix travels in
+  public prefix; the effective prefix travels in
   `StreamBatch.context_prefix`. Rounds above 253 are rejected.
 - **Caches encode the current round only.** `BatchedHistoryCache.encode` and `merged_encode` take
   `decision_rounds` / `rounds`; when a match enters a new round the cache summarizes the finished
@@ -234,8 +245,8 @@ Rules every caller must follow:
 
 Boundaries: not in `RESUME_OVERRIDES` (a fresh-lineage choice), omitted from `config_record` at 0
 (old checkpoints load unchanged, same-seed weights and outputs bit for bit), and rejected by
-the forked search cache, the NumPy Botzone actor,
-`habit_pack` and learner cache prefill. The DanLM arena serves a route A actor in round 0 only
+the forked search cache, the NumPy Botzone actor
+and learner cache prefill. The DanLM arena serves a route A actor in round 0 only
 (a DanLM game is one round). Acceptance is `tests/test_history_round_summary.py`.
 
 ## Source identity

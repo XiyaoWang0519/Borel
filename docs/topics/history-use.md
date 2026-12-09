@@ -95,7 +95,7 @@
 - `--aux-heads next,belief,outcome`（续训时加 `lead`）、`--response-mode auxiliary`：辅助任务，在 `train/history_aux.py`、`train/history_response.py`。
 - `--population-archive-filter nearest_pair`：对手池按打法差异保留旧快照，在 `train/history_population.py`。
 
-没有打开的：`--private-qk-norm`（旧单层读取用的，现在这套配置里要求为 `none`）、`--private-fusion split`、`habit_pack`/`habit_view`（种习惯的训练，`train/history_habit.py`）、`--window`。10 月三臂实验的 `query_norm`/`qk_norm` 两个开关在一个没合并的分支上，现在的代码里没有；现在只有 `private_qk_norm`。
+没有打开、12 月 9 日已从代码里删掉的：`--private-qk-norm`、`--private-fusion split`、种习惯的训练（`habit_pack`/`habit_view`，原 `train/history_habit.py`）、`--window`、`private_only` 遮挡和遮挡逐步加强（`--obs-mask-warmup-updates` 只接受 0）。旧存档里这些键都是默认值，照常能读；可以从提交 `d18381a` 取回代码。10 月三臂实验的 `query_norm`/`qk_norm` 两个开关在一个没合并的分支上，代码里一直没有。
 
 上表的说法对应的代码和报告用词：“解卡死的改动”是 `qk-both`，“只缩放要找什么的一半”是 `query_norm`（query），“注意力的小分支”是 head，“练习题”是辅助任务（aux heads），“假想裁判”是 ideal observer，“另外训练的小预测器”是探针（probe），“合并”是融合（fusion）。
 

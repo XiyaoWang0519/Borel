@@ -24,11 +24,7 @@ its rows, gradient = row mean over all of them). What still differs from one
 process is how the random streams split (per-rank environments, seat RNG and
 samplers) and that each minibatch draws the same number of matches from every
 rank's shard; the data distribution is the same. Collectives run on host copies
-over gloo by default, so any number of ranks may share a GPU. Passing
-``--ddp-backend nccl`` keeps the small control collectives on gloo and moves
-only the bulk gradient all-reduce onto a dedicated NCCL subgroup, requiring
-one distinct CUDA device per rank (typically ``--device cuda --spread-gpus``
-with ``--world-size <= device_count``). ``--ddp-backend ipc`` sums the gradients
+over gloo by default, so any number of ranks may share a GPU. ``--ddp-backend ipc`` sums the gradients
 on the GPUs while several ranks share each one: CUDA IPC within a GPU, NCCL
 between one leader per GPU (``train.history_shared_reduce``). ``python -m train.history_ddp
 --world-size W ...`` launches the ranks; rank 0 writes checkpoints to ``--output``.
@@ -59,7 +55,7 @@ from train.history_ppo import HistoryTrainer
 
 RANK_SEED_STRIDE = 7919
 RANK_ENV_STRIDE = 10_000_000
-DDP_BACKENDS = ("gloo", "nccl", "ipc")
+DDP_BACKENDS = ("gloo", "ipc")
 
 
 class HistoryDDPTrainer(HistoryTrainer):
@@ -73,7 +69,7 @@ class HistoryDDPTrainer(HistoryTrainer):
             raise ValueError(f"ddp_backend must be one of {DDP_BACKENDS}, got {ddp_backend!r}")
         if world_size > 1 and not dist.is_initialized():
             raise RuntimeError("initialize torch.distributed before building a multi-rank trainer")
-        if ddp_backend in ("nccl", "ipc"):
+        if ddp_backend == "ipc":
             parsed = torch.device(device)
             if parsed.type != "cuda":
                 raise ValueError(f"ddp_backend={ddp_backend!r} requires a CUDA device (got {device!r})")
@@ -87,21 +83,9 @@ class HistoryDDPTrainer(HistoryTrainer):
                          resume_overrides=resume_overrides)
         self.rank, self.world_size = int(rank), int(world_size)
         self.ddp_backend = ddp_backend
-        self.grad_group: Any = None
         self.shared_reducer: Any = None
         if self.world_size == 1:
             return
-        if self.ddp_backend == "nccl":
-            local_device = (self.device.index if self.device.index is not None
-                            else int(torch.cuda.current_device()))
-            bound: list[int | None] = [None] * self.world_size
-            dist.all_gather_object(bound, local_device)
-            if len(set(bound)) != self.world_size:
-                raise ValueError(
-                    f"ddp_backend='nccl' requires distinct CUDA devices per rank; "
-                    f"ranks bound to {bound}"
-                )
-            self.grad_group = dist.new_group(backend="nccl")
         if self.ddp_backend == "ipc":
             from train.history_shared_reduce import SharedGpuReducer
             numel = sum(p.numel() for p in self.parameters_all()) + 1
@@ -167,21 +151,7 @@ class HistoryDDPTrainer(HistoryTrainer):
         if self.world_size == 1:
             return super().reduce_gradients(real)
         params = self.parameters_all()
-        if self.ddp_backend == "nccl":
-            # Keep empty-minibatch coordination on gloo (host) so the GPU path
-            # avoids a device-to-host sync and skips the gradient collective
-            # altogether when no rank had a real minibatch.
-            count_tensor = torch.tensor([int(bool(real))], dtype=torch.long)
-            dist.all_reduce(count_tensor)
-            count = int(count_tensor.item())
-            if count == 0:
-                return 0
-            flat = torch.cat([(p.grad if (real and p.grad is not None) else torch.zeros_like(p)).reshape(-1)
-                              for p in params])
-            dist.all_reduce(flat, group=self.grad_group)
-            if count != 1:
-                flat.div_(count)
-        elif self.ddp_backend == "ipc":
+        if self.ddp_backend == "ipc":
             flat = torch.cat([(p.grad if (real and p.grad is not None) else torch.zeros_like(p)).reshape(-1)
                               for p in params] + [torch.ones(1, dtype=params[0].dtype, device=params[0].device)
                                                   * float(real)])
@@ -232,7 +202,7 @@ class HistoryDDPTrainer(HistoryTrainer):
         n, first, second, ranks = (float(x) for x in total)
         if rows is None or n == 0:
             return 1.0
-        if self.config.normalize_advantages and n > 1:
+        if n > 1:
             mean = first / n
             std = math.sqrt(max(second - n * mean * mean, 0.0) / (n - 1))
             self.advantage_moments = (mean, std)
@@ -352,42 +322,6 @@ def rank_cuda_index(device: str, rank: int, spread_gpus: bool, gpu_count: int) -
     return index
 
 
-def validate_nccl_devices(device: str, world_size: int, spread_gpus: bool,
-                          gpu_count: int) -> list[int]:
-    """Validate that every rank binds to a distinct CUDA device before using NCCL.
-
-    ``world_size <= gpu_count`` is not enough: an explicit ``--device cuda:0``
-    or omitting ``--spread-gpus`` still places multiple ranks on the same GPU.
-    """
-    parsed = torch.device(device)
-    if parsed.type != "cuda":
-        raise ValueError(f"--ddp-backend nccl requires a CUDA --device (got {device!r})")
-    if gpu_count < 1:
-        raise ValueError("--ddp-backend nccl requires at least one visible CUDA device")
-    if world_size > gpu_count:
-        raise ValueError(
-            f"--ddp-backend nccl requires at least --world-size ({world_size}) "
-            f"visible CUDA devices (found {gpu_count})"
-        )
-    devices: list[int] = []
-    for rank in range(world_size):
-        index = rank_cuda_index(device, rank, spread_gpus, gpu_count)
-        resolved = 0 if index is None else int(index)
-        if resolved < 0 or resolved >= gpu_count:
-            raise ValueError(
-                f"--ddp-backend nccl resolved invalid CUDA device {resolved} "
-                f"(visible count: {gpu_count})"
-            )
-        devices.append(resolved)
-    if len(set(devices)) != world_size:
-        raise ValueError(
-            f"--ddp-backend nccl requires one distinct CUDA device per rank; "
-            f"resolved devices {devices} for device={device!r}, "
-            f"spread_gpus={spread_gpus} (pass --device cuda --spread-gpus)"
-        )
-    return devices
-
-
 def _rank_main(rank: int, world: int, port: int, argv: list[str]) -> None:
     require_node_local(f"history rank {rank}")
     args = build_parser().parse_args(argv)
@@ -426,9 +360,7 @@ def build_parser() -> argparse.ArgumentParser:
                              "(with --ddp-backend gloo collectives stay on host copies)")
     parser.add_argument("--ddp-backend", choices=DDP_BACKENDS, default="gloo",
                         help="gradient all-reduce backend: gloo (default, host copies, "
-                             "multiple ranks may share a GPU), nccl (GPU gradient all-reduce "
-                             "only; small control collectives stay on gloo; requires one "
-                             "distinct CUDA device per rank) or ipc (GPU sum with several "
+                             "multiple ranks may share a GPU) or ipc (GPU sum with several "
                              "ranks per GPU: CUDA IPC within a GPU, NCCL between GPUs)")
     parser.add_argument("--ddp-global-minibatch", action="store_true",
                         help="normalize advantages and weight the loss over the union of "
@@ -441,12 +373,6 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.world_size < 1:
         raise SystemExit("--world-size must be positive")
-    if args.ddp_backend == "nccl":
-        gpu_count = torch.cuda.device_count() if torch.cuda.is_available() else 0
-        try:
-            validate_nccl_devices(args.device, args.world_size, args.spread_gpus, gpu_count)
-        except ValueError as error:
-            raise SystemExit(str(error)) from error
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]

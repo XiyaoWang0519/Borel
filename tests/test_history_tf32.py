@@ -103,7 +103,7 @@ def test_trainer_records_precision_and_resume_switch(tmp_path, capsys):
     assert record["requested"] is True and record["tf32_matmul"] is True
     assert record["float32_matmul_precision"] == "high"
     # CPU learner and rollout: requested, but nothing runs on Tensor Cores.
-    assert record["effective"] == "ieee" and record["rollout_effective"] == "ieee"
+    assert record["effective"] == "ieee"
     assert manifest["inference"]["tf32_matmul"] is True
     line = trainer.update()
     assert line["float32_precision"] == "ieee"

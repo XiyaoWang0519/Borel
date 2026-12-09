@@ -41,14 +41,13 @@ def test_private_sdpa_only_forces_math_for_cuda_training(monkeypatch, cuda, grad
 @pytest.mark.parametrize("route,decisions,matches,expected_calls", [
     ("default", 3, 2, 2),
     ("singleton", 1, 1, 1),
-    ("window", 3, 2, 1),
     ("independent", 3, 3, 1),
     ("grouped", 3, 2, 1),
 ])
 def test_every_private_actor_route_uses_shared_dispatch(monkeypatch, route, decisions,
                                                        matches, expected_calls):
     torch.manual_seed(35)
-    config = HistoryPolicyConfig(width=16, layers=1, heads=2, window=3 if route == "window" else 0)
+    config = HistoryPolicyConfig(width=16, layers=1, heads=2)
     actor = HistoryActor(config).train()
     actor.causal_sdpa = True
     actor.batched_match_attention = route in ("singleton", "grouped")

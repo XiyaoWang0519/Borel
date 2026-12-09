@@ -56,8 +56,7 @@ REL_SEAT_BUCKETS = 5
 REL_STEP_EXACT = 32
 REL_STEP_BUCKETS = 39
 # Public-observation dims kept by ``mask_public_obs`` (``train.history_decoder``).
-OBS_KEEP_SLICES = {"private_only": ((0, 108), (748, 790), (793, 805), (1430, 1439)),
-                   "card_counter": ((0, 216), (648, 968), (1430, 1439)),
+OBS_KEEP_SLICES = {"card_counter": ((0, 216), (648, 968), (1430, 1439)),
                    "card_counter_tribute": ((0, 216), (648, 968), (1430, 1849))}
 # Candidate afterstate layout (``train.history_candidates``).
 NUM_CARD_IDS = 54
@@ -136,9 +135,6 @@ def validate_architecture(config: dict) -> None:
         if not hidden:
             raise ValueError("the NumPy actor implements candidate_router only on the decoder "
                              "actor (private_hidden > 0)")
-        if config.get("candidate_share_rounds"):
-            raise ValueError("candidate_router with candidate_share_rounds (shared rounds) is "
-                             "not supported by the NumPy Botzone actor")
     if int(config.get("private_rank_layers", 0)) > 0 and not hidden:
         raise ValueError("the rank field frontend needs private_hidden > 0")
     if config.get("candidate_rank_readout") and (int(config.get("private_rank_layers", 0)) < 1
@@ -152,16 +148,6 @@ def validate_architecture(config: dict) -> None:
         if not hidden:
             raise ValueError("the NumPy actor implements round summaries only on the decoder "
                              "actor (private_hidden > 0)")
-    if config.get("window", 0):
-        raise ValueError("only the full-history actor (window 0) is supported")
-    if config.get("response_mode", "none") == "explicit":
-        raise ValueError("the explicit response bridge is not supported")
-    if config.get("style_input"):
-        raise ValueError("style-input actors are not supported")
-    if config.get("private_qk_norm", "none") != "none":
-        raise ValueError("private Q/K norms are not supported")
-    if config.get("private_fusion", "sum") != "sum":
-        raise ValueError("private fusion modes other than 'sum' are not supported")
     mode = config.get("private_obs_mode", "full")
     if mode != "full" and mode not in OBS_KEEP_SLICES:
         raise ValueError("unknown private_obs_mode %r" % (mode,))
@@ -290,8 +276,11 @@ class NumpyHistoryActor(object):
         self.summary_tokens = int(config.get("round_summary_tokens", 0))
         self.summary_layers = int(config.get("round_summary_layers", 2))
         prob = self.w.get("obs_mask_prob")
-        self.obs_mask_prob = float(prob) if prob is not None and self.obs_mode != "full" else None
-        if self.obs_mask_prob is not None:
+        if prob is not None and float(prob) != 1.0:
+            raise ValueError("weights saved during the removed observation-mask warmup "
+                             "(obs_mask_prob < 1) are not supported")
+        self.obs_keep = None
+        if self.obs_mode != "full":
             keep = np.zeros(int(config["obs_dim"]), dtype=np.float32)
             for lo, hi in OBS_KEEP_SLICES[self.obs_mode]:
                 keep[lo:hi] = 1.0
@@ -356,13 +345,7 @@ class NumpyHistoryActor(object):
     def private_input(self, obs: np.ndarray, seat: int, prefix: int) -> np.ndarray:
         """The observation as the private tower reads it: ``mask_public_obs`` applied."""
         obs = np.asarray(obs, dtype=np.float32)
-        if self.obs_mask_prob is None:
-            return obs
-        weights = np.arange(1, 109, dtype=np.int64)
-        hand_hash = int((obs[:108].astype(np.int64) * weights).sum())
-        h = (int(prefix) * 2654435761 + int(seat) * 40503 + hand_hash * 1013904223) & 0xFFFF
-        u = np.float32(h) * np.float32(1.0 / 65536.0)
-        return obs * self.obs_keep if u < np.float32(self.obs_mask_prob) else obs
+        return obs if self.obs_keep is None else obs * self.obs_keep
 
     def _decode(self, query: np.ndarray, encoded: np.ndarray, pos_seat: np.ndarray,
                 pos_round: np.ndarray, prefix: int, seat: int, round_index: int) -> np.ndarray:
@@ -554,9 +537,9 @@ class NumpyHistoryActor(object):
         ``encoded`` and ``positions`` are what ``memory`` returns (for the actors
         without round summaries, ``encode_stream`` and ``stream_positions``); the
         single-reader actor reads neither positions nor ``round_index``.
-        ``public_prefix`` is the number of public events seen (the observation
-        mask's hash reads it); it defaults to ``len(encoded) - 1``, which is that
-        number unless the memory holds round summaries. ``rank_tokens`` is None
+        ``public_prefix`` is the number of public events seen; it defaults to
+        ``len(encoded) - 1``, which is that number unless the memory holds round
+        summaries. ``rank_tokens`` is None
         unless the actor has the rank field frontend."""
         w = self.w
         width, heads = self.width, self.heads
@@ -564,9 +547,6 @@ class NumpyHistoryActor(object):
         seat = int(seat)
         prefix = len(encoded) - 1
         if public_prefix is None:
-            if self.summary_tokens and self.obs_mask_prob is not None:
-                raise ValueError("a round-summary actor with observation masking needs "
-                                 "public_prefix")
             public_prefix = prefix
         if self.private_hidden:
             if positions is None:

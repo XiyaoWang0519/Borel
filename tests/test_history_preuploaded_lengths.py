@@ -155,7 +155,7 @@ def test_collector_lengths_toggle_preserves_population_replay(device, generic_la
             rollout.SequenceRolloutBuffer(), torch.Generator(device=device).manual_seed(31),
             device=device, seat_policy=lambda env, match: [0, 1, 0, 2],
             resolve_policy=policies.__getitem__, record_choices=True, kv_cache=True,
-            temperature=0.8, epsilon=0.2, **options)
+            **options)
         stats = collector.collect(24)
         assert calls and all(value == (enabled and not generic_layout) for value in calls)
         assert stats.policy_batches > stats.steps

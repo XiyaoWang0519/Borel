@@ -42,8 +42,7 @@ def test_profile_leaves_rows_choices_and_streams_unchanged():
             make_env(4, 23), policies[0], rollout.MatchEventStore(),
             rollout.SequenceRolloutBuffer(), torch.Generator().manual_seed(31),
             seat_policy=lambda env, match: [0, 1, 0, 2], resolve_policy=policies.__getitem__,
-            record_choices=True, kv_cache=True, profile=profile,
-            temperature=0.8, epsilon=0.2)
+            record_choices=True, kv_cache=True, profile=profile)
         runs.append((collector, collector.collect(24)))
     (plain, plain_stats), (profiled, profiled_stats) = runs
     assert len(plain.choice_log) == len(profiled.choice_log) == 24

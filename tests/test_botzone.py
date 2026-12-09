@@ -463,7 +463,7 @@ def test_single_file_package_uses_versioned_weights(player, tmp_path):
 
 def test_export_rejects_unsupported_architecture(tmp_path):
     from test_history_eval import make_checkpoint  # only this test needs a checkpoint
-    ckpt, actor = make_checkpoint(tmp_path, style_input=True)
+    ckpt, actor = make_checkpoint(tmp_path, private_decoder_layers=1)
     with pytest.raises(ValueError) as numpy_error:
         NumpyHistoryActor({}, asdict(actor.config))
     destination = tmp_path / "bad.npz"
@@ -474,11 +474,9 @@ def test_export_rejects_unsupported_architecture(tmp_path):
 
 
 @pytest.mark.parametrize("change", [
-    dict(candidate_share_rounds=True),                       # shared router rounds
     dict(private_hidden=0, private_layers=1, private_query_slots=1, trunk_hidden=0,
          candidate_rank_readout=False, private_rank_layers=0),  # router on the single reader
-    dict(window=8),
-], ids=["share_rounds", "router_single_reader", "window"])
+], ids=["router_single_reader"])
 def test_numpy_actor_rejects_unimplemented_lemma_variants(change):
     config = {**asdict(LEMMA), **change}
     with pytest.raises(ValueError):

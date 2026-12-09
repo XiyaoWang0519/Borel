@@ -176,23 +176,7 @@ class PrunedPolicy(ModelPolicy):
             return int(keep[logits.argmax()].item())
 
 
-def _parse_loop_prefix(spec: str) -> tuple[int | None, str]:
-    if not spec.startswith("loop="):
-        return None, spec
-    head, sep, rest = spec.partition(":")
-    try:
-        steps = int(head.removeprefix("loop="))
-    except ValueError:
-        raise ValueError("loop depth must be a positive integer") from None
-    if steps < 1:
-        raise ValueError("loop depth must be a positive integer")
-    if not sep or not rest:
-        raise ValueError("loop policy requires a checkpoint path")
-    return steps, rest
-
-
-def _parse_checkpoint_spec(spec: str) -> tuple[str, bool, float | None, int | None]:
-    loop_steps, spec = _parse_loop_prefix(spec)
+def _parse_checkpoint_spec(spec: str) -> tuple[str, bool, float | None]:
     sample, temperature = False, None
     if spec.startswith("sample:") or spec.startswith("sample="):
         head, _, spec = spec.partition(":")
@@ -201,12 +185,7 @@ def _parse_checkpoint_spec(spec: str) -> tuple[str, bool, float | None, int | No
             temperature = float(head.removeprefix("sample="))
             if not math.isfinite(temperature) or temperature <= 0:
                 raise ValueError("sampling temperature must be positive and finite")
-    inner_loop_steps, spec = _parse_loop_prefix(spec)
-    if inner_loop_steps is not None:
-        if loop_steps is not None:
-            raise ValueError("loop depth may only be specified once")
-        loop_steps = inner_loop_steps
-    return spec, sample, temperature, loop_steps
+    return spec, sample, temperature
 
 
 def _parse_tribute_prefix(spec: str) -> tuple[str | None, str]:
@@ -223,9 +202,9 @@ def _parse_tribute_prefix(spec: str) -> tuple[str | None, str]:
 
 
 def checkpoint_path_from_spec(spec: str) -> Path:
-    """Return the checkpoint file path, without tribute, sampling or loop-depth prefixes."""
+    """Return the checkpoint file path, without tribute or sampling prefixes."""
     _, spec = _parse_tribute_prefix(spec)
-    path, _, _, _ = _parse_checkpoint_spec(spec)
+    path, _, _ = _parse_checkpoint_spec(spec)
     return Path(path)
 
 
@@ -252,9 +231,6 @@ def load_policy(spec: str, device: str = "cpu", margin: float = 0.0,
       as an ``eval.history_policy.HistoryPolicy`` (greedy, or ``sample:`` at
       its own temperature). Its ``needs_history`` flag tells the round loops
       to feed it every public action; any other stage marker is rejected.
-    - ``loop=<K>:<path>``: override the evaluation depth of a shared-round
-      candidate-router history checkpoint. May be combined with ``sample:``
-      in either order.
     - ``tribute=<heuristic|learned>:<spec>``: the ``tribute_policy`` override.
 
     ``tribute_policy`` chooses who makes tribute and back-tribute decisions
@@ -320,7 +296,7 @@ def load_policy(spec: str, device: str = "cpu", margin: float = 0.0,
     from train.ckpt import load_checkpoint
     from train.model import GuandanModel, ModelConfig
 
-    spec, sample, temperature, loop_steps = _parse_checkpoint_spec(spec)
+    spec, sample, temperature = _parse_checkpoint_spec(spec)
     path = Path(spec)
     checkpoint = load_checkpoint(path, device=device)
     stage = checkpoint.get("stage", "dmc")
@@ -331,9 +307,7 @@ def load_policy(spec: str, device: str = "cpu", margin: float = 0.0,
         from .history_policy import load_history_policy_payload
 
         return load_history_policy_payload(path, checkpoint, device, margin, sample, temperature,
-                                           loop_steps=loop_steps, tribute_policy=tribute_policy)
-    if loop_steps is not None:
-        raise ValueError("loop depth override requires a history_ppo checkpoint")
+                                           tribute_policy=tribute_policy)
     trained = checkpoint.get("tribute_policy", "heuristic")
     if (stage, trained) not in (("dmc", "heuristic"), ("a2", "learned"),
                                 ("ppo", "heuristic"), ("ppo", "learned")):

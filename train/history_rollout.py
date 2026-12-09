@@ -13,10 +13,8 @@ Three pieces sit between ``gd.VecEnv`` and the history learner:
 * ``SequenceRolloutBuffer``: every learner row with its environment, match,
   round, seat, policy version, history prefix, observation, hidden counts
   (critic only), the full canonical candidate set in engine order, chosen
-  index, target log-probability (``logp``, the collecting actor at temperature
-  1 without epsilon), behaviour log-probability (``behaviour_logp``, the
-  distribution the choice was drawn from; equal to ``logp`` unless the
-  exploration floor is on), value, reward, done and phase.
+  index, its log-probability under the collecting actor (``logp``), value,
+  reward, done and phase.
   Trajectories are keyed ``(env, team, round)`` exactly as the Stage B MLP
   trainer's buffer keyed them (``train/ppo.py``, removed November 29, 2026): the team's per-round return lands on the team's last
   stored row of the round, ``done`` is set there, all other rewards are zero
@@ -41,7 +39,6 @@ from __future__ import annotations
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Sequence
-import math
 import time
 
 import gd
@@ -171,7 +168,7 @@ def compute_gae(values: np.ndarray, rewards: np.ndarray, dones: np.ndarray,
 # ---- rollout buffer ----------------------------------------------------------------
 
 ROW_FIELDS = ("env", "match", "round", "seat", "version", "prefix", "phase", "traj",
-              "chosen", "logp", "cand_count", "behaviour_logp")
+              "chosen", "logp", "cand_count")
 
 
 def ragged_index(starts: np.ndarray, counts: np.ndarray) -> np.ndarray:
@@ -184,7 +181,7 @@ def ragged_index(starts: np.ndarray, counts: np.ndarray) -> np.ndarray:
 
 
 # Per-row learner tensors of a PPO minibatch besides the actor inputs.
-TRAINING_FIELDS = ("logp", "behaviour_logp", "advantage", "returns", "hidden")
+TRAINING_FIELDS = ("logp", "advantage", "returns", "hidden")
 
 
 @dataclass
@@ -223,7 +220,7 @@ class SequenceRolloutBuffer:
         self.trajectories: list[Trajectory] = []
         self.open: dict[tuple[int, int], int] = {}
         self.data: dict[str, np.ndarray] | None = None
-        self._match_layout: dict[bool, tuple[list[tuple[int, ...]], np.ndarray]] = {}
+        self._match_layout: tuple[list[tuple[int, int]], np.ndarray] | None = None
         self.samples = np.zeros(0, np.int64)
         self.value = np.zeros(0, np.float32)
         self.reward = np.zeros(0, np.float32)
@@ -237,16 +234,11 @@ class SequenceRolloutBuffer:
                  round_index: np.ndarray, seat: np.ndarray, phase: np.ndarray,
                  obs: np.ndarray, hidden: np.ndarray, cand: np.ndarray, offsets: np.ndarray,
                  chosen: np.ndarray, logp: np.ndarray, prefix: np.ndarray,
-                 version: int, behaviour_logp: np.ndarray | None = None,
-                 obs_mask_prob: float | np.ndarray | None = None,
-                 loop_steps: np.ndarray | None = None,
-                 rule_choice: np.ndarray | None = None) -> int:
+                 version: int, rule_choice: np.ndarray | None = None) -> int:
         """Store the batch rows where ``keep`` is true. ``obs``/``cand`` are the
         batch's arrays (uint8 or the engine's binary float32), ``offsets`` the
         batch's ragged candidate offsets, ``chosen`` the local candidate index
         of every batch row and ``prefix`` the history length each row read.
-        ``behaviour_logp`` defaults to ``logp`` (on-policy sampling). Optional
-        ``loop_steps`` records the sampled shared-router depth per learner row.
         Optional ``rule_choice`` records the engine's ``greedy_choice`` of every
         row (learned tribute: agreement of the policy with the fixed rule)."""
         rows = np.flatnonzero(np.asarray(keep, bool))
@@ -261,13 +253,6 @@ class SequenceRolloutBuffer:
         chosen = np.asarray(chosen, np.int64)[rows]
         if ((chosen < 0) | (chosen >= counts)).any():
             raise ValueError("chosen index outside the row's candidate set")
-        if loop_steps is not None:
-            loop_steps = np.asarray(loop_steps)[rows]
-            if (loop_steps.shape != rows.shape or loop_steps.dtype.kind not in "iuf"
-                    or not np.all((loop_steps >= 1) & (loop_steps <= 255))
-                    or not np.all(loop_steps == np.floor(loop_steps))):
-                raise ValueError("loop_steps must contain integer values in 1..255")
-            loop_steps = loop_steps.astype(np.uint8)
         traj = np.empty(rows.size, np.int64)
         for i in range(rows.size):
             key = (int(env[i]), int(seats[i]) % 2)
@@ -288,20 +273,11 @@ class SequenceRolloutBuffer:
             "prefix": np.asarray(prefix, np.int64)[rows],
             "phase": np.asarray(phase, np.int64)[rows], "traj": traj, "chosen": chosen,
             "logp": np.asarray(logp, np.float32)[rows], "cand_count": counts,
-            "behaviour_logp": np.asarray(logp if behaviour_logp is None else behaviour_logp,
-                                         np.float32)[rows],
             "obs": np.asarray(obs)[rows].astype(np.uint8, copy=True),
             "hidden": np.asarray(hidden).reshape(len(offsets) - 1, HIDDEN_DIM)[rows]
             .astype(np.uint8, copy=True),
             "cand": np.asarray(cand)[src].astype(np.uint8, copy=True),
         }
-        if obs_mask_prob is not None:
-            if np.ndim(obs_mask_prob) == 0:
-                chunk["obs_mask_prob"] = np.full(rows.size, float(obs_mask_prob), np.float32)
-            else:
-                chunk["obs_mask_prob"] = np.asarray(obs_mask_prob, np.float32)[rows]
-        if loop_steps is not None:
-            chunk["loop_steps"] = loop_steps
         if rule_choice is not None:
             rule_choice = np.asarray(rule_choice, np.int64)[rows]
             if ((rule_choice < 0) | (rule_choice >= counts)).any():
@@ -335,20 +311,10 @@ class SequenceRolloutBuffer:
     def compact(self) -> dict[str, np.ndarray]:
         """All rows as contiguous arrays (cached until the next append)."""
         if self.data is None:
-            self._match_layout.clear()
+            self._match_layout = None
             if self.chunks:
                 data = {name: np.concatenate([c[name] for c in self.chunks])
                         for name in (*ROW_FIELDS, "obs", "hidden", "cand")}
-                if any("obs_mask_prob" in c for c in self.chunks):
-                    data["obs_mask_prob"] = np.concatenate([
-                        c["obs_mask_prob"] if "obs_mask_prob" in c
-                        else np.ones(len(c["env"]), np.float32)
-                        for c in self.chunks
-                    ])
-                if any("loop_steps" in c for c in self.chunks):
-                    if not all("loop_steps" in c for c in self.chunks):
-                        raise ValueError("cannot mix rows with and without loop_steps")
-                    data["loop_steps"] = np.concatenate([c["loop_steps"] for c in self.chunks])
                 if any("rule_choice" in c for c in self.chunks):
                     if not all("rule_choice" in c for c in self.chunks):
                         raise ValueError("cannot mix rows with and without rule_choice")
@@ -356,7 +322,6 @@ class SequenceRolloutBuffer:
             else:
                 data = {name: np.zeros(0, np.int64) for name in ROW_FIELDS}
                 data["logp"] = np.zeros(0, np.float32)
-                data["behaviour_logp"] = np.zeros(0, np.float32)
                 data["obs"] = np.zeros((0, self.obs_dim), np.uint8)
                 data["hidden"] = np.zeros((0, HIDDEN_DIM), np.uint8)
                 data["cand"] = np.zeros((0, self.act_dim), np.uint8)
@@ -448,8 +413,7 @@ class SequenceRolloutBuffer:
         return {key: self.samples[order[start:end]]
                 for key, start, end in zip(keys, np.r_[0, ends[:-1]], ends)}
 
-    def _group_rows(self, rows: np.ndarray, round_streams: bool = False
-                    ) -> tuple[list[tuple[int, ...]], np.ndarray]:
+    def _group_rows(self, rows: np.ndarray) -> tuple[list[tuple[int, int]], np.ndarray]:
         """Match keys in first-row order, and each row's index into those keys.
 
         A trajectory belongs to one match and round. Factor those few keys
@@ -457,18 +421,14 @@ class SequenceRolloutBuffer:
         instead of rebuilding Python tuples for every decision and epoch.
         """
         data = self.compact()
-        layout = self._match_layout.get(round_streams)
-        if layout is None:
-            lookup: dict[tuple[int, ...], int] = {}
+        if self._match_layout is None:
+            lookup: dict[tuple[int, int], int] = {}
             trajectory_ids = np.empty(len(self.trajectories), np.int64)
             for i, trajectory in enumerate(self.trajectories):
-                key = (trajectory.env, trajectory.match)
-                if round_streams:
-                    key += (trajectory.round,)
-                trajectory_ids[i] = lookup.setdefault(key, len(lookup))
-            layout = (list(lookup), trajectory_ids[data["traj"]])
-            self._match_layout[round_streams] = layout
-        keys, row_ids = layout
+                trajectory_ids[i] = lookup.setdefault((trajectory.env, trajectory.match),
+                                                      len(lookup))
+            self._match_layout = (list(lookup), trajectory_ids[data["traj"]])
+        keys, row_ids = self._match_layout
         ids, first, inverse = np.unique(row_ids[rows], return_index=True, return_inverse=True)
         order = np.argsort(first)
         remap = np.empty_like(order)
@@ -517,10 +477,6 @@ class SequenceRolloutBuffer:
             chunk = {name: data[name][rows] for name in (*ROW_FIELDS, "obs", "hidden")}
             chunk["traj"] = np.asarray([remap[int(t)] for t in data["traj"][rows]], np.int64)
             chunk["cand"] = data["cand"][src]
-            if "obs_mask_prob" in data:
-                chunk["obs_mask_prob"] = data["obs_mask_prob"][rows]
-            if "loop_steps" in data:
-                chunk["loop_steps"] = data["loop_steps"][rows]
             if "rule_choice" in data:
                 chunk["rule_choice"] = data["rule_choice"][rows]
             self.chunks = [chunk]
@@ -550,8 +506,7 @@ class SequenceRolloutBuffer:
                        streams: dict[tuple[int, int], PublicStream] | None = None, *,
                        fields: Sequence[str] = TRAINING_FIELDS,
                        extra: dict[str, np.ndarray] | None = None,
-                       length_groups: int = 0, width: int = 0,
-                       round_streams: bool = False) -> "TrainingBatch":
+                       length_groups: int = 0, width: int = 0) -> "TrainingBatch":
         """``decision_inputs`` plus the rows' ``fields`` (stored row data, or
         ``advantage``/``returns`` from ``finalize``) and ``extra`` host arrays,
         all uploaded with one packed copy. ``length_groups > 0`` plans the
@@ -561,12 +516,8 @@ class SequenceRolloutBuffer:
             raise ValueError("length groups need the actor width for their cost model")
         data = self.compact()
         rows = np.asarray(rows, np.int64)
-        unique, match_index = self._group_rows(rows, round_streams)
-        if round_streams:
-            # Planted-habit ROUND view: each row read its round's own stream.
-            picked = [store.round_stream(*key) for key in unique]
-        else:
-            picked = [(streams or {}).get(key) or store.stream(*key) for key in unique]
+        unique, match_index = self._group_rows(rows)
+        picked = [(streams or {}).get(key) or store.stream(*key) for key in unique]
         prefix = data["prefix"][rows]
         lengths = np.asarray([stream.prefix for stream in picked], np.int64)
         if np.any(prefix > lengths[match_index]):
@@ -599,30 +550,18 @@ class SequenceRolloutBuffer:
                 plan.append(((int(cited[matches].max()), int(per_match[matches].max())),
                              (matches.astype(np.int64), members, local[match_index[members]],
                               match_rank[members])))
-        has_mask_prob = "obs_mask_prob" in data
         host = (*StreamBatch.host_arrays(arrays), match_index, prefix,
                 data["obs"][rows], data["seat"][rows], data["cand"][src], offsets,
                 offsets[:-1] + data["chosen"][rows], *named.values(), match_rank,
-                data["round"][rows], *(array for _, group in plan for array in group),
-                *((data["obs_mask_prob"][rows],) if has_mask_prob else ()))
-        has_loop_steps = "loop_steps" in data
-        if has_loop_steps:
-            host += (data["loop_steps"][rows].astype(np.int64),)
+                data["round"][rows], *(array for _, group in plan for array in group))
         uploaded = upload_arrays(host, device)
-        # Keep the existing floating-point fields at their original packed
-        # offsets. Moving them by an odd number of int64 ranks changes their
-        # CUDA vector alignment and can change reduction bits (e.g. advantages).
         fields_end = 11 + len(named)
         base = fields_end + 2
-        optional = base + 4 * len(plan)
-        mask_prob = uploaded[optional] if has_mask_prob else None
-        loop_steps = uploaded[optional + int(has_mask_prob)] if has_loop_steps else None
         inputs = DecisionInputs(streams=StreamBatch(*uploaded[:4]), match_index=uploaded[4],
                                 prefix=uploaded[5], obs=uploaded[6], seat=uploaded[7],
                                 cand=uploaded[8], offsets=uploaded[9], match_rank=uploaded[fields_end],
                                 match_slots=int(per_match.max(initial=0)),
-                                round_index=uploaded[fields_end + 1],
-                                obs_mask_prob=mask_prob, loop_steps=loop_steps)
+                                round_index=uploaded[fields_end + 1])
         if plan:
             from train.history_model import MatchGroup
             inputs.match_groups = [MatchGroup(*uploaded[base + 4 * g:base + 4 * g + 3], tokens,
@@ -670,8 +609,6 @@ class CollectStats:
     policy_call_rows: dict[str, dict[int, int]] = field(default_factory=dict)
     candidate_stats: dict[str, int] = field(default_factory=dict)
     policy_batches: int = 0
-    epsilon_picks: int = 0      # learner rows chosen by the exploration floor's uniform branch
-    behaviour_entropy_sum: float = 0.0  # sum over learner rows of the entropy of pi_b
 
     @property
     def mean_prefix(self) -> float:
@@ -707,11 +644,9 @@ class _StepRows:
     hidden: np.ndarray
     choices: np.ndarray           # engine greedy choice, replaced on play rows
     logp: np.ndarray
-    behaviour_logp: np.ndarray
     prefix: np.ndarray            # public tokens each row may read
     identities: np.ndarray        # policy identity of each row's seat
     acting: np.ndarray | None = None   # learner play rows: stored for PPO
-    loop_steps: np.ndarray | None = None
     policy: np.ndarray | None = None   # rows a policy chooses (all identities)
     rule_choice: np.ndarray | None = None   # learned tribute: greedy_choice before replacement
 
@@ -758,10 +693,8 @@ class HistoryCollector:
     policy identity of each seat when a match starts; only rows of the
     ``LEARNER`` identity are stored. ``resolve_policy`` supplies frozen history
     actors for the other identities; missing identities fail explicitly.
-    ``temperature`` and ``epsilon`` shape the learner identity's sampling
-    only (``HistoryActor.explore``); frozen snapshot seats use
-    ``HistoryActor.act`` at temperature 1, or with ``snapshot_greedy`` its
-    argmax: they then play their highest-scored candidate, draw nothing from
+    Every identity samples with ``HistoryActor.act``; with ``snapshot_greedy``
+    frozen snapshot seats take its argmax instead: they then play their highest-scored candidate, draw nothing from
     the generator, and their stored log-probability is that candidate's.
     ``reuse_cache_lengths`` reuses uploaded prefixes for matching KV metadata;
     disable it to compare against the original separate lengths upload.
@@ -793,26 +726,20 @@ class HistoryCollector:
                  assignment_log: Callable[[dict], None] | None = None,
                  identity_update: Callable[[int], int] | None = None,
                  kv_cache: bool = False, profile: bool = False,
-                 temperature: float = 1.0, epsilon: float = 0.0,
                  reuse_cache_lengths: bool = True,
                  batch_snapshot_policies: bool = False,
                  paged_cache: bool = False,
                  batch_snapshot_encoder: bool = False,
                  page_span: bool = False,
-                 round_streams: bool = False,
-                 row_style: Callable[[int, int], int] | None = None,
                  prefill_learner_cache: bool = False, triton_paged_attention: bool = False,
                  decoder_kv_cache: bool = False, compact_snapshot_kv: bool = False,
                  snapshot_decoder_kv_cache: bool = False,
                  factor_scorer_input: bool = False,
                  candidate_router_triton: bool = False,
                  snapshot_greedy: bool = False,
-                 candidate_loop_steps: Sequence[tuple[int, float]] = (),
                  tribute_policy: str = "heuristic") -> None:
         if tribute_policy not in ("heuristic", "learned"):
             raise ValueError("tribute_policy must be 'heuristic' or 'learned'")
-        if tribute_policy == "learned" and (round_streams or row_style is not None):
-            raise ValueError("learned tribute does not support the planted-habit views")
         # "learned": every identity's policy also chooses Tribute/BackTribute cards
         # when it has two or more candidates, and the learner's such rows are PPO
         # rows. A single forced candidate keeps greedy_choice (0) and is not stored.
@@ -835,39 +762,26 @@ class HistoryCollector:
         if actor.config.candidate_router_rounds > 0:
             if factor_scorer_input:
                 raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
-        self.set_candidate_loop_steps(candidate_loop_steps)
         self.round_summary = actor.config.round_summary_tokens > 0
         # env_id -> (match_id, round, first event index of that round), for the
         # effective-prefix statistic of round-summary actors.
         self._round_start: dict[int, tuple[int, int, int]] = {}
         if self.round_summary:
-            for enabled, name in ((round_streams, "per-round habit streams"),
-                                  (prefill_learner_cache, "learner cache prefill")):
-                if enabled:
-                    raise ValueError(f"round summaries (round_summary_tokens > 0) do not support {name}")
+            if prefill_learner_cache:
+                raise ValueError("round summaries (round_summary_tokens > 0) do not support "
+                                 "learner cache prefill")
             if batch_snapshot_policies and not kv_cache:
                 raise ValueError("merged snapshot inference of a round-summary actor needs "
                                  "the rollout KV cache")
-        if kv_cache and actor.config.window:
-            raise ValueError("rollout KV cache requires full history")
         if paged_cache and not kv_cache:
             raise ValueError("the paged KV cache requires the KV cache")
         if batch_snapshot_encoder and not paged_cache:
             raise ValueError("merged snapshot encoding requires the paged KV cache")
         if page_span and not paged_cache:
             raise ValueError("page-padded spans require the paged KV cache")
-        # Planted-habit views of the learner (train/history_habit.py): ``round_streams``
-        # reads a RoundEventStore's current-round stream; ``row_style`` gives the
-        # opponents' z of a match for a style-input actor. Snapshot seats unchanged.
-        if round_streams and not hasattr(store, "round_stream"):
-            raise ValueError("round streams need a RoundEventStore")
-        if actor.config.style_input and row_style is None:
-            raise ValueError("a style-input learner needs the opponents' style per match")
-        if prefill_learner_cache and (not kv_cache or round_streams):
-            raise ValueError("learner cache prefill requires the match-keyed KV cache")
+        if prefill_learner_cache and not kv_cache:
+            raise ValueError("learner cache prefill requires the KV cache")
         self.prefill_learner_cache = bool(prefill_learner_cache)
-        self.round_streams = bool(round_streams)
-        self.row_style = row_style
         self.kv_cache = kv_cache
         self.reuse_cache_lengths = reuse_cache_lengths
         self.paged_cache = paged_cache
@@ -909,8 +823,6 @@ class HistoryCollector:
             from train.history_snapshot_batch import validate_actor
             validate_actor(actor)
         self.profile = profile
-        self.temperature = float(temperature)
-        self.epsilon = float(epsilon)
         self.caches = {}
         self._frozen_stack: ExitStack | None = None
         self._frozen_caches: set = set()
@@ -921,33 +833,6 @@ class HistoryCollector:
         self.choice_log: list[np.ndarray] | None = [] if record_choices else None
         self.started = False
         self.version = 0
-        self.obs_mask_prob: float | None = None
-
-    def set_candidate_loop_steps(self, schedule: Sequence[tuple[int, float]]) -> None:
-        """Set the learner-only categorical depth distribution for shared rounds."""
-        schedule = tuple(schedule)
-        if schedule and not (self.actor.config.candidate_router_rounds > 0
-                             and self.actor.config.candidate_share_rounds):
-            raise ValueError("candidate_loop_steps requires candidate_router_rounds > 0 "
-                             "and candidate_share_rounds")
-        if any(not isinstance(k, (int, np.integer)) or isinstance(k, bool)
-               or not 1 <= k <= 255 or not math.isfinite(w) or w <= 0
-               for k, w in schedule):
-            raise ValueError("candidate_loop_steps requires integer K in 1..255 and "
-                             "finite positive weights")
-        self.candidate_loop_steps: tuple[tuple[int, float], ...] = ()
-        self._loop_ks = self._loop_cdf = None
-        if schedule:
-            scale = max(w for _, w in schedule)
-            total = math.fsum(w / scale for _, w in schedule)
-            self.candidate_loop_steps = tuple((int(k), (w / scale) / total)
-                                              for k, w in schedule)
-            if len(schedule) > 1:
-                self._loop_ks = torch.tensor([k for k, _ in self.candidate_loop_steps],
-                                             dtype=torch.long, device=self.device)
-                cdf = np.cumsum([w for _, w in self.candidate_loop_steps], dtype=np.float64)
-                cdf[-1] = 1.0
-                self._loop_cdf = torch.as_tensor(cdf, device=self.device)
 
     def cache_metrics(self) -> dict:
         metrics = dict(bytes=sum(c.bytes for c in self.caches.values()),
@@ -979,8 +864,6 @@ class HistoryCollector:
             for identity in set(seats.tolist()):
                 active.setdefault(identity, set()).add(key)
         for identity in list(self.caches):
-            if identity == LEARNER and self.round_streams:
-                continue    # round keys; cleared before every learn anyway
             if identity not in active:
                 self.caches.pop(identity).clear()   # paged caches return their pages
             else:
@@ -1239,8 +1122,8 @@ class HistoryCollector:
 
     def _drain(self, stats: CollectStats) -> None:
         """Contract order: public events, then ended rounds (before this batch's rows)."""
-        # Specialized stores can override ingest (e.g. per-round habit streams).
-        # Retain that contract and support older extensions/custom environments.
+        # A store subclass may override ingest; the batched drain bypasses it, so it
+        # is used only for the plain store (and environments that provide it).
         drain_batch = (getattr(self.env, "drain_public_batch", None)
                        if type(self.store) is MatchEventStore else None)
         if callable(drain_batch):
@@ -1269,18 +1152,12 @@ class HistoryCollector:
             offsets=offsets, counts=offsets[1:] - offsets[:-1], obs=np.asarray(batch.obs),
             cand=np.asarray(batch.cand), hidden=np.asarray(batch.hidden_counts),
             choices=np.array(batch.greedy_choice, dtype=np.int32, copy=True),
-            logp=np.zeros(n, np.float32), behaviour_logp=np.zeros(n, np.float32),
+            logp=np.zeros(n, np.float32),
             prefix=np.zeros(n, np.int64), identities=np.zeros(n, np.int64))
-        if self.candidate_loop_steps:
-            rows.loop_steps = np.zeros(n, np.uint8)
         for i in range(n):
             seats = self.assignment(rows.env_id[i], rows.match_id[i])
             rows.identities[i] = seats[rows.seat[i]]
-            if self.round_streams and rows.identities[i] == LEARNER:
-                rows.prefix[i] = self.store.round_stream(
-                    rows.env_id[i], rows.match_id[i], rows.round_index[i]).prefix
-            else:
-                rows.prefix[i] = self.store.stream(rows.env_id[i], rows.match_id[i]).prefix
+            rows.prefix[i] = self.store.stream(rows.env_id[i], rows.match_id[i]).prefix
         rows.policy = self._policy_rows(rows.phase, rows.counts)
         rows.acting = (rows.identities == LEARNER) & rows.policy
         if self.tribute_policy == "learned":
@@ -1306,18 +1183,9 @@ class HistoryCollector:
         play = r.policy if r.policy is not None else self._policy_rows(r.phase, r.counts)
         for identity in np.unique(r.identities[play]):
             rows = np.flatnonzero((r.identities == identity) & play)
-            if self.round_streams and identity == LEARNER:
-                from train.history_habit import ROUND_KEY_STRIDE
-                triples = list(zip(r.env_id[rows].tolist(), r.match_id[rows].tolist(),
-                                   r.round_index[rows].tolist()))
-                keys = [(e, m * ROUND_KEY_STRIDE + k) for e, m, k in triples]
-                unique = list(dict.fromkeys(keys))
-                first = dict(zip(keys, triples))
-                streams = [self.store.round_stream(*first[k]) for k in unique]
-            else:
-                keys = list(zip(r.env_id[rows].tolist(), r.match_id[rows].tolist()))
-                unique = list(dict.fromkeys(keys))
-                streams = [self.store.stream(*k) for k in unique]
+            keys = list(zip(r.env_id[rows].tolist(), r.match_id[rows].tolist()))
+            unique = list(dict.fromkeys(keys))
+            streams = [self.store.stream(*k) for k in unique]
             group = _PolicyBatch(int(identity), rows, unique, streams,
                                  len(keys) == len(unique), int(r.counts[rows].max()))
             if self.round_summary and not group.one_decision_per_stream:
@@ -1388,35 +1256,12 @@ class HistoryCollector:
             cand=fields[4], offsets=fields[5], candidate_rows=fields[6],
             one_decision_per_stream=group.one_decision_per_stream,
             round_index=fields[7])
-        if actor.config.style_input:
-            inputs.style = torch.as_tensor(
-                np.asarray([self.row_style(e, m) for e, m in
-                            zip(r.env_id[group.rows].tolist(), r.match_id[group.rows].tolist())],
-                           np.int64), device=self.device)
-        if identity == LEARNER:
-            if self.candidate_loop_steps:
-                if len(self.candidate_loop_steps) == 1:
-                    k_tensor = torch.full((len(group.rows),), self.candidate_loop_steps[0][0],
-                                          dtype=torch.long, device=self.device)
-                else:
-                    u = torch.rand(len(group.rows), generator=self.generator, device=self.device,
-                                   dtype=torch.float64)
-                    idx = torch.searchsorted(self._loop_cdf, u, right=True).clamp(
-                        max=len(self.candidate_loop_steps) - 1)
-                    k_tensor = self._loop_ks[idx]
-                inputs.loop_steps = k_tensor
-            sample = actor.explore(inputs, self.generator, temperature=self.temperature,
-                                   epsilon=self.epsilon, encoded=encoded,
-                                   max_candidates=group.max_candidates)
-            downloads = (sample.choice, sample.logp.float(), sample.behaviour_logp.float(),
-                         sample.uniform_pick.sum(), sample.behaviour_entropy.double().sum())
-            if inputs.loop_steps is not None:
-                downloads += (inputs.loop_steps.to(torch.uint8),)
-        else:
-            choice, chosen_logp = actor.act(inputs, self.generator, self.snapshot_greedy,
-                                           encoded=encoded,
-                                           max_candidates=group.max_candidates)
-            downloads = (choice, chosen_logp.float())
+        # The learner's seats sample (their rows are the training data); snapshot
+        # seats sample too, or take the argmax with ``snapshot_greedy``.
+        choice, chosen_logp = actor.act(inputs, self.generator,
+                                        self.snapshot_greedy and identity != LEARNER,
+                                        encoded=encoded, max_candidates=group.max_candidates)
+        downloads = (choice, chosen_logp.float())
         mark("actor_and_sampling", label)
         self._count_call(stats, label, [group])
         return downloads
@@ -1435,25 +1280,14 @@ class HistoryCollector:
         # Policies do not depend on one another's actions until env.step().
         # Preserve their sampling order, then synchronize once for the whole
         # vector step instead of stalling after each identity's inference.
-        packed = self.device.type == "cuda"
-        # The shared packed transfer helper does not yet decode uint8. Keep
-        # the single packed transfer by widening depth tensors for that path.
         tensors = tuple(t for _, _, group in pending for t in group)
-        if packed and self.candidate_loop_steps:
-            tensors = tuple(t.long() if t.dtype == torch.uint8 else t for t in tensors)
-        downloaded = _download_tensors(tensors, packed=packed)
+        downloaded = _download_tensors(tensors, packed=self.device.type == "cuda")
         cursor = 0
         for identity, rows, tensors in pending:
             values = downloaded[cursor:cursor + len(tensors)]
             cursor += len(tensors)
             picked_choice, picked_logp = values[:2]
-            if identity == LEARNER:
-                r.behaviour_logp[rows] = values[2]
-                stats.epsilon_picks += int(values[3])
-                stats.behaviour_entropy_sum += float(values[4])
-                if len(values) > 5:
-                    r.loop_steps[rows] = values[5]
-            if not (np.isfinite(picked_logp).all() and np.isfinite(r.behaviour_logp[rows]).all()):
+            if not np.isfinite(picked_logp).all():
                 raise FloatingPointError("non-finite behaviour probability")
             r.choices[rows] = picked_choice.astype(np.int32)
             r.logp[rows] = picked_logp
@@ -1461,17 +1295,11 @@ class HistoryCollector:
     def _store(self, r: _StepRows, stats: CollectStats) -> None:
         if ((r.choices < 0) | (r.choices >= r.counts)).any():
             raise ValueError("a choice lies outside its candidate list")
-        obs_mask_prob = (
-            (self.obs_mask_prob if self.obs_mask_prob is not None
-             else float(self.actor.obs_mask_prob))
-            if self.actor.obs_mask_prob is not None else None
-        )
         stored = self.buffer.add_step(
             keep=r.acting, env_id=r.env_id, match_id=r.match_id, round_index=r.round_index,
             seat=r.seat, phase=r.phase, obs=r.obs, hidden=r.hidden, cand=r.cand,
             offsets=r.offsets, chosen=r.choices, logp=r.logp, prefix=r.prefix,
-            version=self.version, behaviour_logp=r.behaviour_logp,
-            obs_mask_prob=obs_mask_prob, loop_steps=r.loop_steps, rule_choice=r.rule_choice)
+            version=self.version, rule_choice=r.rule_choice)
         if stored:
             rows = np.flatnonzero(r.acting)
             stats.learner_rows += stored
@@ -1603,8 +1431,8 @@ class HistoryCollector:
                 if self.batch_snapshot_encoder:
                     validate_encoder(self.actor)
         if self.prefill_learner_cache:
-            if not self.kv_cache or self.round_streams:
-                raise ValueError("learner cache prefill requires the match-keyed KV cache")
+            if not self.kv_cache:
+                raise ValueError("learner cache prefill requires the KV cache")
             self._prefill_learner(stats)
         for _ in range(int(steps)):
             self.step(stats)

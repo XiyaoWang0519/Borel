@@ -129,8 +129,6 @@ def test_config_default_cli_validation_and_resume_contract():
         build_parser().parse_args(["--output", "x", "--tribute-policy", "random"])
     with pytest.raises(ValueError, match="tribute_policy"):
         HistoryPPOConfig(tribute_policy="random")
-    with pytest.raises(ValueError, match="habit"):
-        HistoryPPOConfig(tribute_policy="learned", habit_pack="pack.pt", snapshot_updates=0)
     assert "tribute_policy" not in RESUME_OVERRIDES
     with pytest.raises(ValueError, match="resume-set"):
         parse_resume_overrides(["tribute_policy=learned"])

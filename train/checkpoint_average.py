@@ -24,7 +24,7 @@ from infra.history_artifacts import sha256
 from train.history_model import load_history_checkpoint, save_history_checkpoint
 
 # Per-input training state that does not survive averaging.
-DROPPED_KEYS = ("population", "habit_init", "schema_version")
+DROPPED_KEYS = ("population", "schema_version")
 
 
 def average_state_dicts(states: Sequence[dict[str, torch.Tensor]]) -> dict[str, torch.Tensor]:

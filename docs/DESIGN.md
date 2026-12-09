@@ -434,9 +434,9 @@ regression at larger K is a result to retain, not a reason to tune the test.
 > (`--candidate-router-rounds`) lets the candidates of one decision exchange
 > information with 8 adviser slots for several rounds before scoring
 > ([plan](reports/loop-transformer-plan-2026-12-04.md)). The live run uses 4
-> rounds with separate weights per round; the shared-weight variant
-> (`--candidate-share-rounds`) is a switch that no run has used, so no loop
-> count is stored and the loop comparisons above remain unrun.
+> rounds with separate weights per round. A shared-weight switch
+> (`--candidate-share-rounds`) existed but no run used it; it was removed on
+> 2026-12-09, so the loop comparisons above remain unrun.
 
 ### 7.6 Current implementation (November 2026)
 

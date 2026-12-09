@@ -188,17 +188,6 @@ def test_resumed_optimizers_keep_steps_on_cpu_across_all_load_paths(tmp_path, de
     assert_all_steps_cpu(extended)
     assert len(called) == 2 and all(n > 0 for n in called)
 
-    # 3. init_checkpoint (exercises load_init_optimizers).
-    called.clear()
-    inited = HistoryTrainer(
-        HistoryPPOConfig(width=16, layers=1, heads=2, num_envs=4, steps_per_update=120,
-                         epochs=1, minibatch_matches=1, snapshot_updates=1, seed=7, updates=2,
-                         init_checkpoint=str(ckpt)),
-        tmp_path / "inited", device=device,
-    )
-    assert_all_steps_cpu(inited)
-    assert len(called) == 2 and all(n > 0 for n in called)
-
     # Resumed update produces valid finite steps without error.
     line = resumed.update()
     assert np.isfinite(line["actor_grad_norm"]) and line["actor_grad_norm"] > 0

@@ -87,8 +87,6 @@ def test_config_and_resume_override():
     from train.history_ppo import RESUME_OVERRIDES, parse_resume_overrides
     with pytest.raises(ValueError):
         HistoryPPOConfig(learner_length_groups=-1)
-    with pytest.raises(ValueError):
-        HistoryPPOConfig(learner_length_groups=2, window=8)
     assert "learner_length_groups" in RESUME_OVERRIDES
     assert parse_resume_overrides(["learner_length_groups=4"]) == {"learner_length_groups": 4}
 

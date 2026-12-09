@@ -18,7 +18,7 @@ from train import history_rollout as rollout
 from train.history_model import (DecisionInputs, HistoryPolicyConfig, PublicStream, StreamBatch,
                                  fresh_player)
 from train.history_ppo import (HistoryPPOConfig, HistoryTrainer, build_parser, config_from_args,
-                               parse_arm_schedule, parse_resume_overrides)
+                               parse_resume_overrides)
 from train.history_snapshot_batch import (LAYOUT_FIELDS, SnapshotHeads, _head_values,
                                           decoder_extra_arrays, head_signature, merged_greedy,
                                           merged_layout, merged_log_probs, merged_sample, validate_actor)
@@ -307,14 +307,6 @@ def test_head_slots_refresh_on_every_resident_set_change(device):
 
 
 def test_refuses_unsupported_actors(device):
-    explicit = fresh_player(config("explicit"), 1)[0].to(device)
-    with pytest.raises(ValueError, match="explicit"):
-        SnapshotHeads().slot(1, explicit)
-    windowed = fresh_player(HistoryPolicyConfig(width=32, layers=1, window=8, action_width=16,
-                                                fusion_width=24), 1)[0]
-    with pytest.raises(ValueError, match="full-history"):
-        rollout.HistoryCollector(make_env(2, 1), windowed, rollout.MatchEventStore(),
-                                 rollout.SequenceRolloutBuffer(), batch_snapshot_policies=True)
     hooked = fresh_player(config(), 2)[0].to(device)
     hooked.q_proj.register_forward_hook(lambda *args: None)
     with pytest.raises(ValueError, match="hooks"):
@@ -323,9 +315,6 @@ def test_refuses_unsupported_actors(device):
     heads.slot(1, fresh_player(config(), 3)[0].to(device))
     with pytest.raises(ValueError, match="one architecture"):
         heads.slot(2, fresh_player(config(width=64, heads=4), 3)[0].to(device))
-    with pytest.raises(ValueError, match="explicit"):
-        HistoryPPOConfig(batch_snapshot_policies=True, response_mode="explicit",
-                         response_coef=0.1)
 
 
 # ---- collector ---------------------------------------------------------------------
@@ -428,29 +417,23 @@ def test_switching_between_collects_keeps_one_consistent_stream(device):
     assert_same_collection(reference_run, switched)
 
 
-def test_cli_resume_and_schedule(tmp_path):
+def test_cli_and_resume(tmp_path):
     args = build_parser().parse_args(["--output", str(tmp_path), "--batch-snapshot-policies"])
     assert config_from_args(args).batch_snapshot_policies
     assert not config_from_args(build_parser().parse_args(["--output", "x"])).batch_snapshot_policies
-    assert parse_arm_schedule("2:off, 1:on") == [(2, False), (1, True)]
-    for bad in ("2", "0:on", "1:maybe", "x:on"):
-        with pytest.raises(ValueError):
-            parse_arm_schedule(bad)
     base = dict(width=16, layers=1, heads=4, num_envs=2, steps_per_update=40, epochs=1,
                 minibatch_matches=1, snapshot_updates=1, seed=5, causal_sdpa=True,
                 rollout_kv_cache=True)
     trainer = HistoryTrainer(HistoryPPOConfig(**base), tmp_path / "start")
     trainer.update()
     checkpoint = trainer.save()
-    overrides = parse_resume_overrides(["batch_snapshot_policies=true",
-                                        "batch_snapshot_policies_schedule=1:off,2:on"])
-    resumed = HistoryTrainer(HistoryPPOConfig(updates=4), tmp_path / "resumed", resume=checkpoint,
+    overrides = parse_resume_overrides(["batch_snapshot_policies=true"])
+    resumed = HistoryTrainer(HistoryPPOConfig(updates=3), tmp_path / "resumed", resume=checkpoint,
                              resume_overrides=overrides)
     assert resumed.config_changes[-1] == dict(
-        at_update=1, changes={"batch_snapshot_policies": [False, True],
-                              "batch_snapshot_policies_schedule": ["", "1:off,2:on"]})
-    arms = [resumed.update()["rollout_batch_snapshot_policies"] for _ in range(3)]
-    assert arms == [False, True, True]
+        at_update=1, changes={"batch_snapshot_policies": [False, True]})
+    arms = [resumed.update()["rollout_batch_snapshot_policies"] for _ in range(2)]
+    assert arms == [True, True]
     manifest = (tmp_path / "resumed" / "manifest.json").read_text()
     assert '"batch_snapshot_policies": true' in manifest
 
@@ -487,14 +470,14 @@ def test_trainer_with_merged_snapshots_trains_identically(tmp_path):
                        trainers["merged"].generator.get_state())
 
 
-# ---- sequence decoder & private_only merged snapshots ------------------------------
+# ---- sequence decoder & masked-observation merged snapshots --------------------------
 
 
 def _decoder_config(
     *,
     decoder_layers: int = 3,
     query_slots: int = 4,
-    obs_mode: str = "private_only",
+    obs_mode: str = "card_counter",
     response_mode: str = "auxiliary",
     aux_heads: str = "",
     private_layers: int = 2,
@@ -522,12 +505,11 @@ def _decoder_config(
 def _decoder_players(
     identities,
     device: str,
-    mask_probs: dict[int, float] | None = None,
     **cfg_kwargs,
 ) -> dict[int, object]:
     cfg = _decoder_config(**cfg_kwargs)
     result = {}
-    for idx, ident in enumerate(identities):
+    for ident in identities:
         actor = fresh_player(cfg, 80 + ident)[0].to(device)
         with torch.no_grad():
             # Break zero-init on reader_bias/query_round/slot_proj so all decoder paths are exercised.
@@ -538,10 +520,6 @@ def _decoder_players(
                     layer.rel_seat_proj.weight.normal_(std=0.1)
                     layer.rel_round_proj.weight.normal_(std=0.1)
                     layer.rel_step_proj.weight.normal_(std=0.1)
-            if actor.obs_mask_prob is not None and mask_probs is not None:
-                actor.obs_mask_prob.fill_(float(mask_probs[ident]))
-            elif actor.obs_mask_prob is not None:
-                actor.obs_mask_prob.fill_(float((idx % 4) / 3.0))
         result[ident] = actor
     return result
 
@@ -607,7 +585,7 @@ def _merged_decoder(step, policies, device, heads=None, *, include_extra: bool =
     return groups, layout, fields, log_probs
 
 
-def _router_players(identities, device, share_rounds, *, decoder=True):
+def _router_players(identities, device, *, decoder=True):
     cfg = HistoryPolicyConfig(
         width=32, layers=1, heads=4, max_rounds=8, action_width=16,
         fusion_width=24, critic_width=16, response_mode="auxiliary",
@@ -619,14 +597,12 @@ def _router_players(identities, device, share_rounds, *, decoder=True):
         candidate_afterstate=True, negative_slope=0.01,
         candidate_router_rounds=3, candidate_router_width=32,
         candidate_router_heads=4, candidate_router_slots=4,
-        candidate_share_rounds=share_rounds,
     )
     policies = {}
     with torch.no_grad():
-        for i, ident in enumerate(identities):
+        for ident in identities:
             actor = fresh_player(cfg, 80 + ident)[0].to(device)
             if decoder:
-                actor.obs_mask_prob.fill_(i / max(len(identities) - 1, 1))
                 actor.trunk[-1].weight.normal_(std=0.05)
                 actor.private_decoder.reader_bias.normal_(std=0.2)
                 actor.private_decoder.query_round.weight.normal_(std=0.2)
@@ -666,7 +642,7 @@ def _assert_router_reference(step, policies, groups, layout, fields, result, dev
 def test_merged_router_matches_each_identity(device, include_extra):
     step = _DecoderStep([(1, 7, 4), (3, 3, 1)], seed=37, zero_prefix_rows=(0,))
     # Active identities appear in reverse slot order, with an inactive slot gap.
-    policies = _router_players((3, 2, 1), device, False)
+    policies = _router_players((3, 2, 1), device)
     heads = SnapshotHeads(capacity=2)
     for ident, actor in policies.items():
         heads.slot(ident, actor)
@@ -690,7 +666,7 @@ def test_merged_router_extreme_skew_without_candidate_padding(device, monkeypatc
     step.cand = np.random.default_rng(23).integers(
         0, 2, size=(int(step.offsets[-1]), ACT_DIM), dtype=np.uint8,
     )
-    policies = _router_players((1, 2), device, False)
+    policies = _router_players((1, 2), device)
     original_pad = snapshot._pad
     original_plan = snapshot._plan_candidate_buckets
     original_report = snapshot.report_attention
@@ -738,7 +714,7 @@ def test_merged_router_multi_bucket_batching_and_triton(device):
     step.cand = np.random.default_rng(54).integers(
         0, 2, size=(int(step.offsets[-1]), ACT_DIM), dtype=np.uint8,
     )
-    policies = _router_players(tuple(range(1, len(counts_by_id) + 1)), device, False)
+    policies = _router_players(tuple(range(1, len(counts_by_id) + 1)), device)
     groups, layout, fields, result = _merged_decoder(
         step, policies, device, return_logits=True,
     )
@@ -788,7 +764,7 @@ def test_plan_candidate_buckets_matches_real_skew_distribution():
 
 
 def test_merged_router_head_invalidation_and_single_group(device):
-    policies = _router_players((1,), device, False, decoder=False)
+    policies = _router_players((1,), device, decoder=False)
     actor = policies[1]
     heads = SnapshotHeads()
     slot = heads.slot(1, actor)
@@ -816,7 +792,7 @@ def test_merged_router_head_invalidation_and_single_group(device):
 
 @pytest.mark.parametrize("malformation", ["norm", "linear", "gate", "activation", "dtype", "hook"])
 def test_merged_router_validation_rejects_malformed_module(malformation):
-    actor = _router_players((1,), "cpu", False)[1]
+    actor = _router_players((1,), "cpu")[1]
     router = actor.candidate_router
     if malformation == "norm":
         router.coda_norm.eps = 1e-3
@@ -866,8 +842,7 @@ def test_large_trunk_merged_and_compact_match_uncached_identities(obs_mode, priv
     import train.history_snapshot_batch as snapshot
 
     step = _DecoderStep([(1, 8, 5), (3, 3, 1)], seed=37, longest=180, zero_prefix_rows=(0,))
-    policies = _decoder_players((1, 2, 3), "cpu", mask_probs={1: 0.25, 2: 0.5, 3: 1.0},
-                                obs_mode=obs_mode, private_hidden=64, private_layers=private_layers)
+    policies = _decoder_players((1, 2, 3), "cpu", obs_mode=obs_mode, private_hidden=64, private_layers=private_layers)
     heads = SnapshotHeads()
     with torch.no_grad():
         for identity, actor in policies.items():
@@ -929,9 +904,8 @@ def test_merged_decoder_log_probs_and_sampling_match_each_identity(
     step = _DecoderStep(SPECS[spec_name], seed=10 + list(SPECS).index(spec_name),
                         zero_prefix_rows=(0, 3))
     idents = sorted({i for i, _, _ in SPECS[spec_name]})
-    probs = {ident: val for ident, val in zip(idents, [0.0, 0.35, 0.8, 1.0])}
     policies = _decoder_players(
-        idents, device, mask_probs=probs,
+        idents, device,
         decoder_layers=decoder_layers, query_slots=query_slots, obs_mode=obs_mode,
     )
 
@@ -968,11 +942,10 @@ def test_merged_decoder_log_probs_and_sampling_match_each_identity(
             assert torch.isfinite(chosen_logp).all()
 
 
-def test_merged_decoder_slot_refresh_and_obs_mask_prob_invalidation(device):
+def test_merged_decoder_slot_refresh_invalidation(device):
     step = _DecoderStep(SPECS["one-per-stream"], seed=21, zero_prefix_rows=())
-    probs = {1: 0.0, 2: 0.0, 3: 0.8, 4: 1.0}
-    policies = _decoder_players((1, 2, 3, 4), device, mask_probs=probs,
-                                decoder_layers=3, query_slots=4, obs_mode="private_only")
+    policies = _decoder_players((1, 2, 3, 4), device,
+                                decoder_layers=3, query_slots=4, obs_mode="card_counter")
     for actor in policies.values():
         with torch.no_grad():
             actor.fusion[-1].weight.mul_(20.0)
@@ -985,10 +958,11 @@ def test_merged_decoder_slot_refresh_and_obs_mask_prob_invalidation(device):
     _merged_decoder(step, policies, device, heads=heads)
     assert heads.writes == writes_before
 
-    # Mutate identity 2's obs_mask_prob in-place (0.0 -> 1.0), identity 1's decoder weights,
+    # Mutate identity 2's fusion weights in place, identity 1's decoder weights,
     # and identity 3's reader_bias storage; identity 4 stays untouched.
     with torch.no_grad():
-        policies[2].obs_mask_prob.fill_(1.0)
+        w2 = policies[2].fusion[-1].weight
+        w2.add_(torch.linspace(-0.5, 0.5, w2.numel(), device=w2.device).view_as(w2))
         w1 = policies[1].private_decoder.layers[1].rel_seat_proj.weight
         w1.add_(torch.linspace(-1.0, 1.0, w1.numel(), device=w1.device).view_as(w1))
         policies[1].private_decoder.layers[1].out_proj.weight.mul_(10.0)
@@ -1023,16 +997,10 @@ def test_merged_decoder_slot_refresh_and_obs_mask_prob_invalidation(device):
         ])
     assert float((after - expected).abs().max()) < ATOL
 
-    # style_input remains refused.
-    styled = fresh_player(HistoryPolicyConfig(width=32, layers=1, heads=4, style_input=True), 5)[0].to(device)
-    with pytest.raises(ValueError, match="style_input"):
-        validate_actor(styled)
-
 
 def test_collector_merged_decoder_matches_per_identity_rollout(device):
-    probs = {0: 1.0, 1: 0.0, 2: 0.35, 3: 0.8}
-    policies = _decoder_players((0, 1, 2, 3), device, mask_probs=probs,
-                                decoder_layers=3, query_slots=4, obs_mode="private_only")
+    policies = _decoder_players((0, 1, 2, 3), device,
+                                decoder_layers=3, query_slots=4, obs_mode="card_counter")
     cache_opts = dict(kv_cache=True, paged_cache=True, page_span=True, batch_snapshot_encoder=True)
     plain, plain_stats = run_collector(device, False, steps=48, policies=policies,
                                        profile=True, **cache_opts)
@@ -1055,8 +1023,7 @@ def test_trainer_merged_decoder_nearest_pair_update_and_resume(tmp_path):
         aux_heads="next,belief,outcome",
         private_decoder_layers=3,
         private_query_slots=4,
-        private_obs_mode="private_only",
-        obs_mask_warmup_updates=2,
+        private_obs_mode="card_counter",
         population_archive_filter="nearest_pair",
         population_archive_every=1,
         population_archive_size=4,
@@ -1079,8 +1046,6 @@ def test_trainer_merged_decoder_nearest_pair_update_and_resume(tmp_path):
     trainer._snapshot_population()
     l1 = trainer.update()
     l2 = trainer.update()
-    assert l1["obs_mask_prob"] == pytest.approx(0.0)
-    assert l2["obs_mask_prob"] == pytest.approx(0.5)
     assert l1["snapshot_heads"].get("slots")
     assert l2["snapshot_heads"].get("slots")
     assert len(trainer.population.archive) >= 1
@@ -1089,7 +1054,6 @@ def test_trainer_merged_decoder_nearest_pair_update_and_resume(tmp_path):
     ckpt = trainer.save()
     resumed = HistoryTrainer(HistoryPPOConfig(updates=3), tmp_path / "resumed", resume=ckpt)
     l3 = resumed.update()
-    assert l3["obs_mask_prob"] == pytest.approx(1.0)
     assert l3["snapshot_heads"].get("slots")
     assert np.isfinite(l3["actor_grad_norm"]) and l3["actor_grad_norm"] > 0
     assert resumed.population.archive_diversity_stats()["archive_filter"] == "nearest_pair"

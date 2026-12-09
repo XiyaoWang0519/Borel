@@ -51,13 +51,9 @@ def test_large_widths_cli_checkpoint_record_and_parameters(tmp_path):
     actor, critic = fresh_player(replace(policy, **HEADS), 17)
     assert count_parameters(actor) == 6_578_150
     assert count_parameters(critic) == 1_555_969
-    explicit, _ = fresh_player(replace(policy, response_mode="explicit"), 17)
-    assert explicit.response_head[0][0].in_features == explicit.response_bridge.out_features == 640
 
 
-@pytest.mark.parametrize("field,value", [("private_decoder_layers", 0), ("window", 1),
-                                         ("style_input", True), ("private_qk_norm", "query"),
-                                         ("private_fusion", "split"), ("trunk_hidden", 0),
+@pytest.mark.parametrize("field,value", [("private_decoder_layers", 0), ("trunk_hidden", 0),
                                          ("private_layers", 0), ("private_hidden", -1)])
 def test_invalid_large_combinations(field, value):
     with pytest.raises(ValueError, match="private_hidden"):

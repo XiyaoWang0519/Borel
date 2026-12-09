@@ -49,8 +49,8 @@ class Entry:
 class BatchedHistoryCache:
     def __init__(self, actor: HistoryActor, chunk_size: int = 128, *,
                  device: str | torch.device | None = None) -> None:
-        if actor.config.window or chunk_size < 1:
-            raise ValueError("KV cache requires full history and a positive prefill chunk")
+        if chunk_size < 1:
+            raise ValueError("KV cache requires a positive prefill chunk")
         validate(actor.stream)
         self.actor = actor
         # Device and dtype of everything the cache stores. ``device`` differs from the

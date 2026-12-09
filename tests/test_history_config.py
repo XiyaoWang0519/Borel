@@ -8,7 +8,7 @@ import textwrap
 import pytest
 
 from train.history_config import (HistoryPPOConfig, RESUME_OVERRIDES, build_parser,
-                                  config_from_args, parse_loop_steps, parse_resume_overrides)
+                                  config_from_args, parse_resume_overrides)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -31,7 +31,7 @@ def test_configuration_import_and_parsing_need_only_standard_library():
         sys.meta_path.insert(0, NoTrainingRuntime())
         from train.history_config import (
             HistoryPPOConfig, REWARD_SEMANTICS, build_parser, config_from_args,
-            parse_arm_schedule, parse_resume_overrides,
+            parse_resume_overrides,
         )
         config = config_from_args(build_parser().parse_args([
             '--output', 'kit', '--width', '32', '--wild-usage', 'minimal',
@@ -41,7 +41,6 @@ def test_configuration_import_and_parsing_need_only_standard_library():
         assert asdict(config)['width'] == 32
         assert config.wild_usage == 'minimal'
         assert config.rollout_paged_cache and config.rollout_trim_cuda_cache is None
-        assert parse_arm_schedule('2:off,1:on') == [(2, False), (1, True)]
         assert parse_resume_overrides([
             'num-envs=4', 'rollout_trim_cuda_cache=false', 'wild-usage=all',
         ]) == {
@@ -64,7 +63,7 @@ def test_trainer_keeps_configuration_imports_compatible():
     from train import history_config, history_ppo
 
     for name in ("HistoryPPOConfig", "REWARD_SEMANTICS", "RESUME_OVERRIDES",
-                 "parse_arm_schedule", "parse_resume_overrides", "build_parser",
+                 "parse_resume_overrides", "build_parser",
                  "optional_bool", "config_from_args"):
         assert getattr(history_ppo, name) is getattr(history_config, name)
 
@@ -72,10 +71,9 @@ def test_trainer_keeps_configuration_imports_compatible():
 def test_policy_configuration_is_materialized_on_request():
     from train.history_model import HistoryPolicyConfig
 
-    config = HistoryPPOConfig(width=32, layers=1, heads=2, window=8,
-                              max_rounds=12, response_mode="explicit")
+    config = HistoryPPOConfig(width=32, layers=1, heads=2, max_rounds=12, response_mode="none")
     assert config.policy_config() == HistoryPolicyConfig(
-        width=32, layers=1, heads=2, window=8, max_rounds=12, response_mode="explicit")
+        width=32, layers=1, heads=2, max_rounds=12, response_mode="none")
 
 
 def test_parser_defaults_and_payload_filter_preserve_run_configuration():
@@ -121,20 +119,16 @@ def test_candidate_router_cli_and_defaults():
     assert defaults.candidate_router_width == 256
     assert defaults.candidate_router_heads == 8
     assert defaults.candidate_router_slots == 8
-    assert defaults.candidate_share_rounds is False
-    assert defaults.candidate_loop_steps == ""
     assert defaults.candidate_router_triton is False
 
     config = config_from_args(build_parser().parse_args([
         "--output", "kit", "--candidate-router-rounds", "4",
         "--candidate-router-width", "384", "--candidate-router-heads", "12",
-        "--candidate-router-slots", "6", "--candidate-share-rounds",
-        "--candidate-loop-steps", "2:15,3:25,4:60", "--candidate-router-triton",
+        "--candidate-router-slots", "6", "--candidate-router-triton",
     ]))
     assert config == HistoryPPOConfig(
         candidate_router_rounds=4, candidate_router_width=384,
         candidate_router_heads=12, candidate_router_slots=6,
-        candidate_share_rounds=True, candidate_loop_steps="2:15,3:25,4:60",
         candidate_router_triton=True)
 
 
@@ -144,41 +138,15 @@ def test_candidate_router_policy_config_forwarding(monkeypatch):
     # Inspect the architecture constructor arguments without building the model.
     monkeypatch.setattr(history_model, "HistoryPolicyConfig", lambda **kwargs: kwargs)
     config = HistoryPPOConfig(candidate_router_rounds=4, candidate_router_width=384,
-                              candidate_router_heads=12, candidate_router_slots=6,
-                              candidate_share_rounds=True, candidate_loop_steps="2:1,4:3")
+                              candidate_router_heads=12, candidate_router_slots=6)
     kwargs = config.policy_config()
     router_fields = {
         "candidate_router_rounds": 4, "candidate_router_width": 384,
         "candidate_router_heads": 12, "candidate_router_slots": 6,
-        "candidate_share_rounds": True,
     }
     assert {key: kwargs[key] for key in router_fields} == router_fields
-    assert "candidate_loop_steps" not in kwargs
     assert "candidate_router_triton" not in kwargs
     assert not router_fields.keys() & HistoryPPOConfig().policy_config().keys()
-
-
-def test_parse_loop_steps():
-    assert parse_loop_steps("") == ()
-    assert parse_loop_steps(" \t ") == ()
-    assert parse_loop_steps("4:17") == ((4, 1.0),)
-    steps = parse_loop_steps("4:60, 2:15, 3:25")
-    assert isinstance(steps, tuple)
-    assert tuple(k for k, _ in steps) == (4, 2, 3)
-    weights = tuple(w for _, w in steps)
-    assert weights == pytest.approx((0.6, 0.15, 0.25))
-    assert sum(weights) == pytest.approx(1.0)
-    assert parse_loop_steps("1:1e308,2:1e308") == ((1, 0.5), (2, 0.5))
-
-
-@pytest.mark.parametrize("spec", [
-    "2", "2=1", ":1", "2:", "x:1", "2:x", "1.5:1", "2:1:2",
-    ",2:1", "2:1,", "2:1,,3:1", "0:1", "-1:1", "2:0", "2:-1",
-    "2:nan", "2:inf", "2:-inf", "2:1,2:4",
-])
-def test_parse_loop_steps_invalid(spec):
-    with pytest.raises(ValueError, match="candidate_loop_steps"):
-        parse_loop_steps(spec)
 
 
 @pytest.mark.parametrize("overrides, message", [
@@ -187,12 +155,6 @@ def test_parse_loop_steps_invalid(spec):
     ({"candidate_router_heads": 0}, "candidate_router_heads"),
     ({"candidate_router_slots": 0}, "candidate_router_slots"),
     ({"candidate_router_width": 257}, "divisible"),
-    ({"candidate_share_rounds": True}, "candidate_share_rounds"),
-    ({"candidate_loop_steps": "2:1"}, "candidate_loop_steps"),
-    ({"candidate_router_rounds": 4, "candidate_loop_steps": "2:1"},
-     "candidate_share_rounds"),
-    ({"candidate_router_rounds": 4, "candidate_share_rounds": True,
-      "candidate_loop_steps": "2:nan"}, "candidate_loop_steps"),
     ({"candidate_router_triton": True}, "candidate_router_triton"),
 ])
 def test_candidate_router_config_validation(overrides, message):
@@ -202,7 +164,6 @@ def test_candidate_router_config_validation(overrides, message):
 
 @pytest.mark.parametrize("overrides, message", [
     ({"candidate_context": True}, "candidate_router replaces candidate_context"),
-    ({"response_mode": "explicit"}, "candidate_router does not support explicit"),
     ({"factor_scorer_input": True}, "factor_scorer_input applies only"),
 ])
 def test_candidate_router_incompatible_options(overrides, message):
@@ -215,22 +176,9 @@ def test_candidate_router_supports_merged_snapshots():
     assert config.batch_snapshot_policies
 
 
-def test_candidate_loop_steps_resume_override():
-    overrides = parse_resume_overrides(["candidate-loop-steps=2:1,4:3",
-                                        "candidate-router-triton=true"])
-    assert overrides == {"candidate_loop_steps": "2:1,4:3", "candidate_router_triton": True}
-    saved = asdict(HistoryPPOConfig(candidate_router_rounds=4, candidate_share_rounds=True))
-    resumed = HistoryPPOConfig.from_payload(saved, **overrides)
-    assert resumed.candidate_loop_steps == "2:1,4:3" and resumed.candidate_router_triton is True
-    saved["candidate_share_rounds"] = False
-    with pytest.raises(ValueError, match="candidate_share_rounds"):
-        HistoryPPOConfig.from_payload(saved, **overrides)
-
-
 @pytest.mark.parametrize("flag, value", [
     ("candidate_router_rounds", "4"), ("candidate_router_width", "384"),
     ("candidate_router_heads", "12"), ("candidate_router_slots", "6"),
-    ("candidate_share_rounds", "true"),
 ])
 def test_candidate_router_architecture_not_resume_overridable(flag, value):
     assert flag not in RESUME_OVERRIDES
@@ -253,3 +201,69 @@ def test_checkpoint_config_with_retired_rollout_options_loads():
     for key in RETIRED_SWITCHES:
         with pytest.raises(ValueError, match=key):
             HistoryPPOConfig.from_payload(dict(old, **{key: True}))
+
+
+def test_removed_options_load_at_their_old_default_and_refuse_anything_else():
+    # Options removed on Dec 9, 2026: stored configs carry them at the old
+    # default, which loads; any other value names the option and is refused.
+    from train.history_config import RETIRED_OPTIONS
+    from train.history_model import RETIRED_POLICY_KEYS, HistoryPolicyConfig, config_record
+
+    stored = asdict(HistoryPPOConfig(updates=3))
+    old = dict(stored, **{key: allowed[0] for key, allowed in RETIRED_OPTIONS.items()})
+    assert HistoryPPOConfig.from_payload(old) == HistoryPPOConfig(updates=3)
+    assert HistoryPPOConfig.from_payload(dict(old, rollout_device="cuda")).updates == 3
+    for key, value in [("window", 8), ("habit_pack", "lead_single"), ("private_qk_norm", "qk"),
+                       ("private_fusion", "split"), ("candidate_share_rounds", True),
+                       ("candidate_loop_steps", "2:1"), ("rollout_temperature", 1.5),
+                       ("rollout_epsilon", 0.05), ("lr_final", 1e-5), ("lr_decay_updates", 10),
+                       ("init_checkpoint", "x.pt"), ("batch_snapshot_policies_schedule", "1:on"),
+                       ("rollout_device", "cpu"), ("obs_mask_warmup_updates", 5),
+                       ("normalize_advantages", False)]:
+        with pytest.raises(ValueError, match=key):
+            HistoryPPOConfig.from_payload(dict(old, **{key: value}))
+
+    record = dict(config_record(HistoryPolicyConfig(width=16, layers=1, heads=2)),
+                  **RETIRED_POLICY_KEYS)
+    assert HistoryPolicyConfig.from_record(record) == HistoryPolicyConfig(width=16, layers=1,
+                                                                          heads=2)
+    for key, value in [("style_input", True), ("private_qk_norm", "qk"),
+                       ("private_fusion", "split"), ("candidate_share_rounds", True)]:
+        with pytest.raises(ValueError, match=key):
+            HistoryPolicyConfig.from_record(dict(record, **{key: value}))
+    with pytest.raises(ValueError, match="window"):
+        HistoryPolicyConfig.from_record(dict(record, window=8))
+    with pytest.raises(ValueError, match="response_mode"):
+        HistoryPolicyConfig.from_record(dict(record, response_mode="explicit"))
+
+
+def test_obs_mask_warmup_flag_is_accepted_at_zero_only():
+    parser = build_parser()
+    args = parser.parse_args(["--output", "kit", "--obs-mask-warmup-updates", "0"])
+    assert config_from_args(args) == HistoryPPOConfig()
+    with pytest.raises(SystemExit):
+        parser.parse_args(["--output", "kit", "--obs-mask-warmup-updates", "5"])
+
+
+STORED_CHECKPOINTS = (
+    ".work/release-issue15/u195450.slim.pt",
+    ".work/velocity-greedy-fresh-2026-11-30/eval/u36000.slim.pt",
+    ".work/h2h-tiers-2026-12-08/hf/*/slim/*.slim.pt",
+    ".work/crossplay-runpod-2026-11-27/ckpt/large-u35588-slim.pt",
+)
+
+
+def test_stored_checkpoint_configs_rebuild():
+    """Every stored config and model_config of the kept checkpoints rebuilds on
+    this tree (local evidence under .work/; absent files are skipped)."""
+    from train.ckpt import load_cpu
+    from train.history_model import HistoryPolicyConfig
+
+    paths = sorted({path for pattern in STORED_CHECKPOINTS for path in ROOT.glob(pattern)})
+    if not paths:
+        pytest.skip("no stored checkpoints under .work/")
+    for path in paths:
+        payload = load_cpu(path)
+        HistoryPolicyConfig.from_record(payload["model_config"])
+        if "config" in payload:
+            HistoryPPOConfig.from_payload(payload["config"])

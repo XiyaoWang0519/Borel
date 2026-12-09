@@ -119,15 +119,12 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, workers: int = 1,
     if deal_offset:
         summary["deal_set_note"] = (f"deals {deal_offset}..{deal_offset + deals - 1} of the "
                                     "seed's sequence; per_deal 'deal' indices are relative")
-    eval_loop_steps = getattr(getattr(policy, "actor", None), "eval_loop_steps", None)
-    if eval_loop_steps is not None:
-        summary["eval_loop_steps"] = int(eval_loop_steps)
     return summary
 
 
 # -- shards ------------------------------------------------------------------
 
-_SAME = ("checkpoint_sha256", "eval_loop_steps", "danlm_weights_sha256",
+_SAME = ("checkpoint_sha256", "danlm_weights_sha256",
          "seed", "tribute_fraction", "source_sha256")
 
 

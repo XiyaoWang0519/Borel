@@ -2,8 +2,8 @@
 
 Configuration validation and argument parsing use only the standard library.
 The policy architecture is materialized lazily when a trainer requests it.
-Auxiliary-head and habit names match ``train.history_aux`` and
-``train.history_habit`` so this module does not import the training runtime.
+Auxiliary-head names match ``train.history_aux`` so this module does not
+import the training runtime.
 """
 from __future__ import annotations
 
@@ -17,15 +17,10 @@ if TYPE_CHECKING:
     from train.history_model import HistoryPolicyConfig
 
 
-# Same sets as train.history_aux.AUX_HEADS, train.history_habit,
-# train.history_model.PRIVATE_QK_NORMS / PRIVATE_FUSIONS, and
-# train.history_population.ARCHIVE_FILTERS / DEFAULT_BEHAVIOR_PROBE_*.
+# Same sets as train.history_aux.AUX_HEADS, train.history_decoder.PRIVATE_OBS_MODES
+# and train.history_population.ARCHIVE_FILTERS / DEFAULT_BEHAVIOR_PROBE_*.
 _AUX_HEADS = ("next", "belief", "outcome", "lead")
-_STYLE_AXES = ("pass", "bomb", "lead_single")
-_HABIT_VIEWS = ("full", "round", "oracle")
-_PRIVATE_QK_NORMS = ("none", "query", "qk")
-_PRIVATE_FUSIONS = ("sum", "split")
-_PRIVATE_OBS_MODES = ("full", "private_only", "card_counter", "card_counter_tribute")
+_PRIVATE_OBS_MODES = ("full", "card_counter", "card_counter_tribute")
 _WILD_USAGES = ("all", "minimal")
 # Who chooses Tribute/BackTribute cards: the engine's fixed rule (greedy_choice,
 # tribute_bot) or the learner's own policy (learned-tribute plan, December 2026).
@@ -39,6 +34,25 @@ _ARCHIVE_FILTERS = ("thin", "strength_behavior", "nearest_pair")
 RETIRED_SWITCHES = ("rollout_private_graphs", "rollout_decision_graphs", "rollout_triton_cache")
 RETIRED_SETTINGS = ("rollout_graph_budget_mb", "rollout_graph_policy_budget_mb",
                     "rollout_triton_min_batch")
+# Abandoned experiment options removed on December 9, 2026 (reduced-history
+# window, planted-habit diagnostic, private Q/K norms and split fusion, shared
+# router rounds, exploration floor, learning-rate decay, initialization from a
+# checkpoint, in-process snapshot A/B, split rollout device, observation-mask
+# warmup). Stored configs carry them at these values, which from_payload drops;
+# any other stored value is refused. ``rollout_device`` "cuda" was the learner's
+# own device in the old main line.
+RETIRED_OPTIONS = {
+    "window": (0,),
+    "habit_pack": ("",), "habit_axis": ("lead_single",), "habit_strength": (1.0,),
+    "habit_view": ("full",), "habit_init": ("",),
+    "private_qk_norm": ("none",), "private_fusion": ("sum",),
+    "candidate_share_rounds": (False,), "candidate_loop_steps": ("",),
+    "rollout_temperature": (1.0,), "rollout_epsilon": (0.0,), "behaviour_weight_cap": (1.0,),
+    "lr_final": (0.0,), "lr_decay_start": (0,), "lr_decay_updates": (0,),
+    "init_checkpoint": ("",), "batch_snapshot_policies_schedule": ("",),
+    "rollout_device": (None, "cuda"), "obs_mask_warmup_updates": (0,),
+    "normalize_advantages": (True,),
+}
 _DEFAULT_BEHAVIOR_PROBE_ROWS = 128
 _DEFAULT_BEHAVIOR_PROBE_SEED = 20261117
 
@@ -86,38 +100,12 @@ def _validate_aux_heads(spec: str) -> None:
         raise ValueError(f"unknown auxiliary heads {sorted(unknown)}; choose from {_AUX_HEADS}")
 
 
-def parse_loop_steps(spec: str) -> tuple[tuple[int, float], ...]:
-    """Parse comma-separated K:weight pairs into a normalized depth distribution."""
-    if not spec.strip():
-        return ()
-    steps = []
-    seen = set()
-    for item in spec.split(","):
-        count, sep, raw_weight = item.partition(":")
-        try:
-            k = int(count)
-            weight = float(raw_weight)
-        except ValueError as exc:
-            raise ValueError("candidate_loop_steps takes K:weight pairs") from exc
-        if not sep or k < 1 or k > 255 or not math.isfinite(weight) or weight <= 0:
-            raise ValueError("candidate_loop_steps requires 1 <= K <= 255 and finite positive weights")
-        if k in seen:
-            raise ValueError("candidate_loop_steps must not repeat K")
-        seen.add(k)
-        steps.append((k, weight))
-    # Scale first so even large finite weights cannot overflow their sum.
-    scale = max(weight for _, weight in steps)
-    total = math.fsum(weight / scale for _, weight in steps)
-    return tuple((k, (weight / scale) / total) for k, weight in steps)
-
-
 @dataclass
 class HistoryPPOConfig:
     # architecture (HistoryPolicyConfig)
     width: int = 64
     layers: int = 2
     heads: int = 4
-    window: int = 0
     max_rounds: int = 16
     response_mode: str = "none"
     response_coef: float = 0.1
@@ -130,12 +118,6 @@ class HistoryPPOConfig:
     aux_heads: str = ""
     aux_coef: float = 0.1
     aux_warmup_updates: int = 0
-    # Private cross-attention Q/K normalization (HistoryPolicyConfig.private_qk_norm):
-    # a fresh-lineage A/B arm only; a resume cannot change it.
-    private_qk_norm: str = "none"
-    # Private-query/reader fusion (HistoryPolicyConfig.private_fusion): a
-    # fresh-lineage/habit-init A/B arm only; a resume cannot change it.
-    private_fusion: str = "sum"
     # Multi-layer relative-position private cross-decoder and public obs masking.
     private_decoder_layers: int = 0
     private_query_slots: int = 1
@@ -152,8 +134,6 @@ class HistoryPPOConfig:
     private_rank_heads: int = 8
     candidate_rank_readout: bool = False
     private_obs_mode: str = "full"
-    obs_mask_warmup_updates: int = 0
-    init_checkpoint: str = ""
     # rollout
     num_envs: int = 16
     num_threads: int = 1
@@ -209,19 +189,15 @@ class HistoryPPOConfig:
     # (train/history_snapshot_batch.py): same distribution, FP32 reduction-order
     # noise on snapshot seats only; learner rows, sampling and generator unchanged.
     batch_snapshot_policies: bool = False
-    # Diagnostic A/B inside one process: "N:on,M:off,..." blocks of this process's
-    # updates; the last block's arm persists. Empty: batch_snapshot_policies throughout.
-    batch_snapshot_policies_schedule: str = ""
     # With merged snapshot inference and the paged cache: those identities' public
     # streams are encoded in one pass per step over stacked encoder weights
     # (train/history_paged_cache.merged_encode); tier 2, snapshot seats only.
     batch_snapshot_encoder: bool = False
     # Release the CUDA caching allocator's free blocks (torch.cuda.empty_cache)
     # after collect and after learn. Allocator timing only; no numeric change.
-    # None follows the update's merged-snapshot arm: without a trim each
+    # None follows the merged-snapshot setting: without a trim each
     # process's reserved memory only ratchets upward.
     rollout_trim_cuda_cache: bool | None = None
-    rollout_device: str | None = None  # None shares the learner device
     # FP32 matmul precision of the whole process (train.history_transfers.
     # configure_float32_precision): False is IEEE FP32 (cuBLAS/cuDNN TF32 off,
     # matmul precision "highest"); True lets CUDA matmuls use TF32 Tensor Cores.
@@ -231,12 +207,6 @@ class HistoryPPOConfig:
     # learner
     lr: float = 3e-4
     critic_lr: float | None = None       # None: same as lr
-    # Linear learning-rate decay: from update lr_decay_start (absolute, so restarts
-    # land on the same schedule) over lr_decay_updates updates, both rates scale
-    # to lr_final / lr and then stay there. lr_decay_updates 0: constant rates.
-    lr_final: float = 0.0
-    lr_decay_start: int = 0
-    lr_decay_updates: int = 0
     clip: float = 0.2
     entropy: float = 0.01
     value_coef: float = 1.0
@@ -248,11 +218,6 @@ class HistoryPPOConfig:
     gamma: float = 1.0
     gae_lambda: float = 0.95
     grad_clip: float = 10.0
-    normalize_advantages: bool = True
-    # exploration floor, learner seats only: pi_b = (1 - eps) softmax(logits / T) + eps / n
-    rollout_temperature: float = 1.0
-    rollout_epsilon: float = 0.0
-    behaviour_weight_cap: float = 1.0
     # lifecycle
     updates: int = 1
     checkpoint_updates: int = 1
@@ -277,14 +242,6 @@ class HistoryPPOConfig:
     # data parallel (train/history_ddp.py): normalize advantages and weight the
     # loss over the union of the ranks' minibatches, as one minibatch would be
     ddp_global_minibatch: bool = False
-    # Planted-habit diagnostic (train/history_habit.py; approved exceptions, never
-    # the main lineage). habit_pack: frozen base checkpoint of the styled opponent
-    # pack (empty: off). habit_init: checkpoint the learner continues from.
-    habit_pack: str = ""
-    habit_axis: str = "lead_single"
-    habit_strength: float = 1.0
-    habit_view: str = "full"            # full | round | oracle
-    habit_init: str = ""
     # Decision-path dimensions and independent action / value towers.
     private_hidden: int = 0
     private_layers: int = 2
@@ -302,9 +259,6 @@ class HistoryPPOConfig:
     candidate_router_width: int = 256
     candidate_router_heads: int = 8
     candidate_router_slots: int = 8
-    candidate_share_rounds: bool = False
-    # Learner-only depth sampling schedule for shared rounds; empty uses fixed depth.
-    candidate_loop_steps: str = ""
     critic_seat_identity: bool = False
     action_width: int = 128
     fusion_width: int = 128
@@ -325,36 +279,15 @@ class HistoryPPOConfig:
                              "candidate_router_slots must be positive")
         if self.candidate_router_width % self.candidate_router_heads:
             raise ValueError("candidate_router_width must be divisible by candidate_router_heads")
-        if self.candidate_share_rounds and not self.candidate_router_rounds:
-            raise ValueError("candidate_share_rounds requires candidate_router_rounds > 0")
-        parse_loop_steps(self.candidate_loop_steps)
-        if self.candidate_loop_steps and not (self.candidate_router_rounds > 0
-                                              and self.candidate_share_rounds):
-            raise ValueError("candidate_loop_steps requires candidate_router_rounds > 0 "
-                             "and candidate_share_rounds")
         if self.candidate_router_triton and not self.candidate_router_rounds:
             raise ValueError("candidate_router_triton requires candidate_router_rounds > 0")
         if self.candidate_router_rounds > 0:
             if self.candidate_context:
                 raise ValueError("candidate_router replaces candidate_context; disable candidate_context")
-            if self.response_mode == "explicit":
-                raise ValueError("candidate_router does not support explicit response_mode")
             if self.factor_scorer_input:
                 raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
         if self.profile_collection_warmup < 0:
             raise ValueError('profile_collection_warmup must not be negative')
-        parse_arm_schedule(self.batch_snapshot_policies_schedule)
-        if (self.batch_snapshot_policies or self.batch_snapshot_policies_schedule) and (
-                self.window or self.response_mode == "explicit"):
-            raise ValueError("batch_snapshot_policies requires full history and no explicit "
-                             "response bridge")
-        if (self.batch_snapshot_policies or self.batch_snapshot_policies_schedule) and (
-                self.private_qk_norm != "none"):
-            raise ValueError("batch_snapshot_policies does not implement private Q/K norms")
-        if (self.batch_snapshot_policies or self.batch_snapshot_policies_schedule) and (
-                self.private_fusion != "sum"):
-            raise ValueError("batch_snapshot_policies does not implement the split "
-                             "private fusion")
         if self.private_decoder_layers < 0:
             raise ValueError("private_decoder_layers must not be negative")
         if self.private_query_slots < 1:
@@ -365,15 +298,8 @@ class HistoryPPOConfig:
             raise ValueError(f"wild_usage must be one of {_WILD_USAGES}")
         if self.tribute_policy not in TRIBUTE_POLICIES:
             raise ValueError(f"tribute_policy must be one of {TRIBUTE_POLICIES}")
-        if self.tribute_policy == "learned" and self.habit_pack:
-            raise ValueError("tribute_policy='learned' is not supported with the planted-habit "
-                             "diagnostic (habit_pack)")
         if self.private_query_slots > 1 and self.private_decoder_layers < 1:
             raise ValueError("private_query_slots > 1 requires private_decoder_layers >= 1")
-        if self.private_decoder_layers > 0 and (
-                self.window or self.private_qk_norm != "none" or self.private_fusion != "sum"):
-            raise ValueError("private_decoder_layers requires window=0, private_qk_norm='none', "
-                             "and private_fusion='sum'")
         if self.round_summary_tokens < 0 or self.round_summary_tokens % 4:
             raise ValueError("round_summary_tokens must be 0 or a positive multiple of 4")
         if self.round_summary_tokens > 0:
@@ -381,11 +307,9 @@ class HistoryPPOConfig:
                 raise ValueError("round_summary_tokens > 0 requires private_decoder_layers >= 1")
             if self.round_summary_layers < 1:
                 raise ValueError("round_summary_layers must be positive")
-            for enabled, name in ((self.rollout_prefill_learner_cache,
-                                   "rollout_prefill_learner_cache"),
-                                  (self.habit_pack, "habit_pack")):
-                if enabled:
-                    raise ValueError(f"round_summary_tokens > 0 does not support {name}")
+            if self.rollout_prefill_learner_cache:
+                raise ValueError("round_summary_tokens > 0 does not support "
+                                 "rollout_prefill_learner_cache")
         if self.private_rank_layers < 0:
             raise ValueError("private_rank_layers must not be negative")
         if self.private_rank_layers > 0:
@@ -399,12 +323,6 @@ class HistoryPPOConfig:
                                             or self.candidate_router_rounds < 1):
             raise ValueError("candidate_rank_readout requires private_rank_layers > 0 and "
                              "candidate_router_rounds > 0")
-        if self.obs_mask_warmup_updates < 0:
-            raise ValueError("obs_mask_warmup_updates must not be negative")
-        if self.obs_mask_warmup_updates > 0 and self.private_obs_mode == "full":
-            raise ValueError("obs_mask_warmup_updates > 0 requires private_obs_mode != 'full'")
-        if self.init_checkpoint and (self.habit_pack or self.habit_init):
-            raise ValueError("init_checkpoint cannot be combined with habit_pack or habit_init")
         if self.rollout_paged_cache and not self.rollout_kv_cache:
             raise ValueError('rollout_paged_cache requires rollout_kv_cache')
         if self.rollout_triton_paged_attention and not self.rollout_paged_cache:
@@ -413,25 +331,21 @@ class HistoryPPOConfig:
                 and not (self.rollout_paged_cache and self.private_decoder_layers)):
             raise ValueError("decoder K/V cache requires rollout_paged_cache and a private decoder")
         if self.rollout_compact_snapshot_kv and not (self.private_decoder_layers and
-                (self.batch_snapshot_policies or self.batch_snapshot_policies_schedule)):
+                                                     self.batch_snapshot_policies):
             raise ValueError("compact snapshot K/V requires merged snapshot policies and a private decoder")
         if self.rollout_page_span and not self.rollout_paged_cache:
             raise ValueError('rollout_page_span requires rollout_paged_cache')
-        if self.rollout_prefill_learner_cache and (not self.rollout_kv_cache
-                                                   or self.habit_view == "round"):
+        if self.rollout_prefill_learner_cache and not self.rollout_kv_cache:
             raise ValueError('rollout_prefill_learner_cache requires the match-keyed '
                              'rollout_kv_cache')
-        if self.batch_snapshot_encoder and not (
-                self.rollout_paged_cache
-                and (self.batch_snapshot_policies or self.batch_snapshot_policies_schedule)):
+        if self.batch_snapshot_encoder and not (self.rollout_paged_cache
+                                                and self.batch_snapshot_policies):
             raise ValueError('batch_snapshot_encoder requires rollout_paged_cache and merged '
                              'snapshot policies')
         if self.rollout_wide_projection and not self.rollout_batched_attention:
             raise ValueError('rollout_wide_projection requires rollout_batched_attention')
-        if self.rollout_device not in (None, 'cpu', 'cuda'):
-            raise ValueError('rollout_device must be cpu, cuda, or None')
-        if self.learner_length_groups < 0 or (self.learner_length_groups and self.window):
-            raise ValueError("learner_length_groups must not be negative and needs full history")
+        if self.learner_length_groups < 0:
+            raise ValueError("learner_length_groups must not be negative")
         if min(self.num_envs, self.steps_per_update, self.epochs, self.minibatch_matches,
                self.checkpoint_updates) <= 0:
             raise ValueError("environment, step, epoch, minibatch and checkpoint counts "
@@ -442,13 +356,6 @@ class HistoryPPOConfig:
             raise ValueError("gamma must be in (0, 1] and gae_lambda in [0, 1]")
         if self.lr <= 0 or self.clip <= 0 or self.entropy < 0:
             raise ValueError("lr and clip must be positive; entropy must not be negative")
-        if self.lr_decay_updates < 0 or self.lr_decay_start < 0 or (
-                self.lr_decay_updates and not 0 < self.lr_final <= self.lr):
-            raise ValueError("lr decay needs non-negative counts and 0 < lr_final <= lr")
-        if (not 0 < self.rollout_temperature < math.inf or not 0 <= self.rollout_epsilon <= 1
-                or not 0 < self.behaviour_weight_cap < math.inf):
-            raise ValueError("rollout_temperature and behaviour_weight_cap must be positive "
-                             "and finite; rollout_epsilon must be in [0, 1]")
         if (self.snapshot_updates < 0 or self.population_recent < 1
                 or not 0 <= self.snapshot_probability <= 1
                 or self.population_archive_every < 0 or self.population_archive_size < 1
@@ -462,44 +369,27 @@ class HistoryPPOConfig:
             raise ValueError("population_archive_max_age_updates must not be negative")
         if self.population_behavior_probe_rows < 1:
             raise ValueError("population_behavior_probe_rows must be positive")
-        if self.rollout_kv_cache and self.window:
-            raise ValueError("rollout KV cache requires full history")
-        if self.response_mode not in ("none", "auxiliary", "explicit"):
-            raise ValueError("unknown response_mode")
+        if self.response_mode not in ("none", "auxiliary"):
+            raise ValueError("response_mode must be none or auxiliary")
         if not math.isfinite(self.response_coef) or self.response_coef < 0:
             raise ValueError("response_coef must be finite and nonnegative")
         if self.response_mode != "none" and self.response_coef == 0:
             raise ValueError("prediction arms require a positive response_coef")
         if self.learner_chosen_response and self.response_mode != "auxiliary":
             raise ValueError("learner_chosen_response needs the auxiliary response mode")
-        if self.factor_scorer_input and self.response_mode == "explicit":
-            raise ValueError("factor_scorer_input is not supported with explicit response_mode")
         _validate_aux_heads(self.aux_heads)
         if not math.isfinite(self.aux_coef) or self.aux_coef < 0 or self.aux_warmup_updates < 0:
             raise ValueError("aux_coef must be finite and nonnegative; aux_warmup_updates >= 0")
         if self.aux_heads and self.aux_coef == 0:
             raise ValueError("auxiliary heads require a positive aux_coef")
-        if self.habit_pack:
-            if self.habit_axis not in _STYLE_AXES or self.habit_view not in _HABIT_VIEWS:
-                raise ValueError("unknown habit axis or view")
-            if not (math.isfinite(self.habit_strength) and self.habit_strength >= 0):
-                raise ValueError("habit_strength must be finite and nonnegative")
-            if (self.snapshot_updates or self.batch_snapshot_policies
-                    or self.batch_snapshot_policies_schedule or self.window):
-                raise ValueError("the habit pack replaces snapshots: snapshot_updates 0, no "
-                                 "merged snapshot inference, full history")
-        elif self.habit_init or self.habit_view != "full":
-            raise ValueError("habit_init and habit_view need habit_pack")
 
     # Stored architecture contract: only these fields reconstruct the actor/critic.
     def policy_config(self) -> HistoryPolicyConfig:
         from train.history_model import HistoryPolicyConfig
         kwargs = dict(width=self.width, layers=self.layers, heads=self.heads,
-                      window=self.window, max_rounds=self.max_rounds,
+                      max_rounds=self.max_rounds,
                       response_mode=self.response_mode,
                       aux_heads=self.aux_heads,
-                      private_qk_norm=self.private_qk_norm,
-                      private_fusion=self.private_fusion,
                       private_decoder_layers=self.private_decoder_layers,
                       private_query_slots=self.private_query_slots,
                       round_summary_tokens=self.round_summary_tokens,
@@ -516,17 +406,14 @@ class HistoryPPOConfig:
                       action_width=self.action_width,
                       fusion_width=self.fusion_width,
                       critic_width=self.critic_width,
-                      critic_layers=self.critic_layers,
-                      style_input=bool(self.habit_pack)
-                      and self.habit_view == "oracle")
+                      critic_layers=self.critic_layers)
         if self.candidate_router_triton and not self.candidate_router_rounds:
             raise ValueError("candidate_router_triton requires candidate_router_rounds > 0")
         if self.candidate_router_rounds > 0:
             kwargs.update(candidate_router_rounds=self.candidate_router_rounds,
                           candidate_router_width=self.candidate_router_width,
                           candidate_router_heads=self.candidate_router_heads,
-                          candidate_router_slots=self.candidate_router_slots,
-                          candidate_share_rounds=self.candidate_share_rounds)
+                          candidate_router_slots=self.candidate_router_slots)
         if self.private_rank_layers > 0:
             kwargs.update(private_rank_layers=self.private_rank_layers,
                           private_rank_width=self.private_rank_width,
@@ -542,31 +429,21 @@ class HistoryPPOConfig:
                           else gd.WildUsage.All)
         return cfg
 
-    @property
-    def habit_round(self) -> bool:
-        return bool(self.habit_pack) and self.habit_view == "round"
-
     @classmethod
     def from_payload(cls, config: dict[str, Any], **overrides: Any) -> "HistoryPPOConfig":
         on = [k for k in RETIRED_SWITCHES if config.get(k)]
         if on:
             raise ValueError(f"stored config enables removed rollout option(s) {on}; "
                              "resume it with an older source tree")
+        retired = {k: config[k] for k, allowed in RETIRED_OPTIONS.items()
+                   if k in config and config[k] not in allowed}
+        if retired:
+            raise ValueError(f"stored config sets removed option(s) {retired}; "
+                             "resume it with an older source tree")
         names = {f.name for f in fields(cls)}
         values = {k: v for k, v in config.items() if k in names}
         values.update(overrides)
         return cls(**values)
-
-
-def parse_arm_schedule(schedule: str) -> list[tuple[int, bool]]:
-    """``"N:on,M:off"`` to ``[(N, True), (M, False)]``; empty gives ``[]``."""
-    blocks = []
-    for item in [part.strip() for part in schedule.split(",") if part.strip()]:
-        count, sep, arm = item.partition(":")
-        if not sep or arm not in ("on", "off") or not count.isdigit() or int(count) < 1:
-            raise ValueError("batch_snapshot_policies_schedule takes N:on|off blocks, N >= 1")
-        blocks.append((int(count), arm == "on"))
-    return blocks
 
 
 # Config fields a resume may change (``--resume-set``): the layout of the batch over
@@ -595,7 +472,7 @@ RESUME_OVERRIDES = frozenset({"num_envs", "num_threads", "minibatch_matches", "m
                               "population_archive_min_tv", "population_archive_max_age_updates",
                               "population_behavior_probe_rows", "population_behavior_probe_seed",
                               "profile_collection", "profile_collection_warmup",
-                              "batch_snapshot_policies", "batch_snapshot_policies_schedule",
+                              "batch_snapshot_policies",
                               "rollout_trim_cuda_cache", "rollout_paged_cache",
                               "batch_snapshot_encoder",
                               "rollout_triton_paged_attention", "rollout_decoder_kv_cache",
@@ -606,15 +483,13 @@ RESUME_OVERRIDES = frozenset({"num_envs", "num_threads", "minibatch_matches", "m
                               "rollout_page_span", "rollout_prefill_learner_cache",
                               "profile_learn",
                               "aux_heads", "aux_coef", "aux_warmup_updates",
-                              "obs_mask_warmup_updates",
-                              "lr_final", "lr_decay_start", "lr_decay_updates",
                               # FP32 matmul precision on CUDA (IEEE or TF32): same weights,
                               # different rounding in every matmul from the switch on.
                               "tf32",
                               # Changes the function and the dynamics (no parameter is added):
                               # every hidden unit switches from ReLU to the given leaky slope,
                               # or canonical move generation switches wild-card enumeration.
-                              "negative_slope", "wild_usage", "candidate_loop_steps"})
+                              "negative_slope", "wild_usage"})
 
 
 def parse_resume_overrides(items: list[str] | None) -> dict[str, Any]:
@@ -667,9 +542,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--width", type=int, default=64)
     parser.add_argument("--layers", type=int, default=2)
     parser.add_argument("--heads", type=int, default=4)
-    parser.add_argument("--window", type=int, default=0)
     parser.add_argument("--max-rounds", type=int, default=16)
-    parser.add_argument("--response-mode", choices=("none", "auxiliary", "explicit"), default="none")
+    parser.add_argument("--response-mode", choices=("none", "auxiliary"), default="none")
     parser.add_argument("--response-coef", type=float, default=0.1)
     parser.add_argument("--aux-heads", default="",
                         help="auxiliary heads on the shared encoder, a comma-separated subset "
@@ -679,13 +553,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--aux-warmup-updates", type=int, default=0,
                         help="ramp the auxiliary weight linearly over this many updates "
                              "from the heads' insertion (0: full weight at once)")
-    parser.add_argument("--private-qk-norm", choices=_PRIVATE_QK_NORMS, default="none",
-                        help="private cross-attention normalization: LayerNorm the q_proj "
-                             "input (query) or q and k per head (qk); fresh lineages only")
-    parser.add_argument("--private-fusion", choices=_PRIVATE_FUSIONS, default="sum",
-                        help="private-query/reader fusion: 'sum' LayerNorms their sum; "
-                             "'split' LayerNorms the q_proj input and fuses the reader "
-                             "under its own norm; fresh lineages/habit init only")
     parser.add_argument("--private-decoder-layers", type=int, default=0,
                         help="layers in the relative-position private cross-decoder (0: legacy)")
     parser.add_argument("--private-query-slots", type=int, default=1,
@@ -724,8 +591,6 @@ def build_parser() -> argparse.ArgumentParser:
                         help="attention heads per candidate-board interaction")
     parser.add_argument("--candidate-router-slots", type=int, default=8,
                         help="global board slots per decision")
-    parser.add_argument("--candidate-share-rounds", action="store_true",
-                        help="share candidate-board interaction weights between rounds")
     parser.add_argument("--private-rank-layers", type=int, default=0,
                         help="15-rank structured private frontend: layers of 16 x 16 attention "
                              "over 15 rank drawers and one global drawer (0: private MLP); "
@@ -738,9 +603,6 @@ def build_parser() -> argparse.ArgumentParser:
                         help="add each candidate's rank tokens (weighted by its cards' ranks) to "
                              "its router input; needs --private-rank-layers and "
                              "--candidate-router-rounds")
-    parser.add_argument("--candidate-loop-steps", default="",
-                        help="learner depth sampling for shared rounds: comma-separated "
-                             "K:weight pairs (empty: fixed depth)")
     parser.add_argument("--critic-seat-identity", action="store_true",
                         help="tell the critic which other seats are frozen snapshots and how "
                              "old they are (new parameters: random initialization only)")
@@ -749,13 +611,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--critic-width", type=int, default=256)
     parser.add_argument("--critic-layers", type=int, default=3)
     parser.add_argument("--private-obs-mode", choices=_PRIVATE_OBS_MODES, default="full",
-                        help="actor observation mode: 'full' (legacy), 'private_only', "
-                             "'card_counter', or 'card_counter_tribute' (card_counter plus the "
-                             "public tribute exchanges and known tribute holdings)")
-    parser.add_argument("--obs-mask-warmup-updates", type=int, default=0,
-                        help="linearly ramp actor obs_mask_prob to 1.0 over this many updates")
-    parser.add_argument("--init-checkpoint", default="",
-                        help="start a new lineage initialized from a compatible history_ppo checkpoint")
+                        help="actor observation mode: 'full' (legacy), 'card_counter', or "
+                             "'card_counter_tribute' (card_counter plus the public tribute "
+                             "exchanges and known tribute holdings)")
+    parser.add_argument("--obs-mask-warmup-updates", type=int, choices=(0,), default=0,
+                        help="retired observation-mask warmup; accepted at 0 only, so "
+                             "existing launch scripts keep working (masked actors always mask)")
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--critic-lr", type=float, default=None)
     parser.add_argument("--clip", type=float, default=0.2)
@@ -770,9 +631,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--gamma", type=float, default=1.0)
     parser.add_argument("--gae-lambda", type=float, default=0.95)
     parser.add_argument("--grad-clip", type=float, default=10.0)
-    parser.add_argument("--rollout-temperature", type=float, default=1.0)
-    parser.add_argument("--rollout-epsilon", type=float, default=0.0)
-    parser.add_argument("--behaviour-weight-cap", type=float, default=1.0)
     parser.add_argument("--checkpoint-updates", type=int, default=1)
     parser.add_argument("--torch-threads", type=int, default=0)
     parser.add_argument("--snapshot-updates", type=int, default=2)
@@ -796,15 +654,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--population-behavior-probe-seed", type=int,
                         default=_DEFAULT_BEHAVIOR_PROBE_SEED,
                         help="deterministic seed for generating the archive behavior probe")
-    parser.add_argument("--habit-pack", default="",
-                        help="planted-habit diagnostic: frozen base checkpoint of the styled "
-                             "opponent pack (replaces snapshots; never the main lineage)")
-    parser.add_argument("--habit-axis", default="lead_single",
-                        choices=["pass", "bomb", "lead_single"])
-    parser.add_argument("--habit-strength", type=float, default=1.0)
-    parser.add_argument("--habit-view", default="full", choices=["full", "round", "oracle"])
-    parser.add_argument("--habit-init", default="",
-                        help="planted-habit diagnostic: checkpoint the learner continues from")
     parser.add_argument("--causal-sdpa", action="store_true")
     parser.add_argument("--rollout-kv-cache", action="store_true")
     parser.add_argument("--rollout-batched-attention", action="store_true")
@@ -850,12 +699,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="with --batch-snapshot-policies and --rollout-paged-cache: encode "
                              "all snapshot identities' public streams in one pass per step "
                              "(FP32; snapshot seats' reduction order differs)")
-    parser.add_argument("--batch-snapshot-policies-schedule", default="",
-                        help="diagnostic A/B: N:on|off blocks of this process's updates")
     parser.add_argument("--rollout-trim-cuda-cache", type=optional_bool, default=None,
                         metavar="auto|true|false",
                         help="torch.cuda.empty_cache() after collect and after learn "
-                             "(allocator timing only); auto follows the merged-snapshot arm")
+                             "(allocator timing only); auto follows --batch-snapshot-policies")
     parser.add_argument("--rollout-prefill-learner-cache", action="store_true",
                         help="rebuild the learner's public KV cache for all current matches "
                              "at the start of each collection (FP32; learner seats' "
@@ -867,7 +714,6 @@ def build_parser() -> argparse.ArgumentParser:
                         help="with --profile-collection: unprofiled updates of this process "
                              "before profiling starts (resident snapshots and histories "
                              "need ~25 updates to reach steady state after a resume)")
-    parser.add_argument("--rollout-device", choices=("cpu", "cuda"), default=None)
     parser.add_argument("--tf32", action="store_true",
                         help="let CUDA FP32 matmuls (cuBLAS) and cuDNN use TF32 Tensor Cores "
                              "(default: IEEE FP32). Recorded in the checkpoint and manifest; "

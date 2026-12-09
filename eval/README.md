@@ -69,9 +69,8 @@ decoder actor of the Nov 30, 2026 run (Sketch: private trunk, multi-slot private
 leaky units, hidden norms, masked observation, candidate afterstate and context), and,
 since Dec 8, 2026, the Lemma/Theorem structure on top of it (candidate router, rank
 frontend with the candidate rank readout, round summaries). `validate_architecture`
-rejects anything else (windowed, style input, explicit response bridge, private Q/K norms,
-split fusion, shared router rounds, a router or rank frontend without the private trunk)
-both at export and at load; `tests/test_botzone.py` checks all three against the torch
+rejects anything else (a decoder without the private trunk or the reverse, a router or
+rank frontend without the private trunk) both at export and at load; `tests/test_botzone.py` checks all three against the torch
 actor, across several rounds for summary actors. `export.py --dtype float16` stores the
 weights at half size; the actor widens each one to float32 when it is used. Search and
 `IncrementalStream` refuse round-summary actors. A Botzone game is one deal, so a summary

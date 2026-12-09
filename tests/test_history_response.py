@@ -8,7 +8,6 @@ import torch
 
 from train.history_model import HistoryPolicyConfig, PublicStream, fresh_player, load_history_checkpoint
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
-from train.history_habit import RoundEventStore
 from train.history_response import (PLAY_ACTION_TYPES, RESPONSE_CLASSES,
                                     _scalar_opponent_response_labels, opponent_response_labels)
 from train.history_rollout import MatchEventStore
@@ -77,33 +76,24 @@ def test_misaligned_executed_action_rejected():
         opponent_response_labels(buffer, store, np.array([0]))
 
 
-def test_matched_initialization_and_explicit_connection():
+def test_matched_initialization_and_policy_isolation():
     cfg = HistoryPolicyConfig(width=16, layers=1, heads=2, action_width=16, fusion_width=16)
     models = [fresh_player(replace(cfg, response_mode=mode), 19)
-              for mode in ('none', 'auxiliary', 'explicit')]
-    base, auxiliary, explicit = [a for a, _ in models]
-    for actor, critic in models[1:]:
-        for name, value in base.state_dict().items():
-            assert torch.equal(value, actor.state_dict()[name])
-        for name, value in models[0][1].state_dict().items():
-            assert torch.equal(value, critic.state_dict()[name])
-    for name, value in auxiliary.state_dict().items():
-        assert torch.equal(value, explicit.state_dict()[name])
-    assert sum(p.numel() for p in auxiliary.parameters()) == sum(p.numel() for p in explicit.parameters())
+              for mode in ('none', 'auxiliary')]
+    base, auxiliary = [a for a, _ in models]
+    actor, critic = models[1]
+    for name, value in base.state_dict().items():
+        assert torch.equal(value, actor.state_dict()[name])
+    for name, value in models[0][1].state_dict().items():
+        assert torch.equal(value, critic.state_dict()[name])
     state, cand, offsets = torch.randn(2, 16), torch.randn(7, 154), torch.tensor([0, 3, 7])
     original = base.candidate_logits(state, cand, offsets)
     assert torch.equal(original, auxiliary.candidate_logits(state, cand, offsets))
-    assert torch.equal(original, explicit.candidate_logits(state, cand, offsets))
     with torch.no_grad():
         auxiliary.response_bridge.weight.normal_()
-        explicit.response_bridge.weight.copy_(auxiliary.response_bridge.weight)
+    # The stored bridge weights never reach the policy.
     assert torch.equal(original, auxiliary.candidate_logits(state, cand, offsets))
-    assert not torch.allclose(original, explicit.candidate_logits(state, cand, offsets))
-    # Policy gradients cannot turn the predictor into arbitrary reward features.
-    explicit.candidate_logits(state, cand, offsets).sum().backward()
-    assert explicit.response_bridge.weight.grad.abs().sum() > 0
-    assert all(p.grad is None for p in explicit.response_head.parameters())
-    # Both modes still train their shared features via the same prediction task.
+    # The prediction task trains the shared features.
     auxiliary.zero_grad(set_to_none=True)
     state = state.requires_grad_()
     _, prediction = auxiliary.candidate_outputs(state, cand, offsets, predict=True)
@@ -112,7 +102,7 @@ def test_matched_initialization_and_explicit_connection():
     assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in auxiliary.response_head.parameters())
 
 
-@pytest.mark.parametrize('mode', ['auxiliary', 'explicit'])
+@pytest.mark.parametrize('mode', ['auxiliary'])
 @pytest.mark.parametrize('device', ['cpu', pytest.param('cuda', marks=pytest.mark.skipif(
     not torch.cuda.is_available(), reason='CUDA unavailable'))])
 def test_real_rollout_labels_probability_parity_and_resume(tmp_path, mode, device):
@@ -168,30 +158,26 @@ def test_real_rollout_labels_probability_parity_and_resume(tmp_path, mode, devic
     assert payload['config']['response_coef'] == cfg.response_coef
 
 
-@pytest.mark.parametrize('mode,coef', [('bad',.1), ('explicit',0), ('auxiliary',float('nan'))])
+@pytest.mark.parametrize('mode,coef', [('bad',.1), ('explicit',.1), ('auxiliary',float('nan'))])
 def test_invalid_prediction_config(mode, coef):
     with pytest.raises(ValueError):
         HistoryPPOConfig(response_mode=mode, response_coef=coef)
 
 
-@pytest.mark.parametrize("round_streams", [False, True])
-def test_vectorized_targets_match_scalar_for_reordered_repeated_rows(round_streams):
+def test_vectorized_targets_match_scalar_for_reordered_repeated_rows():
     """Batched response targets equal the scalar reference on any row order."""
     rng = np.random.default_rng(29)
-    store = RoundEventStore()
+    store = MatchEventStore()
     records, candidates = [], []
     for env, match in [(0, 0), (1, 0), (1, 1)]:
         full = store.stream(env, match)
         for index in range(148):
             rnd = index // 37
-            short = store.round_stream(env, match, rnd)
             seat, kind = int(rng.integers(4)), int(rng.integers(11))
-            records.append(dict(env=env, match=match, round=rnd, seat=seat,
-                                prefix=short.prefix if round_streams else full.prefix,
+            records.append(dict(env=env, match=match, round=rnd, seat=seat, prefix=full.prefix,
                                 phase=0, traj=0, cand_start=len(candidates), chosen=1))
             candidates.extend([action((kind + 1) % 11), action(kind), action((kind + 2) % 11)])
             add(full, seat, kind, rnd)
-            add(short, seat, kind, rnd)
     data = {field: np.array([record[field] for record in records], np.int64)
             for field in records[0]}
     data["cand"] = np.stack(candidates)
@@ -200,6 +186,6 @@ def test_vectorized_targets_match_scalar_for_reordered_repeated_rows(round_strea
     for rows in (np.arange(len(records)), rng.permutation(len(records)),
                  rng.integers(len(records), size=600), np.array([0, 147, 148]),
                  np.array([], np.int64)):
-        actual = opponent_response_labels(buffer, store, rows, round_streams)
-        expected = _scalar_opponent_response_labels(buffer, store, rows, round_streams)
+        actual = opponent_response_labels(buffer, store, rows)
+        expected = _scalar_opponent_response_labels(buffer, store, rows)
         np.testing.assert_array_equal(actual, expected)

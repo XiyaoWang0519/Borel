@@ -178,7 +178,7 @@ def test_cuda_real_self_play_choices_rng_logp_and_full_history(cuda_precision, m
     expected, actual = original.buffer.compact(), candidate.buffer.compact()
     assert expected.keys() == actual.keys()
     for name in expected:
-        if name in ("logp", "behaviour_logp"):
+        if name == "logp":
             np.testing.assert_allclose(expected[name], actual[name], rtol=0, atol=1e-4)
         else:
             np.testing.assert_array_equal(expected[name], actual[name])
@@ -196,7 +196,7 @@ def test_cuda_real_self_play_choices_rng_logp_and_full_history(cuda_precision, m
             dense_memory = actor.encode_batch(inputs.streams)
             recomputed = actor.candidate_log_probs(inputs, encoded=dense_memory)
         assert torch.isfinite(recomputed).all()
-        stored = collector.buffer.compact()["behaviour_logp"][rows]
+        stored = collector.buffer.compact()["logp"][rows]
         np.testing.assert_allclose(recomputed[chosen].cpu().numpy(), stored, rtol=0, atol=1e-4)
     # Check learner backward independently: the rollout-only backend scope must
     # neither intercept nor detach actor recomputation.

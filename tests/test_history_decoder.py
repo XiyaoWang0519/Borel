@@ -12,7 +12,6 @@ from torch import nn
 
 from train.history_decoder import (
     CARD_COUNTER_OBS_KEEP_SLICES,
-    PRIVATE_OBS_KEEP_SLICES,
     PRIVATE_OBS_MODES,
     REL_SEAT_BUCKETS,
     REL_STEP_BUCKETS,
@@ -73,7 +72,7 @@ def _compute_ranks(match_index: torch.Tensor, batches: int) -> tuple[torch.Tenso
 
 
 def test_constants_and_keep_slices_match_encoder_header() -> None:
-    assert PRIVATE_OBS_MODES == ("full", "private_only", "card_counter", "card_counter_tribute")
+    assert PRIVATE_OBS_MODES == ("full", "card_counter", "card_counter_tribute")
     assert REL_SEAT_BUCKETS == 5
     assert REL_STEP_EXACT == 32
     assert REL_STEP_BUCKETS == 39
@@ -83,13 +82,6 @@ def test_constants_and_keep_slices_match_encoder_header() -> None:
         name: int(val)
         for name, val in re.findall(r"inline constexpr int (kObs\w+)\s*=\s*(\d+);", header)
     }
-    expected_slices = (
-        (consts["kObsOwnHand"], consts["kObsUnseen"]),
-        (consts["kObsLevels"], consts["kObsWildUnseen"]),
-        (consts["kObsWildFlags"], consts["kObsTrick"]),
-        (consts["kObsPhase"], consts["kObsTribute"]),
-    )
-    assert PRIVATE_OBS_KEEP_SLICES == expected_slices
     expected_card_counter_slices = (
         (consts["kObsOwnHand"], consts["kObsPlayed"]),
         (consts["kObsCardsLeft"], consts["kObsLastAction"]),
@@ -104,10 +96,7 @@ def test_constants_and_keep_slices_match_encoder_header() -> None:
     assert consts["kObsDim"] == 1849
 
     # Verify non-overlapping, ordered, exact kept/masked counts.
-    for slices, expected_kept in (
-        (PRIVATE_OBS_KEEP_SLICES, 171),
-        (CARD_COUNTER_OBS_KEEP_SLICES, 545),
-    ):
+    for slices, expected_kept in ((CARD_COUNTER_OBS_KEEP_SLICES, 545),):
         prev_end = -1
         kept = 0
         for start, end in slices:
@@ -117,14 +106,6 @@ def test_constants_and_keep_slices_match_encoder_header() -> None:
             prev_end = end
         assert kept == expected_kept
         assert consts["kObsDim"] - kept == consts["kObsDim"] - expected_kept
-
-    mask = private_obs_keep_mask(consts["kObsDim"], torch.device("cpu"))
-    assert mask.shape == (1, 1849)
-    assert mask.dtype == torch.float32
-    assert int(mask.sum().item()) == 171
-    assert int((1.0 - mask).sum().item()) == 1678
-    for start, end in PRIVATE_OBS_KEEP_SLICES:
-        assert torch.all(mask[:, start:end] == 1.0)
 
     cc_mask = private_obs_keep_mask(consts["kObsDim"], torch.device("cpu"), mode="card_counter")
     assert cc_mask.shape == (1, 1849)
@@ -156,93 +137,43 @@ def test_constants_and_keep_slices_match_encoder_header() -> None:
     assert private_obs_keep_mask(0, torch.device("cpu")).shape == (1, 0)
     small = private_obs_keep_mask(760, torch.device("cpu"), dtype=torch.float64)
     assert small.dtype == torch.float64
-    assert int(small.sum().item()) == 108 + (760 - 748)
+    assert int(small.sum().item()) == 216 + (760 - 648)
 
 
 def test_mask_public_obs_behavior_and_no_host_sync(monkeypatch: pytest.MonkeyPatch) -> None:
     torch.manual_seed(123)
     n, obs_dim = 512, 1849
     obs = torch.randint(0, 2, (n, obs_dim), dtype=torch.uint8)
-    seat = torch.arange(n, dtype=torch.long) % 4
-    prefix = torch.arange(n, dtype=torch.long) * 3 + 1
 
-    # prob=0.0 keeps exact obs.float().
-    out_zero = mask_public_obs(obs, seat, prefix, 0.0)
-    assert out_zero.dtype == torch.float32
-    assert torch.equal(out_zero, obs.float())
-    assert torch.equal(mask_public_obs(obs, seat, prefix, torch.tensor(-0.5)), obs.float())
-
-    # prob=1.0 zeros all 1678 public dims and preserves all 171 private dims.
-    keep = private_obs_keep_mask(obs_dim, obs.device).bool()[0]
-    out_one = mask_public_obs(obs, seat, prefix, 1.0)
-    assert torch.equal(out_one[:, keep], obs.float()[:, keep])
-    assert torch.all(out_one[:, ~keep] == 0.0)
-    assert torch.equal(mask_public_obs(obs, seat, prefix, torch.tensor(1.0)), out_one)
-
-    # Verify explicit boundary hashes h=0 and h=65535 still get dropped when prob=1.0.
-    zero_obs = torch.ones((2, obs_dim), dtype=torch.uint8)
-    zero_obs[0, :108] = 0
-    zero_seat = torch.tensor([0, 1], dtype=torch.long)
-    zero_prefix = torch.tensor([0, 5], dtype=torch.long)
-    out_edge = mask_public_obs(zero_obs, zero_seat, zero_prefix, 1.0)
-    assert torch.all(out_edge[:, ~keep] == 0.0)
-
-    # Intermediate prob=0.5 is deterministic, invariant to public perturbations, ~50% drop rate.
-    out_half_a = mask_public_obs(obs, seat, prefix, 0.5)
-    out_half_b = mask_public_obs(obs, seat, prefix, torch.tensor(0.5))
-    assert torch.equal(out_half_a, out_half_b)
-
-    obs_public_flipped = obs.clone()
-    obs_public_flipped[:, ~keep] = 1 - obs_public_flipped[:, ~keep]
-    out_half_flipped = mask_public_obs(obs_public_flipped, seat, prefix, 0.5)
-    was_masked_a = torch.all(out_half_a[:, ~keep] == 0.0, dim=1)
-    was_masked_b = torch.all(out_half_flipped[:, ~keep] == 0.0, dim=1)
-    assert torch.equal(was_masked_a, was_masked_b)
-    drop_rate = was_masked_a.float().mean().item()
-    assert 0.35 < drop_rate < 0.65
+    # Every masked mode zeros its public dims and keeps its private ones exactly.
+    for mode in ("card_counter", "card_counter_tribute"):
+        keep = private_obs_keep_mask(obs_dim, obs.device, mode=mode).bool()[0]
+        out = mask_public_obs(obs, mode)
+        assert out.dtype == torch.float32
+        assert torch.equal(out[:, keep], obs.float()[:, keep])
+        assert torch.all(out[:, ~keep] == 0.0)
+        flipped = obs.clone()
+        flipped[:, ~keep] = 1 - flipped[:, ~keep]
+        assert torch.equal(mask_public_obs(flipped, mode), out)
+    assert torch.equal(mask_public_obs(obs, "full"), obs.float())
 
     # Ensure mask_public_obs never calls Tensor.item() or bool(tensor) (CUDA host sync guard).
     def fail_sync(*_args, **_kwargs):
         raise AssertionError("mask_public_obs must not perform a host sync via .item() or bool()")
 
-    prob_tensor = torch.tensor(0.5, dtype=torch.float32)
+    expected = mask_public_obs(obs, "card_counter")
     monkeypatch.setattr(torch.Tensor, "item", fail_sync)
     monkeypatch.setattr(torch.Tensor, "__bool__", fail_sync)
-    out_nosync = mask_public_obs(obs, seat, prefix, prob_tensor)
+    out_nosync = mask_public_obs(obs, "card_counter")
     monkeypatch.undo()
-    assert torch.equal(out_nosync, out_half_a)
+    assert torch.equal(out_nosync, expected)
 
     # Empty batch edge case.
     empty_obs = torch.zeros((0, obs_dim), dtype=torch.uint8)
-    empty_idx = torch.zeros(0, dtype=torch.long)
-    assert mask_public_obs(empty_obs, empty_idx, empty_idx, 0.5).shape == (0, obs_dim)
-
-    # card_counter keeps the remaining-card counter and current trick throughout warmup.
-    cc_keep = private_obs_keep_mask(obs_dim, obs.device, mode="card_counter").bool()[0]
-    cc_one = mask_public_obs(obs, seat, prefix, 1.0, mode="card_counter")
-    assert torch.equal(cc_one[:, cc_keep], obs.float()[:, cc_keep])
-    assert torch.all(cc_one[:, ~cc_keep] == 0.0)
-    assert torch.equal(mask_public_obs(obs, seat, prefix, 0.0, mode="card_counter"), obs.float())
-    assert torch.equal(mask_public_obs(obs, seat, prefix, 1.0, mode="full"), obs.float())
-
-    obs_cc_masked_flipped = obs.clone()
-    obs_cc_masked_flipped[:, ~cc_keep] = 1 - obs_cc_masked_flipped[:, ~cc_keep]
-    cc_half_a = mask_public_obs(obs, seat, prefix, 0.5, mode="card_counter")
-    cc_half_b = mask_public_obs(obs_cc_masked_flipped, seat, prefix, 0.5, mode="card_counter")
-    assert torch.equal(
-        torch.all(cc_half_a[:, ~cc_keep] == 0.0, dim=1),
-        torch.all(cc_half_b[:, ~cc_keep] == 0.0, dim=1),
-    )
-
-    monkeypatch.setattr(torch.Tensor, "item", fail_sync)
-    monkeypatch.setattr(torch.Tensor, "__bool__", fail_sync)
-    cc_nosync = mask_public_obs(obs, seat, prefix, prob_tensor, mode="card_counter")
-    monkeypatch.undo()
-    assert torch.equal(cc_nosync, cc_half_a)
+    assert mask_public_obs(empty_obs, "card_counter").shape == (0, obs_dim)
 
     with pytest.raises(ValueError, match="private_obs_mode must be one of"):
-        mask_public_obs(obs, seat, prefix, 1.0, mode="invalid")
-
+        mask_public_obs(obs, "invalid")
 
 def test_stream_pos_arrays_extract_and_infer_rounds() -> None:
     empty_s, empty_r = compute_stream_pos_arrays(

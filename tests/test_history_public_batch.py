@@ -6,7 +6,6 @@ import numpy as np
 import pytest
 import torch
 
-from train.history_habit import RoundEventStore
 from train.history_model import HistoryPolicyConfig, PublicStream, fresh_player
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 from train.history_rollout import HistoryCollector, MatchEventStore, SequenceRolloutBuffer
@@ -235,7 +234,7 @@ def test_complete_collection_and_sampler_are_bitwise_equal(variant):
             env if batching else ScalarEvents(env), policies[0], MatchEventStore(),
             SequenceRolloutBuffer(), torch.Generator().manual_seed(31),
             seat_policy=lambda env, match: [0, 1, 0, 2], resolve_policy=policies.__getitem__,
-            record_choices=True, kv_cache=True, temperature=0.8, epsilon=0.2,
+            record_choices=True, kv_cache=True,
             paged_cache=variant != "plain", batch_snapshot_policies=variant == "merged",
             batch_snapshot_encoder=variant == "merged")
         stats = []
@@ -255,8 +254,8 @@ def test_complete_collection_and_sampler_are_bitwise_equal(variant):
     assert_stores(fast.store, legacy.store)
 
 
-def test_collector_preserves_subclass_ingest_and_round_streams():
-    class TrackedRoundStore(RoundEventStore):
+def test_collector_preserves_subclass_ingest():
+    class TrackedStore(MatchEventStore):
         calls = 0
 
         def ingest(self, events):
@@ -268,16 +267,11 @@ def test_collector_preserves_subclass_ingest_and_round_streams():
             raise AssertionError("a specialized store must retain its ingest override")
 
     env = ScalarOnly(environment())
-    store = TrackedRoundStore()
+    store = TrackedStore()
     collector = HistoryCollector(env, player(), store, SequenceRolloutBuffer(),
-                                 torch.Generator().manual_seed(31), round_streams=True)
+                                 torch.Generator().manual_seed(31))
     collector.collect(120)
-    assert store.calls == 120 and store.rounds
-    for (env_id, match_id, round_index), stream in store.rounds.items():
-        full = store.streams[(env_id, match_id)]
-        selected = full.rounds == round_index
-        for actual, expected in zip(stream.arrays(), full.arrays()):
-            np.testing.assert_array_equal(actual, expected[selected])
+    assert store.calls == 120 and store.streams
 
 
 def test_complete_ppo_updates_preserve_weights_optimizer_replay_and_losses(tmp_path):

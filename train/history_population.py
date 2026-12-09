@@ -104,10 +104,7 @@ def freeze_decision_inputs(inputs: DecisionInputs) -> DecisionInputs:
         match_groups=None,
         match_rank=_clone_tensor_cpu(inputs.match_rank),
         match_slots=int(inputs.match_slots),
-        style=_clone_tensor_cpu(inputs.style),
         round_index=_clone_tensor_cpu(inputs.round_index),
-        obs_mask_prob=None,
-        loop_steps=None,
     )
 
 
@@ -143,10 +140,7 @@ def decision_inputs_on_device(inputs: DecisionInputs, device) -> DecisionInputs:
         match_groups=None,
         match_rank=move(inputs.match_rank),
         match_slots=int(inputs.match_slots),
-        style=move(inputs.style),
         round_index=move(inputs.round_index),
-        obs_mask_prob=None,
-        loop_steps=move(inputs.loop_steps),
     )
 
 
@@ -172,11 +166,8 @@ def serialize_decision_inputs(inputs: DecisionInputs) -> dict[str, Any]:
         "one_decision_per_stream": bool(inputs.one_decision_per_stream),
         "match_rank": _clone_tensor_cpu(inputs.match_rank),
         "match_slots": int(inputs.match_slots),
-        "style": _clone_tensor_cpu(inputs.style),
         "round_index": _clone_tensor_cpu(inputs.round_index),
     }
-    if inputs.loop_steps is not None:
-        payload["loop_steps"] = _clone_tensor_cpu(inputs.loop_steps)
     return payload
 
 
@@ -204,10 +195,7 @@ def deserialize_decision_inputs(payload: dict[str, Any]) -> DecisionInputs:
         match_groups=None,
         match_rank=_clone_tensor_cpu(payload.get("match_rank")),
         match_slots=int(payload.get("match_slots", 0)),
-        style=_clone_tensor_cpu(payload.get("style")),
         round_index=_clone_tensor_cpu(payload.get("round_index")),
-        obs_mask_prob=None,
-        loop_steps=_clone_tensor_cpu(payload.get("loop_steps")),
     )
 
 
@@ -282,13 +270,8 @@ def build_behavior_probe(
     buffer = SequenceRolloutBuffer(obs_dim=actor.config.obs_dim, act_dim=actor.config.act_dim)
     gen = torch.Generator(device=probe_device).manual_seed(int(seed) + 101)
     probe_actor = copy.deepcopy(actor).to(probe_device).requires_grad_(False).train()
-    collector_kwargs: dict[str, Any] = dict(
-        device=probe_device,
-        kv_cache=not bool(actor.config.window),
-    )
-    if actor.config.style_input:
-        collector_kwargs["row_style"] = lambda _e, _m: 1
-    collector = HistoryCollector(env, probe_actor, store, buffer, gen, **collector_kwargs)
+    collector = HistoryCollector(env, probe_actor, store, buffer, gen, device=probe_device,
+                                 kv_cache=True)
 
     target_pool = max(target_rows * 4, 64)
     steps_done = 0

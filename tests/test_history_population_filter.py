@@ -199,7 +199,6 @@ def test_build_behavior_probe_determinism_stratification_and_roundtrip() -> None
     assert meta_a["matches"] > 1
 
     assert probe_a.decisions == 36
-    assert probe_a.obs_mask_prob is None
     assert probe_a.match_groups is None
     assert probe_a.round_index is not None
     assert int(probe_a.streams.tokens.shape[1]) == int(probe_a.prefix.max().item())
@@ -214,48 +213,45 @@ def test_build_behavior_probe_determinism_stratification_and_roundtrip() -> None
     assert type(raw) is dict and type(raw["streams"]) is dict
     assert isinstance(raw["obs"], torch.Tensor) and raw["obs"].device.type == "cpu"
     restored = deserialize_decision_inputs(raw)
-    assert restored.obs_mask_prob is None
     assert torch.equal(restored.obs, probe_a.obs)
     assert torch.equal(restored.cand, probe_a.cand)
     assert torch.equal(restored.streams.tokens, probe_a.streams.tokens)
     assert torch.equal(restored.round_index, probe_a.round_index)
 
-    # Device transfer helper keeps obs_mask_prob=None and match_groups=None.
+    # Device transfer helper keeps match_groups=None.
     moved = decision_inputs_on_device(restored, "cpu")
-    assert moved.obs_mask_prob is None and moved.match_groups is None
+    assert moved.match_groups is None
     fp_a = behavior_fingerprint(actor, probe_a)
     fp_restored = behavior_fingerprint(actor, moved)
     np.testing.assert_allclose(fp_a, fp_restored, atol=1e-6)
 
 
-def test_probe_respects_snapshot_own_obs_mask_and_sequence_decoder() -> None:
+def test_probe_with_masked_sequence_decoder() -> None:
     cfg = HistoryPolicyConfig(
         **BASE,
         private_decoder_layers=2,
         private_query_slots=2,
-        private_obs_mode="private_only",
+        private_obs_mode="card_counter",
     )
-    actor_full_mask_off, _ = fresh_player(cfg, 23)
+    actor_a, _ = fresh_player(cfg, 23)
     with torch.no_grad():
-        actor_full_mask_off.private[0].weight.mul_(4.0)
-        actor_full_mask_off.fusion[-1].weight.mul_(30.0)
-    actor_full_mask_off.obs_mask_prob.fill_(0.0)
-    actor_masked = copy.deepcopy(actor_full_mask_off)
-    actor_masked.obs_mask_prob.fill_(1.0)
+        actor_a.private[0].weight.mul_(4.0)
+        actor_a.fusion[-1].weight.mul_(30.0)
+    actor_b = copy.deepcopy(actor_a)
+    with torch.no_grad():
+        actor_b.fusion[-1].weight.neg_()
 
-    probe, meta = build_behavior_probe(actor_full_mask_off, rows=24, seed=77, num_envs=4, max_steps=384)
-    assert probe.obs_mask_prob is None
+    probe, meta = build_behavior_probe(actor_a, rows=24, seed=77, num_envs=4, max_steps=384)
     assert meta["decisions"] == 24
 
-    fp_off = behavior_fingerprint(actor_full_mask_off, probe)
-    fp_on = behavior_fingerprint(actor_masked, probe)
-    # Since probe.obs_mask_prob is None, each snapshot applies its own obs_mask_prob buffer.
+    fp_off = behavior_fingerprint(actor_a, probe)
+    fp_on = behavior_fingerprint(actor_b, probe)
     tv = mean_behavior_tv(fp_off, fp_on, probe.decisions)
     assert tv > 1e-4
 
     # Sequence-decoder actor works end-to-end with HistoryPopulation(nearest_pair) and rebind.
     pool = HistoryPopulation(
-        actor_full_mask_off,
+        actor_a,
         "seq",
         9,
         recent=2,
@@ -270,7 +266,7 @@ def test_probe_respects_snapshot_own_obs_mask_and_sequence_decoder() -> None:
     assert pool.needs_probe_rebind(expected_decisions=24, expected_seed=88)
 
     pool.snapshot(1, behavior=fp_off, behavior_decisions=probe.decisions)
-    pool.actor = actor_masked
+    pool.actor = actor_b
     pool.snapshot(2, behavior=fp_on, behavior_decisions=probe.decisions)
     assert len(pool.archive) == 2
     assert pool.archive_diversity_stats()["archive_mean_pair_tv"] > 1e-3

@@ -1,6 +1,4 @@
 """Supplied inference probabilities preserve the original sampler and RNG."""
-from dataclasses import fields
-
 import pytest
 import torch
 
@@ -60,11 +58,9 @@ def model_inputs(request, snapshot, device):
 
 
 @pytest.mark.parametrize("max_hint", [False, True])
-@pytest.mark.parametrize("mode,temperature,epsilon", [
-    ("act", 1.0, 0.0), ("greedy", 1.0, 0.0), ("explore", 1.0, 0.2),
-])
+@pytest.mark.parametrize("mode", ["act", "greedy"])
 def test_supplied_probabilities_preserve_every_sampling_field_and_generator(
-        model_inputs, device, max_hint, mode, temperature, epsilon, monkeypatch):
+        model_inputs, device, max_hint, mode, monkeypatch):
     actor, inputs, encoded, supplied = model_inputs
     longest = int(inputs.counts.max()) if max_hint else None
     generator = torch.Generator(device=device).manual_seed(29)
@@ -72,10 +68,6 @@ def test_supplied_probabilities_preserve_every_sampling_field_and_generator(
     before = supplied.clone()
 
     def sample(**kwargs):
-        if mode == "explore":
-            value = actor.explore(inputs, generator, temperature=temperature, epsilon=epsilon,
-                                  max_candidates=longest, **kwargs)
-            return tuple(getattr(value, field.name) for field in fields(value))
         return actor.act(inputs, generator, greedy=mode == "greedy", max_candidates=longest, **kwargs)
 
     expected = sample(encoded=encoded)

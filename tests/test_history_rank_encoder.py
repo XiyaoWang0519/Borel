@@ -111,7 +111,7 @@ def scored(actor, inputs):
     rank_out = actor.rank_out()
     state = actor.decision_states(None, inputs, rank_out=rank_out)
     return actor.candidate_outputs(state, inputs.cand, inputs.offsets, rows=inputs.rows,
-                                   obs=inputs.obs, loop_steps=inputs.loop_steps,
+                                   obs=inputs.obs,
                                    rank_tokens=actor.rank_tokens(rank_out))[0]
 
 
@@ -233,13 +233,11 @@ def test_planes_and_global_partition_the_observation():
     assert (len(hre.CARD_INDEX), len(hre.GLOBAL_INDEX)) == (27 * 54, 391)
 
 
-@pytest.mark.parametrize("mode", ["full", "card_counter_tribute", "card_counter", "private_only"])
+@pytest.mark.parametrize("mode", ["full", "card_counter_tribute", "card_counter"])
 def test_split_is_lossless_at_every_level_and_mask(mode):
     for level in range(13):
         raw = synthetic_obs(level, 24, seed=level)
-        seat = torch.arange(24) % 4
-        obs = (raw.float() if mode == "full" else
-               mask_public_obs(raw, seat, torch.full((24,), 3), 1.0, mode=mode))
+        obs = mask_public_obs(raw, mode)
         nat, bj, rj, glob, round_level = hre.rank_features(obs)
         assert nat.shape == (24, 13, 138) and bj.shape == rj.shape == (24, 27)
         assert glob.shape == (24, 391)
@@ -426,9 +424,6 @@ def test_scalar_cached_learner_and_merged_paths_agree(tmp_path, obs_mode):
     step = real_step(trainer, selected)
     levels = {int(level) for level in hre.round_level(torch.as_tensor(step.obs).float())}
     policies = {i: rank_actor(31 + i, private_obs_mode=obs_mode).eval() for i in (1, 2)}
-    if obs_mode != "full":
-        for i, actor in policies.items():
-            actor.obs_mask_prob.fill_(0.5 * i)
     # Sparse high slots: identities 1 and 2 land behind seven retired ones.
     heads = SnapshotHeads()
     fillers = {100 + i: rank_actor(60 + i, private_obs_mode=obs_mode).eval() for i in range(7)}
@@ -468,7 +463,6 @@ def test_scalar_cached_learner_and_merged_paths_agree(tmp_path, obs_mode):
                 cache.clear()
             inputs = trainer.buffer.training_batch(selected[group.rows], trainer.store, "cpu",
                                                     fields=(), length_groups=2, width=32).inputs
-            inputs.obs_mask_prob = None     # stored rows carry the trainer's mask probability
             close(segment_log_softmax(scored(actor, inputs), inputs.rows, inputs.decisions),
                   reference)
     close(merged, torch.cat(references))

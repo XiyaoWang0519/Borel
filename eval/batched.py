@@ -115,7 +115,7 @@ class BatchActor:
         self.streams = streams
         self.rng = np.random.default_rng(seed % (1 << 64))
         self.cache = None
-        if kv_cache and isinstance(policy, HistoryPolicy) and not policy.actor.config.window:
+        if kv_cache and isinstance(policy, HistoryPolicy):
             from train.history_inference import BatchedHistoryCache
             self.cache = BatchedHistoryCache(policy.actor)
         self.generator = None

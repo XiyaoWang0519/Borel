@@ -277,7 +277,7 @@ contiguous runs to their match streams, retaining each match's event order.
 validated append for a single stream. Both copy their input, and old read-only
 stream views remain unchanged after append, capacity growth and reset.
 `HistoryCollector` uses the batched drain for the standard `MatchEventStore`.
-Specialized stores, including `RoundEventStore`, keep their scalar `ingest`
+A `MatchEventStore` subclass that overrides `ingest` keeps its scalar
 override; environments without the new method also keep the scalar path.
 
 ## Round logs (removed)

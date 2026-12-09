@@ -241,8 +241,6 @@ class SlabHistoryCache:
         from train.history_attention import validate
 
         validate(actor.stream)
-        if actor.config.window:
-            raise ValueError("the key/value cache needs a full-history actor")
         self.actor, self.slots, self.upload = actor, slots, upload
         cfg = actor.config
         self.track_pos = cfg.private_decoder_layers > 0

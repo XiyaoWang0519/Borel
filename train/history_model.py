@@ -57,8 +57,11 @@ from train.history_rank_encoder import RankFieldPrivateEncoder, candidate_rank_a
 STAGE = "history_ppo"
 PLAY_PHASE = int(gd.Phase.Play)
 HIDDEN_DIM = 3 * 54
-PRIVATE_QK_NORMS = ("none", "query", "qk")
-PRIVATE_FUSIONS = ("sum", "split")
+# Architecture keys of options removed on December 9, 2026 (planted-habit style
+# input, private Q/K norms, split private fusion, shared router rounds) and the
+# only value a stored ``model_config`` may carry for each (``from_record``).
+RETIRED_POLICY_KEYS = {"style_input": False, "private_qk_norm": "none",
+                       "private_fusion": "sum", "candidate_share_rounds": False}
 
 
 @dataclass(frozen=True)
@@ -68,8 +71,8 @@ class HistoryPolicyConfig:
     layers: int = 4
     heads: int = 4
     max_rounds: int = 16
-    # 0 sees the whole match; k > 0 is the reduced-history control that sees
-    # only the last k public tokens before a decision (DESIGN 7.3).
+    # Every stored model_config carries ``window: 0``; the reduced-history
+    # control (k > 0, DESIGN 7.3) was removed on December 9, 2026.
     window: int = 0
     action_width: int = 128
     fusion_width: int = 128
@@ -77,28 +80,15 @@ class HistoryPolicyConfig:
     critic_layers: int = 3
     obs_dim: int = int(gd.OBS_DIM)
     act_dim: int = int(gd.ACT_DIM)
-    response_mode: str = "none"  # none | auxiliary | explicit
-    # Planted-habit ORACLE arm only (train/history_habit.py): the opponents'
-    # true style z enters the private query through a zero-initialised
-    # embedding. Recorded in checkpoints only when on (``config_record``).
-    style_input: bool = False
+    # "auxiliary" trains a response head (its zero ``response_bridge`` stays in
+    # the state dict of every auxiliary checkpoint); "none" has neither.
+    response_mode: str = "none"
     # Auxiliary prediction heads on the shared encoder (train/history_aux.py):
     # a comma-separated subset of "next", "belief", "outcome", "lead" in that
     # order. They read the encoder/decision state ("lead": the scorer's input
     # of the executed candidate) and never enter the scoring path.
     # Recorded in checkpoints only when non-empty (``config_record``).
     aux_heads: str = ""
-    # Private cross-attention logit bound (A/B arm, never the main lineage
-    # unless adopted): "query" LayerNorms the q_proj input; "qk" LayerNorms q
-    # and k per head (over the head depth) after projection. Recorded in
-    # checkpoints only when not "none" (``config_record``).
-    private_qk_norm: str = "none"
-    # Private-query/reader fusion (A/B arm, never the main lineage unless
-    # adopted): "sum" keeps ``state = attention_norm(query + attended)``;
-    # "split" LayerNorms the q_proj input with attention_norm and fuses the
-    # reader output under its own ``reader_norm``. Recorded in checkpoints
-    # only when not "sum" (``config_record``).
-    private_fusion: str = "sum"
     # Multi-layer relative-position private cross-decoder and public obs masking.
     # Recorded in checkpoints only when non-default (``config_record``).
     private_decoder_layers: int = 0
@@ -128,7 +118,6 @@ class HistoryPolicyConfig:
     candidate_router_width: int = 256
     candidate_router_heads: int = 8
     candidate_router_slots: int = 8
-    candidate_share_rounds: bool = False
     # Route A (train/history_round_summary.py): with K > 0 (a multiple of 4) the
     # private decoder reads the current round as raw events and every finished
     # round as K seat summaries from a seat-equivariant ``RoundSummarizer`` of
@@ -148,23 +137,17 @@ class HistoryPolicyConfig:
     def __post_init__(self) -> None:
         check_slope(self.negative_slope)
         object.__setattr__(self, "aux_heads", canonical_aux_heads(self.aux_heads))
-        if "next" in self.aux_head_names and self.window:
-            raise ValueError("the next-token head needs the full-history encoder (window 0)")
+        if self.window:
+            raise ValueError("window must be 0: the reduced-history control was removed")
         if min(self.width, self.layers, self.heads, self.max_rounds, self.action_width,
                self.fusion_width, self.critic_width, self.critic_layers) <= 0:
             raise ValueError("every size must be positive")
-        if self.width % self.heads or self.window < 0:
-            raise ValueError("width must be divisible by heads; window must not be negative")
+        if self.width % self.heads:
+            raise ValueError("width must be divisible by heads")
         if self.obs_dim != int(gd.OBS_DIM) or self.act_dim != int(gd.ACT_DIM):
             raise ValueError("observation and action widths must match the engine")
-        if self.response_mode not in ("none", "auxiliary", "explicit"):
-            raise ValueError("response_mode must be none, auxiliary or explicit")
-        if self.private_qk_norm not in PRIVATE_QK_NORMS:
-            raise ValueError(f"private_qk_norm must be one of {PRIVATE_QK_NORMS}")
-        if self.private_fusion not in PRIVATE_FUSIONS:
-            raise ValueError(f"private_fusion must be one of {PRIVATE_FUSIONS}")
-        if self.private_fusion == "split" and self.private_qk_norm == "query":
-            raise ValueError('private_fusion "split" already normalizes the q_proj input')
+        if self.response_mode not in ("none", "auxiliary"):
+            raise ValueError("response_mode must be none or auxiliary")
         if self.private_decoder_layers < 0:
             raise ValueError("private_decoder_layers must not be negative")
         if self.private_query_slots < 1:
@@ -174,21 +157,11 @@ class HistoryPolicyConfig:
         if self.private_hidden < 0 or self.trunk_hidden < 0 or self.private_layers < 1:
             raise ValueError("private_hidden and trunk_hidden must be nonnegative; "
                              "private_layers must be positive")
-        if self.private_hidden > 0 and (
-                self.trunk_hidden < 1 or self.private_decoder_layers < 1 or self.window
-                or self.style_input or self.private_qk_norm != "none"
-                or self.private_fusion != "sum"):
-            raise ValueError("private_hidden > 0 requires trunk_hidden > 0, "
-                             "private_decoder_layers >= 1, window == 0, no style_input, "
-                             "private_qk_norm == 'none', and private_fusion == 'sum'")
+        if self.private_hidden > 0 and (self.trunk_hidden < 1 or self.private_decoder_layers < 1):
+            raise ValueError("private_hidden > 0 requires trunk_hidden > 0 and "
+                             "private_decoder_layers >= 1")
         if self.private_query_slots > 1 and self.private_decoder_layers < 1:
             raise ValueError("private_query_slots > 1 requires private_decoder_layers >= 1")
-        if self.private_decoder_layers > 0 and (
-                self.window or self.private_qk_norm != "none" or self.private_fusion != "sum"):
-            raise ValueError(
-                "private_decoder_layers requires window == 0, private_qk_norm == 'none', "
-                "and private_fusion == 'sum'"
-            )
         if self.candidate_router_rounds < 0:
             raise ValueError("candidate_router_rounds must not be negative")
         if min(self.candidate_router_width, self.candidate_router_heads,
@@ -197,19 +170,13 @@ class HistoryPolicyConfig:
                              "candidate_router_slots must be positive")
         if self.candidate_router_width % self.candidate_router_heads:
             raise ValueError("candidate_router_width must be divisible by candidate_router_heads")
-        if self.candidate_share_rounds and self.candidate_router_rounds == 0:
-            raise ValueError("candidate_share_rounds requires candidate_router_rounds > 0")
-        if self.candidate_router_rounds > 0:
-            if self.candidate_context:
-                raise ValueError("candidate_router replaces candidate_context; disable candidate_context")
-            if self.response_mode == "explicit":
-                raise ValueError("candidate_router does not support explicit response_mode")
+        if self.candidate_router_rounds > 0 and self.candidate_context:
+            raise ValueError("candidate_router replaces candidate_context; disable candidate_context")
         if self.round_summary_tokens < 0 or self.round_summary_tokens % 4:
             raise ValueError("round_summary_tokens must be 0 (off) or a positive multiple of 4")
         if self.round_summary_tokens > 0:
-            if self.private_decoder_layers < 1 or self.window:
-                raise ValueError("round_summary_tokens > 0 requires private_decoder_layers >= 1 "
-                                 "and window == 0")
+            if self.private_decoder_layers < 1:
+                raise ValueError("round_summary_tokens > 0 requires private_decoder_layers >= 1")
             if self.round_summary_layers < 1:
                 raise ValueError("round_summary_layers must be at least 1")
         if self.private_rank_layers < 0:
@@ -225,6 +192,17 @@ class HistoryPolicyConfig:
                                             or self.candidate_router_rounds < 1):
             raise ValueError("candidate_rank_readout requires private_rank_layers > 0 and "
                              "candidate_router_rounds > 0")
+
+    @classmethod
+    def from_record(cls, record: dict[str, Any]) -> "HistoryPolicyConfig":
+        """The config of a stored ``model_config``. Keys of removed options are
+        accepted at their only former default and refused otherwise."""
+        record = dict(record)
+        for key, default in RETIRED_POLICY_KEYS.items():
+            if key in record and record.pop(key) != default:
+                raise ValueError(f"model_config sets the removed option {key}; "
+                                 "load it with an older source tree")
+        return cls(**record)
 
     @property
     def aux_head_names(self) -> tuple[str, ...]:
@@ -255,21 +233,13 @@ class HistoryPolicyConfig:
 
 
 def config_record(config: HistoryPolicyConfig) -> dict[str, Any]:
-    """``asdict(config)`` without ``style_input`` when it is off, without
-    ``aux_heads`` when empty, without ``private_qk_norm`` when "none",
-    without ``private_fusion`` when "sum", and without sequence-decoder
-    and decision-trunk fields when at their defaults. Omit the router
-    and round-summary fields when disabled, so every legacy checkpoint keeps
-    its exact architecture record."""
+    """``asdict(config)`` without ``aux_heads`` when empty and without
+    sequence-decoder and decision-trunk fields when at their defaults. Omit the
+    router and round-summary fields when disabled, so every legacy checkpoint
+    keeps its exact architecture record."""
     record = asdict(config)
-    if not record["style_input"]:
-        del record["style_input"]
     if not record["aux_heads"]:
         del record["aux_heads"]
-    if record["private_qk_norm"] == "none":
-        del record["private_qk_norm"]
-    if record["private_fusion"] == "sum":
-        del record["private_fusion"]
     if record["private_decoder_layers"] == 0:
         del record["private_decoder_layers"]
     if record["private_query_slots"] == 1:
@@ -287,10 +257,8 @@ def config_record(config: HistoryPolicyConfig) -> dict[str, Any]:
             del record[name]
     if config.candidate_router_rounds == 0:
         for name in ("candidate_router_rounds", "candidate_router_width",
-                     "candidate_router_heads", "candidate_router_slots", "candidate_share_rounds"):
+                     "candidate_router_heads", "candidate_router_slots"):
             del record[name]
-    elif not config.candidate_share_rounds:
-        del record["candidate_share_rounds"]
     if config.round_summary_tokens == 0:
         del record["round_summary_tokens"], record["round_summary_layers"]
     if config.private_rank_layers == 0:
@@ -424,15 +392,8 @@ class DecisionInputs:
     # count. The same integers the device would compute, without its sync.
     match_rank: Tensor | None = None
     match_slots: int = 0
-    # int64 [n], the opponents' style z in {-1, +1}; read only by an actor
-    # with ``config.style_input`` (planted-habit ORACLE arm).
-    style: Tensor | None = None
     # int64 [n], optional 0-based round index for each decision.
     round_index: Tensor | None = None
-    # float32 [n], optional per-row observation mask probability for carried rows.
-    obs_mask_prob: Tensor | None = None
-    # int64 [n], optional sampled interaction depth for each decision.
-    loop_steps: Tensor | None = None
 
     @property
     def decisions(self) -> int:
@@ -471,21 +432,6 @@ def segment_log_softmax(scores: Tensor, rows: Tensor, count: int) -> Tensor:
     return scores - top[rows] - total[rows].log()
 
 
-@dataclass
-class ExplorationSample:
-    """One sampled candidate per decision under the exploration floor.
-
-    ``logp`` is the target (temperature 1, no epsilon) log-probability that
-    PPO's ratio uses; ``behaviour_logp`` is the log-probability of the
-    distribution the choice was actually drawn from.
-    """
-    choice: Tensor            # int64 [n], relative to each decision's candidates
-    logp: Tensor              # [n] log softmax(logits)[choice]
-    behaviour_logp: Tensor    # [n] log pi_b(choice)
-    uniform_pick: Tensor      # bool [n], the epsilon branch chose the candidate
-    behaviour_entropy: Tensor  # [n] entropy of pi_b over the legal candidates
-
-
 class HistoryActor(nn.Module):
     """Causal public-stream encoder, private query, full-candidate head.
 
@@ -515,7 +461,6 @@ class HistoryActor(nn.Module):
         # Same weights and FP32 math; summation order may differ.
         self.factor_scorer_input = False
         self.candidate_router_triton = False
-        self.eval_loop_steps: int | None = None
         width = config.width
         state_width = config.state_width
         fused_width = config.fused_width
@@ -571,12 +516,11 @@ class HistoryActor(nn.Module):
             self.candidate_router = CandidateBoardRouter(
                 state_width, config.action_width, width=config.candidate_router_width,
                 heads=config.candidate_router_heads, slots=config.candidate_router_slots,
-                rounds=config.candidate_router_rounds, share_rounds=config.candidate_share_rounds,
-                negative_slope=slope)
+                rounds=config.candidate_router_rounds, negative_slope=slope)
         if config.response_mode != "none":
-            # Preserve the base actor AND subsequent critic initialization.
-            # B/C allocate identical parameters. A zero bridge keeps their
-            # initial policy identical; only C receives nonzero bridge inputs.
+            # Preserve the base actor AND subsequent critic initialization. The
+            # zero bridge is no longer read (the explicit response mode that fed
+            # it was removed) but stays in every auxiliary state dict.
             with torch.random.fork_rng(devices=[]):
                 self.response_head = nn.Sequential(
                     mlp(scorer_width, width, 2, slope),
@@ -584,23 +528,6 @@ class HistoryActor(nn.Module):
                 self.response_bridge = nn.Linear(RESPONSE_CLASSES,
                                                  scorer_width, bias=False)
                 nn.init.zeros_(self.response_bridge.weight)
-        if config.style_input:
-            # After the base actor, so every other parameter keeps its initialisation and order.
-            self.style_embedding = nn.Embedding(3, width)
-            nn.init.zeros_(self.style_embedding.weight)
-        # LayerNorm init draws no random numbers, so every other parameter (and
-        # the critic created after the actor) keeps its initialisation.
-        self.query_norm = nn.LayerNorm(width) if config.private_qk_norm == "query" else None
-        if config.private_qk_norm == "qk":
-            self.q_norm = nn.LayerNorm(width // config.heads)
-            self.k_norm = nn.LayerNorm(width // config.heads)
-        else:
-            self.q_norm = self.k_norm = None
-        # "split" reads the attention_norm'd query and fuses the reader output
-        # under its own norm. Trailing relative to every pre-fusion parameter,
-        # so an optimizer carrying the source moments appends fresh slots.
-        self.reader_norm = (nn.LayerNorm(width) if config.private_fusion == "split"
-                            else None)
         # Auxiliary heads come last (``extend_actor`` and the optimizer remap rely
         # on it) and draw from a forked RNG stream, so the base actor and the
         # critic created after it are initialised exactly as without heads.
@@ -717,50 +644,18 @@ class HistoryActor(nn.Module):
     def encode_batch(self, batch: StreamBatch) -> Tensor:
         return self.encode_stream(batch.tokens, batch.rounds, batch.phases, batch.lengths)
 
-    def _windowed(self, inputs: DecisionInputs) -> tuple[Tensor, Tensor]:
-        """Per-decision streams of the last ``window`` tokens; (stream, lengths)."""
-        k = self.config.window
-        s = inputs.streams
-        device = inputs.obs.device
-        lengths = inputs.prefix.clamp(max=k)
-        start = inputs.prefix - lengths
-        positions = start[:, None] + torch.arange(k, device=device)[None]
-        valid = positions < inputs.prefix[:, None]
-        positions = positions.clamp(min=0, max=max(s.tokens.shape[1] - 1, 0))
-        rows = inputs.match_index[:, None].expand(-1, k)
-
-        def gather(source: Tensor, fill: Tensor) -> Tensor:
-            picked = source[rows, positions]
-            return torch.where(valid if picked.ndim == 2 else valid[..., None], picked, fill)
-
-        if s.tokens.shape[1] == 0:
-            tokens = torch.zeros((inputs.decisions, k, TOKEN_DIM), dtype=torch.uint8, device=device)
-            rounds = torch.zeros((inputs.decisions, k), dtype=torch.long, device=device)
-            phases = torch.full((inputs.decisions, k), PLAY_PHASE, dtype=torch.long, device=device)
-        else:
-            tokens = gather(s.tokens, torch.zeros((), dtype=torch.uint8, device=device))
-            rounds = gather(s.rounds, torch.zeros((), dtype=torch.long, device=device))
-            phases = gather(s.phases, torch.full((), PLAY_PHASE, dtype=torch.long, device=device))
-        return self.encode_stream(tokens, rounds, phases, lengths), lengths
-
     # -- private side ---------------------------------------------------------
 
     def project_query(self, query: Tensor, project=None) -> Tensor:
         """Per-head attention queries ``[n, heads, depth]`` of private queries ``[n, w]``.
         ``project(layer, value)`` replaces the plain ``q_proj`` call."""
         heads = self.config.heads
-        if self.query_norm is not None:
-            query = self.query_norm(query)
         q = self.q_proj(query) if project is None else project(self.q_proj, query)
-        q = q.view(len(query), heads, self.config.width // heads)
-        return q if self.q_norm is None else self.q_norm(q)
+        return q.view(len(query), heads, self.config.width // heads)
 
     def project_keys_values(self, stream: Tensor) -> tuple[Tensor, Tensor]:
         """Keys and values ``[..., S, w]`` of encoded positions ``[..., S, w]``."""
         keys, values = self.kv_proj(stream).chunk(2, dim=-1)
-        if self.k_norm is not None:
-            heads = self.config.heads
-            keys = self.k_norm(keys.unflatten(-1, (heads, self.config.width // heads))).flatten(-2)
         return keys, values
 
     def _attend(self, query: Tensor, keys: Tensor, values: Tensor, allowed: Tensor) -> Tensor:
@@ -846,13 +741,7 @@ class HistoryActor(nn.Module):
         return self.out_proj(out)
 
     def _encode_private(self, inputs: DecisionInputs, rank_out: list | None = None) -> Tensor:
-        if self.obs_mask_prob is None:
-            obs_float = inputs.obs.float()
-        else:
-            prob = self.obs_mask_prob if inputs.obs_mask_prob is None else inputs.obs_mask_prob
-            obs_float = mask_public_obs(
-                inputs.obs, inputs.seat, inputs.prefix, prob, mode=self.config.private_obs_mode
-            )
+        obs_float = mask_public_obs(inputs.obs, self.config.private_obs_mode)
         if self.rank_encoder is not None:
             private, rank_tokens = self.rank_encoder(obs_float)
             if rank_out is not None:
@@ -872,29 +761,16 @@ class HistoryActor(nn.Module):
 
     def _private_query(self, inputs: DecisionInputs, private: Tensor) -> Tensor:
         query = (self.query_proj(private) if self.config.private_hidden else private)
-        query = query + self.seat(inputs.seat)
-        if self.config.style_input:
-            if inputs.style is None:
-                raise ValueError("a style-input actor needs the opponents' style per decision")
-            query = query + self.style_embedding(inputs.style + 1)
-        return query
+        return query + self.seat(inputs.seat)
 
     def private_query(self, inputs: DecisionInputs) -> Tensor:
         """Project the private observation and add the seat embedding, ``[n, width]``."""
         return self._private_query(inputs, self._encode_private(inputs))
 
-    def reader_input(self, query: Tensor) -> Tensor:
-        """The reader's and ``q_proj``'s input: ``attention_norm(query)`` under
-        the "split" fusion, the query itself (same object) under "sum"."""
-        return self.attention_norm(query) if self.reader_norm is not None else query
-
-    def fuse(self, reading: Tensor, attended: Tensor) -> Tensor:
-        """Decision state from the attention input ``reading`` and the reader's
-        output: ``attention_norm(reading + attended)`` under "sum", the
-        separately normalized ``reading + reader_norm(attended)`` under
-        "split"; then the shared feed-forward block."""
-        state = (reading + self.reader_norm(attended) if self.reader_norm is not None
-                 else self.attention_norm(reading + attended))
+    def fuse(self, query: Tensor, attended: Tensor) -> Tensor:
+        """Decision state ``attention_norm(query + attended)`` of the single
+        reader, then the shared feed-forward block."""
+        state = self.attention_norm(query + attended)
         return self.output_norm(state + self.feed_forward(state))
 
     def _decode_decision_states(self, query: Tensor, encoded: Tensor | None,
@@ -980,9 +856,8 @@ class HistoryActor(nn.Module):
                         collect: list | None = None, *, rank_out: list | None = None) -> Tensor:
         """One state per decision from its private query and visible prefix.
 
-        ``encoded`` is ``encode_batch(inputs.streams)`` for the full-history
-        actor and is ignored by the windowed control, which encodes its own
-        per-decision windows. A decision attends to positions ``<= prefix``.
+        ``encoded`` is ``encode_batch(inputs.streams)`` (or None: encoded
+        here). A decision attends to positions ``<= prefix``.
         ``collect``, when a list, receives every encoded stream tensor this
         call produced as ``(encoded, group)`` (``group`` None for the whole
         batch) for the next-token head; the computation itself is unchanged.
@@ -1003,23 +878,17 @@ class HistoryActor(nn.Module):
                 return readout
             combined = torch.cat((private, readout), dim=-1)
             return self.state_norm(private + self.trunk(self.trunk_norm(combined)))
-        reading = self.reader_input(query)
-        if self.config.window:
-            stream, lengths = self._windowed(inputs)
-            keys, values = self.project_keys_values(stream)
-            allowed = torch.arange(stream.shape[1], device=stream.device)[None] <= lengths[:, None]
-            attended = self._attend(reading, keys, values, allowed)
-        elif encoded is None and inputs.match_groups is not None:
-            attended = self._attend_length_groups(reading, inputs, collect)
+        if encoded is None and inputs.match_groups is not None:
+            attended = self._attend_length_groups(query, inputs, collect)
         else:
             if encoded is None:
                 encoded = self.encode_batch(inputs.streams)
             if collect is not None:
                 collect.append((encoded, None))
-            attended = self._attend_encoded(reading, encoded, inputs.match_index, inputs.prefix,
+            attended = self._attend_encoded(query, encoded, inputs.match_index, inputs.prefix,
                                             inputs.one_decision_per_stream,
                                             inputs.match_rank, inputs.match_slots)
-        return self.fuse(reading, attended)
+        return self.fuse(query, attended)
 
     def _attend_encoded(self, query: Tensor, encoded: Tensor, match_index: Tensor,
                         prefix: Tensor, one_decision_per_stream: bool,
@@ -1083,7 +952,6 @@ class HistoryActor(nn.Module):
                           *, predict: bool = False, rows: Tensor | None = None,
                           response_rows: Tensor | None = None, obs: Tensor | None = None,
                           lead_rows: Tensor | None = None, lead_out: list | None = None,
-                          loop_steps: Tensor | int | None = None,
                           rank_tokens: Tensor | None = None
                           ) -> tuple[Tensor, Tensor | None]:
         """Policy logits and optional response logits for every legal candidate.
@@ -1092,16 +960,13 @@ class HistoryActor(nn.Module):
         actor with ``candidate_afterstate`` and ignored otherwise.
 
         Prediction uses the observer state plus that candidate, without a
-        future event or a target-seat label. The explicit bridge reads detached
-        probabilities: PPO learns to use predictions, while the response head
-        itself is supervised by actual public outcomes in both B and C.
+        future event or a target-seat label; the response head is supervised by
+        actual public outcomes and never enters the policy logits.
         ``response_rows`` (auxiliary only) predicts just those candidates: the
         head is row-wise, so this is the same values as indexing afterwards.
         ``lead_rows`` with ``lead_out`` (an actor with the ``lead`` head) appends
         that head's logits for those candidates to ``lead_out``; the logits and
         the response output are the same with or without it.
-        ``loop_steps`` overrides the router's default depth for this call;
-        otherwise a shared-round actor may use ``eval_loop_steps``.
         ``rank_tokens`` (``decision_states(rank_out=...)``, one row per decision) is
         required by an actor with ``candidate_rank_readout`` (fail closed) and
         ignored otherwise.
@@ -1117,17 +982,9 @@ class HistoryActor(nn.Module):
             raise ValueError("response_rows needs the auxiliary response mode")
         if lead_rows is not None and (lead_out is None or "lead" not in self.aux_head_names):
             raise ValueError("lead_rows needs the lead head and a lead_out list")
-        if self.candidate_router is None:
-            if loop_steps is not None or self.eval_loop_steps is not None:
-                raise ValueError("loop_steps requires a candidate_router actor")
-        else:
+        if self.candidate_router is not None:
             if self.factor_scorer_input:
                 raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
-            steps = loop_steps if loop_steps is not None else self.eval_loop_steps
-            if self.eval_loop_steps is not None and loop_steps is None:
-                if (not isinstance(steps, int) or isinstance(steps, bool) or steps < 1
-                        or not self.config.candidate_share_rounds):
-                    raise ValueError("eval_loop_steps requires a positive integer and shared rounds")
             actions = self.action_tower(self.candidate_features(cand, rows, obs))
             addon = (candidate_rank_addon(self.cand_rank_proj(rank_tokens), rows, cand,
                                           self.cand_rank_norm, self.cand_rank_gate)
@@ -1136,12 +993,12 @@ class HistoryActor(nn.Module):
             need_features = lead_rows is not None or need_response
             if need_features:
                 logits, x_out = self.candidate_router(
-                    state, actions, rows, loop_steps=steps, return_features=True,
+                    state, actions, rows, return_features=True,
                     offsets=offsets, use_triton=self.candidate_router_triton,
                     cand_addon=addon)
             else:
                 logits = self.candidate_router(
-                    state, actions, rows, loop_steps=steps, return_features=False,
+                    state, actions, rows, return_features=False,
                     offsets=offsets, use_triton=self.candidate_router_triton,
                     cand_addon=addon)
                 x_out = None
@@ -1153,8 +1010,6 @@ class HistoryActor(nn.Module):
             if mode == "auxiliary" and torch.is_grad_enabled():
                 logits = logits + self.response_bridge(state.new_zeros(1, RESPONSE_CLASSES)).sum() * 0.0
             return logits, response
-        if self.factor_scorer_input and mode == "explicit":
-            raise ValueError("factor_scorer_input is not supported with explicit response_mode")
         actions = self.action_tower(self.candidate_features(cand, rows, obs))
         context = (candidate_context(actions, rows, len(state))
                    if self.config.candidate_context else None)
@@ -1170,7 +1025,7 @@ class HistoryActor(nn.Module):
             return torch.cat((state[sel_rows], actions[indices]), dim=-1)
 
         response = None
-        need_response = mode != "none" and (predict or mode == "explicit")
+        need_response = mode != "none" and predict
         if self.factor_scorer_input:
             # Project the shared per-decision columns once; [candidates,
             # fused_width] is never built. Heads that read a few candidates
@@ -1212,9 +1067,6 @@ class HistoryActor(nn.Module):
                 response = self.response_head(
                     fused if response_rows is None else fused[response_rows]
                 )
-            if mode == "explicit":
-                feature = response.softmax(-1).detach() - 1.0 / RESPONSE_CLASSES
-                fused = fused + self.response_bridge(feature)
             logits = self.fusion(fused).squeeze(-1)
         if mode == "auxiliary" and torch.is_grad_enabled():
             # Matched bridge shape/parameter count without response information:
@@ -1225,11 +1077,10 @@ class HistoryActor(nn.Module):
 
     def candidate_logits(self, state: Tensor, cand: Tensor, offsets: Tensor,
                          *, rows: Tensor | None = None, obs: Tensor | None = None,
-                         loop_steps: Tensor | int | None = None,
                          rank_tokens: Tensor | None = None) -> Tensor:
         """One logit per concrete candidate of the full canonical set, [sum_k]."""
         return self.candidate_outputs(state, cand, offsets, rows=rows, obs=obs,
-                                      loop_steps=loop_steps, rank_tokens=rank_tokens)[0]
+                                      rank_tokens=rank_tokens)[0]
 
     def candidate_log_probs(self, inputs: DecisionInputs, encoded: Tensor | None = None
                             ) -> Tensor:
@@ -1238,8 +1089,7 @@ class HistoryActor(nn.Module):
         state = self.decision_states(encoded, inputs, rank_out=rank_out)
         rows = inputs.rows
         logits = self.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows,
-                                       obs=inputs.obs, loop_steps=inputs.loop_steps,
-                                       rank_tokens=self.rank_tokens(rank_out))
+                                       obs=inputs.obs, rank_tokens=self.rank_tokens(rank_out))
         return segment_log_softmax(logits, rows, inputs.decisions)
 
     def forward(self, inputs: DecisionInputs) -> Tensor:
@@ -1266,8 +1116,7 @@ class HistoryActor(nn.Module):
             rank_out = self.rank_out()
             state = self.decision_states(encoded, inputs, rank_out=rank_out)
             logits = self.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows,
-                                           obs=inputs.obs, loop_steps=inputs.loop_steps,
-                                           rank_tokens=self.rank_tokens(rank_out))
+                                           obs=inputs.obs, rank_tokens=self.rank_tokens(rank_out))
             choice = select_actions(logits, inputs.offsets)
             log_probs = segment_log_softmax(logits, rows, inputs.decisions)
             return choice, log_probs[inputs.offsets[:-1] + choice]
@@ -1298,45 +1147,6 @@ class HistoryActor(nn.Module):
         table[rows, local] = log_probs
         return table
 
-    @torch.no_grad()
-    def explore(self, inputs: DecisionInputs, generator: torch.Generator | None = None, *,
-                temperature: float = 1.0, epsilon: float = 0.0,
-                encoded: Tensor | None = None, max_candidates: int | None = None,
-                inference_log_probs: Tensor | None = None
-                ) -> ExplorationSample:
-        """Sample from pi_b = (1 - epsilon) softmax(logits / T) + epsilon / n_legal.
-
-        With ``temperature == 1`` and ``epsilon == 0`` this is ``act``
-        exactly: the same table, the same single Gumbel draw from
-        ``generator``, the same choice, and ``behaviour_logp`` is the very
-        ``logp`` tensor. With ``epsilon > 0`` two extra ``[n]`` uniform draws
-        follow the Gumbel draw (the epsilon coin, then the uniform index), so
-        the generator stream advances further than ``act`` would.
-        """
-        if not temperature > 0 or not 0 <= epsilon <= 1:
-            raise ValueError("temperature must be positive and epsilon in [0, 1]")
-        table = self._log_prob_table(inputs, encoded, max_candidates, inference_log_probs)
-        counts = inputs.counts
-        valid = torch.arange(table.shape[1], device=table.device)[None] < counts[:, None]
-        behaviour = table if temperature == 1 else torch.log_softmax(table / temperature, 1)
-        choice = _gumbel_argmax(behaviour, generator)
-        uniform_pick = torch.zeros(len(choice), dtype=torch.bool, device=choice.device)
-        if epsilon > 0:
-            coin = torch.rand(len(choice), generator=generator, device=table.device,
-                              dtype=torch.float64)
-            draw = torch.rand(len(choice), generator=generator, device=table.device,
-                              dtype=torch.float64)
-            index = torch.minimum((draw * counts).long(), counts - 1)
-            uniform_pick = coin < epsilon
-            choice = torch.where(uniform_pick, index, choice)
-            mixed = torch.logaddexp(behaviour + math.log1p(-epsilon) if epsilon < 1
-                                    else torch.full_like(behaviour, float("-inf")),
-                                    (math.log(epsilon) - counts.to(table.dtype).log())[:, None])
-            behaviour = torch.where(valid, mixed, table)
-        logp = table.gather(1, choice[:, None])[:, 0]
-        behaviour_logp = behaviour.gather(1, choice[:, None])[:, 0]
-        terms = torch.where(valid, behaviour.exp() * behaviour, torch.zeros_like(behaviour))
-        return ExplorationSample(choice, logp, behaviour_logp, uniform_pick, -terms.sum(1))
 
 
 def _gumbel_argmax(table: Tensor, generator: torch.Generator | None) -> Tensor:
@@ -1439,10 +1249,13 @@ def load_history_checkpoint_payload(payload: dict[str, Any], device: str | torch
         raise ValueError("history players must start randomly and have no teacher")
     if payload.get("token_schema") != TOKEN_SCHEMA_VERSION:
         raise ValueError("token schema mismatch")
-    config = HistoryPolicyConfig(**payload["model_config"])
+    config = HistoryPolicyConfig.from_record(payload["model_config"])
     actor, critic = HistoryActor(config), HistoryCritic(config)
     actor.load_state_dict(payload["model"])
     critic.load_state_dict(payload["critic"])
+    if actor.obs_mask_prob is not None and float(actor.obs_mask_prob) != 1.0:
+        raise ValueError("checkpoint saved during the removed observation-mask warmup "
+                         "(obs_mask_prob < 1); load it with an older source tree")
     return actor.to(device), critic.to(device), payload
 
 
@@ -1457,7 +1270,6 @@ def with_negative_slope(actor: HistoryActor, critic: HistoryCritic, negative_slo
     new_actor, new_critic = HistoryActor(config), HistoryCritic(config)
     new_actor.load_state_dict(actor.state_dict())
     new_critic.load_state_dict(critic.state_dict())
-    new_actor.eval_loop_steps = actor.eval_loop_steps
     device = next(actor.parameters()).device
     return new_actor.to(device), new_critic.to(device)
 
@@ -1476,5 +1288,4 @@ def extend_actor(base: HistoryActor, config: HistoryPolicyConfig) -> HistoryActo
     added = actor.auxiliary_parameter_names() - base.auxiliary_parameter_names()
     if unexpected or set(missing) != added:
         raise ValueError(f"extended actor weights do not fit: missing {missing}, extra {unexpected}")
-    actor.eval_loop_steps = base.eval_loop_steps
     return actor.to(next(base.parameters()).device)

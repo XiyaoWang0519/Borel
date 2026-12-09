@@ -5,7 +5,7 @@ and downloads each tensor separately, preserving the original model operations
 and RNG consumption. Cache-vs-dense tolerances are tested separately in
 ``test_history_inference.py``; each comparison here uses the same cache backend.
 """
-from dataclasses import asdict, fields, replace
+from dataclasses import asdict, replace
 
 import numpy as np
 import pytest
@@ -90,16 +90,13 @@ def test_host_indices_preserve_logits_sampling_and_rng(snapshot, device, respons
                 assert_tensor_bits(actual, expected)
         assert_tensor_bits(actor.candidate_log_probs(fast, encoded),
                            actor.candidate_log_probs(original, encoded))
-        for temperature, epsilon in [(1.0, 0.0), (0.7, 0.0), (1.0, 0.2),
-                                     (1.7, 0.2), (1.0, 1.0)]:
+        for greedy in (False, True):
             generators = [torch.Generator(device=device).manual_seed(29) for _ in range(2)]
-            samples = [actor.explore(inputs, generator, encoded=encoded,
-                                     max_candidates=int(snapshot.counts.max()),
-                                     temperature=temperature, epsilon=epsilon)
+            samples = [actor.act(inputs, generator, greedy, encoded=encoded,
+                                 max_candidates=int(snapshot.counts.max()))
                        for inputs, generator in zip((original, fast), generators)]
-            for field in fields(samples[0]):
-                assert_tensor_bits(getattr(samples[1], field.name),
-                                   getattr(samples[0], field.name))
+            for actual, expected in zip(samples[1], samples[0]):
+                assert_tensor_bits(actual, expected)
             assert_tensor_bits(generators[1].get_state(), generators[0].get_state())
 
 
@@ -109,8 +106,7 @@ def legacy_inputs(*args, **kwargs):
     return DecisionInputs(*args, **kwargs)
 
 
-@pytest.mark.parametrize("temperature,epsilon", [(1.0, 0.0), (0.8, 0.2)])
-def test_population_rollout_is_bitwise_unchanged(monkeypatch, device, temperature, epsilon):
+def test_population_rollout_is_bitwise_unchanged(monkeypatch, device):
     config = HistoryPolicyConfig(width=32, layers=1, action_width=16, fusion_width=16)
     policies = {identity: fresh_player(config, 7 + identity)[0].to(device)
                 for identity in (0, 1, 2)}
@@ -122,8 +118,7 @@ def test_population_rollout_is_bitwise_unchanged(monkeypatch, device, temperatur
             make_env(4, 31), policies[0], rollout.MatchEventStore(),
             rollout.SequenceRolloutBuffer(), torch.Generator(device=device).manual_seed(13),
             device=device, seat_policy=lambda env, match: [0, 1, 0, 2],
-            resolve_policy=policies.__getitem__, record_choices=True, kv_cache=True,
-            temperature=temperature, epsilon=epsilon)
+            resolve_policy=policies.__getitem__, record_choices=True, kv_cache=True)
         stats = collector.collect(100)
         assert stats.rounds > 0
         assert set(collector.policy_decisions) == {0, 1, 2}

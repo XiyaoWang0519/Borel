@@ -1,7 +1,7 @@
 """Multi-layer relative-position private cross-attention decoder and obs masking.
 
 Implements the sequence-decoder architecture components:
-- ``PRIVATE_OBS_KEEP_SLICES`` and ``mask_public_obs`` for device-only public
+- ``OBS_KEEP_SLICES`` and ``mask_public_obs`` for device-only public
   observation masking without CUDA host synchronizations.
 - ``compute_stream_pos_arrays``, ``extract_stream_pos``, and
   ``infer_decision_rounds`` for 1-based stream event seat/round metadata
@@ -23,14 +23,12 @@ from torch.nn import functional as F
 from train.history_activation import activate, activation_module, check_slope
 from train.history_attention import private_sdpa
 
-PRIVATE_OBS_MODES = ("full", "private_only", "card_counter", "card_counter_tribute")
-PRIVATE_OBS_KEEP_SLICES = ((0, 108), (748, 790), (793, 805), (1430, 1439))
+PRIVATE_OBS_MODES = ("full", "card_counter", "card_counter_tribute")
 CARD_COUNTER_OBS_KEEP_SLICES = ((0, 216), (648, 968), (1430, 1439))
 # card_counter plus this round's public tribute exchanges and the tribute cards
 # publicly known to still be in a seat's hand (kObsTribute, kObsKnownHoldings).
 CARD_COUNTER_TRIBUTE_OBS_KEEP_SLICES = ((0, 216), (648, 968), (1430, 1849))
-OBS_KEEP_SLICES = {"private_only": PRIVATE_OBS_KEEP_SLICES,
-                   "card_counter": CARD_COUNTER_OBS_KEEP_SLICES,
+OBS_KEEP_SLICES = {"card_counter": CARD_COUNTER_OBS_KEEP_SLICES,
                    "card_counter_tribute": CARD_COUNTER_TRIBUTE_OBS_KEEP_SLICES}
 REL_SEAT_BUCKETS = 5
 REL_STEP_EXACT = 32
@@ -48,7 +46,7 @@ def private_obs_keep_mask(
     obs_dim: int,
     device: torch.device,
     dtype: torch.dtype = torch.float32,
-    mode: str = "private_only",
+    mode: str = "card_counter",
 ) -> Tensor:
     """Return a ``[1, obs_dim]`` tensor with ``1.0`` on kept dims for ``mode`` and ``0.0`` elsewhere."""
     if obs_dim < 0:
@@ -67,39 +65,16 @@ def private_obs_keep_mask(
     return mask
 
 
-def mask_public_obs(
-    obs: Tensor,
-    seat: Tensor,
-    prefix: Tensor,
-    prob: Tensor | float,
-    mode: str = "private_only",
-) -> Tensor:
-    """Deterministically mask public observation dims per row with probability ``prob``.
+def mask_public_obs(obs: Tensor, mode: str) -> Tensor:
+    """The observation as FP32 with every dim outside ``mode``'s kept slices zeroed
+    (``mode`` "full": unchanged). Device tensor operations only, no host sync.
 
-    Uses pure device tensor operations (no ``.item()`` or ``bool(prob)`` host syncs).
-    """
+    Masked actors always mask: the observation-mask warmup that applied the mask
+    to a hashed fraction of rows was removed on December 9, 2026."""
     x = obs.float()
-    keep = private_obs_keep_mask(x.shape[1], x.device, x.dtype, mode=mode)
     if mode == "full":
         return x
-    k = min(108, x.shape[1])
-    weights = torch.arange(1, k + 1, device=x.device, dtype=torch.int64)[None, :]
-    hand_hash = (obs[:, :k].to(device=x.device, dtype=torch.int64) * weights).sum(dim=1)
-    h = (
-        prefix.to(device=x.device, dtype=torch.int64) * 2654435761
-        + seat.to(device=x.device, dtype=torch.int64) * 40503
-        + hand_hash * 1013904223
-    ) & 0xFFFF
-    u = h.to(x.dtype).unsqueeze(1) * (1.0 / 65536.0)
-    p = (
-        prob.to(device=x.device, dtype=x.dtype)
-        if isinstance(prob, Tensor)
-        else x.new_tensor(float(prob))
-    )
-    if p.ndim == 1:
-        p = p.unsqueeze(-1)
-    drop = u < p
-    return torch.where(drop, x * keep, x)
+    return x * private_obs_keep_mask(x.shape[1], x.device, x.dtype, mode=mode)
 
 
 def compute_stream_pos_arrays(

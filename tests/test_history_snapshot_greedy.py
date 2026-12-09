@@ -56,8 +56,7 @@ def test_merged_greedy_reads_logits_for_wide_trunk_actors(device):
     spec = SPECS["mixed"]
     step = _DecoderStep(spec, seed=14, zero_prefix_rows=(0, 3))
     idents = sorted({i for i, _, _ in spec})
-    policies = _sharpen(_decoder_players(idents, device, mask_probs={i: 1.0 for i in idents},
-                                         decoder_layers=3, query_slots=4,
+    policies = _sharpen(_decoder_players(idents, device, decoder_layers=3, query_slots=4,
                                          obs_mode="card_counter", private_hidden=40))
     groups, layout, fields, log_probs = _merged_decoder(step, policies, device)
     # The helper returns log-probabilities only; ask the merged call for logits too.
@@ -98,6 +97,8 @@ def test_collector_snapshot_seats_play_their_argmax(device, merge, monkeypatch):
 
     def spy(self, inputs, generator=None, greedy=False, **kwargs):
         choice, logp = plain_act(self, inputs, generator, greedy, **kwargs)
+        if self is policies[0]:     # the learner seat always samples
+            return choice, logp
         with torch.no_grad():
             log_probs = self.candidate_log_probs(inputs, encoded=kwargs.get("encoded"))
         calls.append((bool(greedy), choice.clone(), logp.clone(), log_probs,
@@ -136,7 +137,6 @@ def test_collector_greedy_wide_trunk_merged_matches_per_identity(device):
     runs = []
     for merge in (False, True):
         policies = _sharpen(_decoder_players((0, 1, 2, 3), device,
-                                             mask_probs={0: 1.0, 1: 1.0, 2: 1.0, 3: 1.0},
                                              decoder_layers=3, query_slots=4,
                                              obs_mode="card_counter", private_hidden=40))
         runs.append(run_collector(device, merge, steps=48, policies=policies,

@@ -196,7 +196,7 @@ def test_vector_step_packing_matches_separate_identity_transfers(monkeypatch):
                 make_env(4, 23), models[0], rollout.MatchEventStore(),
                 rollout.SequenceRolloutBuffer(), torch.Generator().manual_seed(31),
                 seat_policy=lambda env, match: [0, 1, 0, 2], resolve_policy=models.__getitem__,
-                record_choices=True, kv_cache=True, temperature=0.8, epsilon=0.2)
+                record_choices=True, kv_cache=True)
             stats = collector.collect(24)
         assert counts == {"upload": 24, "download": 24}
         assert stats.policy_batches > stats.steps

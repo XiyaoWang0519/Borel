@@ -157,13 +157,22 @@ critic **4,172,801**. Action set: every distinguishable legal play (`full_face_m
 `--spread-gpus`) take effect. Changes are recorded in `config_changes`.
 
 - Allowed keys: `RESUME_OVERRIDES` in `train/history_config.py`. They cover batch layout, checkpoint cadence, speed options, population
-  settings, learning-rate decay and auxiliary losses. Architecture fields are refused, with two exceptions: `aux_heads` may gain a head,
+  settings and auxiliary losses. Architecture fields are refused, with two exceptions: `aux_heads` may gain a head,
   and `negative_slope` may change. Several keys change training dynamics (`snapshot_updates`, `population_*`, `wild_usage`,
   `negative_slope`); treat them as experiments. Only `lead` can be appended to a decoder model; adding an earlier head is refused
   because optimizer state is stored by position.
 - Rollout options removed on Dec 7, 2026 (`rollout_triton_cache`, `rollout_private_graphs`, `rollout_decision_graphs` and their
   budgets) are dropped from an older checkpoint's config when off; a checkpoint that had one switched on is refused
   (`RETIRED_SWITCHES` in `train/history_config.py`).
+- Options removed on Dec 9, 2026 load the same way: a stored config that holds them at the value every kept checkpoint has
+  loads with the key dropped, and any other value is refused with an error naming the key (`RETIRED_OPTIONS` in
+  `train/history_config.py`, `RETIRED_POLICY_KEYS` in `train/history_model.py`). They are the window control, the
+  planted-habit diagnostic, style input, private Q/K norms and split fusion, shared router rounds and the `loop=K:` evaluation
+  depth, the explicit response mode, rollout temperature, epsilon and behaviour-weight cap, the learning-rate decay
+  (`--lr-final`, `--lr-decay-*`), `--init-checkpoint`, `--batch-snapshot-policies-schedule`, `--rollout-device` (a stored
+  `cuda` means the training device), `--ddp-backend nccl`, the observation-mask warmup and the `private_only` mask, and
+  `normalize_advantages`. `--obs-mask-warmup-updates` is still accepted at 0 so existing launch lines parse; a checkpoint
+  saved mid-warmup (`obs_mask_prob` below 1) is refused.
 - `--allow-source-change` is needed when any hashed source file differs from the checkpoint's ([what is
   hashed](../train/README.md#source-identity)). It is recorded in `source_changes`.
 - The **engine digest must match even with that flag**. It hashes the bytes of `cpp/include/gd/*.h` and `cpp/src/*.cpp` except
@@ -171,8 +180,6 @@ critic **4,172,801**. Action set: every distinguishable legal play (`full_face_m
   `--allow-source-change`) resumes anyway and records `engine_changed: true` in `source_changes`. Use it only when the game
   dynamics are the same (comments, formatting, a refactor the engine tests and oracle cross-checks pass on); a change to the
   rules or to what the actor observes needs a fresh run or the run's own packaged source. The token schema must still match.
-- `--init-checkpoint CKPT` starts a **new** lineage from a checkpoint of the identical architecture: weights, optimizer state and
-  snapshot population carry over, with snapshot ages rebased to 0 or below. It cannot be combined with `--resume`.
 
 ### Route A: round summaries (opt-in, fresh lineage only)
 
@@ -182,7 +189,7 @@ current round as raw events and every finished round as 4 per-seat summary vecto
 architecture choice: `--resume-set` refuses it, a resume keeps the checkpoint's value, and the default 0 leaves the model, its
 config record and old checkpoints unchanged. It runs with `--rollout-kv-cache`, `--rollout-paged-cache`, `--rollout-page-span`,
 `--rollout-decoder-kv-cache`, `--rollout-snapshot-decoder-kv-cache`, `--batch-snapshot-policies`, `--batch-snapshot-encoder`,
-`--candidate-router-rounds`, `--aux-heads` and `--tf32`; it is refused with `--rollout-prefill-learner-cache` and `--habit-pack`, and the Botzone NumPy player
+`--candidate-router-rounds`, `--aux-heads` and `--tf32`; it is refused with `--rollout-prefill-learner-cache`, and the Botzone NumPy player
 implements summaries (without search). Matches are limited to 254 rounds. The CUDA variants (including `--rollout-triton-paged-attention`) have tests
 that skip on a CPU host; run them on a GPU before a real launch. In the update log, `mean_prefix`/`max_prefix` still count the
 public events of the whole match before each learner decision; `mean_effective_prefix`/`max_effective_prefix` count what the
@@ -191,11 +198,10 @@ round summaries.
 
 With `--batch-snapshot-policies --batch-snapshot-encoder` on a GPU, frozen snapshots run only from the collector's stacked
 copy, so the trainer keeps the population's own snapshot copies on the CPU (checkpoints are unchanged); the stacked copy grows
-four slots at a time (24 resident snapshots: 24 slots). A schedule arm without merging copies the snapshots it runs to the
-GPU for that arm only. A failed resize, shrink or slot write (for example out of memory) drops the whole stacked copy, and
+four slots at a time (24 resident snapshots: 24 slots). A failed resize, shrink or slot write (for example out of memory) drops the whole stacked copy, and
 every snapshot is rewritten from its CPU source on its next use.
 
-Resume and `--init-checkpoint` read the checkpoint onto the CPU first, memory-mapped when PyTorch allows it, so the ranks of
+Resume reads the checkpoint onto the CPU first, memory-mapped when PyTorch allows it, so the ranks of
 a multi-process resume share the file's pages instead of each reading a private copy, and nothing is mapped onto a GPU. Only
 the learner's actor, critic and optimizer moments move to the GPU; population snapshots are copied straight to where they
 live (the CPU when fully merged), and the payload is dropped before the first update.
@@ -349,7 +355,7 @@ It prints the queue, log tail, first and last four metric rows, medians over the
 | `entropy` | 1.56 → 1.07 in 31 updates, 0.54 at u600 and u4588, 0.49 near u7300. A collapse or a jump is a warning |
 | `explained_variance` | 0.5–0.6 within minutes, 0.63 near u1400, 0.70–0.71 from u4588 on |
 | `approx_kl`; `lead_accuracy` vs `lead_baseline` | 0.006–0.011 early, 0.004 near u7300; 0.65 vs 0.29 near u7300 (from slice 2) |
-| `obs_mask_prob`; `critic_seat_lookup_misses`, `cuda_allocation_retries` | 1.0; 0, 0 |
+| `critic_seat_lookup_misses`, `cuda_allocation_retries` | 0, 0 |
 | non-finite rows | None. The trainer raises `FloatingPointError` before stepping on a non-finite gradient |
 | allocated memory | About 1.6 GiB per process early, 2.4 GiB later |
 
@@ -407,7 +413,7 @@ last row.
   roughly 240 GB of `update-*.pt` at home.
 - Keys: `stage` (`history_ppo`), `lineage`, `init`, `teacher`, `token_schema`, `seed`, `model_config`, `model`, `critic`, `optimizer`,
   `config`, `progress`, `rng`, `population`, `run_identity`, `resume_count`, `source_changes`, `config_changes`, `schema_version`; only
-  when used: `init_checkpoint`, `habit`, `habit_init`, `averaged_from`. Load for play with `eval.policies.load_policy(path)` (greedy);
+  when used: `averaged_from` (older checkpoints may also carry `init_checkpoint`, `habit`, `habit_init`). Load for play with `eval.policies.load_policy(path)` (greedy);
   it also loads the old MLPs.
 - **Slim copy** (about 0.1 GB): the same file without `population`, for evaluation. Run `"$PY" scripts/make_slim.py FULL.pt SLIM.pt`.
   It refuses to replace an existing file, checks that the policy identity is unchanged and writes a `.slim.json` record beside the
@@ -574,8 +580,7 @@ therefore still needs that setup or new code. Background: [play-support review](
   norms, afterstate and context inputs) as well as the old single-reader one; checked against torch on u25792 (120 decisions, all argmaxes
   equal, largest logit difference 4.6e-5). Since Dec 8, 2026 it also implements the Lemma/Theorem additions (router with
   independent rounds, rank frontend and candidate rank readout, round summaries; search is refused for summary actors); checked
-  against torch on Lemma u7688 and Theorem u5828 (1,000 decisions each, all argmaxes equal). It still refuses windowed,
-  style-input and explicit-response actors and shared router rounds. Export with
+  against torch on Lemma u7688 and Theorem u5828 (1,000 decisions each, all argmaxes equal). Export with
   `python -m eval.botzone.export CHECKPOINT OUT.npz` (`--dtype float16` halves the file; Theorem fits Botzone's 256 MB only
   that way), package with `python -m eval.botzone.pack --single-file`. See
   [action-set-and-botzone](topics/action-set-and-botzone.md).

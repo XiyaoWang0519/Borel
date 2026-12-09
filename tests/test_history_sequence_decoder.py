@@ -1,6 +1,5 @@
 """Integration tests for sequence cross-decoder, obs masking, caches, PPO, and eval."""
 from dataclasses import replace
-import json
 
 import gd
 import numpy as np
@@ -11,7 +10,7 @@ from eval.botzone.numpy_actor import NumpyHistoryActor
 from eval.history_policy import HistoryPolicy
 from eval.policies import load_policy
 from train.history_config import RESUME_OVERRIDES
-from train.history_decoder import PRIVATE_OBS_KEEP_SLICES
+from train.history_decoder import OBS_KEEP_SLICES
 from train.history_inference import BatchedHistoryCache, ForkedHistoryCache
 from train.history_model import (
     DecisionInputs,
@@ -44,7 +43,7 @@ SEQ = dict(
     heads=4,
     private_decoder_layers=2,
     private_query_slots=4,
-    private_obs_mode="private_only",
+    private_obs_mode="card_counter",
 )
 
 
@@ -123,36 +122,24 @@ def test_config_and_path_validations(tmp_path):
         dict(private_obs_mode="bogus"),
         dict(private_query_slots=2, private_decoder_layers=0),
         dict(private_decoder_layers=1, window=8),
-        dict(private_decoder_layers=1, private_qk_norm="qk"),
-        dict(private_decoder_layers=1, private_fusion="split"),
+        dict(private_obs_mode="private_only"),
     ):
         with pytest.raises(ValueError):
             HistoryPolicyConfig(**BASE, **bad)
 
-    for bad_ppo in (
-        dict(obs_mask_warmup_updates=-1),
-        dict(obs_mask_warmup_updates=2, private_obs_mode="full"),
-        dict(init_checkpoint="a.pt", habit_pack="b.pt"),
-        dict(init_checkpoint="a.pt", habit_init="b.pt"),
-    ):
-        with pytest.raises(ValueError):
-            HistoryPPOConfig(**BASE, **bad_ppo)
     for ok_ppo in (
         dict(private_decoder_layers=1, batch_snapshot_policies=True),
-        dict(private_obs_mode="private_only", batch_snapshot_policies=True),
-        dict(private_obs_mode="card_counter", obs_mask_warmup_updates=4, batch_snapshot_policies=True),
-        dict(private_decoder_layers=1, batch_snapshot_policies_schedule="1:on"),
+        dict(private_obs_mode="card_counter", batch_snapshot_policies=True),
         dict(
             private_decoder_layers=2,
             private_query_slots=2,
-            private_obs_mode="private_only",
+            private_obs_mode="card_counter_tribute",
             batch_snapshot_policies=True,
         ),
     ):
         assert HistoryPPOConfig(**BASE, **ok_ppo)
 
-    assert "obs_mask_warmup_updates" in RESUME_OVERRIDES
-    assert parse_resume_overrides(["obs_mask_warmup_updates=4"]) == {"obs_mask_warmup_updates": 4}
+    assert "obs_mask_warmup_updates" not in RESUME_OVERRIDES
     for frozen_key in ("private_decoder_layers=1", "private_query_slots=2", "private_obs_mode=full"):
         with pytest.raises(ValueError):
             parse_resume_overrides([frozen_key])
@@ -188,26 +175,22 @@ def test_config_and_path_validations(tmp_path):
                 "--private-query-slots",
                 "4",
                 "--private-obs-mode",
-                "private_only",
+                "card_counter",
                 "--obs-mask-warmup-updates",
-                "3",
-                "--init-checkpoint",
-                "src.pt",
+                "0",
             ]
         )
     )
     assert parsed.private_decoder_layers == 2
     assert parsed.private_query_slots == 4
-    assert parsed.private_obs_mode == "private_only"
-    assert parsed.obs_mask_warmup_updates == 3
-    assert parsed.init_checkpoint == "src.pt"
+    assert parsed.private_obs_mode == "card_counter"
     assert parsed.policy_config() == HistoryPolicyConfig(
         width=64,
         layers=2,
         heads=4,
         private_decoder_layers=2,
         private_query_slots=4,
-        private_obs_mode="private_only",
+        private_obs_mode="card_counter",
     )
     cc_parsed = config_from_args(
         build_parser().parse_args(
@@ -215,17 +198,14 @@ def test_config_and_path_validations(tmp_path):
                 "--output",
                 str(tmp_path),
                 "--private-obs-mode",
-                "card_counter",
-                "--obs-mask-warmup-updates",
-                "2",
+                "card_counter_tribute",
             ]
         )
     )
-    assert cc_parsed.private_obs_mode == "card_counter"
-    assert cc_parsed.obs_mask_warmup_updates == 2
+    assert cc_parsed.private_obs_mode == "card_counter_tribute"
 
 
-def test_private_only_obs_mask_isolates_public_obs_and_keeps_critic_privileged():
+def test_obs_mask_isolates_public_obs_and_keeps_critic_privileged():
     cfg = HistoryPolicyConfig(**SEQ)
     actor, critic = fresh_player(cfg, 4)
     actor.eval()
@@ -235,10 +215,10 @@ def test_private_only_obs_mask_isolates_public_obs_and_keeps_critic_privileged()
     inputs = batch.inputs
 
     keep_mask = np.zeros(int(gd.OBS_DIM), dtype=bool)
-    for start, end in PRIVATE_OBS_KEEP_SLICES:
+    for start, end in OBS_KEEP_SLICES["card_counter"]:
         keep_mask[start:end] = True
-    assert int(keep_mask.sum()) == 171
-    assert int((~keep_mask).sum()) == 1678
+    assert int(keep_mask.sum()) == 545
+    assert int((~keep_mask).sum()) == 1304
 
     rng = np.random.default_rng(11)
     perturbed_obs = inputs.obs.clone()
@@ -248,37 +228,22 @@ def test_private_only_obs_mask_isolates_public_obs_and_keeps_critic_privileged()
     )
     perturbed_inputs = replace(inputs, obs=perturbed_obs)
 
-    inputs_actor = replace(inputs, obs_mask_prob=None)
-    perturbed_actor = replace(perturbed_inputs, obs_mask_prob=None)
     with torch.no_grad():
-        actor.obs_mask_prob.fill_(1.0)
-        lp_base = actor.candidate_log_probs(inputs_actor)
-        lp_pub_perturbed = actor.candidate_log_probs(perturbed_actor)
+        lp_base = actor.candidate_log_probs(inputs)
+        lp_pub_perturbed = actor.candidate_log_probs(perturbed_inputs)
         assert torch.equal(lp_base, lp_pub_perturbed)
-        assert torch.equal(lp_base, actor.candidate_log_probs(inputs))
 
         # Private dims still affect the actor.
         priv_idx = torch.as_tensor(np.flatnonzero(keep_mask), dtype=torch.long)
         priv_obs = inputs.obs.clone()
         priv_obs[:, priv_idx] = 1 - priv_obs[:, priv_idx]
-        assert not torch.equal(lp_base, actor.candidate_log_probs(replace(inputs_actor, obs=priv_obs)))
+        assert not torch.equal(lp_base, actor.candidate_log_probs(replace(inputs, obs=priv_obs)))
 
         # Critic always reads the full observation, even when actor masks public dims.
         hidden = batch.fields["hidden"]
         v_base = critic(inputs.obs, hidden)
         v_pub_perturbed = critic(perturbed_obs, hidden)
         assert not torch.equal(v_base, v_pub_perturbed)
-
-        # With obs_mask_prob == 0.0, public obs dims affect the actor unless per-row obs_mask_prob overrides it.
-        actor.obs_mask_prob.fill_(0.0)
-        assert not torch.equal(
-            actor.candidate_log_probs(inputs_actor),
-            actor.candidate_log_probs(perturbed_actor),
-        )
-        assert torch.equal(
-            actor.candidate_log_probs(inputs),
-            actor.candidate_log_probs(perturbed_inputs),
-        )
 
 
 def test_dispatch_paths_and_caches_match_over_multiround_matches():
@@ -290,8 +255,6 @@ def test_dispatch_paths_and_caches_match_over_multiround_matches():
         with torch.no_grad():
             actor.trunk[-1].weight.normal_(std=0.05)
             actor.fusion[-1].weight.mul_(100.0)
-    if actor.obs_mask_prob is not None:
-        actor.obs_mask_prob.fill_(1.0)
 
     store, buffer, stats = _collect_multiround(actor, seed=13, num_envs=4, steps=200)
     assert stats.rounds >= 4
@@ -446,13 +409,11 @@ def test_cache_byte_accounting_and_forked_cache():
         assert not f_meta.pos_seat[j, n:].any() and not f_meta.pos_round[j, n:].any()
 
 
-@pytest.mark.parametrize("prob", [1.0])
-def test_ppo_ratio_one_across_obs_mask_probs_with_fast_flags(tmp_path, prob):
+def test_ppo_ratio_one_with_fast_flags(tmp_path):
     cfg = HistoryPPOConfig(
         **SEQ,
         aux_heads="next,belief,outcome",
         response_mode="auxiliary",
-        obs_mask_warmup_updates=(2 if prob < 1.0 else 0),
         rollout_kv_cache=True,
         rollout_paged_cache=True,
         rollout_page_span=True,
@@ -466,12 +427,8 @@ def test_ppo_ratio_one_across_obs_mask_probs_with_fast_flags(tmp_path, prob):
         epochs=1,
         seed=5,
     )
-    trainer = HistoryTrainer(cfg, tmp_path / f"run-{prob}")
-    if prob == 0.5:
-        trainer.progress["updates"] = 1
-        assert trainer.apply_obs_mask_schedule() == pytest.approx(0.5)
-    else:
-        assert float(trainer.actor.obs_mask_prob.item()) == pytest.approx(prob)
+    trainer = HistoryTrainer(cfg, tmp_path / "run")
+    assert float(trainer.actor.obs_mask_prob.item()) == 1.0
     trainer.collect()
     values = trainer.refresh_values()
     assert trainer.buffer.finalize(values, cfg.gamma, cfg.gae_lambda) > 0
@@ -480,74 +437,7 @@ def test_ppo_ratio_one_across_obs_mask_probs_with_fast_flags(tmp_path, prob):
     assert float(terms["ratio_deviation"]) < 1e-5
 
 
-def test_carried_rows_preserve_per_row_obs_mask_prob_and_ratio_one(tmp_path):
-    """Incomplete-round rows collected at prob=0.0 carry over into updates at
-    prob=0.5 and prob=1.0; epoch-0 minibatch_loss keeps ratio == 1.0 (< 1e-5)
-    on the mixed batch while default full-mode leaves buffer chunks untouched."""
-    full_trainer = HistoryTrainer(
-        HistoryPPOConfig(**BASE, num_envs=4, steps_per_update=20, seed=5),
-        tmp_path / "full",
-    )
-    full_trainer.collect()
-    assert "obs_mask_prob" not in full_trainer.buffer.compact()
-
-    cfg = HistoryPPOConfig(
-        **SEQ,
-        aux_heads="next,belief,outcome",
-        response_mode="auxiliary",
-        obs_mask_warmup_updates=2,
-        rollout_kv_cache=True,
-        rollout_paged_cache=True,
-        rollout_page_span=True,
-        rollout_batched_attention=True,
-        rollout_wide_projection=True,
-        learner_batched_attention=True,
-        learner_length_groups=2,
-        num_envs=4,
-        steps_per_update=12,
-        minibatch_matches=4,
-        epochs=1,
-        seed=9,
-    )
-    trainer = HistoryTrainer(cfg, tmp_path / "carried")
-
-    # Update 0 (prob=0.0): collect partial round -> carry over via next_iteration()
-    assert trainer.apply_obs_mask_schedule() == pytest.approx(0.0)
-    trainer.collector.collect(12, version=0)
-    assert len(trainer.buffer) > 0
-    assert len(trainer.buffer.completed_rows()) == 0
-    cited = trainer.buffer.next_iteration()
-    trainer.store.prune(cited)
-    assert len(trainer.buffer) > 0
-    assert np.all(trainer.buffer.compact()["obs_mask_prob"] == 0.0)
-
-    # Update 1 (prob=0.5): collect more partial-round rows into same open trajectories
-    trainer.progress["updates"] = 1
-    assert trainer.apply_obs_mask_schedule() == pytest.approx(0.5)
-    trainer.collector.collect(12, version=1)
-    cited = trainer.buffer.next_iteration()
-    trainer.store.prune(cited)
-
-    # Update 2 (prob=1.0): finish the rounds so a single minibatch mixes 0.0, 0.5, 1.0
-    trainer.progress["updates"] = 2
-    assert trainer.apply_obs_mask_schedule() == pytest.approx(1.0)
-    trainer.collector.collect(120, version=2)
-    samples = trainer.buffer.finalize(trainer.refresh_values(), cfg.gamma, cfg.gae_lambda)
-    assert samples > 0
-    sample_probs = trainer.buffer.compact()["obs_mask_prob"][trainer.buffer.samples]
-    assert {0.0, 0.5, 1.0} <= set(np.unique(sample_probs).tolist())
-
-    saw_mixed = False
-    for rows in trainer.minibatches():
-        probs = set(np.unique(trainer.buffer.compact()["obs_mask_prob"][rows]).tolist())
-        if {0.0, 0.5, 1.0} <= probs:
-            saw_mixed = True
-        terms = trainer.minibatch_loss(rows)
-        assert float(terms["ratio_deviation"]) < 1e-5
-    assert saw_mixed
-
-
-def test_warmup_schedule_init_checkpoint_resume_aux_and_eval(tmp_path):
+def test_resume_aux_and_eval(tmp_path):
     # 1. Source checkpoint with aux heads + response + archived population
     src_cfg = HistoryPPOConfig(
         **SEQ,
@@ -568,105 +458,15 @@ def test_warmup_schedule_init_checkpoint_resume_aux_and_eval(tmp_path):
     assert src_trainer.population.archive
     src_ckpt = tmp_path / "src" / "latest.pt"
 
-    # Simulate a migrated checkpoint whose actor optimizer omits private_decoder.* states
-    # and whose obs_mask_prob starts at 0.0 (snapshots also at 0.0).
-    init_payload = torch.load(src_ckpt, map_location="cpu", weights_only=False)
-    init_payload["model"]["obs_mask_prob"].fill_(0.0)
-    decoder_indices = {
-        idx
-        for idx, (name, _) in enumerate(src_trainer.actor.named_parameters())
-        if name.startswith("private_decoder.")
-    }
-    assert decoder_indices
-    for idx in decoder_indices:
-        init_payload["optimizer"]["actor"]["state"].pop(idx, None)
-    for snap_rec in init_payload["population"]["snapshots"].values():
-        snap_rec["model"]["obs_mask_prob"].fill_(0.0)
-        from train.history_population import weights_digest
-
-        snap_rec["metadata"]["sha256"] = weights_digest(snap_rec["model"])
-    init_ckpt = tmp_path / "init.pt"
-    save_history_checkpoint(init_ckpt, init_payload)
-
-    # Reject combining resume with init_checkpoint
-    with pytest.raises(ValueError, match="init-checkpoint"):
-        HistoryTrainer(
-            HistoryPPOConfig(**SEQ, init_checkpoint=str(init_ckpt)),
-            tmp_path / "bad",
-            resume=src_ckpt,
-        )
-
-    # 2. New lineage via init_checkpoint with default archive_every=0 (adopts init population)
-    cont_cfg = HistoryPPOConfig(
-        **SEQ,
-        aux_heads="next,belief,outcome",
-        response_mode="auxiliary",
-        obs_mask_warmup_updates=2,
-        init_checkpoint=str(init_ckpt),
-        lr=1e-4,
-        critic_lr=2e-4,
-        snapshot_updates=1,
-        num_envs=4,
-        steps_per_update=90,
-        minibatch_matches=2,
-        epochs=1,
-        updates=3,
-        seed=11,
-    )
-    trainer = HistoryTrainer(cont_cfg, tmp_path / "cont")
-    assert trainer.lineage != init_payload["lineage"]
-    assert trainer.progress["updates"] == 0
-    assert trainer.progress["obs_mask_start_update"] == 0
-    assert trainer.progress["obs_mask_initial_prob"] == pytest.approx(0.0)
-    assert float(trainer.actor.obs_mask_prob.item()) == pytest.approx(0.0)
-    assert trainer.actor_optimizer.param_groups[0]["lr"] == pytest.approx(1e-4)
-    assert trainer.critic_optimizer.param_groups[0]["lr"] == pytest.approx(2e-4)
-    # Non-decoder optimizer state survived; decoder indices omitted for lazy init
-    opt_state = trainer.actor_optimizer.state_dict()["state"]
-    assert not (set(opt_state) & decoder_indices)
-    assert len(opt_state) > 0
-    # Population snapshots preserved with new lineage and obs_mask_prob == 0.0
-    assert len(trainer.population.models) > 0
-    for snap_model in trainer.population.models.values():
-        assert float(snap_model.obs_mask_prob.item()) == pytest.approx(0.0)
-
-    manifest = json.loads((tmp_path / "cont" / "manifest.json").read_text())
-    assert manifest["init_checkpoint"]["lineage"] == init_payload["lineage"]
-
-    # Run update 1 (prob=0.0) -> save -> resume -> run updates 2 & 3 (prob=0.5, 1.0)
-    line1 = trainer.update()
-    assert line1["update_samples"] > 0
-    assert line1["obs_mask_prob"] == pytest.approx(0.0)
-    assert np.isfinite(line1["actor_grad_norm"]) and np.isfinite(line1["aux_loss"])
-    mid_ckpt = trainer.save(tmp_path / "cont" / "mid.pt")
-
-    resumed = HistoryTrainer(
-        HistoryPPOConfig(updates=3),
-        tmp_path / "resumed",
-        resume=mid_ckpt,
-    )
-    assert resumed.lineage == trainer.lineage
-    assert resumed.init_checkpoint == trainer.init_checkpoint
-    assert float(resumed.actor.obs_mask_prob.item()) == pytest.approx(0.5)
-    line2 = resumed.update()
-    line3 = resumed.update()
-    assert line2["obs_mask_prob"] == pytest.approx(0.5)
-    assert line3["obs_mask_prob"] == pytest.approx(1.0)
-    for line in (line1, line2, line3):
-        assert np.isfinite(line["approx_kl"]) and np.isfinite(line["actor_grad_norm"])
+    # 2. Resume and train one more update
+    resumed = HistoryTrainer(HistoryPPOConfig(updates=3), tmp_path / "resumed", resume=src_ckpt)
+    assert resumed.lineage == src_trainer.lineage
+    assert float(resumed.actor.obs_mask_prob.item()) == 1.0
+    line = resumed.update()
+    assert np.isfinite(line["approx_kl"]) and np.isfinite(line["actor_grad_norm"])
+    assert np.isfinite(line["aux_loss"])
+    assert "obs_mask_prob" not in line
     final_ckpt = resumed.save()
-
-    # Check metrics.jsonl recorded obs_mask_prob on private_only, omitted on full
-    rows_jsonl = [
-        json.loads(x) for x in (tmp_path / "resumed" / "metrics.jsonl").read_text().splitlines()
-    ]
-    assert [r["obs_mask_prob"] for r in rows_jsonl] == pytest.approx([0.5, 1.0])
-    full_trainer = HistoryTrainer(
-        HistoryPPOConfig(**BASE, num_envs=4, steps_per_update=40, minibatch_matches=2, epochs=1),
-        tmp_path / "full",
-    )
-    full_line = full_trainer.update()
-    assert "obs_mask_prob" not in full_line
 
     # 3. Evaluate via load_policy / HistoryPolicy and check extend_actor
     policy = load_policy(str(final_ckpt))
@@ -696,27 +496,23 @@ def test_warmup_schedule_init_checkpoint_resume_aux_and_eval(tmp_path):
 
     # extend_actor keeps obs_mask_prob and private_decoder intact
     base_seq, _ = fresh_player(HistoryPolicyConfig(**SEQ), 4)
-    base_seq.obs_mask_prob.fill_(0.25)
     ext_seq = extend_actor(base_seq, replace(base_seq.config, aux_heads="next,belief,outcome"))
-    assert float(ext_seq.obs_mask_prob.item()) == pytest.approx(0.25)
-
-    # resume-set obs_mask_warmup_updates updates the schedule smoothly from current prob
-    resumed_override = HistoryTrainer(
-        HistoryPPOConfig(updates=5),
-        tmp_path / "resumed-override",
-        resume=mid_ckpt,
-        resume_overrides=parse_resume_overrides(["obs_mask_warmup_updates=4"]),
-    )
-    assert resumed_override.progress["obs_mask_start_update"] == 1
-    assert resumed_override.progress["obs_mask_initial_prob"] == pytest.approx(0.0)
-    line_ov = resumed_override.update()
-    assert line_ov["obs_mask_prob"] == pytest.approx(0.0)
-    line_ov2 = resumed_override.update()
-    assert line_ov2["obs_mask_prob"] == pytest.approx(0.25)
+    assert float(ext_seq.obs_mask_prob.item()) == 1.0
+    assert ext_seq.private_decoder is not None
 
 
-def test_card_counter_ppo_warmup_resume_and_carried_ratio_one(tmp_path):
-    """card_counter mode supports obs_mask warmup, --resume, carried-row ratio==1.0,
+def test_checkpoint_saved_during_mask_warmup_is_refused(tmp_path):
+    actor, critic = fresh_player(HistoryPolicyConfig(**SEQ), 4)
+    with torch.no_grad():
+        actor.obs_mask_prob.fill_(0.5)
+    path = tmp_path / "warmup.pt"
+    save_history_checkpoint(path, checkpoint_payload(actor, critic, lineage="warmup", seed=4))
+    with pytest.raises(ValueError, match="observation-mask warmup"):
+        load_policy(str(path))
+
+
+def test_card_counter_ppo_resume_and_carried_ratio_one(tmp_path):
+    """card_counter mode supports --resume, carried-row ratio==1.0,
     and merged snapshot batching + paged cache."""
     trunk = dict(private_hidden=64, private_layers=3, trunk_hidden=96)
     cc_seq = dict(**BASE, private_decoder_layers=2, private_query_slots=2, private_obs_mode="card_counter")
@@ -725,7 +521,6 @@ def test_card_counter_ppo_warmup_resume_and_carried_ratio_one(tmp_path):
         **trunk,
         aux_heads="next,belief,outcome",
         response_mode="auxiliary",
-        obs_mask_warmup_updates=2,
         rollout_kv_cache=True,
         rollout_paged_cache=True,
         rollout_page_span=True,
@@ -741,42 +536,24 @@ def test_card_counter_ppo_warmup_resume_and_carried_ratio_one(tmp_path):
         seed=9,
     )
     carried = HistoryTrainer(carried_cfg, tmp_path / "carried")
-    assert carried.progress["obs_mask_start_update"] == 0
-    assert carried.progress["obs_mask_initial_prob"] == pytest.approx(0.0)
-
-    assert carried.apply_obs_mask_schedule() == pytest.approx(0.0)
+    # Partial rounds carry over two iterations before they complete.
     carried.collector.collect(12, version=0)
     assert len(carried.buffer.completed_rows()) == 0
     carried.store.prune(carried.buffer.next_iteration())
-
-    carried.progress["updates"] = 1
-    assert carried.apply_obs_mask_schedule() == pytest.approx(0.5)
     carried.collector.collect(12, version=1)
     carried.store.prune(carried.buffer.next_iteration())
-
-    carried.progress["updates"] = 2
-    assert carried.apply_obs_mask_schedule() == pytest.approx(1.0)
     carried.collector.collect(120, version=2)
     samples = carried.buffer.finalize(carried.refresh_values(), carried_cfg.gamma, carried_cfg.gae_lambda)
     assert samples > 0
-    saw_mixed = False
-    max_ratio_deviation = 0.0
+    versions = set(np.unique(carried.buffer.compact()["version"][carried.buffer.samples]).tolist())
+    assert {0, 1, 2} <= versions
     for rows in carried.minibatches():
-        probs = set(np.unique(carried.buffer.compact()["obs_mask_prob"][rows]).tolist())
-        if {0.0, 0.5, 1.0} <= probs:
-            saw_mixed = True
         terms = carried.minibatch_loss(rows)
-        ratio_deviation = float(terms["ratio_deviation"])
-        max_ratio_deviation = max(max_ratio_deviation, ratio_deviation)
-        assert ratio_deviation < 1e-5
-    assert saw_mixed
-    if trunk:
-        print(f"carried card_counter 0/0.5/1 max |ratio - 1|={max_ratio_deviation:.9g}")
+        assert float(terms["ratio_deviation"]) < 1e-5
 
     run_cfg = HistoryPPOConfig(
         **cc_seq,
         **trunk,
-        obs_mask_warmup_updates=2,
         snapshot_updates=1,
         batch_snapshot_policies=True,
         batch_snapshot_encoder=True,
@@ -792,20 +569,14 @@ def test_card_counter_ppo_warmup_resume_and_carried_ratio_one(tmp_path):
     )
     trainer = HistoryTrainer(run_cfg, tmp_path / "run")
     line1 = trainer.update()
-    assert line1["obs_mask_prob"] == pytest.approx(0.0)
     assert np.isfinite(line1["approx_kl"]) and np.isfinite(line1["actor_grad_norm"])
     ckpt = trainer.save()
 
     resumed = HistoryTrainer(HistoryPPOConfig(updates=3), tmp_path / "resumed", resume=ckpt)
     assert resumed.config.private_obs_mode == "card_counter"
-    assert float(resumed.actor.obs_mask_prob.item()) == pytest.approx(0.5)
+    assert float(resumed.actor.obs_mask_prob.item()) == 1.0
     line2 = resumed.update()
     line3 = resumed.update()
-    assert line2["obs_mask_prob"] == pytest.approx(0.5)
-    assert line3["obs_mask_prob"] == pytest.approx(1.0)
     for line in (line2, line3):
         assert np.isfinite(line["approx_kl"]) and np.isfinite(line["actor_grad_norm"])
-    rows_jsonl = [
-        json.loads(x) for x in (tmp_path / "resumed" / "metrics.jsonl").read_text().splitlines()
-    ]
-    assert [r["obs_mask_prob"] for r in rows_jsonl] == pytest.approx([0.5, 1.0])
+        assert "obs_mask_prob" not in line

@@ -29,18 +29,12 @@ def _require_play_rows(buffer, rows: np.ndarray, name: str) -> None:
                          "filter Tribute/BackTribute rows before labelling")
 
 
-def opponent_response_labels(buffer, store, rows: np.ndarray,
-                             round_streams: bool = False) -> np.ndarray:
-    """One target for each row's executed action; never label unchosen actions.
-
-    ``round_streams``: rows of the planted-habit ROUND view cite their round's
-    own stream (``RoundEventStore.round_stream``); the labels are the same
-    events, since a response never crosses the round boundary.
-    """
+def opponent_response_labels(buffer, store, rows: np.ndarray) -> np.ndarray:
+    """One target for each row's executed action; never label unchosen actions."""
     rows = np.asarray(rows, np.int64)
     _require_play_rows(buffer, rows, "response")
     if len(rows) < 8:
-        return _scalar_opponent_response_labels(buffer, store, rows, round_streams)
+        return _scalar_opponent_response_labels(buffer, store, rows)
     data = buffer.compact()
     labels = np.zeros(len(rows), np.int64)
     if any(not buffer.trajectories[trajectory].complete
@@ -48,31 +42,27 @@ def opponent_response_labels(buffer, store, rows: np.ndarray,
         raise ValueError("response labels require a completed round")
     # Group rows only for this call: streams and buffers may grow, reset or be
     # compacted between minibatches, so no target or prefix cache is retained.
-    fields = ("env", "match", "round") if round_streams else ("env", "match")
     groups: dict[tuple[int, ...], list[int]] = {}
-    for index, key in enumerate(zip(*(data[field][rows].tolist() for field in fields))):
+    for index, key in enumerate(zip(*(data[field][rows].tolist() for field in ("env", "match")))):
         groups.setdefault(key, []).append(index)
     for key, positions in groups.items():
         if len(positions) < 8:
             labels[positions] = _scalar_opponent_response_labels(
-                buffer, store, rows[positions], round_streams)
+                buffer, store, rows[positions])
             continue
-        stream = store.round_stream(*key) if round_streams else store.stream(*key)
+        stream = store.stream(*key)
         labels[positions] = _stream_labels(data, rows[positions], stream)
     return labels
 
 
-def _scalar_opponent_response_labels(buffer, store, rows: np.ndarray,
-                                     round_streams: bool = False) -> np.ndarray:
+def _scalar_opponent_response_labels(buffer, store, rows: np.ndarray) -> np.ndarray:
     """Original scan for small groups where vector setup would cost more."""
     data = buffer.compact()
     labels = np.zeros(len(rows), np.int64)
     for index, row in enumerate(np.asarray(rows, np.int64).tolist()):
         if not buffer.trajectories[int(data["traj"][row])].complete:
             raise ValueError("response labels require a completed round")
-        stream = (store.round_stream(int(data["env"][row]), int(data["match"][row]),
-                                     int(data["round"][row])) if round_streams else
-                  store.stream(int(data["env"][row]), int(data["match"][row])))
+        stream = store.stream(int(data["env"][row]), int(data["match"][row]))
         tokens, rounds, phases = stream.arrays()
         prefix, seat, rnd = (int(data[k][row]) for k in ("prefix", "seat", "round"))
         if prefix >= stream.prefix:
@@ -181,8 +171,7 @@ def trick_leads(tokens: np.ndarray, rounds: np.ndarray, phases: np.ndarray
     return lead, seat
 
 
-def next_leader_labels(buffer, store, rows: np.ndarray,
-                       round_streams: bool = False) -> np.ndarray:
+def next_leader_labels(buffer, store, rows: np.ndarray) -> np.ndarray:
     """One ``LEAD_CLASSES`` target for each row's executed action (see above).
 
     Same row checks as ``opponent_response_labels``: the round must be complete
@@ -195,12 +184,11 @@ def next_leader_labels(buffer, store, rows: np.ndarray,
     if any(not buffer.trajectories[trajectory].complete
            for trajectory in np.unique(data["traj"][rows]).tolist()):
         raise ValueError("lead labels require a completed round")
-    fields = ("env", "match", "round") if round_streams else ("env", "match")
     groups: dict[tuple[int, ...], list[int]] = {}
-    for position, key in enumerate(zip(*(data[field][rows].tolist() for field in fields))):
+    for position, key in enumerate(zip(*(data[field][rows].tolist() for field in ("env", "match")))):
         groups.setdefault(key, []).append(position)
     for key, positions in groups.items():
-        stream = store.round_stream(*key) if round_streams else store.stream(*key)
+        stream = store.stream(*key)
         tokens, rounds, phases = stream.arrays()
         group = rows[positions]
         prefix, seat, rnd, phase = (data[field][group]

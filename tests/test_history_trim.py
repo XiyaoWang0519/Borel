@@ -155,16 +155,18 @@ def assert_identical(records):
     assert a["progress"] == {**b["progress"], "elapsed_seconds": a["progress"]["elapsed_seconds"]}
 
 
-def test_default_follows_the_merged_snapshot_arm(tmp_path):
+def test_default_follows_merged_snapshot_inference(tmp_path):
     assert HistoryPPOConfig().rollout_trim_cuda_cache is None
     parser = build_parser()
     for raw, value in (("auto", None), ("true", True), ("false", False)):
         args = parser.parse_args(["--output", "x", "--rollout-trim-cuda-cache", raw])
         assert config_from_args(args).rollout_trim_cuda_cache is value
     assert config_from_args(parser.parse_args(["--output", "x"])).rollout_trim_cuda_cache is None
-    trainer = HistoryTrainer(HistoryPPOConfig(**base(batch_snapshot_policies_schedule="1:off,1:on")),
-                             tmp_path / "auto")
-    flags = [trainer.update()["rollout_trim_cuda_cache"] for _ in range(2)]
+    flags = []
+    for merged in (False, True):
+        trainer = HistoryTrainer(HistoryPPOConfig(**base(batch_snapshot_policies=merged)),
+                                 tmp_path / f"auto-{merged}")
+        flags.append(trainer.update()["rollout_trim_cuda_cache"])
     assert flags == [False, True]
     trainer.config.rollout_trim_cuda_cache = False
     assert trainer.update()["cuda_trim"] == {}
@@ -207,7 +209,7 @@ def test_trim_leaves_training_bitwise_unchanged_on_cuda(tmp_path, order):
     records = run_pair(tmp_path, "cuda",
                        ["batch_snapshot_policies=true", "rollout_trim_cuda_cache=true"],
                        ["batch_snapshot_policies=true", "rollout_trim_cuda_cache=false"],
-                       order=order, rollout_device="cuda")
+                       order=order)
     for line in records["on"]["lines"]:
         print(f"\nupdate {line['update']} trims (MiB): " + ", ".join(
             f"{point} reserved {r['reserved_before'] / 2**20:.0f}->{r['reserved_after'] / 2**20:.0f} "

@@ -11,7 +11,6 @@ from train.history_model import (
 from train.history_population import (
     HistoryPopulation,
     behavior_fingerprint,
-    mean_behavior_tv,
     weights_digest,
 )
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
@@ -258,99 +257,3 @@ def test_behavior_probe_and_fingerprint_deterministic_across_ranks(tmp_path):
     assert np.array_equal(fp0, fp1)
 
 
-def test_init_checkpoint_rebases_snapshot_updates_for_age_and_replacement(tmp_path):
-    src = HistoryTrainer(
-        HistoryPPOConfig(
-            width=32,
-            layers=1,
-            heads=4,
-            num_envs=4,
-            steps_per_update=32,
-            seed=13,
-            snapshot_updates=1,
-            population_archive_every=1,
-            population_archive_size=4,
-            population_archive_filter="thin",
-        ),
-        tmp_path / "src",
-    )
-    with torch.no_grad():
-        src.actor.action_tower[0].weight.mul_(8.0)
-        src.actor.fusion[-1].weight.mul_(200.0)
-    snap1 = src.population.snapshot(9900)
-    with torch.no_grad():
-        src.actor.fusion[-1].weight.neg_()
-    snap2 = src.population.snapshot(9964)
-    src.progress["updates"] = 10000
-    ckpt = src.save()
-
-    t = HistoryTrainer(
-        HistoryPPOConfig(
-            width=32,
-            layers=1,
-            heads=4,
-            num_envs=4,
-            steps_per_update=32,
-            seed=21,
-            snapshot_updates=1,
-            population_archive_every=2,
-            population_archive_size=4,
-            population_archive_filter="nearest_pair",
-            population_archive_min_tv=0.05,
-            population_archive_max_age_updates=200,
-            population_behavior_probe_rows=16,
-            init_checkpoint=str(ckpt),
-        ),
-        tmp_path / "run_a",
-    )
-    assert t.population.archive == [snap1, snap2]
-    assert t.population.metadata[snap1]["update"] == -100
-    assert t.population.metadata[snap1]["source_update"] == 9900
-    assert t.population.metadata[snap2]["update"] == -36
-    assert t.population.metadata[snap2]["source_update"] == 9964
-    assert t.population.archive_diversity_stats()["archive_age_span"] == 64
-
-    probe = t._ensure_behavior_probe()
-    assert mean_behavior_tv(t.population.behaviors[snap1], t.population.behaviors[snap2], probe.decisions) >= 0.05
-
-    # Actor matches snap2 (TV=0.0 < 0.05); new snapshot at update=2 must replace -36, not be rejected.
-    t.progress["updates"] = 2
-    id_new = t._snapshot_population()
-    assert t.population.archive == [snap1, id_new]
-    assert t.population.metadata[id_new]["update"] == 2
-    assert t.population.archive_replacements == 1
-    assert t.population.archive_rejects == 0
-    assert t.population.archive_diversity_stats()["archive_age_span"] == 102
-
-    # At update=102, age of snap1 (-100) is 202 > 200 -> evicted by population_archive_max_age_updates.
-    with torch.no_grad():
-        t.actor.fusion[-1].weight.neg_()
-    t.progress["updates"] = 102
-    id_later = t._snapshot_population()
-    assert snap1 not in t.population.archive
-    assert t.population.archive_age_evictions >= 1
-    assert t.population.archive == [id_new, id_later]
-    assert t.population.archive_diversity_stats()["archive_age_span"] == 100
-
-    # Tight age cap on init_checkpoint immediately filters -100 (age 100 > 60) while keeping -36.
-    t_tight = HistoryTrainer(
-        HistoryPPOConfig(
-            width=32,
-            layers=1,
-            heads=4,
-            num_envs=4,
-            steps_per_update=32,
-            seed=22,
-            snapshot_updates=1,
-            population_archive_every=2,
-            population_archive_size=4,
-            population_archive_filter="nearest_pair",
-            population_archive_min_tv=0.05,
-            population_archive_max_age_updates=60,
-            population_behavior_probe_rows=16,
-            init_checkpoint=str(ckpt),
-        ),
-        tmp_path / "run_b",
-    )
-    assert t_tight.population.archive == [snap2]
-    assert t_tight.population.metadata[snap2]["update"] == -36
