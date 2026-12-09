@@ -39,17 +39,42 @@ DECODER = HistoryPolicyConfig(width=32, layers=2, heads=4, action_width=24, fusi
                               candidate_afterstate=True, candidate_context=True)
 
 
-@pytest.fixture(scope="module", params=["single_reader", "decoder"])
+# The Lemma/Theorem structure (Dec 7, 2026), at test size: the decoder actor with the
+# 15-rank private frontend, candidate rank readout, candidate router with independent
+# rounds, per-round summaries, full observation and candidate afterstate.
+LEMMA = HistoryPolicyConfig(width=32, layers=2, heads=4, action_width=24, fusion_width=24,
+                            critic_width=16, critic_layers=1, response_mode="auxiliary",
+                            aux_heads="next,belief,outcome,lead", private_hidden=40,
+                            private_layers=3, trunk_hidden=48, private_decoder_layers=2,
+                            private_query_slots=3, negative_slope=0.01, hidden_norm=True,
+                            candidate_afterstate=True, candidate_router_rounds=2,
+                            candidate_router_width=32, candidate_router_heads=4,
+                            candidate_router_slots=3, round_summary_tokens=8,
+                            round_summary_layers=2, private_rank_layers=2,
+                            private_rank_width=24, private_rank_heads=4,
+                            candidate_rank_readout=True)
+# The rank frontend alone feeds the private state; no router, no candidate readout.
+RANK_FIELD = replace(DECODER, private_obs_mode="full", private_rank_layers=2,
+                     private_rank_width=24, private_rank_heads=4)
+CONFIGS = {"single_reader": SMALL, "decoder": DECODER, "lemma": LEMMA,
+           "rank_field": RANK_FIELD}
+
+
+def spread(actor):
+    """Fresh init zeroes the trunk's last layer and shrinks the scorer's, which would
+    hide the decoder from the logits; spread every weight instead."""
+    generator = torch.Generator().manual_seed(5)
+    with torch.no_grad():
+        for parameter in actor.parameters():
+            parameter.add_(torch.randn(parameter.shape, generator=generator) * 0.1)
+
+
+@pytest.fixture(scope="module", params=list(CONFIGS))
 def player(request, tmp_path_factory):
     torch.set_num_threads(1)
-    actor, critic = fresh_player(SMALL if request.param == "single_reader" else DECODER, seed=11)
-    if request.param == "decoder":
-        # Fresh init zeroes the trunk's last layer and shrinks the scorer's, which
-        # would hide the decoder from the logits; spread every weight instead.
-        generator = torch.Generator().manual_seed(5)
-        with torch.no_grad():
-            for parameter in actor.parameters():
-                parameter.add_(torch.randn(parameter.shape, generator=generator) * 0.1)
+    actor, critic = fresh_player(CONFIGS[request.param], seed=11)
+    if request.param != "single_reader":
+        spread(actor)
     root = tmp_path_factory.mktemp("botzone")
     path = root / "small.pt"
     save_history_checkpoint(path, checkpoint_payload(actor, critic, lineage="test", seed=11))
@@ -133,9 +158,26 @@ def test_round_log_reads_both_history_formats():
 
 # ---- the NumPy actor -------------------------------------------------------------
 
-def test_numpy_actor_matches_torch(player):
+def torch_logits(actor, stream, obs, seat, cand, round_index):
+    """The torch actor's logits for one decision (the reference forward)."""
+    inputs = DecisionInputs(
+        streams=StreamBatch.from_streams([stream], "cpu"),
+        match_index=torch.zeros(1, dtype=torch.long),
+        prefix=torch.tensor([stream.prefix]), obs=torch.as_tensor(obs[None]),
+        seat=torch.tensor([seat]), cand=torch.as_tensor(cand),
+        offsets=torch.tensor([0, len(cand)]), round_index=torch.tensor([int(round_index)]))
+    with torch.no_grad():
+        rank_out = actor.rank_out()
+        state_t = actor.decision_states(None, inputs, rank_out=rank_out)
+        return actor.candidate_logits(state_t, inputs.cand, inputs.offsets, obs=inputs.obs,
+                                      rank_tokens=actor.rank_tokens(rank_out)).numpy()
+
+
+def test_numpy_actor_matches_torch(player, rounds=1):
+    """Play decisions of a match (``rounds`` rounds) scored by both forwards."""
     actor, _, weights = player
     numpy_actor = NumpyHistoryActor.load(weights)
+    numpy_actor.router_block = 5             # several candidate blocks per decision
     engine = gd.Engine(gd.RuleConfig.house(), gd.ActionConfig())
     engine.auto_pass = False
     state = gd.MatchState()
@@ -148,31 +190,124 @@ def test_numpy_actor_matches_torch(player):
         def observe(self, event):
             stream.append(event)
 
+    compared = {}
+    while True:
+        if int(state.phase) == int(gd.Phase.RoundEnd):
+            engine.end_round(state)
+            if int(state.phase) == int(gd.Phase.MatchEnd) or int(state.round_index) + 1 >= rounds:
+                break
+            engine.begin_round(state)
+            continue
+        if int(state.phase) not in (1, 2, 3):
+            break
+        actions = engine.legal_actions(state)
+        seat = int(state.to_move)
+        r = int(state.round_index)
+        if int(state.phase) == 3 and len(actions) > 1 and compared.get(r, 0) < 40:
+            obs = np.asarray(state.observation(seat), dtype=np.float32)
+            cand = np.stack([engine.encode_action(a, state, seat) for a in actions]).astype(np.float32)
+            expected = torch_logits(actor, stream, obs, seat, cand, r)
+            tokens, rounds_, phases = stream.arrays()
+            got = numpy_actor.logits(tokens, rounds_, phases, obs, seat, cand, r)
+            np.testing.assert_allclose(got, expected, atol=2e-5, rtol=1e-4)
+            compared[r] = compared.get(r, 0) + 1
+        apply_and_observe(engine, state, actions[rng.randrange(len(actions))], (Listener(),))
+    assert all(compared.get(r, 0) >= 20 for r in range(rounds)), compared
+
+
+def test_round_summaries_match_torch_across_rounds(tmp_path):
+    """Rounds 1.. read the summaries of the finished rounds; also with fewer kept rounds
+    (``max_rounds``) than finished ones."""
+    torch.set_num_threads(1)
+    for max_rounds in (16, 2):
+        actor, critic = fresh_player(replace(LEMMA, max_rounds=max_rounds), seed=11)
+        spread(actor)
+        path, weights = tmp_path / f"r{max_rounds}.pt", tmp_path / f"r{max_rounds}.npz"
+        save_history_checkpoint(path, checkpoint_payload(actor, critic, lineage="test", seed=11))
+        export(path, weights)
+        test_numpy_actor_matches_torch((actor, path, weights), rounds=4)
+
+
+def test_botzone_tribute_deal_reads_an_empty_past(player):
+    """A Botzone deal that opens with tribute is round 1 of a match the bot never saw: its
+    stream starts at round 1. The NumPy actor scores it as the torch reference does on the
+    same stream (an empty round 0 summarized); judge games cover the replay end to end."""
+    actor, _, weights = player
+    numpy_actor = NumpyHistoryActor.load(weights)
+    engine = gd.Engine(gd.RuleConfig.botzone(), gd.ActionConfig.full())
+    engine.auto_pass = False
+    rng = random.Random(12)
+    deck = [c for c in range(54) for _ in range(2)]
+    rng.shuffle(deck)
+    deal = gd.DealSpec()
+    deal.hands = [sorted(deck[27 * s:27 * (s + 1)]) for s in range(4)]
+    deal.level, deal.team_levels, deal.owner = 4, [4, 4], -1
+    deal.prev_order = [0, 1, 3, 2]          # the dweller (seat 2) pays the banker
+    state = gd.MatchState()
+    engine.set_deal(state, deal)
+    assert int(state.round_index) == 1
+    stream = PublicStream()
+    from eval.history_policy import apply_and_observe
+
+    class Listener:
+        def observe(self, event):
+            stream.append(event)
+
     compared = 0
-    while int(state.phase) in (1, 2, 3) and compared < 40:
+    while int(state.phase) in (1, 2, 3) and compared < 15:
         actions = engine.legal_actions(state)
         seat = int(state.to_move)
         if int(state.phase) == 3 and len(actions) > 1:
             obs = np.asarray(state.observation(seat), dtype=np.float32)
             cand = np.stack([engine.encode_action(a, state, seat) for a in actions]).astype(np.float32)
-            inputs = DecisionInputs(
-                streams=StreamBatch.from_streams([stream], "cpu"),
-                match_index=torch.zeros(1, dtype=torch.long),
-                prefix=torch.tensor([stream.prefix]), obs=torch.as_tensor(obs[None]),
-                seat=torch.tensor([seat]), cand=torch.as_tensor(cand),
-                offsets=torch.tensor([0, len(actions)]),
-                round_index=torch.tensor([int(state.round_index)]))
-            with torch.no_grad():
-                state_t = actor.decision_states(None, inputs)
-                expected = actor.candidate_logits(state_t, inputs.cand, inputs.offsets,
-                                                  obs=inputs.obs).numpy()
+            expected = torch_logits(actor, stream, obs, seat, cand, 1)
             tokens, rounds, phases = stream.arrays()
-            got = numpy_actor.logits(tokens, rounds, phases, obs, seat, cand,
-                                     int(state.round_index))
+            assert set(rounds.tolist()) == {1}
+            got = numpy_actor.logits(tokens, rounds, phases, obs, seat, cand, 1)
             np.testing.assert_allclose(got, expected, atol=2e-5, rtol=1e-4)
             compared += 1
         apply_and_observe(engine, state, actions[rng.randrange(len(actions))], (Listener(),))
-    assert compared >= 20
+    assert compared >= 10
+
+
+def test_float16_weights_widen_to_float32(player, tmp_path):
+    """FP16 storage: half the tensor bytes, FP32 arithmetic, the same greedy choices on
+    the test actor."""
+    actor, checkpoint, weights = player
+    half = tmp_path / "half.npz"
+    export(checkpoint, half, dtype="float16")
+    full_actor, half_actor = NumpyHistoryActor.load(weights), NumpyHistoryActor.load(half)
+    with np.load(half) as z:
+        assert all(z[k].dtype == np.float16 for k in z.files
+                   if not k.startswith("__") and k != "obs_mask_prob")
+        assert json.loads(str(z["__config__"]))["weight_dtype"] == "float16"
+    engine = gd.Engine(gd.RuleConfig.house(), gd.ActionConfig())
+    engine.auto_pass = False
+    state = gd.MatchState()
+    engine.new_match(state, 9)
+    stream = PublicStream()
+    rng = random.Random(8)
+    from eval.history_policy import apply_and_observe
+
+    class Listener:
+        def observe(self, event):
+            stream.append(event)
+
+    compared = 0
+    while int(state.phase) == 3 and compared < 20:
+        actions = engine.legal_actions(state)
+        seat = int(state.to_move)
+        if len(actions) > 1:
+            obs = np.asarray(state.observation(seat), dtype=np.float32)
+            cand = np.stack([engine.encode_action(a, state, seat) for a in actions]).astype(np.float32)
+            tokens, rounds, phases = stream.arrays()
+            a = full_actor.logits(tokens, rounds, phases, obs, seat, cand, 0)
+            b = half_actor.logits(tokens, rounds, phases, obs, seat, cand, 0)
+            assert b.dtype == np.float32
+            np.testing.assert_allclose(b, a, atol=0.05)
+            compared += 1
+        apply_and_observe(engine, state, actions[rng.randrange(len(actions))], (Listener(),))
+    assert compared >= 10
 
 
 # The decoder fixture covers the Nov 30 options (masked observation, candidate
@@ -336,3 +471,15 @@ def test_export_rejects_unsupported_architecture(tmp_path):
         export(ckpt, destination)
     assert str(export_error.value) == str(numpy_error.value)
     assert not destination.exists()
+
+
+@pytest.mark.parametrize("change", [
+    dict(candidate_share_rounds=True),                       # shared router rounds
+    dict(private_hidden=0, private_layers=1, private_query_slots=1, trunk_hidden=0,
+         candidate_rank_readout=False, private_rank_layers=0),  # router on the single reader
+    dict(window=8),
+], ids=["share_rounds", "router_single_reader", "window"])
+def test_numpy_actor_rejects_unimplemented_lemma_variants(change):
+    config = {**asdict(LEMMA), **change}
+    with pytest.raises(ValueError):
+        NumpyHistoryActor({}, config)

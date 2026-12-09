@@ -21,6 +21,7 @@ from .history_events import (HistoryStreamStore, PublicEvent, apply_and_observe,
                              resolve_forced_passes)  # noqa: F401
 
 PLAY = int(gd.Phase.Play)
+TRIBUTE_POLICIES = ("heuristic", "learned")
 CARDS_LEFT_OFFSET = 4 + int(gd.ACT_DIM)   # train.public_history.public_token layout
 
 
@@ -29,7 +30,10 @@ class HistoryPolicy:
 
     Tribute and back-tribute choices go to the engine's tribute heuristic
     by default: the declared exchange-only exception of the fixed
-    experiment boundary (``docs/archive/STAGE_C_TODO.md``). Play decisions build a
+    experiment boundary (``docs/archive/STAGE_C_TODO.md``). With
+    ``heuristic_tribute=False`` (a ``tribute_policy="learned"`` checkpoint,
+    or the loader's override) the actor chooses them too; a forced exchange
+    with one candidate takes it without a forward pass. Play decisions build a
     single-decision ``DecisionInputs`` whose prefix is the whole stream
     observed so far (full-prefix recomputation, the correctness reference of
     DESIGN.md 7.3). Greedy by default; ``sample=True`` draws from the
@@ -63,6 +67,11 @@ class HistoryPolicy:
         self.started = False
         self.matches_started = 0
         self.decisions = 0
+
+    @property
+    def tribute_policy(self) -> str:
+        """Who chooses tribute and back-tribute: ``heuristic`` or ``learned``."""
+        return "heuristic" if self.heuristic_tribute else "learned"
 
     # -- stream bookkeeping ---------------------------------------------------
 
@@ -182,8 +191,11 @@ class HistoryPolicy:
                                "did not open a match for this history policy")
         self.verify_stream(state)
         self.decisions += 1
-        if self.heuristic_tribute and int(state.phase) != PLAY:
-            return engine.greedy(state)
+        if int(state.phase) != PLAY:
+            if self.heuristic_tribute:
+                return engine.greedy(state)
+            if len(actions) == 1:
+                return 0
         generator = None
         if self.sample:
             import torch
@@ -196,14 +208,30 @@ class HistoryPolicy:
 
 def load_history_policy(path: str | Path, device: str = "cpu", margin: float = 0.0,
                         sample: bool = False, temperature: float | None = None,
-                        loop_steps: int | None = None) -> HistoryPolicy:
-    """``load_policy`` branch for ``stage == "history_ppo"`` checkpoints."""
+                        loop_steps: int | None = None,
+                        tribute_policy: str | None = None) -> HistoryPolicy:
+    """``load_policy`` branch for ``stage == "history_ppo"`` checkpoints.
+
+    ``tribute_policy`` overrides who chooses tribute and back-tribute: None
+    keeps the checkpoint's ``config["tribute_policy"]`` (``heuristic`` when
+    absent), ``"heuristic"`` forces the engine heuristic and ``"learned"``
+    the actor, so one checkpoint can be compared with itself.
+    """
     from train.ckpt import load_checkpoint
 
     _validate_history_sampling(margin, temperature)
+    validate_tribute_policy(tribute_policy)
     path = Path(path)
     return load_history_policy_payload(path, load_checkpoint(path, device), device,
-                                       margin, sample, temperature, loop_steps=loop_steps)
+                                       margin, sample, temperature, loop_steps=loop_steps,
+                                       tribute_policy=tribute_policy)
+
+
+def validate_tribute_policy(tribute_policy: str | None) -> None:
+    """None (keep the checkpoint's setting) or one of ``TRIBUTE_POLICIES``."""
+    if tribute_policy is not None and tribute_policy not in TRIBUTE_POLICIES:
+        raise ValueError(f"tribute_policy must be one of {TRIBUTE_POLICIES}, "
+                         f"got {tribute_policy!r}")
 
 
 def _validate_history_sampling(margin: float, temperature: float | None) -> None:
@@ -216,22 +244,29 @@ def _validate_history_sampling(margin: float, temperature: float | None) -> None
 def load_history_policy_payload(path: str | Path, payload: dict[str, Any], device: str = "cpu",
                                 margin: float = 0.0, sample: bool = False,
                                 temperature: float | None = None,
-                                loop_steps: int | None = None) -> HistoryPolicy:
-    """Adapt a loaded history checkpoint without opening its path again."""
+                                loop_steps: int | None = None,
+                                tribute_policy: str | None = None) -> HistoryPolicy:
+    """Adapt a loaded history checkpoint without opening its path again.
+
+    ``tribute_policy`` is the override of ``load_history_policy``."""
     from train.history_model import load_history_checkpoint_payload
 
     from .policies import model_digest
 
     _validate_history_sampling(margin, temperature)
+    validate_tribute_policy(tribute_policy)
     path = Path(path)
     actor, _, payload = load_history_checkpoint_payload(payload, device)
     digest = model_digest(payload["model"])
-    tribute_policy = payload.get("config", {}).get("tribute_policy", "heuristic")
-    if tribute_policy not in ("heuristic", "learned"):
+    trained = payload.get("config", {}).get("tribute_policy", "heuristic")
+    if trained not in TRIBUTE_POLICIES:
         raise ValueError("unsupported checkpoint tribute policy marker")
+    if tribute_policy is None:
+        tribute_policy = trained
     name = f"{path.name}@{digest[:16]}/history"
-    if tribute_policy == "learned":
-        name += "/tribute=learned"
+    if tribute_policy != "heuristic" or trained != "heuristic":
+        # Name both arms of a same-checkpoint comparison apart.
+        name += f"/tribute={tribute_policy}"
     if sample:
         name += "/sample"
     if loop_steps is not None:
@@ -240,6 +275,7 @@ def load_history_policy_payload(path: str | Path, payload: dict[str, Any], devic
                            heuristic_tribute=tribute_policy == "heuristic",
                            loop_steps=loop_steps)
     policy.checkpoint_id = digest
+    policy.checkpoint_tribute_policy = trained
     policy.training_seed = payload.get("seed")
     policy.stage = payload["stage"]
     policy.base_checkpoint_id = None

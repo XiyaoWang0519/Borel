@@ -7,6 +7,9 @@ input rows and Q values. Replaying the actions through ``gd`` must rebuild
 those rows bit for bit anywhere (no DanLM needed). The Q check needs
 onnxruntime and the model file (``V1T_ONNX`` or the DanLM checkout); the
 direct comparison with DanLM's compiled encoder needs DanLM (macOS only).
+Re-recorded on December 8, 2026 with simultaneous exchanges: the second
+returner of the double round no longer sees the first return (the only
+decision that changed).
 """
 from __future__ import annotations
 

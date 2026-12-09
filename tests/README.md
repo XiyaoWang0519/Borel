@@ -50,6 +50,7 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 |---|---|
 | `test_rules_crosscheck.py`, `test_movegen_crosscheck.py` | Card readings and move generation against `oracle/gd_reference.py` |
 | `test_flow_scenarios.py`, `test_engine_invariants.py` | Round-flow scenarios and invariants of `docs/RULES.md` |
+| `test_simultaneous_tribute.py` | Simultaneous double tribute and back-tribute (RULES.md 9.2, T-FLOW-14): hidden first choice, joint reveal, tribute-phase partner bit |
 | `test_encoder_golden.py` | Observation and action encodings |
 | `test_bots.py` | In-engine greedy and random bots |
 | `test_vecenv_smoke.py`, `test_training_env.py` | Vectorized environment buffers, labels, logs |
@@ -71,6 +72,7 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 | Files | Covers |
 |---|---|
 | `test_history_config.py`, `test_advantages.py` | Config and CLI; advantage estimation |
+| `test_learned_tribute_train.py` | Learned tribute/back-tribute training (`--tribute-policy learned`): simultaneous invisibility gate across caches, order-invariant simultaneous GAE gate, forced single-candidate skip, aux-head filtering, exchange metrics and resume contract |
 | `test_history_ppo.py`, `test_history_ddp.py`, `test_history_microbatch.py` | End-to-end update, resume, multi-rank, learner microbatch gradient accumulation |
 | `test_history_shared_reduce.py` | `--ddp-backend ipc` group planning; on CUDA, 4 ranks agree bitwise with each other and with the host sum |
 | `test_history_rollout.py`, `test_history_public_batch.py`, `test_history_batch_grouping.py` | Event store, prefixes, privacy, learner batches |
@@ -105,6 +107,7 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 |---|---|
 | `test_evaluation.py`, `test_batched_evaluation.py` | Duplicate scoring, probes, scalar against batched |
 | `test_history_eval.py`, `test_lineage_eval.py`, `test_paired.py`, `test_checkpoint_average.py` | History-aware evaluators, head to head, paired differences, averaging |
+| `test_learned_tribute_eval.py` | Simultaneous exchange reveal in scalar/batched/DanLM/Botzone/play evaluators, `tribute_policy` override, same-checkpoint learned-vs-heuristic A/B and Botzone masking/export |
 | `test_history_pilot.py` ‡ | The frozen evaluator (`eval.history_frozen`): input hashes and seat pairs. Not a training pilot |
 | `test_search.py`, `test_history_entropy.py`, `test_private_attention_audit.py` | Search and diagnostics |
 

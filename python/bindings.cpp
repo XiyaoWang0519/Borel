@@ -317,6 +317,17 @@ PYBIND11_MODULE(_gd_core, m) {
         const auto v = s.round.played[seat].to_vector();
         return std::vector<int>(v.begin(), v.end());
       }, py::arg("seat"))
+      // Settled public card movements of this round as (payer, receiver, card,
+      // back) in engine order: tributes in pending-list order, then
+      // back-tributes in the same order. A held exchange choice is not listed.
+      .def_property_readonly("tribute_moves", [](const MatchState& s) {
+        py::list out;
+        for (int i = 0; i < s.round.num_tribute_moves; ++i) {
+          const TributeMove& t = s.round.tribute_moves[i];
+          out.append(py::make_tuple(int(t.payer), int(t.receiver), int(t.card), t.back));
+        }
+        return out;
+      })
       .def("hash", [](const MatchState& s) { return s.hash(); })
       .def("serialize", [](const MatchState& s) {
         return py::bytes(reinterpret_cast<const char*>(&s), sizeof(MatchState));
@@ -689,6 +700,10 @@ PYBIND11_MODULE(_gd_core, m) {
           // producer populated them. No forced-pass flag or hidden state is read.
           for (int j = 0; j < kActTributeFlags; ++j)
             token[4 + j] = static_cast<uint8_t>(event.encoded_action[j]);
+          // The token has kHandSize + 1 count slots, 0..27. A count outside
+          // them means an event was encoded mid-exchange; never write past it.
+          if (event.cards_left < 0 || event.cards_left > kHandSize)
+            throw std::out_of_range("public event cards_left outside 0..27");
           token[4 + kActDim + event.cards_left] = 1;
         }
         py::dict batch;

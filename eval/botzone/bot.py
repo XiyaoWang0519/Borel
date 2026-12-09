@@ -2,7 +2,9 @@
 
 One turn: rebuild the round from every request so far (``mirror``), then
 answer. Tribute and back-tribute use the engine's tribute heuristic on our
-own hand, exactly as every evaluation of the history player does; plays are
+own hand, unless the weights were exported with ``tribute_policy: learned``:
+then the actor chooses among several exchange cards too (a sibling's card the
+judge already announced is held out of its inputs, see ``mirror``). Plays are
 the NumPy actor's highest-scoring legal Botzone declaration and physical cards. ``--search`` adds deadline-bounded root
 search using the same actor for rollouts. A failure anywhere falls back to a safe legal
 answer and says so in ``debug``.
@@ -109,7 +111,12 @@ class Bot(object):
             raise RuntimeError("replay has seat %d to move, not %d" % (state.to_move, log.me))
         if log.stage in ("tribute", "return"):
             actions = state.legal_actions()
-            return list(actions[pe.tribute_choice(state, actions)].physical)
+            if len(actions) > 1 and self.learned_tribute:
+                index = int(np.argmax(self._logits(log, built, actions)))
+                self.notes.append("learned_" + log.stage)
+            else:
+                index = pe.tribute_choice(state, actions)
+            return list(actions[index].physical)
         if log.stage != "play":
             return []
         if self.actor is None:
@@ -119,21 +126,7 @@ class Bot(object):
             if len(actions) == 1:
                 action = actions[0]
             else:
-                from .mirror import decision_arrays
-                from .numpy_actor import NumpyHistoryActor
-                tokens, rounds, phases = built.stream.arrays()
-                if isinstance(self.actor, NumpyHistoryActor):
-                    from .numpy_actor import stream_positions
-                    encoded = self.actor.encode_stream(tokens, rounds, phases)
-                    obs = pe.encode_observation(state, log.me)
-                    context = self.actor.decision_state(
-                        encoded, obs, log.me, state.round_index,
-                        stream_positions(tokens, rounds, self.actor.max_rounds))
-                    logits = self.actor.score_actions(context, actions, state, obs)
-                else:
-                    obs, cand = decision_arrays(built, actions)
-                    logits = self.actor.logits(tokens, rounds, phases, obs, log.me, cand,
-                                               state.round_index)
+                logits = self._logits(log, built, actions)
                 index = int(np.argmax(logits))
                 if self.search_seconds > 0:
                     from .search import select
@@ -145,6 +138,29 @@ class Bot(object):
                 action = actions[index]
         self.last_choice = {"type": action.type_name, "key": action.key, "cards": action.cards}
         return response_for(action, state.level)
+
+    @property
+    def learned_tribute(self) -> bool:
+        return self.actor is not None and getattr(self.actor, "tribute_policy",
+                                                  "heuristic") == "learned"
+
+    def _logits(self, log: RoundLog, built, actions) -> np.ndarray:
+        """The actor's logit per legal action of our pending decision."""
+        from .mirror import decision_arrays
+        from .numpy_actor import NumpyHistoryActor
+
+        state = built.state
+        tokens, rounds, phases = built.stream.arrays()
+        if isinstance(self.actor, NumpyHistoryActor):
+            # Each Botzone game is one deal: the stream holds this round only, and a
+            # round-summary actor reads no earlier round (see NumpyHistoryActor.memory).
+            encoded, positions = self.actor.memory(tokens, rounds, phases, state.round_index)
+            obs = pe.encode_observation(state, log.me)
+            context, rank_tokens = self.actor.decision(
+                encoded, obs, log.me, state.round_index, positions, public_prefix=len(tokens))
+            return self.actor.score_actions(context, actions, state, obs, rank_tokens)
+        obs, cand = decision_arrays(built, actions)
+        return self.actor.logits(tokens, rounds, phases, obs, log.me, cand, state.round_index)
 
     def _fallback(self, log: RoundLog) -> object:
         """Answer from our cards and the pending request, without mirror or actor.

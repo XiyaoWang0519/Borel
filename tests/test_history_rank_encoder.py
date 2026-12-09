@@ -203,18 +203,23 @@ def test_invalid_configurations_are_refused(overrides, message):
         HistoryPPOConfig(**(BASE | RANK | overrides))
 
 
-def test_unsupported_fast_paths_refuse(tmp_path):
+def test_botzone_export_accepts_the_rank_field(tmp_path):
+    # The NumPy Botzone actor implements the rank frontend since Dec 8, 2026 (parity in
+    # tests/test_botzone.py); without the private trunk it is still refused.
     from eval.botzone.export import export
     from eval.botzone.numpy_actor import validate_architecture
 
     no_router = rank_config(candidate_router_rounds=0, candidate_rank_readout=False)
-    with pytest.raises(ValueError, match="rank field"):
-        validate_architecture(config_record(no_router))
+    validate_architecture(config_record(no_router))
     actor, critic = fresh_player(no_router, 1)
     path = tmp_path / "rank.pt"
     save_history_checkpoint(path, checkpoint_payload(actor, critic, lineage="rank", seed=1))
+    export(path, tmp_path / "out.npz")
+    assert (tmp_path / "out.npz").exists()
+    record = config_record(no_router)
+    record["private_hidden"] = 0
     with pytest.raises(ValueError, match="rank field"):
-        export(path, tmp_path / "out")
+        validate_architecture(record)
 
 
 # ---- 2. lossless observation split ---------------------------------------------------------

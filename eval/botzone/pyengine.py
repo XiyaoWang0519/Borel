@@ -565,6 +565,7 @@ class State(object):
         self.tribute_payers = [-1, -1]
         self.tribute_receivers = [-1, -1]
         self.tribute_cards = [-1, -1]
+        self.back_tribute_cards = [-1, -1]
         self.tribute_step = 0
         self.first_leader = -1
         self.prev_order = list(prev_order) if prev_order is not None else [-1] * 4
@@ -692,16 +693,23 @@ class State(object):
         self.to_move = self.tribute_receivers[0]
 
     def _apply_back_tribute(self, a: Action) -> None:
-        giver = self.to_move
-        card = a.cards[0]
-        receiver = self.tribute_payers[self.tribute_step]
-        self.hands[giver][card] -= 1
-        self.hands[receiver][card] += 1
-        self.tribute_moves.append(TributeMove(giver, receiver, card, True))
+        # Mirrors _apply_tribute and Engine::apply_back_tribute: a double
+        # back-tribute is simultaneous (RULES.md 9.2). The first returner's
+        # card is only recorded; both cards move together, in pending-list
+        # order, once the last returner has chosen.
+        self.back_tribute_cards[self.tribute_step] = a.cards[0]
         self.tribute_step += 1
         if self.tribute_step < 2 and self.tribute_payers[self.tribute_step] >= 0:
             self.to_move = self.tribute_receivers[self.tribute_step]
             return
+        for i in range(2):
+            if self.tribute_payers[i] < 0:
+                continue
+            giver, receiver = self.tribute_receivers[i], self.tribute_payers[i]
+            card = self.back_tribute_cards[i]
+            self.hands[giver][card] -= 1
+            self.hands[receiver][card] += 1
+            self.tribute_moves.append(TributeMove(giver, receiver, card, True))
         self.phase = PHASE_PLAY
         self.to_move = self.first_leader
 
@@ -943,6 +951,12 @@ def encode_observation(state: State, seat: int) -> np.ndarray:
         if (t.payer == seat and t.receiver == partner(seat)) or \
                 (t.receiver == seat and t.payer == partner(seat)):
             dst[OBS_ROLES + 5] = 1.0
+    # The payer of a single tribute knows its receiver before any card moves
+    # (encoder.cpp); a double tribute pays opponents, receivers still unknown.
+    if state.phase == PHASE_TRIBUTE:
+        for i in range(2):
+            if state.tribute_payers[i] == seat and state.tribute_receivers[i] == partner(seat):
+                dst[OBS_ROLES + 5] = 1.0
     for i, t in enumerate(state.tribute_moves[:4]):
         off = OBS_TRIBUTE + i * 62
         _one_hot(dst, off, t.card, 54)

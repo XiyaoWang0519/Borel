@@ -5,10 +5,16 @@ candidates with this re-implementation of the actor's inference path:
 causal public-stream encoder (pre-LN ``nn.TransformerEncoder``), then either
 the single-reader private query or the private trunk with its multi-slot
 cross-attention decoder (``train.history_decoder``), then the candidate tower
-(with the afterstate and context inputs when enabled) and fusion head. The
-auxiliary heads and the response head never enter the policy's scores at
+(with the afterstate and context inputs when enabled) and either the fusion
+head or the candidate/board router (``train.history_candidate_router``).
+The Lemma/Theorem structure adds the 15-rank private frontend and the
+candidate rank readout (``train.history_rank_encoder``) and per-round
+summaries (``train.history_round_summary``): the decoder then reads
+``[BOS, summaries of the finished rounds, the current round's events]``.
+The auxiliary heads and the response head never enter the policy's scores at
 inference and are not exported. ``eval/botzone/export.py`` writes the
-weights; ``tests/test_botzone.py`` checks the logits against the torch actor.
+weights (FP32, or FP16 storage that is widened to FP32 at each use);
+``tests/test_botzone.py`` checks the logits against the torch actor.
 
 NumPy only, Python 3.6 compatible.
 """
@@ -62,10 +68,56 @@ MAX_HAND = 27
 OBS_WILD_HELD = 787
 ACT_WILDS = 143
 WILD_STATES = 3
+# Round summaries (``train.history_decoder``): true 1-based rounds up to this
+# limit, and the step bucket of a finished round's summary token.
+POS_ROUND_LIMIT = 254
+MAX_SUMMARY_ROUND = POS_ROUND_LIMIT - 1
+SUMMARY_STEP_BUCKET = REL_STEP_BUCKETS
+SEATS = 4
+# 15-rank private frontend (``train.history_rank_encoder``).
+OBS_DIM = 1849
+OBS_LEVELS = 748
+RANK_SLOTS = 15
+RANK_TOKENS = 16
+CARD_PLANE_STARTS = (0, 54, 108, 162, 216, 270, 324, 378, 432, 486, 540, 594,
+                     805, 859, 968, 1022, 1122, 1176, 1276, 1330,
+                     1439, 1501, 1563, 1625, 1687, 1741, 1795)
+PLANES = len(CARD_PLANE_STARTS)
+CARD_INDEX = np.asarray([start + card for start in CARD_PLANE_STARTS
+                         for card in range(NUM_CARD_IDS)], np.int64)
+GLOBAL_INDEX = np.setdiff1d(np.arange(OBS_DIM, dtype=np.int64), CARD_INDEX)
+POWER_REL_BUCKETS = 30
+
+
+def _power(rank: int, level: int) -> int:
+    if rank >= RANKS:
+        return rank
+    if rank == level:
+        return 12
+    return rank if rank < level else rank - 1
+
+
+POWER_TABLE = np.asarray([[_power(r, level) for r in range(RANK_SLOTS)]
+                          for level in range(RANKS)], np.int64)          # [13, 15]
+POWER_REL_BUCKET = np.full((RANKS, RANK_TOKENS, RANK_TOKENS), POWER_REL_BUCKETS - 1, np.int64)
+POWER_REL_BUCKET[:, :RANK_SLOTS, :RANK_SLOTS] = (POWER_TABLE[:, :, None]
+                                                 - POWER_TABLE[:, None, :] + 14)
 
 
 def _act(x: np.ndarray, slope: float) -> np.ndarray:
-    return np.maximum(x, 0.0) if not slope else np.where(x >= 0, x, x * np.float32(slope))
+    """ReLU, or leaky ReLU ``max(x, slope * x)`` (equal to ``where(x >= 0, x, slope * x)``
+    for ``0 < slope < 1``, with one temporary instead of three)."""
+    if not slope:
+        return np.maximum(x, 0.0)
+    out = x * np.float32(slope)
+    return np.maximum(x, out, out=out)
+
+
+def round_bounds(rounds: np.ndarray, length: int, round_index: int):
+    """``[start, end)`` of the events of ``round_index`` in a non-decreasing round array."""
+    head = np.asarray(rounds, dtype=np.int64)[:length]
+    return (int(np.searchsorted(head, round_index, side="left")),
+            int(np.searchsorted(head, round_index, side="right")))
 
 
 def validate_architecture(config: dict) -> None:
@@ -75,15 +127,31 @@ def validate_architecture(config: dict) -> None:
     from the private query, ``private_hidden`` 0) and the decoder actor
     (``private_hidden`` > 0 with ``private_decoder_layers`` > 0, a private
     trunk, optional leaky units, hidden norms, observation masking, candidate
-    afterstate and candidate context)."""
-    if int(config.get("candidate_router_rounds", 0)) > 0:
-        raise ValueError("candidate_router is not supported by the NumPy Botzone actor")
-    if int(config.get("private_rank_layers", 0)) > 0 or config.get("candidate_rank_readout"):
-        raise ValueError("the rank field frontend (private_rank_layers > 0) is not supported by "
-                         "the NumPy Botzone actor")
-    if int(config.get("round_summary_tokens", 0)) > 0:
-        raise ValueError("round summaries (round_summary_tokens > 0) are not supported by the "
-                         "NumPy Botzone actor")
+    afterstate and candidate context). The decoder actor may also have the
+    Lemma/Theorem parts: the candidate router with independent rounds, the
+    15-rank private frontend, the candidate rank readout and round summaries."""
+    hidden = int(config.get("private_hidden", 0))
+    router = int(config.get("candidate_router_rounds", 0))
+    if router > 0:
+        if not hidden:
+            raise ValueError("the NumPy actor implements candidate_router only on the decoder "
+                             "actor (private_hidden > 0)")
+        if config.get("candidate_share_rounds"):
+            raise ValueError("candidate_router with candidate_share_rounds (shared rounds) is "
+                             "not supported by the NumPy Botzone actor")
+    if int(config.get("private_rank_layers", 0)) > 0 and not hidden:
+        raise ValueError("the rank field frontend needs private_hidden > 0")
+    if config.get("candidate_rank_readout") and (int(config.get("private_rank_layers", 0)) < 1
+                                                 or router < 1):
+        raise ValueError("candidate_rank_readout needs private_rank_layers > 0 and "
+                         "candidate_router_rounds > 0")
+    summary = int(config.get("round_summary_tokens", 0))
+    if summary:
+        if summary < 0 or summary % SEATS:
+            raise ValueError("round_summary_tokens must be a positive multiple of 4")
+        if not hidden:
+            raise ValueError("the NumPy actor implements round summaries only on the decoder "
+                             "actor (private_hidden > 0)")
     if config.get("window", 0):
         raise ValueError("only the full-history actor (window 0) is supported")
     if config.get("response_mode", "none") == "explicit":
@@ -97,7 +165,6 @@ def validate_architecture(config: dict) -> None:
     mode = config.get("private_obs_mode", "full")
     if mode != "full" and mode not in OBS_KEEP_SLICES:
         raise ValueError("unknown private_obs_mode %r" % (mode,))
-    hidden = int(config.get("private_hidden", 0))
     decoder = int(config.get("private_decoder_layers", 0))
     if bool(hidden) != bool(decoder):
         raise ValueError("the NumPy actor implements private_hidden only together with "
@@ -107,9 +174,26 @@ def validate_architecture(config: dict) -> None:
         raise ValueError("negative_slope must be in [0, 1)")
 
 
+def exported_tribute_policy(config: dict) -> str:
+    """Who chooses tribute and back-tribute for these weights.
+
+    ``tribute_policy`` when the export wrote it; older exports carry only
+    ``heuristic_tribute`` (or nothing, which means the heuristic)."""
+    policy = config.get("tribute_policy")
+    if policy is None:
+        policy = "heuristic" if config.get("heuristic_tribute", True) else "learned"
+    if policy not in ("heuristic", "learned"):
+        raise ValueError("unknown tribute_policy %r" % (policy,))
+    return policy
+
+
 def decoder_buckets(pos_seat: np.ndarray, pos_round: np.ndarray, prefix: int, seat: int,
-                    my_round: int, max_rounds: int):
-    """(allowed, seat, round, step) buckets ``[S]`` of one decision's stream positions."""
+                    my_round: int, max_rounds: int, summary: bool = False):
+    """(allowed, seat, round, step) buckets ``[S]`` of one decision's stream positions.
+
+    ``summary`` (round-summary actors): ``pos_round`` and ``my_round`` are true
+    rounds, and a valid position of an earlier round is a summary token with its
+    own step bucket."""
     s = len(pos_seat)
     pos = np.arange(s, dtype=np.int64)
     allowed = pos <= prefix
@@ -120,11 +204,15 @@ def decoder_buckets(pos_seat: np.ndarray, pos_round: np.ndarray, prefix: int, se
     coarse = REL_STEP_EXACT + sum((delta >= t).astype(np.int64)
                                   for t in (32, 64, 128, 256, 512, 1024))
     step_b = np.where(valid, np.where(delta < REL_STEP_EXACT, delta + 1, coarse), 0)
+    if summary:
+        step_b = np.where(valid & (pos_round <= my_round), SUMMARY_STEP_BUCKET, step_b)
     return allowed, seat_b, round_b, step_b
 
 
 def stream_positions(tokens: np.ndarray, rounds: np.ndarray, max_rounds: int):
-    """1-based seat and round of every encoded position, 0 at BOS, ``[T + 1]`` each."""
+    """1-based seat and round of every encoded position, 0 at BOS, ``[T + 1]`` each.
+
+    ``max_rounds`` is the clip bound (``POS_ROUND_LIMIT`` for round-summary actors)."""
     tokens = np.asarray(tokens).reshape(-1, TOKEN_DIM)
     seat = np.zeros(len(tokens) + 1, dtype=np.int64)
     rnd = np.zeros(len(tokens) + 1, dtype=np.int64)
@@ -157,13 +245,27 @@ def afterstate_features(obs: np.ndarray, cand: np.ndarray) -> np.ndarray:
     return np.concatenate([cards, copies, size, wilds], 1)
 
 
+class _Weights(dict):
+    """The exported tensors; FP16-stored ones are widened to FP32 at each read,
+    so only the stored copy stays resident and every product is FP32."""
+
+    def __getitem__(self, key):
+        value = dict.__getitem__(self, key)
+        return value.astype(np.float32) if value.dtype == np.float16 else value
+
+    def get(self, key, default=None):
+        return self[key] if key in self else default
+
+
 class NumpyHistoryActor(object):
     """Scores the candidates of one decision from its public stream."""
 
     def __init__(self, weights: Dict[str, np.ndarray], config: dict) -> None:
         validate_architecture(config)
-        self.w = {k: np.asarray(v, dtype=np.float32) for k, v in weights.items()}
+        self.w = _Weights((k, v if np.asarray(v).dtype == np.float16
+                           else np.asarray(v, dtype=np.float32)) for k, v in weights.items())
         self.config = dict(config)
+        self.tribute_policy = exported_tribute_policy(config)
         self.width = int(config["width"])
         self.heads = int(config["heads"])
         self.layers = int(config["layers"])
@@ -176,7 +278,17 @@ class NumpyHistoryActor(object):
         self.query_slots = int(config.get("private_query_slots", 1))
         self.obs_mode = config.get("private_obs_mode", "full")
         self.afterstate = bool(config.get("candidate_afterstate"))
-        self.context = bool(config.get("candidate_context"))
+        self.router_rounds = int(config.get("candidate_router_rounds", 0))
+        self.context = bool(config.get("candidate_context")) and not self.router_rounds
+        self.router_heads = int(config.get("candidate_router_heads", 8))
+        self.router_slots = int(config.get("candidate_router_slots", 8))
+        self.router_width = int(config.get("candidate_router_width", 256))
+        self.router_block = 256          # candidate rows per block (memory, not results)
+        self.rank_layers = int(config.get("private_rank_layers", 0))
+        self.rank_heads = int(config.get("private_rank_heads", 8))
+        self.rank_readout = bool(config.get("candidate_rank_readout"))
+        self.summary_tokens = int(config.get("round_summary_tokens", 0))
+        self.summary_layers = int(config.get("round_summary_layers", 2))
         prob = self.w.get("obs_mask_prob")
         self.obs_mask_prob = float(prob) if prob is not None and self.obs_mode != "full" else None
         if self.obs_mask_prob is not None:
@@ -265,8 +377,12 @@ class NumpyHistoryActor(object):
                 + w[d + ".query_round.weight"][my_round])
         z0 = base + w[d + ".slot_embeddings"] if k_slots > 1 else base
         z = z0
+        if self.summary_tokens:
+            # Buckets compare true rounds; the query embedding keeps the clamped one.
+            my_round = min(max(int(round_index), 0), MAX_SUMMARY_ROUND)
         allowed, seat_b, round_b, step_b = decoder_buckets(
-            pos_seat, pos_round, prefix, seat, my_round, self.max_rounds)
+            pos_seat, pos_round, prefix, seat, my_round, self.max_rounds,
+            summary=bool(self.summary_tokens))
         mask = np.where(allowed, np.float32(0.0), np.float32(-np.inf))
         length = len(encoded)
         for i in range(self.decoder_layers):
@@ -293,23 +409,174 @@ class NumpyHistoryActor(object):
             return z
         return base + self._linear((z - z0).reshape(1, -1), d + ".slot_proj")
 
-    def decision_state(self, encoded: np.ndarray, obs: np.ndarray, seat: int,
-                       round_index: int = 0, positions=None) -> np.ndarray:
-        """The decision state from the private observation and every encoded position.
+    def _sdpa(self, q: np.ndarray, k: np.ndarray, v: np.ndarray, bias: np.ndarray
+              ) -> np.ndarray:
+        """``softmax(q k^T / sqrt(depth) + bias) v`` per head: ``[heads, Q, depth]``."""
+        scores = np.matmul(q, k.transpose(0, 2, 1)) / np.float32(math.sqrt(q.shape[-1]))
+        return np.matmul(_softmax(scores + bias), v)
 
-        ``positions`` is ``(pos_seat, pos_round)`` of the encoded positions
-        (``stream_positions``); the decoder actor needs it and ``round_index``,
-        the single-reader actor reads neither."""
+    # -- round summaries (``train.history_round_summary``) ----------------------------
+
+    def summarize(self, encoded: np.ndarray, pos_seat: np.ndarray, round_index: int
+                  ) -> np.ndarray:
+        """``RoundSummarizer`` of one finished round: ``encoded`` ``[T + 1, width]``
+        (BOS then the round's events), ``pos_seat`` ``[T + 1]``; ``[K, width]``."""
+        w = self.w
+        tokens, heads, width = self.summary_tokens, self.heads, self.width
+        depth = width // heads
+        per_seat = tokens // SEATS
+        length = len(encoded) - 1
+        s = "round_summarizer"
+        q_index = np.arange(tokens)
+        q_seat, q_slot = q_index // per_seat, q_index % per_seat
+        t = np.arange(len(encoded))
+        event = (t > 0) & (np.asarray(pos_seat) > 0)
+        seat_bucket = np.where(event[None], (pos_seat[None] - 1 - q_seat[:, None]) % SEATS + 1, 0)
+        progress = np.where(event, (4 * (t - 1)) // max(length, 1) + 1, 0)
+        self_seat = (q_seat[None, :] - q_seat[:, None]) % SEATS
+        q = (w[s + ".slot_embed"][q_slot]
+             + w[s + ".round_embed.weight"][min(max(int(round_index), 0), self.max_rounds - 1)])
+        for i in range(self.summary_layers):
+            p = "%s.layers.%d" % (s, i)
+            qp = self._norm(self._linear(self._norm(q, p + ".cross_q_ln"), p + ".cross_q")
+                            .reshape(tokens, heads, depth), p + ".cross_qn")
+            kv = self._linear(self._norm(encoded, p + ".cross_kv_ln"), p + ".cross_kv")
+            kv = kv.reshape(len(encoded), 2, heads, depth)
+            keys = self._norm(kv[:, 0], p + ".cross_kn")
+            bias = (w[p + ".cross_seat_bias"][:, seat_bucket]
+                    + w[p + ".cross_progress_bias"][:, progress][:, None, :])
+            out = self._sdpa(qp.transpose(1, 0, 2), keys.transpose(1, 0, 2),
+                             kv[:, 1].transpose(1, 0, 2), bias)
+            q = q + self._linear(out.transpose(1, 0, 2).reshape(tokens, width), p + ".cross_out")
+            qkv = self._linear(self._norm(q, p + ".self_ln"), p + ".self_qkv")
+            qkv = qkv.reshape(tokens, 3, heads, depth)
+            sq = self._norm(qkv[:, 0], p + ".self_qn").transpose(1, 0, 2)
+            sk = self._norm(qkv[:, 1], p + ".self_kn").transpose(1, 0, 2)
+            sbias = w[p + ".self_seat_bias"][:, self_seat]
+            if per_seat > 1:
+                sbias = sbias + w[p + ".self_slot_bias"][:, q_slot[:, None], q_slot[None, :]]
+            out = self._sdpa(sq, sk, qkv[:, 2].transpose(1, 0, 2), sbias)
+            q = q + self._linear(out.transpose(1, 0, 2).reshape(tokens, width), p + ".self_out")
+            hidden = _act(self._linear(self._norm(q, p + ".ffn_ln"), p + ".ffn.0"), self.slope)
+            q = q + self._linear(hidden, p + ".ffn.2")
+        return self._norm(q, s + ".output_norm") + w[s + ".summary_kind_bias"]
+
+    def memory(self, tokens: np.ndarray, rounds: np.ndarray, phases: np.ndarray,
+               round_index: int = 0):
+        """What the decoder reads at a decision of round ``round_index`` after these
+        public tokens: ``(encoded [S, width], (pos_seat, pos_round))``.
+
+        The whole stream, encoded at once, for the actors without round summaries.
+        A round-summary actor reads ``[BOS, Z_{r-n} .. Z_{r-1}, H_r[1 .. p]]``
+        (``decode_round_states``): each finished round of the stream encoded from
+        its own BOS and summarized, the current round encoded alone. A round with
+        no event in the stream (a Botzone deal that opens with tribute is round 1
+        of a match the bot never saw) is summarized as an empty round, as the
+        torch reference does on the same stream."""
+        tokens = np.asarray(tokens).reshape(-1, TOKEN_DIM)
+        rounds = np.asarray(rounds, dtype=np.int64)
+        phases = np.asarray(phases, dtype=np.int64)
+        if not self.summary_tokens:
+            return (self.encode_stream(tokens, rounds, phases),
+                    stream_positions(tokens, rounds, self.max_rounds))
+        r = int(round_index)
+        if not 0 <= r <= MAX_SUMMARY_ROUND:
+            raise ValueError("round summaries support decision rounds 0..%d, got %d"
+                             % (MAX_SUMMARY_ROUND, r))
+        count = len(tokens)
+        if count and (np.diff(rounds) < 0).any():
+            raise ValueError("public stream rounds must not decrease")
+        if count and int(rounds[-1]) > r:
+            raise ValueError("a decision reads an event of a later round than its own")
+        k_tokens = self.summary_tokens
+        parts, seats, numbers = [], [], []
+        for k in range(max(0, r - self.max_rounds), r):
+            lo, hi = round_bounds(rounds, count, k)
+            encoded = self.encode_stream(tokens[lo:hi], rounds[lo:hi], phases[lo:hi])
+            pos_seat = stream_positions(tokens[lo:hi], rounds[lo:hi], POS_ROUND_LIMIT)[0]
+            parts.append(self.summarize(encoded, pos_seat, k))
+            seats.append(np.arange(k_tokens, dtype=np.int64) // (k_tokens // SEATS) + 1)
+            numbers.append(np.full(k_tokens, min(k, MAX_SUMMARY_ROUND) + 1, dtype=np.int64))
+        start = round_bounds(rounds, count, r)[0]
+        current = self.encode_stream(tokens[start:], rounds[start:], phases[start:])
+        cur_seat, cur_round = stream_positions(tokens[start:], rounds[start:], POS_ROUND_LIMIT)
+        encoded = np.concatenate([current[:1]] + parts + [current[1:]], 0)
+        pos_seat = np.concatenate([cur_seat[:1]] + seats + [cur_seat[1:]])
+        pos_round = np.concatenate([cur_round[:1]] + numbers + [cur_round[1:]])
+        return encoded, (pos_seat, pos_round)
+
+    # -- 15-rank private frontend (``train.history_rank_encoder``) --------------------
+
+    def rank_field(self, obs: np.ndarray):
+        """``RankFieldPrivateEncoder``: ``(private [1, state_width], rank_tokens [15, D])``."""
+        w = self.w
+        e = "rank_encoder"
+        obs = np.asarray(obs, dtype=np.float32)
+        planes = obs[CARD_INDEX].reshape(PLANES, NUM_CARD_IDS)
+        suits = planes[:, :RANKS * 4].reshape(PLANES, RANKS, 4).transpose(1, 0, 2)
+        roles = obs[OBS_LEVELS:OBS_LEVELS + 3 * RANKS].reshape(3, RANKS).T
+        wild = suits[..., 1] * roles[:, :1]
+        nat = np.concatenate([suits.reshape(RANKS, PLANES * 4), wild, roles], 1)
+        level = int(np.argmax(obs[OBS_LEVELS:OBS_LEVELS + RANKS]))
+        x = np.concatenate([self._linear(nat, e + ".nat_in_proj"),
+                            self._linear(planes[None, :, 52], e + ".bj_in_proj"),
+                            self._linear(planes[None, :, 53], e + ".rj_in_proj"),
+                            self._linear(obs[GLOBAL_INDEX][None], e + ".global_in_proj")], 0)
+        x = x + np.concatenate([w[e + ".seq_emb"] + w[e + ".power_emb.weight"][POWER_TABLE[level]],
+                                w[e + ".global_emb"][None]], 0)
+        bucket = POWER_REL_BUCKET[level]
+        width = x.shape[1]
+        heads = self.rank_heads
+        depth = width // heads
+        for i in range(self.rank_layers):
+            p = "%s.layers.%d" % (e, i)
+            qkv = self._linear(self._norm(x, p + ".ln1"), p + ".qkv")
+            qkv = qkv.reshape(RANK_TOKENS, 3, heads, depth)
+            q = self._norm(qkv[:, 0], p + ".q_norm").transpose(1, 0, 2)
+            k = self._norm(qkv[:, 1], p + ".k_norm").transpose(1, 0, 2)
+            bias = w[p + ".B_seq"] + w[p + ".B_power_rel"][:, bucket]
+            out = self._sdpa(q, k, qkv[:, 2].transpose(1, 0, 2), bias)
+            x = x + self._linear(out.transpose(1, 0, 2).reshape(RANK_TOKENS, width),
+                                 p + ".attn_out")
+            hidden = _act(self._linear(self._norm(x, p + ".ln2"), p + ".ffn.0"), self.slope)
+            x = x + self._linear(hidden, p + ".ffn.2")
+        tokens = self._norm(x, e + ".out_norm")
+        private = _act(self._norm(self._linear(tokens.reshape(1, -1), e + ".out_proj"),
+                                  e + ".out_ln"), self.slope)
+        return private, tokens[:RANK_SLOTS]
+
+    # -- the decision state ---------------------------------------------------------
+
+    def decision(self, encoded: np.ndarray, obs: np.ndarray, seat: int, round_index: int = 0,
+                 positions=None, public_prefix: int = None):
+        """``(state, rank_tokens)`` from the private observation and the decoder memory.
+
+        ``encoded`` and ``positions`` are what ``memory`` returns (for the actors
+        without round summaries, ``encode_stream`` and ``stream_positions``); the
+        single-reader actor reads neither positions nor ``round_index``.
+        ``public_prefix`` is the number of public events seen (the observation
+        mask's hash reads it); it defaults to ``len(encoded) - 1``, which is that
+        number unless the memory holds round summaries. ``rank_tokens`` is None
+        unless the actor has the rank field frontend."""
         w = self.w
         width, heads = self.width, self.heads
         depth = width // heads
         seat = int(seat)
         prefix = len(encoded) - 1
+        if public_prefix is None:
+            if self.summary_tokens and self.obs_mask_prob is not None:
+                raise ValueError("a round-summary actor with observation masking needs "
+                                 "public_prefix")
+            public_prefix = prefix
         if self.private_hidden:
             if positions is None:
                 raise ValueError("the decoder actor needs the stream positions")
-            private = self._mlp(self.private_input(obs, seat, prefix)[None], "private",
-                                self.private_layers)
+            observed = self.private_input(obs, seat, public_prefix)
+            rank_tokens = None
+            if self.rank_layers:
+                private, rank_tokens = self.rank_field(observed)
+            else:
+                private = self._mlp(observed[None], "private", self.private_layers)
             query = self._linear(private, "query_proj") + w["seat.weight"][seat][None]
             base = self._decode(query, encoded, positions[0], positions[1], prefix, seat,
                                 round_index)
@@ -318,8 +585,8 @@ class NumpyHistoryActor(object):
             readout = self._norm(base + hidden, "output_norm")
             combined = self._norm(np.concatenate([private, readout], 1), "trunk_norm")
             trunk = self._linear(_act(self._linear(combined, "trunk.0"), self.slope), "trunk.2")
-            return self._norm(private + trunk, "state_norm")[0]
-        query = (self._mlp(self.private_input(obs, seat, prefix)[None], "private", 2)
+            return self._norm(private + trunk, "state_norm")[0], rank_tokens
+        query = (self._mlp(self.private_input(obs, seat, public_prefix)[None], "private", 2)
                  + w["seat.weight"][seat][None])
         kv = self._linear(encoded, "kv_proj")
         keys = kv[:, :width].reshape(-1, heads, depth).transpose(1, 0, 2)
@@ -331,12 +598,122 @@ class NumpyHistoryActor(object):
         state = self._norm(query + attended, "attention_norm")
         hidden = self._linear(_act(self._linear(state, "feed_forward.0"), self.slope),
                               "feed_forward.2")
-        return self._norm(state + hidden, "output_norm")[0]
+        return self._norm(state + hidden, "output_norm")[0], None
+
+    def decision_state(self, encoded: np.ndarray, obs: np.ndarray, seat: int,
+                       round_index: int = 0, positions=None) -> np.ndarray:
+        """The decision state alone (``decision``); refused by an actor whose scorer
+        also needs the rank tokens."""
+        if self.rank_readout:
+            raise ValueError("candidate_rank_readout needs the rank tokens: use decision()")
+        return self.decision(encoded, obs, seat, round_index, positions)[0]
+
+    # -- candidates -------------------------------------------------------------------
+
+    def rank_addon(self, rank_tokens: np.ndarray, cand: np.ndarray) -> np.ndarray:
+        """``candidate_rank_addon``: each candidate's router input from the rank tokens
+        of its (at most five) ranks, weighted by card count; zero for a pass."""
+        proj = self._linear(np.asarray(rank_tokens, dtype=np.float32), "cand_rank_proj")
+        counts = cand[:, :NUM_CARD_IDS] + cand[:, NUM_CARD_IDS:HAND_DIM]
+        per_rank = np.concatenate([counts[:, :RANKS * 4].reshape(-1, RANKS, 4).sum(-1),
+                                   counts[:, RANKS * 4:NUM_CARD_IDS]], 1)
+        top = np.argsort(-per_rank, axis=1, kind="stable")[:, :5]
+        top_count = np.take_along_axis(per_rank, top, 1)
+        total = top_count.sum(1, keepdims=True)
+        share = np.zeros_like(per_rank)
+        np.put_along_axis(share, top, top_count / np.maximum(total, 1.0), 1)
+        return (self.w["cand_rank_gate"] * self._norm(share.dot(proj), "cand_rank_norm")
+                * (total > 0).astype(np.float32))
+
+    def _router(self, state: np.ndarray, actions: np.ndarray, addon) -> np.ndarray:
+        """``CandidateBoardRouter`` (independent rounds) for one decision's candidates.
+
+        Every per-candidate step is row-wise except the report attention, which only
+        needs the candidates' keys and values; those steps run ``router_block`` rows at a time,
+        so a decision with thousands of candidates never holds their feed-forward
+        activations all at once (the Botzone memory limit). Each weight is widened once
+        per round, not once per block."""
+        w = self.w
+        r = "candidate_router"
+        heads, slots = self.router_heads, self.router_slots
+        width = self.router_width
+        depth = width // heads
+        count, block = len(actions), self.router_block
+        blocks = [slice(i, min(i + block, count)) for i in range(0, count, block)]
+        lin, norm, slope = self._linear, self._norm, self.slope
+
+        def dense(name):
+            return w[name + ".weight"].T, w[name + ".bias"]
+
+        def apply(x, layer):
+            return x.dot(layer[0]) + layer[1]
+
+        def ffn(x, first, second):
+            return apply(_act(apply(x, first), slope), second)
+
+        def attend(q, k, v):
+            """Softmax over the keys: q ``[Q, h, d]``, k and v ``[S, h, d]`` -> ``[Q, width]``."""
+            out = self._sdpa(q.transpose(1, 0, 2), k.transpose(1, 0, 2), v.transpose(1, 0, 2), 0.0)
+            return out.transpose(1, 0, 2).reshape(len(q), width)
+
+        b = lin(state[None], r + ".board_in_proj").reshape(slots, width)
+        x = lin(actions, r + ".cand_in_proj") + lin(state[None], r + ".state_to_cand")
+        if addon is not None:
+            x += addon
+        g_b, g_x = w[r + ".g_b"], w[r + ".g_x"]
+        for t in range(self.router_rounds):
+            p = "%s.rounds.%d" % (r, t)
+            # Candidates report to the board slots: softmax across the candidates.
+            k_proj, v_proj = dense(p + ".k_proj_x"), dense(p + ".v_proj_x")
+            k_x = np.empty((count, heads, depth), dtype=np.float32)
+            v_x = np.empty((count, heads, depth), dtype=np.float32)
+            for rows in blocks:
+                x1 = norm(x[rows], p + ".ln_x1")
+                k_x[rows] = norm(apply(x1, k_proj).reshape(-1, heads, depth), p + ".k_norm_x")
+                v_x[rows] = apply(x1, v_proj).reshape(-1, heads, depth)
+            del k_proj, v_proj
+            b1 = norm(b, p + ".ln_b1")
+            q_b = norm(lin(b1, p + ".q_proj_b").reshape(slots, heads, depth), p + ".q_norm_b")
+            b_mid = b + lin(attend(q_b, k_x, v_x), p + ".out_proj_b")
+            del k_x, v_x
+            bsa = norm(b_mid, p + ".ln_b_sa")
+            q_sa = norm(lin(bsa, p + ".q_proj_sa").reshape(slots, heads, depth), p + ".q_norm_sa")
+            k_sa = norm(lin(bsa, p + ".k_proj_sa").reshape(slots, heads, depth), p + ".k_norm_sa")
+            v_sa = lin(bsa, p + ".v_proj_sa").reshape(slots, heads, depth)
+            b_mid = b_mid + lin(attend(q_sa, k_sa, v_sa), p + ".out_proj_sa")
+            b_new = b_mid + ffn(norm(b_mid, p + ".ln_b2"), dense(p + ".board_ffn.0"),
+                                dense(p + ".board_ffn.2"))
+            b_next = b + g_b[t] * (b_new - b)
+            # Feedback reads the gated board: softmax across the slots, row by row.
+            b3 = norm(b_next, p + ".ln_b3")
+            k_b = norm(lin(b3, p + ".k_proj_b").reshape(slots, heads, depth), p + ".k_norm_b")
+            v_b = lin(b3, p + ".v_proj_b").reshape(slots, heads, depth)
+            q_proj, out_proj = dense(p + ".q_proj_x"), dense(p + ".out_proj_x")
+            first, second = dense(p + ".cand_ffn.0"), dense(p + ".cand_ffn.2")
+            x_next = np.empty_like(x)
+            for rows in blocks:
+                xs = x[rows]
+                q_x = norm(apply(norm(xs, p + ".ln_x2"), q_proj).reshape(-1, heads, depth),
+                           p + ".q_norm_x")
+                x_mid = xs + apply(attend(q_x, k_b, v_b), out_proj)
+                x_new = x_mid + ffn(norm(x_mid, p + ".ln_x3"), first, second)
+                x_next[rows] = xs + g_x[t] * (x_new - xs)
+            del q_proj, out_proj, first, second
+            b, x = b_next, x_next
+        first, second = dense(r + ".score_head.0"), dense(r + ".score_head.2")
+        logits = np.empty(count, dtype=np.float32)
+        for rows in blocks:
+            logits[rows] = ffn(norm(x[rows], r + ".coda_norm"), first, second)[:, 0]
+        return logits
 
     def candidate_logits(self, state: np.ndarray, cand: np.ndarray,
-                         obs: np.ndarray = None, chunk: int = 512) -> np.ndarray:
+                         obs: np.ndarray = None, chunk: int = 512,
+                         rank_tokens: np.ndarray = None) -> np.ndarray:
         """One logit per candidate of one decision. ``obs`` (unmasked) is needed
-        with ``candidate_afterstate``."""
+        with ``candidate_afterstate``, ``rank_tokens`` (``decision``) with
+        ``candidate_rank_readout``."""
+        if self.rank_readout and rank_tokens is None:
+            raise ValueError("candidate_rank_readout requires rank_tokens")
         cand = np.asarray(cand, dtype=np.float32)
         parts = []
         for start in range(0, len(cand), chunk):
@@ -347,6 +724,9 @@ class NumpyHistoryActor(object):
                 features = np.concatenate([features, afterstate_features(obs, features)], 1)
             parts.append(self._mlp(features, "action_tower", 2))
         actions = np.concatenate(parts, 0)
+        if self.router_rounds:
+            addon = self.rank_addon(rank_tokens, cand) if self.rank_readout else None
+            return self._router(np.asarray(state, dtype=np.float32), actions, addon)
         if self.context:
             context = actions.max(0)[None]
         logits = np.empty(len(actions), dtype=np.float32)
@@ -361,27 +741,30 @@ class NumpyHistoryActor(object):
         return logits
 
     def score_actions(self, context: np.ndarray, actions: Sequence, state,
-                      obs: np.ndarray = None) -> np.ndarray:
+                      obs: np.ndarray = None, rank_tokens: np.ndarray = None) -> np.ndarray:
         """Score every legal action of ``state`` (pyengine) for the seat to move."""
         from . import pyengine as pe
         cand = np.stack([pe.encode_action(a, state, state.to_move) for a in actions])
         if self.afterstate and obs is None:
             obs = pe.encode_observation(state, state.to_move)
-        return self.candidate_logits(context, cand, obs)
+        return self.candidate_logits(context, cand, obs, rank_tokens=rank_tokens)
 
     def logits(self, tokens: np.ndarray, rounds: np.ndarray, phases: np.ndarray,
                obs: np.ndarray, seat: int, cand: np.ndarray, round_index: int = 0) -> np.ndarray:
         """One logit per candidate; the greedy policy takes the argmax."""
-        encoded = self.encode_stream(tokens, rounds, phases)
-        positions = stream_positions(tokens, rounds, self.max_rounds)
-        state = self.decision_state(encoded, obs, seat, round_index, positions)
-        return self.candidate_logits(state, cand, obs)
+        encoded, positions = self.memory(tokens, rounds, phases, round_index)
+        state, rank_tokens = self.decision(encoded, obs, seat, round_index, positions,
+                                           public_prefix=len(np.asarray(tokens).reshape(-1, TOKEN_DIM)))
+        return self.candidate_logits(state, cand, obs, rank_tokens=rank_tokens)
 
 
 class IncrementalStream(object):
     """Branch-local causal KV cache; frozen actor weights are shared."""
 
     def __init__(self, actor):
+        if actor.summary_tokens:
+            raise ValueError("the incremental stream encodes the whole match as one stream; "
+                             "a round-summary actor reads per-round encodings and summaries")
         self.actor = actor
         self.cache = [None] * actor.layers
         self.encoded = np.zeros((0, actor.width), dtype=np.float32)

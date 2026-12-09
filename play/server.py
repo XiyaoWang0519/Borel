@@ -4,7 +4,11 @@ One human sits at seat 0; the partner (seat 2) and both opponents (seats 1
 and 3) are the same history checkpoint, each deciding from its own private
 observation plus the shared public action stream (the evaluation setup of
 ``eval.history_policy``). Tribute and back-tribute of the model seats use the
-engine heuristic, as in training.
+engine heuristic, as in training, unless the checkpoint was trained with
+``tribute_policy="learned"`` (or ``--tribute-policy`` overrides it): then the
+model chooses them, and the hint button also works for the human's exchange.
+Exchange events come from the engine's settled ``tribute_moves``; both cards
+of a double exchange appear together, once both are chosen.
 
 Every seat uses the same complete list of house actions, including lower declarations.
 
@@ -114,7 +118,8 @@ class Game:
         self.engine = server.new_engine()
         self.state = gd.MatchState()
         self.engine.new_match(self.state, seed)
-        self.model = HistoryPolicy(server.actor, name="model", device="cpu")
+        self.model = HistoryPolicy(server.actor, name="model", device="cpu",
+                                   heuristic_tribute=getattr(server, "heuristic_tribute", True))
         self.model.start_match(0)
         self.events: list[dict] = []
         self.round_no = 1
@@ -147,7 +152,8 @@ class Game:
             else:
                 acts = self.engine.legal_actions(st)
                 pending = {"kind": "tribute" if phase == TRIBUTE else "back",
-                           "choices": sorted({int(a.cards[0]) for a in acts})}
+                           "choices": sorted({int(a.cards[0]) for a in acts}),
+                           "model_hint": not self.model.heuristic_tribute}
         return {
             "id": self.id,
             "seed": self.seed,
@@ -197,21 +203,13 @@ class Game:
                 event["out"] = len(self.finished)
             self.events.append(event)
         else:
-            before = [Counter(st.hand(s)) for s in range(4)]
+            # The engine's settled card movements name payer and receiver; a
+            # double exchange's first choice settles with the second one.
+            settled = len(st.tribute_moves)
             apply_and_observe(self.engine, st, action, [self.model], forced=forced)
-            after = [Counter(st.hand(s)) for s in range(4)]
-            kind = "tribute" if phase == TRIBUTE else "back"
-            gained = [after[s] - before[s] for s in range(4)]
-            for src in range(4):
-                for card in (before[src] - after[src]).elements():
-                    # Equal double-tribute cards: each loser pays its upstream
-                    # neighbour (RULES.md 9.2), so try that seat first.
-                    for dst in [(src + 3) % 4] + [s for s in range(4) if s != (src + 3) % 4]:
-                        if gained[dst][card] > 0:
-                            gained[dst][card] -= 1
-                            self.events.append({"kind": kind, "from": src, "to": dst,
-                                                "card": int(card)})
-                            break
+            for payer, receiver, card, back in st.tribute_moves[settled:]:
+                self.events.append({"kind": "back" if back else "tribute", "from": int(payer),
+                                    "to": int(receiver), "card": int(card)})
 
     def advance(self) -> None:
         """Run model seats and forced passes until the human must act or the round ends."""
@@ -321,8 +319,14 @@ class Game:
         return {"ok": True}
 
     def hints(self) -> list[dict]:
-        """All legal plays for the human seat, sorted by model probability."""
-        if not self.waiting_for_human() or int(self.state.phase) != PLAY:
+        """All legal plays for the human seat, sorted by model probability.
+
+        Exchange decisions get hints only when the model chooses its own
+        exchanges (learned tribute); otherwise the model has no view there."""
+        if not self.waiting_for_human():
+            return []
+        phase = int(self.state.phase)
+        if phase != PLAY and self.model.heuristic_tribute:
             return []
         st = self.state
         acts = self.engine.legal_actions(st)
@@ -335,6 +339,10 @@ class Game:
         prob = np.exp(logp - logp.max())
         prob /= prob.sum()
         order = np.argsort(-prob, kind="stable")
+        if phase != PLAY:
+            label = "进贡" if phase == TRIBUTE else "还贡"
+            return [{"cards": [int(acts[i].cards[0])], "pass": False, "type": label,
+                     "prob": float(prob[i])} for i in order]
         return [{"cards": play_order(acts[i], st.level) if not acts[i].is_pass else [],
                  "pass": bool(acts[i].is_pass),
                  "type": "不出" if acts[i].is_pass else reading_label(acts[i], st.level),
@@ -427,12 +435,13 @@ def model_brand(actor: Any) -> str:
 
 
 class PlayServer:
-    def __init__(self, checkpoint: str) -> None:
+    def __init__(self, checkpoint: str, tribute_policy: str | None = None) -> None:
         import torch
 
         torch.set_num_threads(max(1, min(4, torch.get_num_threads())))
-        policy = load_history_policy(checkpoint, device="cpu")
+        policy = load_history_policy(checkpoint, device="cpu", tribute_policy=tribute_policy)
         self.actor = policy.actor
+        self.heuristic_tribute = policy.heuristic_tribute
         self.model_name = Path(checkpoint).stem.removesuffix(".slim")
         self.model_brand = model_brand(self.actor)
         self.win_mapping = win_mapping(getattr(policy, "checkpoint_id", None))
@@ -552,8 +561,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--checkpoint", default=".work/velocity-greedy-fresh-2026-11-30/eval/u36000.slim.pt")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=18688)
+    parser.add_argument("--tribute-policy", choices=("heuristic", "learned"), default=None,
+                        help="who chooses the model seats' exchanges (default: the checkpoint's)")
     args = parser.parse_args(argv)
-    server = PlayServer(args.checkpoint)
+    server = PlayServer(args.checkpoint, args.tribute_policy)
     httpd = ThreadingHTTPServer((args.host, args.port), make_handler(server))
     print(f"{server.model_brand} ({server.model_name}); open http://localhost:{args.port}/", flush=True)
     httpd.serve_forever()

@@ -489,7 +489,7 @@ function renderControls() {
   const p = v && v.pending;
   const myTurn = !!p && !S.busy;
   $("btn-pass").classList.toggle("hidden", !(p && p.kind === "play"));
-  $("btn-hint").classList.toggle("hidden", !(p && p.kind === "play"));
+  $("btn-hint").classList.toggle("hidden", !(p && (p.kind === "play" || p.model_hint)));
   $("btn-play").classList.toggle("hidden", !(p && p.kind === "play"));
   $("btn-tribute").classList.toggle("hidden", !(p && p.kind !== "play"));
   $("btn-result").classList.toggle("hidden", !S.reviewing);

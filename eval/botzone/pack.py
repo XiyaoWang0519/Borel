@@ -43,7 +43,20 @@ def pack(weights: str | Path | None, out: str | Path, embed: bool, search: bool 
             if weights is None:
                 raise ValueError("--embed needs weights")
             z.write(weights, "gz_actor.npz")
-    return {"out": str(out), "bytes": out.stat().st_size, "embedded": bool(embed)}
+    return {"out": str(out), "bytes": out.stat().st_size, "embedded": bool(embed),
+            "tribute_policy": weights_tribute_policy(weights)}
+
+
+def weights_tribute_policy(weights: str | Path | None) -> str | None:
+    """The exported ``tribute_policy`` of a weights file (``heuristic`` for old exports)."""
+    if weights is None or not Path(weights).is_file():
+        return None
+    import numpy as np
+
+    from .numpy_actor import exported_tribute_policy
+
+    with np.load(weights, allow_pickle=False) as z:
+        return exported_tribute_policy(json.loads(str(z["__config__"])))
 
 
 def pack_single(out: str | Path, weights_name: str, search: bool = False) -> dict:

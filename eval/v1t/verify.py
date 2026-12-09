@@ -175,16 +175,19 @@ def run(deals: int, seed: int, tribute_fraction: float, model_path: str | None,
     deal_specs = arena.generate_deals(deals, seed, tribute_fraction)
     wanted = {"none", "single", "double", "anti"} if fixture else set()
     fixture_rounds: list[dict] = []
-    observe = player.observe
 
-    def logged_observe(event):
-        if verifier.steps is not None:
-            a = event.action
-            verifier.steps.append({"action": [a.type, sorted(int(c) for c in a.cards),
-                                              None if a.type in ("Pass", "JokerBomb") else int(a.key)]})
-        observe(event)
+    def logged(apply_ours):
+        # Actions are logged when applied, not when heard: the first choice of
+        # a double exchange stays private until the phase settles, so a replay
+        # must apply it before the second decision while the record lacks it.
+        def apply(a):
+            if verifier.steps is not None:
+                verifier.steps.append({"action": [a.type, sorted(int(c) for c in a.cards),
+                                                  None if a.type in ("Pass", "JokerBomb")
+                                                  else int(a.key)]})
+            apply_ours(a)
+        return apply
 
-    player.observe = logged_observe
     statuses: Counter = Counter()
     tributes: Counter = Counter()
     divergences: Counter = Counter()
@@ -192,6 +195,7 @@ def run(deals: int, seed: int, tribute_fraction: float, model_path: str | None,
     for i, deal in enumerate(deal_specs):
         lockstep = arena.LockstepRound(deal, ("danlm",) * 4, player, seats, random.Random(seed + i),
                                        round_id=f"deal-{i}")
+        lockstep.apply_ours = logged(lockstep.apply_ours)
         verifier.round, verifier.round_id, verifier.declared = lockstep, f"deal-{i}", False
         verifier.steps = [] if wanted else None
         player.begin_round(deal, lockstep.state)

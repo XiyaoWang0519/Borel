@@ -113,6 +113,22 @@ struct VecEnv::Impl {
   std::vector<RoundResult> drained;
   std::vector<std::vector<RoundResult>> finished_shards;
   std::vector<std::vector<PublicActionEvent>> events; // per env, no thread contention
+  // Exchange decisions taken but not yet public. A double tribute and a double
+  // back-tribute are simultaneous (RULES.md 9.2): the first decision stays
+  // here until the engine leaves that phase, and both events are then encoded
+  // from the settled state, in pending-list order.
+  struct PendingExchange {
+    int8_t seat = 0;
+    Phase phase = Phase::Play;
+    int32_t step = 0;
+    Action action{};
+    bool forced = false;
+  };
+  struct ExchangeBuffer {
+    std::array<PendingExchange, 2> items{};
+    int8_t count = 0;
+  };
+  std::vector<ExchangeBuffer> exchange;   // per env
   std::vector<PublicActionEvent> drained_events;
   bool initialized = false;
   bool batch_ready = false;
@@ -130,6 +146,7 @@ struct VecEnv::Impl {
     for (int i = 0; i < num_envs; ++i) style_rng_base[i] = splitmix64(root) | 1ULL;
     finished_shards.resize(std::max(1, pool.size()));
     events.resize(num_envs);
+    exchange.resize(num_envs);
     // advance() resolves forced passes from the candidate list it generates
     // anyway. With auto-pass on, Engine::apply would generate the next seat's
     // moves once more only to detect them.
@@ -170,22 +187,51 @@ struct VecEnv::Impl {
       return;
     }
     const MatchState& m = states[i];
+    const Phase phase = m.round.phase;
+    const bool exchange_phase = phase == Phase::Tribute || phase == Phase::BackTribute;
+    if (!exchange_phase) {
+      push_event(i, m.round.to_move, phase, m.round.steps, action, forced);
+      engine.apply(states[i], action);
+      events[i].back().cards_left = states[i].round.hands[events[i].back().seat].size();
+      return;
+    }
+    // Hold the decision; nothing about it is public while the phase lasts.
+    ExchangeBuffer& buf = exchange[i];
+    // At most two seats act in one exchange phase, and the phase settles after
+    // the last of them, so the buffer never holds more than one entry here.
+    if (buf.count >= 2) buf.count = 0;
+    buf.items[buf.count++] = PendingExchange{m.round.to_move, phase, m.round.steps, action, forced};
+    engine.apply(states[i], action);
+    if (states[i].round.phase == phase) return;
+    // The phase settled: every card of it has moved. Publish all of its
+    // decisions from the settled state, so each count is the post-exchange one.
+    for (int k = 0; k < buf.count; ++k) {
+      const PendingExchange& p = buf.items[k];
+      push_event(i, p.seat, p.phase, p.step, p.action, p.forced);
+      events[i].back().cards_left = states[i].round.hands[p.seat].size();
+    }
+    buf.count = 0;
+  }
+
+  // Appends one public event encoded against the current state of env `i`.
+  // The caller sets cards_left once the action's cards have moved.
+  void push_event(int i, int seat, Phase phase, int32_t step, const Action& action,
+                  bool forced) {
+    const MatchState& m = states[i];
     PublicActionEvent event;
     event.env_id = i;
     event.match_id = match_ids[i];
     event.round_index = m.round_index;
-    event.step = m.round.steps;
-    event.seat = m.round.to_move;
-    event.phase = m.round.phase;
+    event.step = step;
+    event.seat = static_cast<int8_t>(seat);
+    event.phase = phase;
     event.action = action;
     event.forced = forced;
-    encode_action(action, m.round, event.seat, event.encoded_action, cfg.rules);
+    encode_action(action, m.round, seat, event.encoded_action, cfg.rules);
     // Tribute candidate flags describe the actor's private hand and must not
     // enter a public history stream even when tribute events are requested.
     std::fill(event.encoded_action.begin() + kActTributeFlags,
               event.encoded_action.end(), 0.0f);
-    engine.apply(states[i], action);
-    event.cards_left = states[i].round.hands[event.seat].size();
     events[i].push_back(event);
   }
 
@@ -260,6 +306,7 @@ void VecEnv::reset(std::span<const DealSpec> deals, std::span<const uint64_t> ma
   s.rows_env.clear();
   std::fill(s.match_ids.begin(), s.match_ids.end(), 0);
   for (auto& events : s.events) events.clear();
+  for (auto& buf : s.exchange) buf.count = 0;
   s.drained_events.clear();
   s.initialized = true;
   s.batch_ready = false;
@@ -417,6 +464,10 @@ std::vector<int> VecEnv::fork(int env_id, int copies) {
     s.waiting.push_back(s.waiting[env_id]);
     s.idle.push_back(s.idle[env_id]);
     s.events.emplace_back();
+    // The copy inherits a held exchange decision: it is part of the decision
+    // point being copied and must be published once the copy's phase settles.
+    const Impl::ExchangeBuffer held = s.exchange[env_id];
+    s.exchange.push_back(held);
     // A fresh stream for the copy that leaves the source environment's own
     // stream untouched, so forking never changes the parent's decisions.
     uint64_t derived = s.style_rng_base[env_id] + uint64_t(c) + 1ULL;
@@ -454,6 +505,8 @@ void VecEnv::load(std::span<const MatchState> states) {
   for (size_t i = 0; i < n; ++i) s.style_rng_base[i] = splitmix64(style_root) | 1ULL;
   s.styles.clear();
   s.events.assign(n, {});
+  // A loaded state carries no record of decisions taken before it was saved.
+  s.exchange.assign(n, {});
   s.finished.clear();
   s.drained.clear();
   s.drained_events.clear();

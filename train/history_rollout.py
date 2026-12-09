@@ -27,7 +27,11 @@ Three pieces sit between ``gd.VecEnv`` and the history learner:
   lets ``HistoryActor.act`` choose for play-phase rows of the learner policy
   and keeps the engine's ``greedy_choice`` for tribute and back-tribute rows
   (the declared exchange-only heuristic of DESIGN 1.3), stores the rows and
-  steps the environment.
+  steps the environment. With ``tribute_policy="learned"`` every seat's policy
+  also chooses its exchange cards when it has two or more candidates; the
+  learner's such rows are stored, and a double tribute or double
+  back-tribute by two learner teammates is one simultaneous time step of
+  their trajectory (``SequenceRolloutBuffer.finalize``).
 
 The store never reads an event's ``forced`` flag: ``PublicStream.append``
 consumes only seat, encoded action, cards left, round index and phase.
@@ -45,6 +49,7 @@ import numpy as np
 import torch
 
 from train.advantages import compute_gae as _compute_gae
+from train.advantages import compute_gae_simultaneous
 from train.history_model import (HIDDEN_DIM, PLAY_PHASE, DecisionInputs, HistoryActor,
                                  StreamBatch)
 from train.public_history import PublicStream
@@ -53,6 +58,7 @@ from train.history_round_summary import effective_prefixes, round_bounds
 from train.history_snapshot_batch import LAYOUT_FIELDS
 from train.history_transfers import download_tensors as _download_tensors, upload_arrays
 
+EXCHANGE_PHASES = (int(gd.Phase.Tribute), int(gd.Phase.BackTribute))
 LEARNER = 0     # policy identity of the collecting learner in a seat assignment
 NUM_SEATS = 4
 
@@ -233,13 +239,16 @@ class SequenceRolloutBuffer:
                  chosen: np.ndarray, logp: np.ndarray, prefix: np.ndarray,
                  version: int, behaviour_logp: np.ndarray | None = None,
                  obs_mask_prob: float | np.ndarray | None = None,
-                 loop_steps: np.ndarray | None = None) -> int:
+                 loop_steps: np.ndarray | None = None,
+                 rule_choice: np.ndarray | None = None) -> int:
         """Store the batch rows where ``keep`` is true. ``obs``/``cand`` are the
         batch's arrays (uint8 or the engine's binary float32), ``offsets`` the
         batch's ragged candidate offsets, ``chosen`` the local candidate index
         of every batch row and ``prefix`` the history length each row read.
         ``behaviour_logp`` defaults to ``logp`` (on-policy sampling). Optional
-        ``loop_steps`` records the sampled shared-router depth per learner row."""
+        ``loop_steps`` records the sampled shared-router depth per learner row.
+        Optional ``rule_choice`` records the engine's ``greedy_choice`` of every
+        row (learned tribute: agreement of the policy with the fixed rule)."""
         rows = np.flatnonzero(np.asarray(keep, bool))
         if rows.size == 0:
             return 0
@@ -293,6 +302,11 @@ class SequenceRolloutBuffer:
                 chunk["obs_mask_prob"] = np.asarray(obs_mask_prob, np.float32)[rows]
         if loop_steps is not None:
             chunk["loop_steps"] = loop_steps
+        if rule_choice is not None:
+            rule_choice = np.asarray(rule_choice, np.int64)[rows]
+            if ((rule_choice < 0) | (rule_choice >= counts)).any():
+                raise ValueError("rule choice outside the row's candidate set")
+            chunk["rule_choice"] = rule_choice.astype(np.int32)
         self.chunks.append(chunk)
         self.n_rows += rows.size
         self.data = None
@@ -335,6 +349,10 @@ class SequenceRolloutBuffer:
                     if not all("loop_steps" in c for c in self.chunks):
                         raise ValueError("cannot mix rows with and without loop_steps")
                     data["loop_steps"] = np.concatenate([c["loop_steps"] for c in self.chunks])
+                if any("rule_choice" in c for c in self.chunks):
+                    if not all("rule_choice" in c for c in self.chunks):
+                        raise ValueError("cannot mix rows with and without rule_choice")
+                    data["rule_choice"] = np.concatenate([c["rule_choice"] for c in self.chunks])
             else:
                 data = {name: np.zeros(0, np.int64) for name in ROW_FIELDS}
                 data["logp"] = np.zeros(0, np.float32)
@@ -362,7 +380,15 @@ class SequenceRolloutBuffer:
     def finalize(self, values: np.ndarray, gamma: float = 1.0, lam: float = 0.95) -> int:
         """GAE over completed trajectories. ``values`` is one value per stored
         row (``len(self)``); only completed rows are read. Returns the number
-        of trainable samples."""
+        of trainable samples.
+
+        Consecutive rows of one trajectory in the same exchange phase (a
+        double tribute or double back-tribute, both teammates learners) are
+        one simultaneous time step: each row bootstraps from the first row
+        after the phase, never from its teammate, and the result does not
+        depend on the order the engine asked them in
+        (``train.advantages.compute_gae_simultaneous``). Play rows and single
+        exchange rows are their own time steps, computed exactly as before."""
         values = np.asarray(values, np.float32)
         if values.shape != (self.n_rows,):
             raise ValueError("one value per stored row is required")
@@ -386,6 +412,9 @@ class SequenceRolloutBuffer:
         r = np.zeros(shape, np.float32)
         d = np.zeros(shape, bool)
         m = np.zeros(shape, bool)
+        ph = np.full(shape, PLAY_PHASE, np.int64)
+        st = np.full(shape, -1, np.int64)
+        data = self.data
         for i, t in enumerate(complete):
             rows = np.asarray(t.rows, np.int64)
             n = rows.size
@@ -393,7 +422,18 @@ class SequenceRolloutBuffer:
             r[i, :n] = self.reward[rows]
             d[i, :n] = self.done[rows]
             m[i, :n] = True
-        adv, ret = compute_gae(v, r, d, gamma, lam, mask=m)
+            ph[i, :n] = data["phase"][rows]
+            st[i, :n] = data["seat"][rows]
+        # A row continues the previous row's time step when both are exchange
+        # rows of the same phase taken by different seats (the two teammates).
+        joined = ((ph[:, 1:] == ph[:, :-1]) & np.isin(ph[:, 1:], EXCHANGE_PHASES)
+                  & (st[:, 1:] != st[:, :-1]) & m[:, 1:])
+        if joined.any():
+            steps = np.concatenate([np.zeros((len(complete), 1), np.int64),
+                                    np.cumsum(~joined, axis=1)], axis=1)
+            adv, ret = compute_gae_simultaneous(v, r, d, steps, gamma, lam, mask=m)
+        else:
+            adv, ret = compute_gae(v, r, d, gamma, lam, mask=m)
         for i, t in enumerate(complete):
             rows = np.asarray(t.rows, np.int64)
             self.advantage[rows] = adv[i, :rows.size]
@@ -481,6 +521,8 @@ class SequenceRolloutBuffer:
                 chunk["obs_mask_prob"] = data["obs_mask_prob"][rows]
             if "loop_steps" in data:
                 chunk["loop_steps"] = data["loop_steps"][rows]
+            if "rule_choice" in data:
+                chunk["rule_choice"] = data["rule_choice"][rows]
             self.chunks = [chunk]
         else:
             self.chunks = []
@@ -670,6 +712,8 @@ class _StepRows:
     identities: np.ndarray        # policy identity of each row's seat
     acting: np.ndarray | None = None   # learner play rows: stored for PPO
     loop_steps: np.ndarray | None = None
+    policy: np.ndarray | None = None   # rows a policy chooses (all identities)
+    rule_choice: np.ndarray | None = None   # learned tribute: greedy_choice before replacement
 
 
 @dataclass
@@ -705,7 +749,8 @@ class _PhaseTimer:
 
 
 class HistoryCollector:
-    """Vector rollout of the history actor with heuristic tribute.
+    """Vector rollout of the history actor, tribute by the engine's rule
+    (``tribute_policy="heuristic"``) or by the policies (``"learned"``).
 
     ``env`` must have been built with ``log_public_actions=True`` and a
     ``log_env_limit`` covering every environment; ``reset()`` is called once,
@@ -762,7 +807,16 @@ class HistoryCollector:
                  factor_scorer_input: bool = False,
                  candidate_router_triton: bool = False,
                  snapshot_greedy: bool = False,
-                 candidate_loop_steps: Sequence[tuple[int, float]] = ()) -> None:
+                 candidate_loop_steps: Sequence[tuple[int, float]] = (),
+                 tribute_policy: str = "heuristic") -> None:
+        if tribute_policy not in ("heuristic", "learned"):
+            raise ValueError("tribute_policy must be 'heuristic' or 'learned'")
+        if tribute_policy == "learned" and (round_streams or row_style is not None):
+            raise ValueError("learned tribute does not support the planted-habit views")
+        # "learned": every identity's policy also chooses Tribute/BackTribute cards
+        # when it has two or more candidates, and the learner's such rows are PPO
+        # rows. A single forced candidate keeps greedy_choice (0) and is not stored.
+        self.tribute_policy = tribute_policy
         self.env = env
         self.actor = actor
         self.store = store
@@ -1227,17 +1281,29 @@ class HistoryCollector:
                     rows.env_id[i], rows.match_id[i], rows.round_index[i]).prefix
             else:
                 rows.prefix[i] = self.store.stream(rows.env_id[i], rows.match_id[i]).prefix
-        rows.acting = (rows.identities == LEARNER) & (rows.phase == PLAY_PHASE)
+        rows.policy = self._policy_rows(rows.phase, rows.counts)
+        rows.acting = (rows.identities == LEARNER) & rows.policy
+        if self.tribute_policy == "learned":
+            rows.rule_choice = rows.choices.copy()
         if (self.kv_cache or self.snapshot_heads is not None) and self._assignments_changed:
             self._prune_caches()
             self._assignments_changed = False
         return rows
 
+    def _policy_rows(self, phase: np.ndarray, counts: np.ndarray) -> np.ndarray:
+        """Rows a policy chooses: Play rows, plus exchange rows with a real choice
+        when tributes are learned. Other rows execute the engine's greedy_choice."""
+        play = phase == PLAY_PHASE
+        if self.tribute_policy == "learned":
+            play = play | (counts > 1)
+        return play
+
     def _plan(self, r: _StepRows) -> _StepPlan:
-        """Play rows grouped by policy identity (learner first), their host inputs
+        """Policy rows (Play, and multi-candidate exchange rows with learned
+        tribute) grouped by policy identity (learner first), their host inputs
         in upload order, and the merged snapshot layout if that path is on."""
         plan = _StepPlan()
-        play = r.phase == PLAY_PHASE
+        play = r.policy if r.policy is not None else self._policy_rows(r.phase, r.counts)
         for identity in np.unique(r.identities[play]):
             rows = np.flatnonzero((r.identities == identity) & play)
             if self.round_streams and identity == LEARNER:
@@ -1405,7 +1471,7 @@ class HistoryCollector:
             seat=r.seat, phase=r.phase, obs=r.obs, hidden=r.hidden, cand=r.cand,
             offsets=r.offsets, chosen=r.choices, logp=r.logp, prefix=r.prefix,
             version=self.version, behaviour_logp=r.behaviour_logp,
-            obs_mask_prob=obs_mask_prob, loop_steps=r.loop_steps)
+            obs_mask_prob=obs_mask_prob, loop_steps=r.loop_steps, rule_choice=r.rule_choice)
         if stored:
             rows = np.flatnonzero(r.acting)
             stats.learner_rows += stored
@@ -1421,7 +1487,7 @@ class HistoryCollector:
     def _record_candidate_stats(self, stats: CollectStats, r: _StepRows,
                                 plan: _StepPlan) -> None:
         cs = stats.candidate_stats
-        play = r.phase == PLAY_PHASE
+        play = r.policy if r.policy is not None else self._policy_rows(r.phase, r.counts)
         for prefix, mask in (("learner", r.acting),
                              ("snapshot", play & (r.identities != LEARNER))):
             counts = r.counts[mask]

@@ -27,6 +27,14 @@ which enters the actor's inputs or scoring path (``aux_heads`` in
   opposing seat's reply; this target runs to the end of the trick and counts
   the partner.
 
+Exchange rows (``tribute_policy="learned"``): ``next`` reads the public stream
+and does not depend on the decision row. ``belief`` and ``outcome`` are
+defined on Tribute/BackTribute rows as well (the stored hidden counts are the
+other hands at that decision, before a held simultaneous card moves; the
+outcome is the team's round return) and train on every stored row. ``lead``
+and the response head are Play-only: the trainer filters exchange rows out
+before building their labels.
+
 Information boundary: labels are only read by the losses below, which the
 learner computes from stored rows and public streams; ``HistoryActor`` never
 receives a label. Future public events supply ``next`` labels, hidden counts
@@ -197,8 +205,10 @@ def lead_loss(logits: Tensor, targets: Tensor) -> dict[str, Tensor]:
     """
     logits = logits.float()
     if not len(targets):
-        zero = logits.new_zeros(())
-        return {"lead_loss": zero, "lead_accuracy": zero, "lead_baseline": zero}
+        # No executed Play action (a minibatch of exchange rows only): a zero
+        # loss still connected to the head, so every parameter gets a gradient.
+        zero = logits.sum() * 0.0
+        return {"lead_loss": zero, "lead_accuracy": zero.detach(), "lead_baseline": zero.detach()}
     counts = torch.bincount(targets, minlength=logits.shape[-1]).to(logits.dtype)
     return {"lead_loss": F.cross_entropy(logits, targets),
             "lead_accuracy": (logits.argmax(-1) == targets).to(logits.dtype).mean(),

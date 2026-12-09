@@ -327,10 +327,12 @@ def test_metrics_and_manifest_record_schema(tmp_path):
     assert set(manifest) == set("""
         stage lineage init teacher config model_config habit init_checkpoint engine_digest
         source source_changes config_changes engine_binary_sha256 token_schema reward
-        response_prediction auxiliary_heads candidates wild_usage action_set seats population
+        tribute_policy response_prediction auxiliary_heads candidates wild_usage action_set seats population
         float32_precision inference resume parameters torch device rollout_device
         weight_transfer created
     """.split())
+    assert manifest["tribute_policy"] == manifest["config"]["tribute_policy"] == "heuristic"
+    assert "exchange" not in line
 
 
 # ---- training signal: round boundaries in the batch and in GAE --------------------------

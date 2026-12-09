@@ -7,7 +7,9 @@ table automatically labels `Borel 1 Sketch`, `Borel 1 Lemma` or `Borel 1
 Theorem` from the loaded checkpoint). A game is a full match from level 2
 through A, under the `house` rules. Model seats play greedily from their own
 observation plus the shared public stream, and use the engine tribute
-heuristic, as in evaluation.
+heuristic, as in evaluation, unless the checkpoint was trained with learned
+tribute (`--tribute-policy` overrides it); then the model also chooses the
+exchanges and 提示 works for the player's own tribute and return.
 
 The default checkpoint, in both `play/server.py` and `play/share.sh`, is
 `.work/velocity-greedy-fresh-2026-11-30/eval/u36000.slim.pt`: **Borel 1

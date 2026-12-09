@@ -1,6 +1,6 @@
 # 模型能选什么牌、能看到什么，以及 Botzone 入口
 
-更新于 2026-12-04。这一页回答：规则档、可选出法、公开信息现在是什么；11 月 29 日五份出牌报告最后的结论是什么；进贡还贡谁来选；Botzone 上现在跑的是哪一版。看不懂的词查 [术语对照表](../GLOSSARY.md)。
+更新于 2026-12-08。这一页回答：规则档、可选出法、公开信息现在是什么；11 月 29 日五份出牌报告最后的结论是什么；进贡还贡谁来选；Botzone 上现在跑的是哪一版。看不懂的词查 [术语对照表](../GLOSSARY.md)。
 
 名词：配子 = 红桃级牌，可以当别的牌用；报小 = 用配子报一张更小的牌，让队友接走；house = 项目自己的规则，训练和内部评测用；ogd = OpenGuanDan 模拟器的规则，只用于核对引擎；Botzone = 在线对战平台；抗贡 = 输方合起来有两张大王，这一局不进贡；候选 = 这一次可以选的出法；出法约简 = 把看起来重复的候选删掉，少打几次分；兜底 = 出牌程序出错或超时时改用的保守出法。模型线：**旧主线**（9 月起）、**加宽版**（旧报告里叫“大模型”，11 月 20 日起）、**新配方**（11 月 27 日起）。
 
@@ -9,7 +9,7 @@
 - **训练和出牌默认给出全部合法出法**，同一组牌的每种牌型、每种报点各占一个选项；不同花色的自然牌也分开。只有规则上没法区分的才合并：同牌面的两张、两副牌的编号、配子声明成哪个花色、两张配子当三带二的对子时写哪一对。[最终位置](../reports/play-support-review-2026-11-29.md) · [RULES.md](../RULES.md)
 - **配子可以报小**：单出一张可报 2 到 A，两张可报任意点数的对子；王不能被代替。house 和 Botzone 相同，ogd 关闭。[同上](../reports/play-support-review-2026-11-29.md)
 - **抗贡时谁亮了大王，模型现在看得见**（单贡末游、双贡各家亮的座位）。模型输入的格式没变，旧存档还能加载；Botzone 双下抗贡不公布持有人，不标。[同上](../reports/play-support-review-2026-11-29.md)
-- **进贡和还贡仍由固定规则选**，模型不学。两次试学或试换都没有超过规则。[旧模型试学](../reports/M2-A2.md) · [11 月 29 日试换还牌](../reports/back-return-trial-2026-11-29.md)
+- **进贡和还贡仍由固定规则选**，模型不学。两次试学或试换都没有超过规则；2026-12-08 已定稿“下一轮从头训练并入主线 + 修复双贡/双还贡同时性”的工程方案，准备先实现代码并默认关闭。[旧模型试学](../reports/M2-A2.md) · [11 月 29 日试换还牌](../reports/back-return-trial-2026-11-29.md) · [定稿计划](../reports/learned-tribute-plan-2026-12-08.md)
 - **旧存档和新规则下的数字不能直接比。** 已有存档都没在新出法上训练过；11 月 29 日排队的从头训练（同 11 月 27 日配方）是第一轮。[启动记录](../reports/full-actions-run-2026-11-29.md)
 - **Botzone 上现在是 v9**（u36000，不开搜索，12 月 6 日 01:35 多伦多时间上线；权重 `gz_actor_u36000.npz` 25,799,384 字节，SHA-256 `501c489a…`，代码 48.6 KB；本地裁判 100 局 0 次非法、选牌与训练用程序一致、最慢一步 57 毫秒；排名分沿用 1142.99，线上对局还没看）。之前 v8（u27652，12 月 4 日）、10 月 22 日的兜底修复和 11 月 29 日的修改都在里面。再之前是 v7（旧主线 m7 u73780 加搜索，10 月 13 日到 12 月 4 日）。[v8](../reports/greedy-fresh-u27652-2026-12-04.md) · [v5～v7](../reports/botzone-search-2026-10-04.md)
 - **Botzone 上的出牌程序从 12 月 4 日起能跑 11 月 30 日这一轮的结构。** 平台上没有训练用的软件，只有基础的数值计算工具（NumPy），所以出牌程序是另写的一份；和训练用程序逐个决策对照一致，本地 100 局 0 非法。u27652 打包成新版本，不开搜索（大模型在 6 秒内抽不够牌局，搜索改不了选择）。[记录](../reports/greedy-fresh-u27652-2026-12-04.md)
@@ -31,7 +31,11 @@
 | 11-29 | 用新配方 u7316（不再训练），靠推演选还牌 | 还给队友 +0.011 级、对手 −0.050，区间都跨零，达不到预定门槛，不接入训练 | [报告](../reports/back-return-trial-2026-11-29.md) |
 | 12-04 | Botzone 出牌程序支持新结构，打包 u27652 | 120 个决策与训练用程序选择全同；本地 100 局 0 非法；3.6 版 Python 容器一步 22 毫秒、57 MB | [记录](../reports/greedy-fresh-u27652-2026-12-04.md) |
 | 12-04 | 核对天梯分怎么算：最近 20 局（10 组）的得失和分数变化 | 10 组全部符合“两副合计定胜负，Elo 计分，赢多少级不影响”；对手分是读取时的分，不是开局时的 | [数据](../reports/data/botzone-ladder-2026-12-04/pairs.csv) |
+| 12-08 | 把已有的 5 份 20,000 副对 DanLM 评测按“开局有没有换牌”拆开（没有新打牌）。评测里 DanLM 自己选贡牌和还牌，我们用固定规则 | Sketch u36000：有换牌的 8,877 副每局 +0.177，没有换牌的 11,123 副 +0.218，差 −0.041 [−0.074, −0.009]；队友之间进贡的 3,213 副在 5 个存档上都偏低（−0.032 到 −0.061，其中 3 个区间不含零），双贡看不出差。5 个存档打的是同一批牌，不算 5 次独立测量；这个差里也混着换牌之后出牌的差别。量级：有换牌的局每局约少赢 0.02 到 0.04 级 | [数据](../reports/data/exchange-split-2026-12-08/summary.json) |
+| 12-08 | Botzone 出牌程序支持 Lemma/Theorem 的结构（没有上传）。Lemma u7688、Theorem u5828 各导出单精度和半精度两份权重；半精度只是存储，算的时候转回单精度（半精度直接算在平台的 NumPy 上慢 100 倍以上，不可行）。平台每局只给这一副牌，所以“前几局摘要”是空的，和训练时一局开头看到的一样 | 和训练用程序逐个决策对照（真实对局 1,000 个决策，跨第 0～12 局）：四份权重选择全同。本地裁判 100 局全部 0 非法；单精度和训练用程序全同，半精度 Lemma 3 次、Theorem 1 次不同，都是前两名几乎打平（差小于 0.001）。3.6 版 Python 容器、1 核、256 MB，最难的 80 步：Lemma 单精度权重 130.6 MB、内存峰值 189 MB、最慢一步 1.3 秒；Lemma 半精度 65.4 MB、129 MB、0.9 秒；Theorem 半精度 148.9 MB、223 MB、2.4 秒（含启动和读权重）。Theorem 单精度 297.6 MB 放不进 256 MB。平台存储剩约 195 MB（估计），只够放一个 | 数据在本机 `.work/botzone-lemma-2026-12-08/` |
 | 11-29 | 用完整出法从头训练 | 已排队，没有结果；3 亿决策时和 u4588（新配方）比，各用自己的规则评 | [记录](../reports/full-actions-run-2026-11-29.md) |
+
+**12 月 8 日复核：用另一批暗牌，能重复选中同一张还牌吗？** 取 11 月 29 日 u7316 试验的 119 副正式牌，把每手用于初筛的 48 套暗牌按原顺序平分。两半各选平均得分最高的牌，沿用原试验的平分规则。还给队友时两半选中同一张的有 12/55 副，还给对手时有 11/64 副。用一半挑牌、另一半计分，再把方向对调取平均，相对固定规则每次还队友为 −0.047 级 [−0.176, +0.085]，还对手为 −0.044 级 [−0.170, +0.092]。如果用挑牌的同一半计分，会得到 +0.471 [+0.387, +0.560] 和 +0.502 [+0.400, +0.607]。区间按独立发牌重抽 10,000 次取双侧 97.5%。初筛第一名受抽样影响很大，直接把它当标准答案有风险。本次只重算初筛分数，原报告另有独立复选和真实手牌验分。[原始逐副分数](../reports/data/back-return-2026-11-29/raw-rounds.jsonl.gz) · [原试验](../reports/back-return-trial-2026-11-29.md)
 
 ## 11 月 29 日五份报告：最后算数的是哪些
 
@@ -64,7 +68,7 @@
 - 固定的进贡还贡规则在 `cpp/src/bots.cpp` 的 `tribute_bot`，训练、评测、网页都用它。评测工具 `eval/tribute.py` 还在，还贡试验的 `eval/back_return_*.py` 已于 12 月 7 日删除；学进贡的训练代码 `train/tribute.py` 已删（[清理记录](../reports/code-cleanup-2026-11-29.md)）。
 - Botzone：`eval/botzone/`（`bot.py` 入口、`pyengine.py` 纯 Python 规则、`mirror.py` 还原牌局、`search.py` 搜索、`numpy_actor.py` 推理、`pack.py` 打包）。`tests/fixtures/botzone_guandan_judge.py` 是平台原裁判的副本。
 
-`eval/botzone/numpy_actor.py` 实现两种结构：旧主线的单读取器，和 11 月 30 日这一轮的解码器结构（`private_hidden`、`private_decoder_layers`、`private_obs_mode` 遮蔽、`negative_slope`、`hidden_norm`、`candidate_afterstate`、`candidate_context`）。`validate_architecture` 在导出和加载时仍拒绝 `window`、`response_mode` 为 `explicit`、`style_input`、`private_qk_norm` 非 `none`、`private_fusion` 非 `sum`，以及只开 `private_hidden` 或只开解码器的组合。`tests/test_botzone.py` 对两种结构都和 torch 对照（2026-12-04）。
+`eval/botzone/numpy_actor.py` 实现三种结构：旧主线的单读取器；11 月 30 日这一轮（Sketch）的解码器结构（`private_hidden`、`private_decoder_layers`、`private_obs_mode` 遮蔽、`negative_slope`、`hidden_norm`、`candidate_afterstate`、`candidate_context`）；以及 2026-12-08 起 Lemma/Theorem 在它上面加的三样：候选路由（`candidate_router_*`）、点数前端和候选点数读出（`rank_frontend_*`、`candidate_rank_readout`）、每局摘要（`round_summary_tokens`、`round_summary_layers`）。`validate_architecture` 在导出和加载时仍拒绝 `window`、`response_mode` 为 `explicit`、`style_input`、`private_qk_norm` 非 `none`、`private_fusion` 非 `sum`、只开 `private_hidden` 或只开解码器的组合，以及 `candidate_share_rounds`、没有 `private_hidden` 的路由/点数前端/每局摘要、不是 4 的倍数的摘要数。`tests/test_botzone.py` 对三种结构都和 torch 对照，带摘要的结构跨多局对照。`export.py --dtype float16` 用半精度存权重，用的时候逐个转回单精度计算。带摘要的结构不支持搜索（`IncrementalStream` 直接报错）。
 
 - 浏览器对战：真人座位和 AI 提示都用完整出法（[play/README](../../play/README.md)）。
 

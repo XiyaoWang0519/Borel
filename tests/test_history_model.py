@@ -95,13 +95,24 @@ class Rollout:
                 if stream.match_id != int(event.match_id):
                     stream.reset(int(event.match_id))
                 stream.append(event)
+            held = []
             if pending_check is not None:
                 # The previous step's chosen candidate must be the token at its prefix.
-                for env_id, prefix, seat, action in pending_check:
+                # A double tribute or back-tribute is simultaneous (RULES.md 9.2):
+                # the first decision stays unpublished until the second one is
+                # taken, and both tokens then follow that shared prefix in
+                # decision order.
+                for env_id, prefix, seat, action, phase in pending_check:
                     stream = streams[env_id]
+                    if phase != PLAY and stream.prefix == prefix:
+                        held.append((env_id, prefix, seat, action, phase))
+                        continue
                     assert stream.prefix > prefix, "no event followed a decision"
-                    token = stream.tokens[prefix]
-                    assert int(token[:4].argmax()) == seat and token[:4].sum() == 1
+                    window = range(prefix, min(stream.prefix, prefix + (2 if phase != PLAY else 1)))
+                    at = [k for k in window if int(stream.tokens[k][:4].argmax()) == seat]
+                    assert len(at) == 1, "the decision is not among the tokens at its prefix"
+                    token = stream.tokens[at[0]]
+                    assert token[:4].sum() == 1
                     np.testing.assert_array_equal(token[4:150], action[:146])
                     self.consistency_checks += 1
             prefix = []
@@ -119,9 +130,10 @@ class Rollout:
                 self.widest = Snapshot([s.arrays() for s in streams], batch, prefix, match_ids)
             choice = np.asarray(batch.greedy_choice, dtype=np.int64)
             offsets = np.asarray(batch.offsets, dtype=np.int64)
-            pending_check = [(int(batch.env_id[r]), prefix[r], int(batch.seat[r]),
-                              np.array(batch.cand[offsets[r] + choice[r]], copy=True))
-                             for r in range(len(batch.seat))]
+            pending_check = held + [(int(batch.env_id[r]), prefix[r], int(batch.seat[r]),
+                                     np.array(batch.cand[offsets[r] + choice[r]], copy=True),
+                                     int(batch.phase[r]))
+                                    for r in range(len(batch.seat))]
             env.step(np.asarray(choice, dtype=np.int32))
         self.step0 = self.snapshots[min(capture)]
         self.last = self.snapshots[max(capture)]

@@ -51,15 +51,17 @@ from torch.nn import functional as F
 from infra.history_artifacts import engine_compatible, engine_digest, source_identity, sha256
 
 from train.ckpt import restore_rng, rng_state
-from train.history_config import (REWARD_SEMANTICS, RESUME_OVERRIDES, HistoryPPOConfig,
+from train.history_config import (REWARD_SEMANTICS, RESUME_OVERRIDES, HistoryPPOConfig,  # noqa: F401
+                                  reward_semantics,
                                   build_parser, config_from_args, optional_bool,  # noqa: F401 - compatibility export
                                   parse_arm_schedule, parse_loop_steps, parse_resume_overrides)
 from train.history_model import (extend_actor, with_negative_slope, STAGE, TOKEN_SCHEMA_VERSION,
+                                 segment_log_softmax,
                                  HistoryActor, HistoryCritic, HistoryPolicyConfig,
                                  checkpoint_payload, config_record, count_parameters,
                                  fresh_player, load_history_checkpoint, save_history_checkpoint)
 from train.history_round_summary import RoundNextTargets
-from train.history_rollout import (CollectStats, HistoryCollector, MatchEventStore,
+from train.history_rollout import (EXCHANGE_PHASES, CollectStats, HistoryCollector, MatchEventStore,
                                    SequenceRolloutBuffer, _PhaseTimer)
 from train.history_population import (HOUSE_ACTION_SET, HistoryPopulation, behavior_fingerprint,
                                       build_behavior_probe, decision_inputs_on_device)
@@ -543,7 +545,8 @@ class HistoryTrainer:
                                 row_style=(self.population.style
                                            if self.actor.config.style_input else None),
                                 prefill_learner_cache=config.rollout_prefill_learner_cache,
-                                candidate_loop_steps=parse_loop_steps(config.candidate_loop_steps))
+                                candidate_loop_steps=parse_loop_steps(config.candidate_loop_steps),
+                                tribute_policy=config.tribute_policy)
 
     def snapshot_batching(self) -> bool:
         """Merged snapshot inference for this update (the schedule's block, if any)."""
@@ -684,7 +687,8 @@ class HistoryTrainer:
             "engine_binary_sha256": sha256(Path(gd._gd_core.__file__)),
             "token_schema": {"version": TOKEN_SCHEMA_VERSION, "dim": int(TOKEN_DIM),
                              "forced_bit": False, "private_tribute_flags": False},
-            "reward": REWARD_SEMANTICS,
+            "reward": reward_semantics(self.config.tribute_policy),
+            "tribute_policy": self.config.tribute_policy,
             "response_prediction": {
                 "schema": RESPONSE_SCHEMA, "mode": self.config.response_mode,
                 "coefficient": self.config.response_coef,
@@ -867,13 +871,31 @@ class HistoryTrainer:
     def minibatch_loss(self, rows: np.ndarray) -> dict[str, torch.Tensor]:
         cfg = self.config
         predict = cfg.response_mode != "none"
-        extra = ({"response_target": opponent_response_labels(
-            self.buffer, self.store, rows, round_streams=cfg.habit_round)} if predict else {})
+        # The response and lead targets are defined for executed Play actions only:
+        # labels, losses and accuracies use Play rows (learned tribute stores
+        # exchange rows too). ``play_row`` is uploaded only when a row is not Play,
+        # so a Play-only minibatch is packed and computed exactly as before.
+        play = ~np.isin(self.buffer.compact()["phase"][rows], EXCHANGE_PHASES)
+        all_play = bool(play.all())
+        play_rows = rows if all_play else rows[play]
+
+        def on_play(labels: np.ndarray, fill: int) -> np.ndarray:
+            if all_play:
+                return labels
+            full = np.full(len(rows), fill, np.int64)
+            full[play] = labels
+            return full
+
+        extra = ({"response_target": on_play(opponent_response_labels(
+            self.buffer, self.store, play_rows, round_streams=cfg.habit_round), 0)}
+            if predict else {})
         if "outcome" in self.actor.aux_head_names:
             extra["outcome_target"] = round_outcomes(self.buffer, rows)
         if "lead" in self.actor.aux_head_names:
-            extra["lead_target"] = next_leader_labels(self.buffer, self.store, rows,
-                                                      round_streams=cfg.habit_round)
+            extra["lead_target"] = on_play(next_leader_labels(
+                self.buffer, self.store, play_rows, round_streams=cfg.habit_round), 0)
+        if not all_play and (predict or "lead" in self.actor.aux_head_names):
+            extra["play_row"] = play.astype(np.int64)
         extra.update(self.habit_extra(rows))
         seats = self.critic_seats(rows)
         if seats is not None:
@@ -885,6 +907,7 @@ class HistoryTrainer:
         self.learn_mark("batch_and_upload")
         inputs, chosen, row = batch.inputs, batch.chosen, batch.fields
         inputs.style = row.get("style")
+        play_mask = row["play_row"].bool() if "play_row" in row else None
         response_stats = {}
         aux_stats = {}
         heads = self.actor.aux_head_names
@@ -909,12 +932,24 @@ class HistoryTrainer:
                 targets = row["response_target"]
                 # Outcomes exist ONLY for executed actions.
                 prediction = response if chosen_only else response[chosen]
-                response_stats = {"response_loss": F.cross_entropy(prediction, targets),
-                                  "response_accuracy": (prediction.argmax(-1) == targets).float().mean(),
-                                  "response_event_fraction": (targets != 0).float().mean()}
+                if play_mask is not None:
+                    prediction, targets = prediction[play_mask], targets[play_mask]
+                if len(targets):
+                    response_stats = {
+                        "response_loss": F.cross_entropy(prediction, targets),
+                        "response_accuracy": (prediction.argmax(-1) == targets).float().mean(),
+                        "response_event_fraction": (targets != 0).float().mean()}
+                else:   # no Play row: a zero loss that keeps the graph
+                    zero = prediction.float().sum() * 0.0
+                    response_stats = {"response_loss": zero,
+                                      "response_accuracy": zero.detach(),
+                                      "response_event_fraction": zero.detach()}
             if heads:
-                aux_stats = self.auxiliary_losses(state, inputs, row, encoded_streams,
-                                                  lead_logits[0] if lead_logits else None)
+                lead = lead_logits[0] if lead_logits else None
+                if lead is not None and play_mask is not None:
+                    lead = lead[play_mask]
+                    row = {**row, "lead_target": row["lead_target"][play_mask]}
+                aux_stats = self.auxiliary_losses(state, inputs, row, encoded_streams, lead)
         log_prob = all_log_probs[chosen]
         entropy = segment_entropy(all_log_probs, inputs.rows, inputs.decisions)
         old, behaviour = row["logp"], row["behaviour_logp"]
@@ -1043,7 +1078,11 @@ class HistoryTrainer:
         stats.update({key: None for key in self.STAT_KEYS})
         stats.update({"mean_reward": None, "mean_abs_reward": None, "mean_return": None,
                       "explained_variance": None})
+        if cfg.tribute_policy == "learned":
+            stats["exchange"] = None    # filled below (all buckets empty without samples)
         if samples == 0:
+            if cfg.tribute_policy == "learned":
+                stats["exchange"] = self.exchange_metrics()
             return stats, samples
         rows = self.buffer.samples
         returns = self.buffer.returns[rows]
@@ -1060,7 +1099,62 @@ class HistoryTrainer:
         # the magnitude is the levels at stake per finished trajectory.
         stats["mean_reward"] = float(rewards.mean()) if rewards.size else None
         stats["mean_abs_reward"] = float(np.abs(rewards).mean()) if rewards.size else None
+        if cfg.tribute_policy == "learned":
+            stats["exchange"] = self.exchange_metrics()
         return stats, samples
+
+    EXCHANGE_BUCKETS = ("tribute_partner", "tribute_opponent",
+                        "back_tribute_partner", "back_tribute_opponent")
+
+    @torch.no_grad()
+    def exchange_metrics(self, chunk: int = 2048) -> dict[str, dict[str, Any]]:
+        """Learned tribute monitoring over this update's trainable exchange rows
+        with two or more candidates, before the update (the collecting policy).
+
+        Four buckets by phase and by whether the card goes to the partner
+        (``obs[OBS_ROLES + 5]``): ``count``; ``norm_entropy``, the mean of
+        ``H / ln K``; ``rule_agree``, the fraction whose highest-scored candidate
+        is the engine's fixed rule (``greedy_choice``); ``adv_mean``/``adv_std``
+        of the raw GAE advantages. Logging only: the loss is unchanged.
+        """
+        from train.model import select_actions
+        data = self.buffer.compact()
+        rows = self.buffer.samples
+        phase = data["phase"][rows]
+        pick = rows[np.isin(phase, EXCHANGE_PHASES) & (data["cand_count"][rows] > 1)]
+        greedy = np.zeros(len(pick), np.int64)
+        norm_entropy = np.zeros(len(pick), np.float64)
+        for begin in range(0, len(pick), chunk):
+            part = pick[begin:begin + chunk]
+            inputs, _ = self.buffer.decision_inputs(part, self.store, self.device)
+            rank_out = self.actor.rank_out()
+            state = self.actor.decision_states(None, inputs, rank_out=rank_out)
+            logits = self.actor.candidate_logits(state, inputs.cand, inputs.offsets,
+                                                 rows=inputs.rows, obs=inputs.obs,
+                                                 loop_steps=inputs.loop_steps,
+                                                 rank_tokens=self.actor.rank_tokens(rank_out))
+            log_probs = segment_log_softmax(logits, inputs.rows, inputs.decisions)
+            entropy = segment_entropy(log_probs, inputs.rows, inputs.decisions)
+            greedy[begin:begin + len(part)] = select_actions(logits, inputs.offsets).cpu().numpy()
+            norm_entropy[begin:begin + len(part)] = (
+                entropy.double().cpu().numpy() / np.log(data["cand_count"][part]))
+        partner = data["obs"][pick, int(gd.OBS_ROLES) + 5] > 0
+        tribute = data["phase"][pick] == int(gd.Phase.Tribute)
+        rule = data["rule_choice"][pick] if "rule_choice" in data else None
+        advantage = self.buffer.advantage[pick].astype(np.float64)
+        out: dict[str, dict[str, Any]] = {}
+        for name, mask in zip(self.EXCHANGE_BUCKETS, (tribute & partner, tribute & ~partner,
+                                                      ~tribute & partner, ~tribute & ~partner)):
+            n = int(mask.sum())
+            out[name] = {
+                "count": n,
+                "norm_entropy": float(norm_entropy[mask].mean()) if n else None,
+                "rule_agree": (float((greedy[mask] == rule[mask]).mean())
+                               if n and rule is not None else None),
+                "adv_mean": float(advantage[mask].mean()) if n else None,
+                "adv_std": float(advantage[mask].std()) if n else None,
+            }
+        return out
 
     # Hooks that data-parallel training overrides (train/history_ddp.py).
 

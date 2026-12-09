@@ -75,6 +75,7 @@ class PlatformState(pe.State):
         self.played_ids = [set() for _ in hands]
         self.known_ids = [set() for _ in hands]
         self.payments = {}
+        self.returns = {}
         self.exchange_ids = []
 
     def iter_actions(self) -> Iterator[pe.Action]:
@@ -149,8 +150,7 @@ class PlatformState(pe.State):
         if phase == pe.PHASE_TRIBUTE:
             self.payments[seat] = action.physical[0]
         elif phase == pe.PHASE_BACK_TRIBUTE:
-            payer = self.tribute_payers[self.tribute_step]
-            self._transfer(seat, payer, action.physical[0])
+            self.returns[seat] = action.physical[0]
         elif phase == pe.PHASE_PLAY:
             self.ids[seat].difference_update(action.physical)
             self.played_ids[seat].update(action.physical)
@@ -161,3 +161,8 @@ class PlatformState(pe.State):
                 self.first_leader = pe.partner(self.tribute_payers[0])
             for move in self.tribute_moves:
                 self._transfer(move.payer, move.receiver, self.payments[move.payer])
+        if phase == pe.PHASE_BACK_TRIBUTE and self.phase != phase:
+            # Returns are simultaneous too: the ids move once both are chosen.
+            for move in self.tribute_moves:
+                if move.back:
+                    self._transfer(move.payer, move.receiver, self.returns[move.payer])

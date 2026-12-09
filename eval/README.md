@@ -35,6 +35,7 @@ comparison, the first 4,000 for a quick curve point.
 | `random`, `greedy`, `styled:bomb-happy` | Scripted bots (style names: `train.styles.FIXED_STYLES`) |
 | `path/to/latest.pt` | The checkpoint, greedy; the saved stage picks the loader (MLP or history Transformer) |
 | `sample:path.pt` | Sample from the policy. `sample=0.5:path.pt` sets a temperature for MLP checkpoints only; a Transformer checkpoint rejects it |
+| `tribute=learned:path.pt`, `tribute=heuristic:path.pt` | Who chooses tribute and back-tribute, overriding the checkpoint's `tribute_policy` (also the `tribute_policy=` argument of `load_policy` / `load_history_policy`); scripted bots refuse `learned` |
 | `search:path.pt`, `search@unseen_threshold=30,trigger=hand:path.pt` | Search wrapper around that policy; keys are `eval.search.SearchConfig` fields. Values are read by the field's type: strings (`sampler=belief`, `selection`, `trigger`), `true`/`false` for booleans, otherwise numbers (a decimal point means float, else int; float fields also take `1e2`) |
 
 ## Shared libraries
@@ -44,7 +45,7 @@ comparison, the first 4,000 for a quick curve point.
 | `__init__.py` | Package marker |
 | `policies.py` | `Policy` interface, spec parsing, loader dispatch, re-exports `model_digest` from `infra.model_identity` |
 | `history_policy.py` | The Transformer adapter: keeps the public stream of a match, builds model inputs |
-| `history_events.py` | Delivers every public engine action to history policies; resets streams |
+| `history_events.py` | Delivers every public engine action to history policies; resets streams. A double tribute or back-tribute is simultaneous: the first choice is held until the phase settles, as in `VecEnv` |
 | `arena.py` | Duplicate rounds and full matches between two policies; also a CLI |
 | `batched.py` | `VecEnv`-based batched evaluator (`arena.py` is the scalar reference) |
 | `duplicate.py` | Fixed deals, duplicate scoring, paired bootstrap intervals |
@@ -64,12 +65,19 @@ comparison, the first 4,000 for a quick curve point.
 A player for the Botzone platform, which has NumPy but cannot load the native engine or
 a usable PyTorch. `pyengine.py` is therefore an **intentional duplicate** of parts of
 the C++ rules, move generator and encoders, checked against `gd` by tests.
-`numpy_actor.py` implements two architectures: the earlier single-reader actor and the
-decoder actor of the Nov 30, 2026 run (private trunk, multi-slot private decoder, leaky
-units, hidden norms, masked observation, candidate afterstate and context).
-`validate_architecture` rejects anything else (windowed, style input, explicit response
-bridge, private Q/K norms, split fusion) both at export and at load; `tests/test_botzone.py`
-checks both architectures against the torch actor. See [action set and Botzone](../docs/topics/action-set-and-botzone.md).
+`numpy_actor.py` implements three architectures: the earlier single-reader actor, the
+decoder actor of the Nov 30, 2026 run (Sketch: private trunk, multi-slot private decoder,
+leaky units, hidden norms, masked observation, candidate afterstate and context), and,
+since Dec 8, 2026, the Lemma/Theorem structure on top of it (candidate router, rank
+frontend with the candidate rank readout, round summaries). `validate_architecture`
+rejects anything else (windowed, style input, explicit response bridge, private Q/K norms,
+split fusion, shared router rounds, a router or rank frontend without the private trunk)
+both at export and at load; `tests/test_botzone.py` checks all three against the torch
+actor, across several rounds for summary actors. `export.py --dtype float16` stores the
+weights at half size; the actor widens each one to float32 when it is used. Search and
+`IncrementalStream` refuse round-summary actors. A Botzone game is one deal, so a summary
+actor sees an empty past (and, on a deal that opens with tribute, one empty summarized
+round, as the torch reference does). See [action set and Botzone](../docs/topics/action-set-and-botzone.md).
 
 | File | What it is |
 |---|---|
@@ -109,5 +117,5 @@ Nothing from these projects is vendored.
 | `history_entropy.py` | Policy entropy of a checkpoint by decision type |
 | `private_attention_audit.py` | CPU audit of the actor's private attention; single-layer-reader checkpoints only |
 | `tribute_review.py` | Standalone script over recorded DanLM games: `python eval/tribute_review.py RECORDS_DIR OUT_DIR` |
-| `tribute.py` | Learned against heuristic tribute on paired deals (MLP era) |
+| `tribute.py` | Learned against heuristic tribute on paired deals: `--checkpoint` compares a history checkpoint with itself (learned vs heuristic exchanges), `--agent`/`--opponent` the old Stage A2 MLP pair; reports the partner single-tribute subgroup separately |
 | `probes.py` | Small scripted legal-play scenarios used by `arena.py` |

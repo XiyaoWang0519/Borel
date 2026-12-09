@@ -32,7 +32,7 @@ def play_deal(policy, engine, deal, observer):
                                               rank_tokens=policy.actor.rank_tokens(rank_out))
         action = options[logits.argmax().item()]
         event = apply_and_observe(engine, state, action, [policy])
-        if event.cards_left == 0:
+        if event is not None and event.cards_left == 0:   # None: a held exchange choice
             return scores, int(seat % 2 == observer % 2)
 
 

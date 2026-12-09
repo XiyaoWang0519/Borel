@@ -384,7 +384,8 @@ class Referee:
                 if len(actions) > 1:
                     obs, cand = decision_arrays(self.built, actions)
                     inputs = self.reference.batch_inputs([self.built.stream], np.array([0]),
-                        np.array([seat]), obs[None], cand, np.array([0, len(cand)]))
+                        np.array([seat]), obs[None], cand, np.array([0, len(cand)]),
+                        round_index=np.array([self.built.state.round_index]))
                     choice = int(self.reference.act(inputs)[0])
                     reference_action = response_for(actions[choice], self.level)
             response = self.seats[seat].turn(request)

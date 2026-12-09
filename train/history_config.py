@@ -27,6 +27,9 @@ _PRIVATE_QK_NORMS = ("none", "query", "qk")
 _PRIVATE_FUSIONS = ("sum", "split")
 _PRIVATE_OBS_MODES = ("full", "private_only", "card_counter", "card_counter_tribute")
 _WILD_USAGES = ("all", "minimal")
+# Who chooses Tribute/BackTribute cards: the engine's fixed rule (greedy_choice,
+# tribute_bot) or the learner's own policy (learned-tribute plan, December 2026).
+TRIBUTE_POLICIES = ("heuristic", "learned")
 _ARCHIVE_FILTERS = ("thin", "strength_behavior", "nearest_pair")
 # Rollout options removed in December 2026 (non-paged Triton KV cache, private
 # CUDA graphs, decision graphs). Checkpoints saved before then still carry
@@ -51,6 +54,28 @@ REWARD_SEMANTICS = {
     "tribute": "engine greedy heuristic for Tribute/BackTribute rows; those rows are "
                "never PPO rows but their public exchange events are in the stream",
 }
+
+# ``tribute_policy="learned"``: exchange rows with a real choice are PPO rows.
+_LEARNED_TRIBUTE = {
+    "tribute": "learned: every seat's policy chooses Tribute/BackTribute cards; the "
+               "learner's exchange rows with two or more candidates are PPO rows (same "
+               "loss, same minibatch advantage normalization as Play rows); a single "
+               "forced candidate is executed and not stored. Exchange events are public "
+               "only after the phase settles (simultaneous double tribute/back-tribute)",
+    "simultaneous_steps": "a double tribute or double back-tribute is one time step of "
+                          "the team trajectory: both teammates' rows bootstrap from the "
+                          "first row after the phase, with no gamma*lam between them",
+    "auxiliary_targets": "response and lead labels and losses on Play rows only",
+}
+
+
+def reward_semantics(tribute_policy: str = "heuristic") -> dict[str, str]:
+    """``REWARD_SEMANTICS`` of a run with this tribute policy (manifest record)."""
+    if tribute_policy not in TRIBUTE_POLICIES:
+        raise ValueError(f"tribute_policy must be one of {TRIBUTE_POLICIES}")
+    if tribute_policy == "heuristic":
+        return dict(REWARD_SEMANTICS)
+    return {**REWARD_SEMANTICS, **_LEARNED_TRIBUTE}
 
 
 def _validate_aux_heads(spec: str) -> None:
@@ -135,6 +160,10 @@ class HistoryPPOConfig:
     steps_per_update: int = 64
     seed: int = 0
     wild_usage: str = "all"              # canonical ActionConfig.wild_usage: all | minimal
+    # Tribute/BackTribute choices: "heuristic" (the engine's greedy_choice, never a
+    # PPO row) or "learned" (the policy chooses; multi-candidate learner exchange
+    # rows train). A fresh-lineage choice: never changed on resume.
+    tribute_policy: str = "heuristic"
     causal_sdpa: bool = False           # opt-in until same-device CUDA A/B acceptance
     rollout_kv_cache: bool = False      # public-only, invalidated across learner updates
     rollout_batched_attention: bool = False  # opt-in; target-device bitwise acceptance required
@@ -334,6 +363,11 @@ class HistoryPPOConfig:
             raise ValueError(f"private_obs_mode must be one of {_PRIVATE_OBS_MODES}")
         if self.wild_usage not in _WILD_USAGES:
             raise ValueError(f"wild_usage must be one of {_WILD_USAGES}")
+        if self.tribute_policy not in TRIBUTE_POLICIES:
+            raise ValueError(f"tribute_policy must be one of {TRIBUTE_POLICIES}")
+        if self.tribute_policy == "learned" and self.habit_pack:
+            raise ValueError("tribute_policy='learned' is not supported with the planted-habit "
+                             "diagnostic (habit_pack)")
         if self.private_query_slots > 1 and self.private_decoder_layers < 1:
             raise ValueError("private_query_slots > 1 requires private_decoder_layers >= 1")
         if self.private_decoder_layers > 0 and (
@@ -625,6 +659,11 @@ def build_parser() -> argparse.ArgumentParser:
                         help="canonical wild-card enumeration: 'all' (default) allows "
                              "substituting a wild card for an owned natural card; "
                              "'minimal' restricts wild cards to genuine shortfalls")
+    parser.add_argument("--tribute-policy", choices=TRIBUTE_POLICIES, default="heuristic",
+                        help="who chooses tribute and back-tribute cards: 'heuristic' "
+                             "(default, the engine's fixed rule; exchange rows never train) "
+                             "or 'learned' (the policy chooses and its multi-candidate "
+                             "exchange rows are PPO rows). Fixed for a lineage")
     parser.add_argument("--width", type=int, default=64)
     parser.add_argument("--layers", type=int, default=2)
     parser.add_argument("--heads", type=int, default=4)

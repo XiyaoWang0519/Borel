@@ -5,7 +5,9 @@ single, double and anti-tribute) recorded on a Mac by ``python -m
 eval.danlm.pure_verify --fixture``: the applied actions and, at every decision,
 the compiled agent's token sequence, legal rows, Q values and choice. Replaying
 the actions through ``gd`` must rebuild the tokens and legal rows exactly on any
-platform (no DanLM needed). The Q and choice checks need DanLM v1's weight file
+platform (no DanLM needed). Re-recorded on December 8, 2026 with simultaneous
+exchanges: the second returner of the double round no longer sees the first
+return (the only decision that changed). The Q and choice checks need DanLM v1's weight file
 (``DANLM_V1_WEIGHTS`` or a DanLM checkout); they are skipped without it.
 """
 from __future__ import annotations

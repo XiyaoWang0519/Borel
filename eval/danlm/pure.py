@@ -349,8 +349,11 @@ class DanLMPlayer(V1TPlayer):
 
         The lockstep arena hands the compiled agent every record so far as a
         give. With exactly two it writes them as a double tribute's gives
-        (receiver unknown); the second back of a double tribute therefore sees
-        three "gives" with their receivers. Reproduced as measured.
+        (receiver unknown). A double back-tribute is simultaneous: the first
+        return reaches the record only once the phase settles (the evaluators
+        hold it, see ``eval.history_events.apply_and_observe``), so both
+        returners see the same two gives. Before December 8, 2026 the second
+        returner saw the first return as a third "give".
         """
         records = record.records
         hide = len(records) == 2

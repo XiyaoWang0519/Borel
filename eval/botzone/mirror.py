@@ -19,7 +19,11 @@ Plays are taken as Botzone declares them: the reading comes from the claim
 pending decision. If an event it needs has not been announced yet (the judge
 asks the two tribute payers, and the two receivers, in its own order), a
 stand-in legal choice of that seat is applied; this only happens before our
-own tribute or back-tribute, which use the tribute heuristic on our own hand.
+own tribute or back-tribute. Both exchanges are simultaneous: the judge
+announces a sibling's card that was submitted first, but the replay holds
+every decision of the phase until it settles (``apply_and_record``), so
+neither that card nor a stand-in reaches our observation, candidates or the
+token stream.
 Passes the history no longer shows (see ``_ImpliedPasses``) are restored
 as passes.
 
@@ -83,13 +87,32 @@ class _Event(object):
 
 def apply_and_record(state: pe.State, action: pe.Action, stream) -> None:
     """``state.apply`` plus the public token, like ``apply_and_observe``:
-    seat, phase and round before the action, the actor's count after it."""
+    seat, phase and round before the action, the actor's count after it.
+
+    A double tribute or double back-tribute is simultaneous: the first
+    decision of the phase is held on the state and nothing is recorded until
+    the phase settles; then every decision of the phase is encoded from the
+    settled state, in decision order (``VecEnv`` does the same). A sibling's
+    announced card therefore never reaches the stream before our own choice.
+    """
     seat, phase = state.to_move, state.phase
-    encoded = pe.encode_action(action, state, seat)
-    if phase in (pe.PHASE_TRIBUTE, pe.PHASE_BACK_TRIBUTE):
-        encoded[pe.ACT_TRIBUTE_FLAGS:] = 0.0
+    if phase not in (pe.PHASE_TRIBUTE, pe.PHASE_BACK_TRIBUTE):
+        encoded = pe.encode_action(action, state, seat)
+        state.apply(action)
+        stream.append(_Event(seat, phase, state.round_index, encoded, sum(state.hands[seat])))
+        return
+    held = getattr(state, "held_exchange", None) or []
+    held.append((seat, action))
     state.apply(action)
-    stream.append(_Event(seat, phase, state.round_index, encoded, sum(state.hands[seat])))
+    if state.phase == phase:
+        state.held_exchange = held
+        return
+    state.held_exchange = []
+    for held_seat, held_action in held:
+        encoded = pe.encode_action(held_action, state, held_seat)
+        encoded[pe.ACT_TRIBUTE_FLAGS:] = 0.0
+        stream.append(_Event(held_seat, phase, state.round_index, encoded,
+                             sum(state.hands[held_seat])))
 
 
 class MirrorError(RuntimeError):
