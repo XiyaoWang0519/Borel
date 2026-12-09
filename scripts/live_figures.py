@@ -5,6 +5,8 @@ fonts nor anything beyond the standard library to draw it:
 
   fetch OUT.json            read both runs from Weights & Biases (needs wandb
                             and WANDB_API_KEY); writes a small series file
+  due                       print each run whose newest checkpoint is due a cloud
+                            DanLM evaluation (public HF files, standard library)
   glyphs FONT_DIR DATA.json GLYPHS.json
                             draw once with the real fonts (needs fontTools and
                             uharfbuzz, see readme_figures.py) and store every
@@ -15,7 +17,9 @@ fonts nor anything beyond the standard library to draw it:
 
 scripts/live_push.sh runs fetch and render every five minutes on a training
 machine and force-pushes the SVGs as a single commit to the `live` branch;
-the README shows them from there. Re-run `glyphs` after changing any fixed
+the README shows them from there. It also runs `due` and pushes a request to
+the `eval-request` branch for each run listed, because GitHub's scheduled
+triggers rarely fire in this repository. Re-run `glyphs` after changing any fixed
 text below and commit docs/assets/live-glyphs.json.
 """
 from __future__ import annotations
@@ -120,13 +124,9 @@ def _fetch_evals(out: Path) -> dict:
     """Each run's DanLM evaluations as [decisions in billions, mean, lo, hi], oldest first.
 
     A folder that cannot be read keeps what the previous data file had for that run."""
-    import os
     import urllib.error
     import urllib.request
-    repo = os.environ.get("GZ_HF_REPO", "").strip()
-    cfg = Path.home() / ".config" / "gz" / "hf-upload-repo"
-    if not repo and cfg.exists():
-        repo = cfg.read_text().strip()
+    repo = _hf_repo()
     try:
         old = json.loads(out.read_text(encoding="utf-8")).get("evals", {})
     except Exception:
@@ -162,6 +162,58 @@ def _fetch_evals(out: Path) -> dict:
 
 
 # ---------------------------------------------------------------- render
+
+
+def _hf_repo() -> str:
+    import os
+    repo = os.environ.get("GZ_HF_REPO", "").strip()
+    cfg = Path.home() / ".config" / "gz" / "hf-upload-repo"
+    if not repo and cfg.exists():
+        repo = cfg.read_text().strip()
+    return repo
+
+
+def _hf_json(repo: str, path: str):
+    """A public file of the HF dataset as JSON; None if it does not exist yet."""
+    import urllib.error
+    import urllib.request
+    url = f"https://huggingface.co/datasets/{repo}/resolve/main/{path}"
+    try:
+        with urllib.request.urlopen(url, timeout=30) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None
+        raise
+
+
+def due() -> None:
+    """Print `name prefix latest last` for each run whose newest slim copy is due a DanLM evaluation.
+
+    Same rule as the plan job of .github/workflows/danlm-eval-bplus-auto.yml: the first
+    evaluation at u1400 or later, then each time training has grown by a quarter since the
+    newest evaluated update (the run's folder and its -milestones folder both count)."""
+    repo = _hf_repo()
+    if not repo:
+        sys.exit("no HF repo: set GZ_HF_REPO or ~/.config/gz/hf-upload-repo")
+    for name, rid in RUNS.items():
+        try:
+            latest = _hf_json(repo, f"{rid}/latest.json")
+            if latest is None:
+                continue
+            upd = int(latest["updates"])
+            last = 0
+            for folder in (f"{rid}/", f"{rid}-milestones/"):
+                for row in _hf_json(repo, f"{folder}eval_danlm_history.json") or []:
+                    last = max(last, int(row.get("updates", 0)))
+        except Exception as exc:  # network trouble: ask again next round
+            print(f"{name}: {exc}", file=sys.stderr)
+            continue
+        if upd == last:
+            continue
+        nxt = 1400 if last == 0 else (5 * last + 3) // 4
+        if upd >= nxt:
+            print(name, f"{rid}/", upd, last)
 
 
 def _smooth(ys: list[float], w: int) -> list[float]:
@@ -385,6 +437,8 @@ def main() -> None:
         fetch(Path(args[0]))
     elif cmd == "render" and len(args) == 3:
         render(Path(args[0]), Path(args[1]), Path(args[2]))
+    elif cmd == "due" and not args:
+        due()
     elif cmd == "glyphs" and len(args) == 3:
         glyphs(Path(args[0]), Path(args[1]), Path(args[2]))
     else:

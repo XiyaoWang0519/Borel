@@ -18,8 +18,11 @@ on:
   schedule:
     - cron: '30 * * * *'
     - cron: '0 * * * *'
-  # A push to eval-request (made by the Theorem machine after it publishes a milestone
-  # slim copy) evaluates the newest file under scale-c-2026-12-07-milestones/, forced.
+  # A push to eval-request starts it too. A commit message naming prefix=<folder>/ (pushed
+  # by scripts/live_push.sh, which checks every five minutes, because the schedule above
+  # rarely fires) evaluates that folder under the usual milestone rule. Any other message
+  # (the Theorem machine's milestone_publish.py) evaluates the newest file under
+  # scale-c-2026-12-07-milestones/, forced.
   push:
     branches: [eval-request]
   workflow_dispatch:
@@ -46,7 +49,7 @@ permissions:
 
 concurrency:
   # One queue per HF folder: runs on the same folder rewrite the same history file.
-  group: danlm-eval-${{ inputs.hf_prefix || (github.event_name == 'push' && 'scale-c-2026-12-07-milestones/') || (github.event.schedule == '0 * * * *' && 'scale-c-2026-12-07/') || 'scale-bplus-2026-12-07/' }}
+  group: danlm-eval-${{ inputs.hf_prefix || (github.event_name == 'push' && ((contains(github.event.head_commit.message, 'prefix=scale-bplus-2026-12-07/') && 'scale-bplus-2026-12-07/') || (contains(github.event.head_commit.message, 'prefix=scale-c-2026-12-07/') && 'scale-c-2026-12-07/') || 'scale-c-2026-12-07-milestones/')) || (github.event.schedule == '0 * * * *' && 'scale-c-2026-12-07/') || 'scale-bplus-2026-12-07/' }}
   cancel-in-progress: false
 
 jobs:
@@ -71,10 +74,10 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_UPLOAD_TOKEN }}
           HF_REPO: ${{ secrets.HF_UPLOAD_REPO }}
-          HF_PREFIX: ${{ inputs.hf_prefix || (github.event_name == 'push' && 'scale-c-2026-12-07-milestones/') || (github.event.schedule == '0 * * * *' && 'scale-c-2026-12-07/') || 'scale-bplus-2026-12-07/' }}
+          HF_PREFIX: ${{ inputs.hf_prefix || (github.event_name == 'push' && ((contains(github.event.head_commit.message, 'prefix=scale-bplus-2026-12-07/') && 'scale-bplus-2026-12-07/') || (contains(github.event.head_commit.message, 'prefix=scale-c-2026-12-07/') && 'scale-c-2026-12-07/') || 'scale-c-2026-12-07-milestones/')) || (github.event.schedule == '0 * * * *' && 'scale-c-2026-12-07/') || 'scale-bplus-2026-12-07/' }}
           DEALS: ${{ inputs.deals || '4000' }}
           MACHINES: ${{ inputs.machines || '20' }}
-          FORCE: ${{ inputs.force || (github.event_name == 'push' && 'true') || 'false' }}
+          FORCE: ${{ inputs.force || (github.event_name == 'push' && !contains(github.event.head_commit.message, 'prefix=') && 'true') || 'false' }}
           PICK_UPDATES: ${{ inputs.updates || '' }}
         run: |
           python3 - >> "$GITHUB_OUTPUT" <<'PYEOF'

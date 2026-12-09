@@ -8,6 +8,12 @@
 # them as one parentless commit to the `live` branch. The branch holds only
 # the figures, so it never grows and runs no workflows.
 #
+# Each round also asks `live_figures.py due` which run has a checkpoint due a
+# cloud DanLM evaluation and pushes one commit (main's tree, parent main) per
+# run to `eval-request`, naming the run's HF folder; that push starts the
+# danlm-eval-bplus-auto workflow. GitHub's hourly schedule for it rarely fires.
+# A request is not repeated for the same last evaluation within 90 minutes.
+#
 #   GZ_LIVE_KEY    deploy key with write access to the repository (required)
 #   GZ_LIVE_PY     Python that can import wandb (default python3)
 #   GZ_LIVE_DIR    working directory (default ~/gz/live)
@@ -31,8 +37,28 @@ git config user.email "live@borel.invalid"
 
 log() { echo "$(date -u +%FT%TZ) live: $*"; }
 
+request_evals() {  # $1 = main's commit
+  "$PY" live_figures.py due 2>>"$W/due.err" | while read -r name prefix upd last; do
+    st="$W/evalreq-$name"
+    if [ -s "$st" ] && [ "$(cut -d' ' -f1 "$st")" = "$last" ] \
+       && [ $(( $(date +%s) - $(cut -d' ' -f2 "$st") )) -lt 5400 ]; then
+      continue
+    fi
+    c="$(git commit-tree "$1^{tree}" -p "$1" \
+         -m "eval request: $name u$upd prefix=$prefix ($(date -u +%FT%TZ))")" || continue
+    if git push -q --force origin "$c:refs/heads/eval-request" 2>/dev/null; then
+      echo "$last $(date +%s)" > "$st"
+      log "eval request $name u$upd (last evaluated u$last)"
+    else
+      log "eval request $name failed, retry next round"
+    fi
+  done
+}
+
 while true; do
+  main=""
   if git fetch -q --depth 1 origin main 2>/dev/null; then
+    main="$(git rev-parse FETCH_HEAD)"
     for f in scripts/live_figures.py scripts/readme_figures.py docs/assets/live-glyphs.json; do
       git show "origin/main:$f" > "$(basename "$f").new" 2>/dev/null && mv "$(basename "$f").new" "$(basename "$f")"
       rm -f "$(basename "$f").new"
@@ -54,5 +80,6 @@ while true; do
   else
     log "fetch or render failed, keeping the last figure"
   fi
+  [ -n "$main" ] && [ -s live_figures.py ] && request_evals "$main"
   sleep "$EVERY"
 done
