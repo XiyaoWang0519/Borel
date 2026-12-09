@@ -24,7 +24,7 @@ players, kept so old checkpoints load and CI runs.
 | `history_ddp.py` | prod | `python -m train.history_ddp`: one trainer per rank, gradients averaged over ranks |
 | `history_shared_reduce.py` | opt-in | `--ddp-backend ipc`: gradient sum on the GPUs while several ranks share a card (CUDA IPC within a card, NCCL between cards) |
 | `history_ppo.py` | prod | `HistoryTrainer`: PPO update, checkpoint, resume; also a one-process CLI |
-| `history_config.py` | prod | `HistoryPPOConfig`, validation, CLI flags, `RESUME_OVERRIDES` |
+| `history_config.py` | prod | `HistoryPPOConfig` (one declaration per option, from which the CLI flags, `RESUME_OVERRIDES` and `policy_config` are generated), validation |
 | `checkpoint_average.py` | diag | Mean of N checkpoints of one lineage, for evaluation only (cannot be resumed) |
 
 ### Model and inputs
@@ -86,20 +86,28 @@ December 9, 2026; `TOKEN_DIM` and `public_token` live in `public_history.py`.
 ## Where the training recipe lives
 
 There is **no config file** for the Transformer. A run is defined by command-line flags:
-`python -m train.history_ddp --help`. Most are declared in `build_parser`
-(`history_config.py`); `history_ddp.build_parser` adds `--world-size`, `--spread-gpus`,
-`--ddp-backend` and `--ddp-global-minibatch`. The flags of the live run are recorded in
+`python -m train.history_ddp --help`. Each run option is a `HistoryPPOConfig` field
+(`history_config.py`) whose flag `build_parser` generates; `history_ddp.build_parser` adds
+`--world-size`, `--spread-gpus`, `--ddp-backend` and the `--ddp-global-minibatch` field. The flags of the live run are recorded in
 [docs/TRAINING.md](../docs/TRAINING.md).
 
 ## Three contracts of a config option
 
-An option can matter in three separate places. Check each one.
+An option is declared once, as a `HistoryPPOConfig` field made with `_opt`
+(`history_config.py`): default, help text, choices, and two switches. The field `foo_bar`
+becomes the flag `--foo-bar` (a `bool` is an off-by-default switch); `resume=True` puts it
+in `RESUME_OVERRIDES`; `policy=True` copies it into `policy_config()` (a field name instead
+of True copies it only while that switch is nonzero, as the router and rank-field sizes
+are). The option then matters in three places:
 
 | Contract | Where | Consequence |
 |---|---|---|
-| Fresh run | `HistoryPPOConfig` field and `build_parser` flag (`history_config.py`); validation in `__post_init__` | Defines a new lineage |
-| Stored architecture | `HistoryPolicyConfig` (`history_model.py`), filled by `HistoryPPOConfig.policy_config`, saved as `model_config` through `config_record` (`history_model.py`) | Loading calls `HistoryPolicyConfig.from_record(model_config)`: removing or renaming a saved field breaks old checkpoints unless it is listed in `RETIRED_POLICY_KEYS`; changing a default changes the meaning of checkpoints that omit it |
-| Resume | `RESUME_OVERRIDES` (`history_config.py`), used via `--resume-set KEY=VALUE` | The saved `config` replaces the command-line one; only `--updates` and these keys can change it. Absent saved keys take today's defaults, unknown ones are ignored (`HistoryPPOConfig.from_payload`) |
+| Fresh run | The `_opt` declaration; validation in `HistoryPPOConfig.__post_init__`, architecture rules in `check_architecture` (shared with `HistoryPolicyConfig`) | Defines a new lineage |
+| Stored architecture | A `HistoryPolicyConfig` field (`history_model.py`) of the same name, filled by `policy_config` and saved as `model_config` through `config_record`; declare it with `_arch(default)` so the record omits it while it is off (`_arch(default, "switch")`: while that switch is off) | Loading calls `HistoryPolicyConfig.from_record(model_config)`: removing or renaming a saved field breaks old checkpoints unless it is listed in `RETIRED_POLICY_KEYS`; changing a default changes the meaning of checkpoints that omit it |
+| Resume | `resume=True`, used via `--resume-set KEY=VALUE`, typed by the field's annotation | The saved `config` replaces the command-line one; only `--updates` and these keys can change it. Absent saved keys take today's defaults, unknown ones are ignored (`HistoryPPOConfig.from_payload`) |
+
+`tests/test_history_config.py` pins the generated flags, resume keys and the live recipe's
+`config_record`.
 
 Removing an option: list its stored key and the value it always had in `RETIRED_OPTIONS`
 (`history_config.py`) or `RETIRED_POLICY_KEYS` (`history_model.py`). A stored config with
@@ -136,8 +144,8 @@ others, such as `wild_usage`, `snapshot_updates` or `snapshot_greedy`, change tr
 
 Rules first:
 
-- **Default off**, so existing checkpoints load unchanged: omit the field from
-  `config_record` at its default and create new modules only when it is on (module
+- **Default off**, so existing checkpoints load unchanged: declare the field with `_arch`
+  so `config_record` omits it while off, and create new modules only when it is on (module
   construction order also fixes the initial weights of a seed).
 - Actor inputs and public caches must contain nothing private to another player.
 - The actor's forward pass exists in **several parallel implementations**. Each one must
@@ -159,9 +167,9 @@ Steps, in order:
      `search.cpp`) changes the engine digest (`infra/history_artifacts.py`).
      Checkpoints then resume only with `--allow-engine-change`, which is for edits
      that leave game dynamics unchanged.
-2. **Config:** `history_config.py` (field, validation including incompatible
-   combinations, `policy_config`, flag; `RESUME_OVERRIDES` only if switching mid-run is
-   intended).
+2. **Config:** `history_config.py`: one `_opt` field with `policy=True` (flag and
+   `policy_config` follow), validation including incompatible combinations (architecture
+   rules in `check_architecture`), `resume=True` only if switching mid-run is intended.
 3. **Reference model:** `history_model.py` (`HistoryPolicyConfig`, `config_record`,
    actor/critic modules, `decision_states`, `candidate_features`, `candidate_outputs`),
    plus `history_decoder.py` if the decoder reads it.

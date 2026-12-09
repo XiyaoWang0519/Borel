@@ -267,3 +267,168 @@ def test_stored_checkpoint_configs_rebuild():
         HistoryPolicyConfig.from_record(payload["model_config"])
         if "config" in payload:
             HistoryPPOConfig.from_payload(payload["config"])
+
+
+# ---- single definition per option (Dec 9, 2026) -------------------------------------
+# The parser, the resume keys and policy_config are generated from the field
+# declarations; these tests pin what they generated before the rewrite.
+
+THEOREM_FLAGS = """
+    --seed 2026120702 --width 256 --layers 6 --heads 8 --max-rounds 16
+    --response-mode auxiliary --response-coef 0.1
+    --aux-heads next,belief,outcome,lead --aux-coef 0.1 --aux-warmup-updates 0
+    --private-decoder-layers 3 --private-query-slots 4
+    --round-summary-tokens 4 --round-summary-layers 2
+    --private-obs-mode full --obs-mask-warmup-updates 0
+    --private-hidden 1024 --private-layers 3 --trunk-hidden 2048
+    --private-rank-layers 6 --private-rank-width 256 --private-rank-heads 8 --candidate-rank-readout
+    --action-width 384 --fusion-width 1024 --critic-width 2048 --critic-layers 4
+    --negative-slope 0.01 --hidden-norm --candidate-afterstate --critic-seat-identity
+    --candidate-router-rounds 6 --candidate-router-width 512
+    --candidate-router-heads 8 --candidate-router-slots 8
+    --candidate-router-triton --learner-chosen-response
+    --num-envs 128 --steps-per-update 64 --minibatch-matches 8 --microbatch-matches 4
+    --num-threads 2 --torch-threads 1
+    --lr 0.00015 --critic-lr 0.0003 --entropy 0.03 --clip 0.2 --value-coef 1.0 --epochs 2
+    --gamma 1.0 --gae-lambda 0.95 --grad-clip 10.0 --checkpoint-updates 124
+    --snapshot-updates 2 --population-recent 4 --snapshot-probability 0.5 --snapshot-greedy
+    --population-archive-every 32 --population-archive-size 16 --population-archive-share 0.5
+    --population-archive-filter nearest_pair --population-archive-min-tv 0.05
+    --population-archive-max-age-updates 40000
+    --population-behavior-probe-rows 128 --population-behavior-probe-seed 20261120
+    --causal-sdpa --rollout-kv-cache --rollout-paged-cache --rollout-page-span
+    --rollout-batched-attention --rollout-wide-projection
+    --batch-snapshot-policies --batch-snapshot-encoder
+    --learner-batched-attention --learner-length-groups 2
+    --rollout-triton-paged-attention --rollout-decoder-kv-cache --rollout-compact-snapshot-kv
+    --rollout-snapshot-decoder-kv-cache --tf32
+""".split()
+
+THEOREM_CONFIG = dict(
+    seed=2026120702, width=256, layers=6, heads=8, response_mode="auxiliary",
+    aux_heads="next,belief,outcome,lead", private_decoder_layers=3, private_query_slots=4,
+    round_summary_tokens=4, private_hidden=1024, private_layers=3, trunk_hidden=2048,
+    private_rank_layers=6, private_rank_width=256, candidate_rank_readout=True,
+    action_width=384, fusion_width=1024, critic_width=2048, critic_layers=4,
+    negative_slope=0.01, hidden_norm=True, candidate_afterstate=True,
+    critic_seat_identity=True, candidate_router_rounds=6, candidate_router_width=512,
+    candidate_router_triton=True, learner_chosen_response=True, num_envs=128,
+    minibatch_matches=8, microbatch_matches=4, num_threads=2, torch_threads=1, lr=0.00015,
+    critic_lr=0.0003, entropy=0.03, checkpoint_updates=124, snapshot_greedy=True,
+    population_archive_every=32, population_archive_filter="nearest_pair",
+    population_archive_max_age_updates=40000, population_behavior_probe_seed=20261120,
+    causal_sdpa=True, rollout_kv_cache=True, rollout_paged_cache=True, rollout_page_span=True,
+    rollout_batched_attention=True, rollout_wide_projection=True,
+    batch_snapshot_policies=True, batch_snapshot_encoder=True,
+    learner_batched_attention=True, learner_length_groups=2,
+    rollout_triton_paged_attention=True, rollout_decoder_kv_cache=True,
+    rollout_compact_snapshot_kv=True, rollout_snapshot_decoder_kv_cache=True, tf32=True)
+
+THEOREM_RECORD = dict(
+    width=256, layers=6, heads=8, max_rounds=16, window=0, action_width=384,
+    fusion_width=1024, critic_width=2048, critic_layers=4, obs_dim=1849, act_dim=154,
+    response_mode="auxiliary", aux_heads="next,belief,outcome,lead",
+    private_decoder_layers=3, private_query_slots=4, private_hidden=1024, private_layers=3,
+    trunk_hidden=2048, negative_slope=0.01, hidden_norm=True, candidate_afterstate=True,
+    critic_seat_identity=True, candidate_router_rounds=6, candidate_router_width=512,
+    candidate_router_heads=8, candidate_router_slots=8, round_summary_tokens=4,
+    round_summary_layers=2, private_rank_layers=6, private_rank_width=256,
+    private_rank_heads=8, candidate_rank_readout=True)
+
+RESUME_KEYS = {
+    "aux_coef", "aux_heads", "aux_warmup_updates", "batch_snapshot_encoder",
+    "batch_snapshot_policies", "candidate_router_triton", "checkpoint_updates",
+    "ddp_global_minibatch", "factor_scorer_input", "learner_chosen_response",
+    "learner_length_groups", "microbatch_matches", "minibatch_matches", "negative_slope",
+    "num_envs", "num_threads", "population_archive_every", "population_archive_filter",
+    "population_archive_max_age_updates", "population_archive_min_tv",
+    "population_archive_share", "population_archive_size", "population_behavior_probe_rows",
+    "population_behavior_probe_seed", "population_recent", "profile_collection",
+    "profile_collection_warmup", "profile_learn", "rollout_compact_snapshot_kv",
+    "rollout_decoder_kv_cache", "rollout_page_span", "rollout_paged_cache",
+    "rollout_prefill_learner_cache", "rollout_snapshot_decoder_kv_cache",
+    "rollout_trim_cuda_cache", "rollout_triton_paged_attention", "snapshot_greedy",
+    "snapshot_probability", "snapshot_updates", "tf32", "torch_threads", "wild_usage"}
+
+
+def test_live_recipe_parses_to_the_same_run_and_architecture():
+    from train import history_ddp
+    from train.history_model import config_record
+
+    for parser in (build_parser(), history_ddp.build_parser()):
+        config = config_from_args(parser.parse_args(["--output", "x"] + THEOREM_FLAGS))
+        assert config == HistoryPPOConfig(**THEOREM_CONFIG)
+        assert config_record(config.policy_config()) == THEOREM_RECORD
+    args = history_ddp.build_parser().parse_args(
+        ["--output", "x", "--ddp-global-minibatch", "--ddp-backend", "ipc"] + THEOREM_FLAGS)
+    assert config_from_args(args) == HistoryPPOConfig(**THEOREM_CONFIG, ddp_global_minibatch=True)
+
+
+def test_parser_resume_keys_and_policy_fields_follow_the_declarations():
+    from dataclasses import fields
+    from train import history_ddp
+    from train.history_model import HistoryPolicyConfig
+
+    assert RESUME_OVERRIDES == RESUME_KEYS
+    base = {a.dest: a for a in build_parser()._actions}
+    ddp = {a.dest: a for a in history_ddp.build_parser()._actions}
+    for f in fields(HistoryPPOConfig):
+        action = base.get(f.name) or ddp[f.name]
+        assert (f.name in base) == (f.name != "ddp_global_minibatch")
+        assert action.option_strings == ["--" + f.name.replace("_", "-")]
+        assert action.default == f.default, f.name
+        assert action.nargs == (0 if f.type == "bool" else None), f.name
+    policy = HistoryPolicyConfig.__dataclass_fields__
+    passed = {f.name for f in fields(HistoryPPOConfig) if f.metadata["policy"]}
+    assert passed <= set(policy)
+    assert set(policy) - passed == {"window", "obs_dim", "act_dim"}
+    # Gated fields reach the policy only while their switch is on.
+    off = HistoryPPOConfig(candidate_router_width=384, private_rank_width=96,
+                           private_rank_heads=4).policy_config()
+    assert (off.candidate_router_width, off.private_rank_width) == (256, 192)
+
+
+@pytest.mark.parametrize("item, value", [
+    ("num_envs=4", 4), ("snapshot_probability=0.25", 0.25), ("wild_usage=minimal", "minimal"),
+    ("tf32=1", True), ("snapshot_greedy=False", False), ("rollout_trim_cuda_cache=AUTO", None),
+    ("rollout_trim_cuda_cache=0", False), ("aux_heads=next,lead", "next,lead"),
+])
+def test_resume_values_are_typed_by_their_field(item, value):
+    key = item.partition("=")[0]
+    parsed = parse_resume_overrides([item])[key]
+    assert parsed == value and type(parsed) is type(value)
+
+
+@pytest.mark.parametrize("item", ["tf32=yes", "rollout_trim_cuda_cache=maybe",
+                                  "num_envs=many", "snapshot_probability=half"])
+def test_resume_values_of_the_wrong_type_are_refused(item):
+    with pytest.raises(ValueError):
+        parse_resume_overrides([item])
+
+
+def test_config_record_omits_switched_off_groups():
+    from train.history_model import HistoryPolicyConfig, config_record
+
+    always = {"width", "layers", "heads", "max_rounds", "window", "action_width",
+              "fusion_width", "critic_width", "critic_layers", "obs_dim", "act_dim",
+              "response_mode"}
+    assert set(config_record(HistoryPolicyConfig())) == always
+    # A sub-option of a switched-off group is dropped with its switch.
+    for extra in (dict(candidate_router_width=384), dict(round_summary_layers=3),
+                  dict(private_rank_width=96, private_rank_heads=4)):
+        assert set(config_record(HistoryPolicyConfig(**extra))) == always
+    # The private MLP trio is kept whole as soon as one member differs.
+    assert set(config_record(HistoryPolicyConfig(private_layers=3))) == always | {
+        "private_hidden", "private_layers", "trunk_hidden"}
+    assert config_record(HistoryPolicyConfig(aux_heads="lead,next"))["aux_heads"] == "next,lead"
+
+
+def test_configuration_name_copies_match_their_owners():
+    from train import history_aux, history_config, history_decoder, history_population
+
+    assert history_config._AUX_HEADS == history_aux.AUX_HEADS
+    assert history_config._PRIVATE_OBS_MODES == history_decoder.PRIVATE_OBS_MODES
+    assert history_config._ARCHIVE_FILTERS == history_population.ARCHIVE_FILTERS
+    defaults = HistoryPPOConfig()
+    assert defaults.population_behavior_probe_rows == history_population.DEFAULT_BEHAVIOR_PROBE_ROWS
+    assert defaults.population_behavior_probe_seed == history_population.DEFAULT_BEHAVIOR_PROBE_SEED

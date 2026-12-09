@@ -1,14 +1,23 @@
 """Run configuration and CLI for cold-start history PPO.
 
-Configuration validation and argument parsing use only the standard library.
-The policy architecture is materialized lazily when a trainer requests it.
-Auxiliary-head names match ``train.history_aux`` so this module does not
-import the training runtime.
+Every run option is one ``HistoryPPOConfig`` field declared with ``_opt``: its
+default, help text and choices, whether ``--resume-set`` may change it
+(``resume``) and whether it reaches the stored architecture (``policy``).
+``build_parser``, ``RESUME_OVERRIDES``, ``parse_resume_overrides`` and
+``HistoryPPOConfig.policy_config`` are generated from those declarations. Field
+``foo_bar`` is the flag ``--foo-bar``; a ``bool`` field is a switch that is off
+by default.
+
+Only the standard library is imported, so run preparation never loads torch or
+the engine; the policy architecture is materialized on request. The
+auxiliary-head, observation-mode and archive-filter names are copies of
+``train.history_aux``, ``train.history_decoder`` and ``train.history_population``
+(``tests/test_history_config.py`` checks that they agree).
 """
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 import math
 import numbers
 from typing import Any, TYPE_CHECKING
@@ -17,8 +26,6 @@ if TYPE_CHECKING:
     from train.history_model import HistoryPolicyConfig
 
 
-# Same sets as train.history_aux.AUX_HEADS, train.history_decoder.PRIVATE_OBS_MODES
-# and train.history_population.ARCHIVE_FILTERS / DEFAULT_BEHAVIOR_PROBE_*.
 _AUX_HEADS = ("next", "belief", "outcome", "lead")
 _PRIVATE_OBS_MODES = ("full", "card_counter", "card_counter_tribute")
 _WILD_USAGES = ("all", "minimal")
@@ -26,6 +33,7 @@ _WILD_USAGES = ("all", "minimal")
 # tribute_bot) or the learner's own policy (learned-tribute plan, December 2026).
 TRIBUTE_POLICIES = ("heuristic", "learned")
 _ARCHIVE_FILTERS = ("thin", "strength_behavior", "nearest_pair")
+_RESPONSE_MODES = ("none", "auxiliary")
 # Rollout options removed in December 2026 (non-paged Triton KV cache, private
 # CUDA graphs, decision graphs). Checkpoints saved before then still carry
 # them; from_payload drops them when off and refuses a stored config that had
@@ -53,8 +61,6 @@ RETIRED_OPTIONS = {
     "rollout_device": (None, "cuda"), "obs_mask_warmup_updates": (0,),
     "normalize_advantages": (True,),
 }
-_DEFAULT_BEHAVIOR_PROBE_ROWS = 128
-_DEFAULT_BEHAVIOR_PROBE_SEED = 20261117
 
 
 REWARD_SEMANTICS = {
@@ -100,229 +106,308 @@ def _validate_aux_heads(spec: str) -> None:
         raise ValueError(f"unknown auxiliary heads {sorted(unknown)}; choose from {_AUX_HEADS}")
 
 
+def check_architecture(c: Any) -> None:
+    """Architecture rules shared by ``HistoryPPOConfig`` (checked when a run is
+    configured, without torch) and ``HistoryPolicyConfig`` (checked whenever a
+    model is built or loaded). ``c`` has the fields of both."""
+    if c.response_mode not in _RESPONSE_MODES:
+        raise ValueError("response_mode must be none or auxiliary")
+    if c.private_decoder_layers < 0:
+        raise ValueError("private_decoder_layers must not be negative")
+    if c.private_query_slots < 1:
+        raise ValueError("private_query_slots must be positive")
+    if c.private_obs_mode not in _PRIVATE_OBS_MODES:
+        raise ValueError(f"private_obs_mode must be one of {_PRIVATE_OBS_MODES}")
+    if c.private_query_slots > 1 and c.private_decoder_layers < 1:
+        raise ValueError("private_query_slots > 1 requires private_decoder_layers >= 1")
+    if c.candidate_router_rounds < 0:
+        raise ValueError("candidate_router_rounds must not be negative")
+    if min(c.candidate_router_width, c.candidate_router_heads, c.candidate_router_slots) < 1:
+        raise ValueError("candidate_router_width, candidate_router_heads and "
+                         "candidate_router_slots must be positive")
+    if c.candidate_router_width % c.candidate_router_heads:
+        raise ValueError("candidate_router_width must be divisible by candidate_router_heads")
+    if c.candidate_router_rounds > 0 and c.candidate_context:
+        raise ValueError("candidate_router replaces candidate_context; disable candidate_context")
+    if c.round_summary_tokens < 0 or c.round_summary_tokens % 4:
+        raise ValueError("round_summary_tokens must be 0 (off) or a positive multiple of 4")
+    if c.round_summary_tokens > 0:
+        if c.private_decoder_layers < 1:
+            raise ValueError("round_summary_tokens > 0 requires private_decoder_layers >= 1")
+        if c.round_summary_layers < 1:
+            raise ValueError("round_summary_layers must be positive")
+    if c.private_rank_layers < 0:
+        raise ValueError("private_rank_layers must not be negative")
+    if c.private_rank_layers > 0:
+        if c.private_hidden < 1:
+            raise ValueError("private_rank_layers > 0 requires private_hidden > 0")
+        if c.private_rank_width < 1 or c.private_rank_heads < 1:
+            raise ValueError("private_rank_width and private_rank_heads must be positive")
+        if c.private_rank_width % c.private_rank_heads:
+            raise ValueError("private_rank_width must be divisible by private_rank_heads")
+    if c.candidate_rank_readout and (c.private_rank_layers < 1 or c.candidate_router_rounds < 1):
+        raise ValueError("candidate_rank_readout requires private_rank_layers > 0 and "
+                         "candidate_router_rounds > 0")
+
+
+def _opt(default: Any, help: str | None = None, *, resume: bool = False,
+         policy: bool | str = False, choices: tuple | None = None, cli: bool = True) -> Any:
+    """Declare a ``HistoryPPOConfig`` option.
+
+    ``resume``: ``--resume-set`` may change it on a resumed run.
+    ``policy``: copied into ``policy_config()``; a field name instead of True
+    copies it only while that field is nonzero.
+    ``cli``: False when another parser adds the flag (``history_ddp``).
+    """
+    return field(default=default, metadata=dict(help=help, resume=resume, policy=policy,
+                                                 choices=choices, cli=cli))
+
+
+# Notes on numerics in the help texts. "Tier 2": FP32 throughout, but the
+# reduction order differs from the reference path, so results agree within
+# float noise, not bitwise; "snapshot seats only" leaves learner rows bitwise.
 @dataclass
 class HistoryPPOConfig:
-    # architecture (HistoryPolicyConfig)
-    width: int = 64
-    layers: int = 2
-    heads: int = 4
-    max_rounds: int = 16
-    response_mode: str = "none"
-    response_coef: float = 0.1
-    # Auxiliary heads on the shared encoder (train/history_aux.py): a subset of
-    # "next", "belief", "outcome", "lead". Their summed loss enters the actor loss with
-    # weight aux_coef, ramped linearly over aux_warmup_updates updates from the
-    # update the heads were inserted (0: full weight at once). A resume may add
-    # heads to a trained lineage (``--resume-set aux_heads=...``): the policy is
-    # unchanged at insertion, only the new heads' weights are fresh.
-    aux_heads: str = ""
-    aux_coef: float = 0.1
-    aux_warmup_updates: int = 0
-    # Multi-layer relative-position private cross-decoder and public obs masking.
-    private_decoder_layers: int = 0
-    private_query_slots: int = 1
-    # Route A (train/history_round_summary.py): the current round's full event stream
-    # plus K summary vectors per earlier round (0: whole-match history). A positive
-    # multiple of 4; a fresh-lineage architecture choice, never changed on resume.
-    round_summary_tokens: int = 0
-    round_summary_layers: int = 2
-    # 15-rank structured private frontend (train/history_rank_encoder.py) and the
-    # candidate rank readout: fresh-lineage architecture choices, never changed on
-    # resume. 0 / False: the private MLP and the plain router input.
-    private_rank_layers: int = 0
-    private_rank_width: int = 192
-    private_rank_heads: int = 8
-    candidate_rank_readout: bool = False
-    private_obs_mode: str = "full"
-    # rollout
-    num_envs: int = 16
-    num_threads: int = 1
-    steps_per_update: int = 64
-    seed: int = 0
-    wild_usage: str = "all"              # canonical ActionConfig.wild_usage: all | minimal
-    # Tribute/BackTribute choices: "heuristic" (the engine's greedy_choice, never a
-    # PPO row) or "learned" (the policy chooses; multi-candidate learner exchange
-    # rows train). A fresh-lineage choice: never changed on resume.
-    tribute_policy: str = "heuristic"
-    causal_sdpa: bool = False           # opt-in until same-device CUDA A/B acceptance
-    rollout_kv_cache: bool = False      # public-only, invalidated across learner updates
-    rollout_batched_attention: bool = False  # opt-in; target-device bitwise acceptance required
-    rollout_wide_projection: bool = False  # with batched attention: one q/out GEMM; FP32, not bitwise
-    learner_batched_attention: bool = False  # one padded attention call per minibatch; FP32, not bitwise
-    # Learner encode in up to N length groups, each stream only as far as its rows
-    # read (history_model.length_groups): same loss, far less padding; FP32, not bitwise.
-    learner_length_groups: int = 0
-    # Auxiliary response head on the executed candidates only (the only rows its
-    # loss reads); the policy still scores every candidate. FP32, not bitwise.
-    learner_chosen_response: bool = False
-    # Split the scorer's first Linear(fused_width, fusion_width) into its
-    # per-decision (state, optional candidate context) and per-candidate
-    # (action) halves, avoiding repeated matmuls and [candidates, fused_width]
-    # materialization. The auxiliary response head over every candidate gets
-    # the same split. Same weights and FP32 math; summation order differs.
-    factor_scorer_input: bool = False
-    # Fused FP32 Triton report/feedback attention for candidate_router (CUDA only).
-    candidate_router_triton: bool = False
-    # Page pools for public KV, shared across snapshots and separate for the learner.
-    rollout_paged_cache: bool = False
-    rollout_triton_paged_attention: bool = False  # NVIDIA FP32 public encoder attention
-    rollout_decoder_kv_cache: bool = False        # learner rollout decoder projections
-    # The same for the frozen snapshot seats: their shared page pool also stores
-    # each position's private-decoder K/V (kv_proj + k_norm, all decoder layers),
-    # appended once per new public token instead of reprojected over the whole
-    # history at every step. FP32, snapshot seats' reduction order only (tier 2);
-    # seat assignment and sampling are unchanged. More pool memory (see TRAINING.md).
-    rollout_snapshot_decoder_kv_cache: bool = False
-    rollout_compact_snapshot_kv: bool = False     # project occupied snapshot streams
-    # Paged cache: pad attention keys and the decision memory to the next 64-token
-    # page instead of the next power of two. Tier 2 (FP32 reduction shapes change).
-    rollout_page_span: bool = False
-    # Rebuild the learner's public KV cache for every current match at the start
-    # of each collection, all streams in one pass per prefill chunk, instead of
-    # stream by stream as learner rows first read them. Tier 2 (learner seats'
-    # FP32 reduction order: the same tokens are encoded in different batches).
-    rollout_prefill_learner_cache: bool = False
-    profile_collection: bool = False   # synchronized phase timings; diagnostic only
-    profile_learn: bool = False        # the same for the PPO update's phases
-    profile_collection_warmup: int = 0  # unprofiled updates of this process before profiling
-    # All snapshot identities' play rows of a vector step in one merged actor call
-    # (train/history_snapshot_batch.py): same distribution, FP32 reduction-order
-    # noise on snapshot seats only; learner rows, sampling and generator unchanged.
-    batch_snapshot_policies: bool = False
-    # With merged snapshot inference and the paged cache: those identities' public
-    # streams are encoded in one pass per step over stacked encoder weights
-    # (train/history_paged_cache.merged_encode); tier 2, snapshot seats only.
-    batch_snapshot_encoder: bool = False
-    # Release the CUDA caching allocator's free blocks (torch.cuda.empty_cache)
-    # after collect and after learn. Allocator timing only; no numeric change.
-    # None follows the merged-snapshot setting: without a trim each
-    # process's reserved memory only ratchets upward.
-    rollout_trim_cuda_cache: bool | None = None
-    # FP32 matmul precision of the whole process (train.history_transfers.
-    # configure_float32_precision): False is IEEE FP32 (cuBLAS/cuDNN TF32 off,
-    # matmul precision "highest"); True lets CUDA matmuls use TF32 Tensor Cores.
-    # Triton kernels keep their own input_precision. NVIDIA_TF32_OVERRIDE must
-    # agree with it or the trainer refuses to start. Changes the numerics on CUDA.
-    tf32: bool = False
-    # learner
-    lr: float = 3e-4
-    critic_lr: float | None = None       # None: same as lr
-    clip: float = 0.2
-    entropy: float = 0.01
-    value_coef: float = 1.0
-    epochs: int = 2
-    minibatch_matches: int = 4
-    # Split each minibatch into match microbatches of this size to bound learner
-    # memory while keeping the same global minibatch and optimizer step (0: off).
-    microbatch_matches: int = 0
-    gamma: float = 1.0
-    gae_lambda: float = 0.95
-    grad_clip: float = 10.0
-    # lifecycle
-    updates: int = 1
-    checkpoint_updates: int = 1
-    torch_threads: int = 0               # 0 leaves torch's default
-    snapshot_updates: int = 2           # 0 disables for isolated throughput sweeps
-    # historical opponent archive; 0 keeps only the recent snapshots
-    population_archive_every: int = 0
-    population_archive_size: int = 16
-    population_archive_share: float = 0.5
-    population_archive_filter: str = "thin"
-    population_archive_min_tv: float = 0.05
-    population_archive_max_age_updates: int = 0
-    population_behavior_probe_rows: int = _DEFAULT_BEHAVIOR_PROBE_ROWS
-    population_behavior_probe_seed: int = _DEFAULT_BEHAVIOR_PROBE_SEED
-    population_recent: int = 4
-    snapshot_probability: float = 0.5
-    # Frozen snapshot seats (opponents and partners alike) play their
-    # highest-scored candidate, as every seat does in evaluation, instead of
-    # sampling from their policy. The learner's own seats still sample: their
-    # rows are the training data. Changes the training games, not the model.
-    snapshot_greedy: bool = False
-    # data parallel (train/history_ddp.py): normalize advantages and weight the
-    # loss over the union of the ranks' minibatches, as one minibatch would be
-    ddp_global_minibatch: bool = False
-    # Decision-path dimensions and independent action / value towers.
-    private_hidden: int = 0
-    private_layers: int = 2
-    trunk_hidden: int = 0
-    # Slope of hidden units on negative inputs (0: ReLU). See train.history_activation.
-    negative_slope: float = 0.0
-    # LayerNorm before each activation of the action scorer and the critic tower.
-    hidden_norm: bool = False
-    # Candidate scoring inputs and the critic's seat input (train.history_candidates);
-    # each adds parameters, so only for a run from random initialization.
-    candidate_afterstate: bool = False
-    candidate_context: bool = False
-    # Candidate-board router replaces the legacy scorer when rounds > 0.
-    candidate_router_rounds: int = 0
-    candidate_router_width: int = 256
-    candidate_router_heads: int = 8
-    candidate_router_slots: int = 8
-    critic_seat_identity: bool = False
-    action_width: int = 128
-    fusion_width: int = 128
-    critic_width: int = 256
-    critic_layers: int = 3
+    # ---- architecture (HistoryPolicyConfig) ----
+    width: int = _opt(64, policy=True)
+    layers: int = _opt(2, policy=True)
+    heads: int = _opt(4, policy=True)
+    max_rounds: int = _opt(16, policy=True)
+    response_mode: str = _opt("none", policy=True, choices=_RESPONSE_MODES)
+    response_coef: float = _opt(0.1)
+    aux_heads: str = _opt(
+        "", f"auxiliary heads on the shared encoder, a comma-separated subset of "
+            f"{','.join(_AUX_HEADS)} (train/history_aux.py). A resume may add heads to a "
+            "trained lineage: the policy is unchanged, only the new heads start fresh",
+        policy=True, resume=True)
+    aux_coef: float = _opt(0.1, "weight of the summed auxiliary losses in the actor loss",
+                           resume=True)
+    aux_warmup_updates: int = _opt(
+        0, "ramp the auxiliary weight linearly over this many updates from the heads' "
+           "insertion (0: full weight at once)", resume=True)
+    private_decoder_layers: int = _opt(
+        0, "layers in the relative-position private cross-decoder (0: legacy)", policy=True)
+    private_query_slots: int = _opt(
+        1, "query slots per decision in PrivateCrossDecoder (1: single slot)", policy=True)
+    round_summary_tokens: int = _opt(
+        0, "route A (train/history_round_summary.py): summary vectors per finished round "
+           "(a positive multiple of 4, 4 recommended); the current round stays a raw event "
+           "stream (0: whole-match history); needs --private-decoder-layers >= 1; fresh "
+           "lineages only", policy=True)
+    round_summary_layers: int = _opt(
+        2, "layers of the round summarizer when --round-summary-tokens is positive",
+        policy=True)
+    private_rank_layers: int = _opt(
+        0, "15-rank structured private frontend (train/history_rank_encoder.py): layers of "
+           "16 x 16 attention over 15 rank drawers and one global drawer (0: private MLP); "
+           "needs --private-hidden > 0; fresh lineages only", policy="private_rank_layers")
+    private_rank_width: int = _opt(192, "width of each rank-field drawer token",
+                                   policy="private_rank_layers")
+    private_rank_heads: int = _opt(8, "attention heads of the rank-field layers",
+                                   policy="private_rank_layers")
+    candidate_rank_readout: bool = _opt(
+        False, "add each candidate's rank tokens (weighted by its cards' ranks) to its router "
+               "input; needs --private-rank-layers and --candidate-router-rounds",
+        policy="private_rank_layers")
+    private_obs_mode: str = _opt(
+        "full", "actor observation mode: 'full' (legacy), 'card_counter', or "
+                "'card_counter_tribute' (card_counter plus the public tribute exchanges and "
+                "known tribute holdings)", policy=True, choices=_PRIVATE_OBS_MODES)
+    # ---- rollout ----
+    num_envs: int = _opt(16, resume=True)
+    num_threads: int = _opt(1, resume=True)
+    steps_per_update: int = _opt(64)
+    seed: int = _opt(0)
+    wild_usage: str = _opt(
+        "all", "canonical wild-card enumeration: 'all' (default) allows substituting a wild "
+               "card for an owned natural card; 'minimal' restricts wild cards to genuine "
+               "shortfalls. Changes move generation, hence the dynamics",
+        resume=True, choices=_WILD_USAGES)
+    tribute_policy: str = _opt(
+        "heuristic", "who chooses tribute and back-tribute cards: 'heuristic' (default, the "
+                     "engine's fixed rule; exchange rows never train) or 'learned' (the "
+                     "policy chooses and its multi-candidate exchange rows are PPO rows). "
+                     "Fixed for a lineage", choices=TRIBUTE_POLICIES)
+    causal_sdpa: bool = _opt(False)
+    rollout_kv_cache: bool = _opt(
+        False, "public-only KV cache, invalidated across learner updates")
+    rollout_batched_attention: bool = _opt(False)
+    rollout_wide_projection: bool = _opt(
+        False, "with --rollout-batched-attention: one q/out projection over all rows "
+               "(FP32; reduction order differs, not bitwise)")
+    learner_batched_attention: bool = _opt(
+        False, "learner: all matches of a minibatch in one padded attention call (FP32; "
+               "reduction order differs, not bitwise)")
+    learner_length_groups: int = _opt(
+        0, "learner: encode each minibatch in up to N length groups, each stream only as "
+           "far as its rows read; same loss, far less padding (FP32; not bitwise)",
+        resume=True)
+    learner_chosen_response: bool = _opt(
+        False, "learner, auxiliary response mode: run the response head on executed "
+               "candidates only, the rows its loss reads; the policy still scores every "
+               "candidate (FP32; not bitwise)", resume=True)
+    factor_scorer_input: bool = _opt(
+        False, "split the candidate scorer's first linear layer (and that of the "
+               "all-candidate response head) into per-decision and per-candidate halves so "
+               "shared state/context columns are projected once per decision (FP32; "
+               "summation order differs)", resume=True)
+    candidate_router_triton: bool = _opt(
+        False, "fused FP32 Triton report/feedback attention for candidate_router on NVIDIA "
+               "CUDA (no 4D candidate expansion; deterministic)", resume=True)
+    rollout_paged_cache: bool = _opt(
+        False, "one shared page pool for the public KV cache (snapshots share it, the "
+               "learner has its own): fixed operations per encode call (bitwise on CPU; "
+               "tier 2 on CUDA)", resume=True)
+    rollout_triton_paged_attention: bool = _opt(
+        False, "read public encoder K/V directly from pages with Triton on NVIDIA CUDA "
+               "(FP32)", resume=True)
+    rollout_decoder_kv_cache: bool = _opt(
+        False, "cache the learner decoder's K/V alongside public rollout pages (tier 2)",
+        resume=True)
+    rollout_snapshot_decoder_kv_cache: bool = _opt(
+        False, "cache the snapshot seats' decoder K/V (kv_proj + k_norm, all decoder "
+               "layers) in their shared rollout pages too, appended once per new public "
+               "token instead of reprojected every step; more pool memory (FP32; snapshot "
+               "seats' reduction order differs)", resume=True)
+    rollout_compact_snapshot_kv: bool = _opt(
+        False, "project only occupied snapshot streams in the merged decoder", resume=True)
+    rollout_page_span: bool = _opt(
+        False, "with --rollout-paged-cache: pad cache attention and decision memory to "
+               "64-token pages, not powers of two (FP32; not bitwise)", resume=True)
+    rollout_prefill_learner_cache: bool = _opt(
+        False, "rebuild the learner's public KV cache for all current matches at the start "
+               "of each collection, all streams in one pass per prefill chunk (FP32; "
+               "learner seats' reduction order differs)", resume=True)
+    profile_collection: bool = _opt(
+        False, "synchronized phase timings of collection (diagnostic only)", resume=True)
+    profile_learn: bool = _opt(
+        False, "synchronized wall time per learn phase (learn_phase_seconds)", resume=True)
+    profile_collection_warmup: int = _opt(
+        0, "with --profile-collection: unprofiled updates of this process before profiling "
+           "starts (resident snapshots and histories need ~25 updates to reach steady "
+           "state after a resume)", resume=True)
+    batch_snapshot_policies: bool = _opt(
+        False, "all snapshot identities' rows of a vector step in one merged actor call "
+               "(train/history_snapshot_batch.py; same distribution; FP32, snapshot seats' "
+               "reduction order differs)", resume=True)
+    batch_snapshot_encoder: bool = _opt(
+        False, "with --batch-snapshot-policies and --rollout-paged-cache: encode all "
+               "snapshot identities' public streams in one pass per step over stacked "
+               "encoder weights (FP32; snapshot seats' reduction order differs)", resume=True)
+    rollout_trim_cuda_cache: bool | None = _opt(
+        None, "torch.cuda.empty_cache() after collect and after learn (allocator timing "
+              "only; without it reserved memory only ratchets upward); auto follows "
+              "--batch-snapshot-policies", resume=True)
+    tf32: bool = _opt(
+        False, "let CUDA FP32 matmuls (cuBLAS) and cuDNN use TF32 Tensor Cores (default: "
+               "IEEE FP32, matmul precision 'highest'; train.history_transfers."
+               "configure_float32_precision). Recorded in the checkpoint and manifest; "
+               "Triton kernels are unaffected; refused if NVIDIA_TF32_OVERRIDE disagrees. "
+               "Same weights, different rounding from the switch on", resume=True)
+    # ---- learner ----
+    lr: float = _opt(3e-4)
+    critic_lr: float | None = _opt(None, "critic learning rate (default: --lr)")
+    clip: float = _opt(0.2)
+    entropy: float = _opt(0.01)
+    value_coef: float = _opt(1.0)
+    epochs: int = _opt(2)
+    minibatch_matches: int = _opt(4, resume=True)
+    microbatch_matches: int = _opt(
+        0, "split each minibatch into match microbatches of at most this size to bound "
+           "learner memory while keeping the same global minibatch and optimizer step "
+           "(0: disabled)", resume=True)
+    gamma: float = _opt(1.0)
+    gae_lambda: float = _opt(0.95)
+    grad_clip: float = _opt(10.0)
+    # ---- lifecycle and population ----
+    updates: int = _opt(1)
+    checkpoint_updates: int = _opt(1, resume=True)
+    torch_threads: int = _opt(0, "0 leaves torch's default", resume=True)
+    snapshot_updates: int = _opt(
+        2, "updates between frozen snapshots (0 disables them, for isolated throughput "
+           "sweeps). Changes dynamics", resume=True)
+    population_archive_every: int = _opt(
+        0, "archive a snapshot every N updates (0: only the recent snapshots)", resume=True)
+    population_archive_size: int = _opt(16, resume=True)
+    population_archive_share: float = _opt(0.5, resume=True)
+    population_archive_filter: str = _opt(
+        "thin", "archive admission rule: thin (default), strength_behavior, or nearest_pair",
+        resume=True, choices=_ARCHIVE_FILTERS)
+    population_archive_min_tv: float = _opt(
+        0.05, "minimum probe total-variation distance for near-duplicate admission",
+        resume=True)
+    population_archive_max_age_updates: int = _opt(
+        0, "evict archive members older than this many updates (0: unbounded)", resume=True)
+    population_behavior_probe_rows: int = _opt(
+        128, "number of stratified decisions in the archive behavior probe", resume=True)
+    population_behavior_probe_seed: int = _opt(
+        20261117, "deterministic seed for generating the archive behavior probe", resume=True)
+    population_recent: int = _opt(4, resume=True)
+    snapshot_probability: float = _opt(0.5, resume=True)
+    snapshot_greedy: bool = _opt(
+        False, "frozen snapshot seats (opponents and partners) play their highest-scored "
+               "candidate, as in evaluation, instead of sampling; the learner's seats still "
+               "sample. Changes the training games, not the model", resume=True)
+    ddp_global_minibatch: bool = _opt(
+        False, "normalize advantages and weight the loss over the union of the ranks' "
+               "minibatches, as one minibatch would be", resume=True, cli=False)
+    # ---- decision path and towers (HistoryPolicyConfig) ----
+    private_hidden: int = _opt(0, "private decision width (0: legacy decision path)",
+                               policy=True)
+    private_layers: int = _opt(2, "private MLP depth when --private-hidden is positive",
+                               policy=True)
+    trunk_hidden: int = _opt(0, "hidden width of the residual decision trunk", policy=True)
+    negative_slope: float = _opt(
+        0.0, "slope of hidden units on negative inputs (0: ReLU; e.g. 0.01 keeps a gradient "
+             "on units that would otherwise switch off; train/history_activation.py). A "
+             "resume may change it: same weights, different function", policy=True,
+        resume=True)
+    hidden_norm: bool = _opt(
+        False, "LayerNorm before each activation of the action scorer and the critic tower "
+               "(new parameters: only for a run from random initialization)", policy=True)
+    candidate_afterstate: bool = _opt(
+        False, "score every candidate with the hand it would leave behind (new parameters: "
+               "only for a run from random initialization)", policy=True)
+    candidate_context: bool = _opt(
+        False, "give every candidate the element-wise maximum of its decision's candidate "
+               "features (new parameters: random initialization only)", policy=True)
+    candidate_router_rounds: int = _opt(
+        0, "candidate-board interaction rounds; the router replaces the legacy scorer "
+           "(0: legacy scorer)", policy="candidate_router_rounds")
+    candidate_router_width: int = _opt(256, "candidate-board interaction width",
+                                       policy="candidate_router_rounds")
+    candidate_router_heads: int = _opt(8, "attention heads per candidate-board interaction",
+                                       policy="candidate_router_rounds")
+    candidate_router_slots: int = _opt(8, "global board slots per decision",
+                                       policy="candidate_router_rounds")
+    critic_seat_identity: bool = _opt(
+        False, "tell the critic which other seats are frozen snapshots and how old they are "
+               "(new parameters: random initialization only)", policy=True)
+    action_width: int = _opt(128, policy=True)
+    fusion_width: int = _opt(128, policy=True)
+    critic_width: int = _opt(256, policy=True)
+    critic_layers: int = _opt(3, policy=True)
 
     def __post_init__(self) -> None:
-        for field in fields(self):
-            value = getattr(self, field.name)
+        for f in fields(self):
+            value = getattr(self, f.name)
             if (isinstance(value, numbers.Real) and not isinstance(value, (bool, int))
                     and not math.isfinite(value)):  # Real also covers NumPy scalars
-                raise ValueError(f"{field.name} must be finite")
-        if self.candidate_router_rounds < 0:
-            raise ValueError("candidate_router_rounds must not be negative")
-        if min(self.candidate_router_width, self.candidate_router_heads,
-               self.candidate_router_slots) < 1:
-            raise ValueError("candidate_router_width, candidate_router_heads and "
-                             "candidate_router_slots must be positive")
-        if self.candidate_router_width % self.candidate_router_heads:
-            raise ValueError("candidate_router_width must be divisible by candidate_router_heads")
+                raise ValueError(f"{f.name} must be finite")
+        check_architecture(self)
         if self.candidate_router_triton and not self.candidate_router_rounds:
             raise ValueError("candidate_router_triton requires candidate_router_rounds > 0")
-        if self.candidate_router_rounds > 0:
-            if self.candidate_context:
-                raise ValueError("candidate_router replaces candidate_context; disable candidate_context")
-            if self.factor_scorer_input:
-                raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
+        if self.candidate_router_rounds > 0 and self.factor_scorer_input:
+            raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
         if self.profile_collection_warmup < 0:
             raise ValueError('profile_collection_warmup must not be negative')
-        if self.private_decoder_layers < 0:
-            raise ValueError("private_decoder_layers must not be negative")
-        if self.private_query_slots < 1:
-            raise ValueError("private_query_slots must be positive")
-        if self.private_obs_mode not in _PRIVATE_OBS_MODES:
-            raise ValueError(f"private_obs_mode must be one of {_PRIVATE_OBS_MODES}")
         if self.wild_usage not in _WILD_USAGES:
             raise ValueError(f"wild_usage must be one of {_WILD_USAGES}")
         if self.tribute_policy not in TRIBUTE_POLICIES:
             raise ValueError(f"tribute_policy must be one of {TRIBUTE_POLICIES}")
-        if self.private_query_slots > 1 and self.private_decoder_layers < 1:
-            raise ValueError("private_query_slots > 1 requires private_decoder_layers >= 1")
-        if self.round_summary_tokens < 0 or self.round_summary_tokens % 4:
-            raise ValueError("round_summary_tokens must be 0 or a positive multiple of 4")
-        if self.round_summary_tokens > 0:
-            if self.private_decoder_layers < 1:
-                raise ValueError("round_summary_tokens > 0 requires private_decoder_layers >= 1")
-            if self.round_summary_layers < 1:
-                raise ValueError("round_summary_layers must be positive")
-            if self.rollout_prefill_learner_cache:
-                raise ValueError("round_summary_tokens > 0 does not support "
-                                 "rollout_prefill_learner_cache")
-        if self.private_rank_layers < 0:
-            raise ValueError("private_rank_layers must not be negative")
-        if self.private_rank_layers > 0:
-            if self.private_hidden < 1:
-                raise ValueError("private_rank_layers > 0 requires private_hidden > 0")
-            if min(self.private_rank_width, self.private_rank_heads) < 1 or (
-                    self.private_rank_width % self.private_rank_heads):
-                raise ValueError("private_rank_width and private_rank_heads must be positive, "
-                                 "the width divisible by the heads")
-        if self.candidate_rank_readout and (self.private_rank_layers < 1
-                                            or self.candidate_router_rounds < 1):
-            raise ValueError("candidate_rank_readout requires private_rank_layers > 0 and "
-                             "candidate_router_rounds > 0")
+        if self.round_summary_tokens > 0 and self.rollout_prefill_learner_cache:
+            raise ValueError("round_summary_tokens > 0 does not support "
+                             "rollout_prefill_learner_cache")
         if self.rollout_paged_cache and not self.rollout_kv_cache:
             raise ValueError('rollout_paged_cache requires rollout_kv_cache')
         if self.rollout_triton_paged_attention and not self.rollout_paged_cache:
@@ -363,62 +448,32 @@ class HistoryPPOConfig:
             raise ValueError("invalid population schedule")
         if self.population_archive_filter not in _ARCHIVE_FILTERS:
             raise ValueError(f"population_archive_filter must be one of {_ARCHIVE_FILTERS}")
-        if not math.isfinite(self.population_archive_min_tv) or not 0 <= self.population_archive_min_tv <= 1:
+        if not 0 <= self.population_archive_min_tv <= 1:
             raise ValueError("population_archive_min_tv must be finite and in [0, 1]")
         if self.population_archive_max_age_updates < 0:
             raise ValueError("population_archive_max_age_updates must not be negative")
         if self.population_behavior_probe_rows < 1:
             raise ValueError("population_behavior_probe_rows must be positive")
-        if self.response_mode not in ("none", "auxiliary"):
-            raise ValueError("response_mode must be none or auxiliary")
-        if not math.isfinite(self.response_coef) or self.response_coef < 0:
+        if self.response_coef < 0:
             raise ValueError("response_coef must be finite and nonnegative")
         if self.response_mode != "none" and self.response_coef == 0:
             raise ValueError("prediction arms require a positive response_coef")
         if self.learner_chosen_response and self.response_mode != "auxiliary":
             raise ValueError("learner_chosen_response needs the auxiliary response mode")
         _validate_aux_heads(self.aux_heads)
-        if not math.isfinite(self.aux_coef) or self.aux_coef < 0 or self.aux_warmup_updates < 0:
+        if self.aux_coef < 0 or self.aux_warmup_updates < 0:
             raise ValueError("aux_coef must be finite and nonnegative; aux_warmup_updates >= 0")
         if self.aux_heads and self.aux_coef == 0:
             raise ValueError("auxiliary heads require a positive aux_coef")
 
-    # Stored architecture contract: only these fields reconstruct the actor/critic.
     def policy_config(self) -> HistoryPolicyConfig:
+        """The stored architecture: the fields declared with ``policy``."""
         from train.history_model import HistoryPolicyConfig
-        kwargs = dict(width=self.width, layers=self.layers, heads=self.heads,
-                      max_rounds=self.max_rounds,
-                      response_mode=self.response_mode,
-                      aux_heads=self.aux_heads,
-                      private_decoder_layers=self.private_decoder_layers,
-                      private_query_slots=self.private_query_slots,
-                      round_summary_tokens=self.round_summary_tokens,
-                      round_summary_layers=self.round_summary_layers,
-                      private_obs_mode=self.private_obs_mode,
-                      private_hidden=self.private_hidden,
-                      private_layers=self.private_layers,
-                      trunk_hidden=self.trunk_hidden,
-                      negative_slope=self.negative_slope,
-                      hidden_norm=self.hidden_norm,
-                      candidate_afterstate=self.candidate_afterstate,
-                      candidate_context=self.candidate_context,
-                      critic_seat_identity=self.critic_seat_identity,
-                      action_width=self.action_width,
-                      fusion_width=self.fusion_width,
-                      critic_width=self.critic_width,
-                      critic_layers=self.critic_layers)
-        if self.candidate_router_triton and not self.candidate_router_rounds:
-            raise ValueError("candidate_router_triton requires candidate_router_rounds > 0")
-        if self.candidate_router_rounds > 0:
-            kwargs.update(candidate_router_rounds=self.candidate_router_rounds,
-                          candidate_router_width=self.candidate_router_width,
-                          candidate_router_heads=self.candidate_router_heads,
-                          candidate_router_slots=self.candidate_router_slots)
-        if self.private_rank_layers > 0:
-            kwargs.update(private_rank_layers=self.private_rank_layers,
-                          private_rank_width=self.private_rank_width,
-                          private_rank_heads=self.private_rank_heads,
-                          candidate_rank_readout=self.candidate_rank_readout)
+        kwargs = {}
+        for f in fields(self):
+            gate = f.metadata["policy"]
+            if gate is True or (gate and getattr(self, gate)):
+                kwargs[f.name] = getattr(self, f.name)
         return HistoryPolicyConfig(**kwargs)
 
     def action_config(self):
@@ -446,50 +501,32 @@ class HistoryPPOConfig:
         return cls(**values)
 
 
-# Config fields a resume may change (``--resume-set``): the layout of the batch over
-# processes and threads, checkpoint cadence (the per-update batch
-# stays num_envs x world size), the diagnostic collection profile (timing only),
-# merged snapshot inference and encoding (tier 2: frozen snapshot seats' float-order noise only),
-# the allocator cache trim (allocator timing only), the public KV cache storage
-# (paged pool: bitwise on CPU, but SDPA reads
-# strided K/V views, so tier 2 on CUDA for learner seats too until the CUDA gate says
-# otherwise; page-padded spans and the
-# batched learner cache prefill are tier 2; decoder K/V pages, learner's or the
-# snapshot seats', are tier 2), the learn-phase profile (timing only),
-# the learner's length-grouped
-# encode and chosen-only auxiliary response head (tier 2: same loss, learner
-# float-order noise), plus snapshot_updates,
-# which changes dynamics.
-# Resume contract: stored configuration wins except for these explicit overrides.
-RESUME_OVERRIDES = frozenset({"num_envs", "num_threads", "minibatch_matches", "microbatch_matches",
-                              "torch_threads",
-                              "checkpoint_updates", "ddp_global_minibatch",
-                              "snapshot_updates",
-                              "population_recent", "snapshot_probability",
-                              "snapshot_greedy",
-                              "population_archive_every", "population_archive_size",
-                              "population_archive_share", "population_archive_filter",
-                              "population_archive_min_tv", "population_archive_max_age_updates",
-                              "population_behavior_probe_rows", "population_behavior_probe_seed",
-                              "profile_collection", "profile_collection_warmup",
-                              "batch_snapshot_policies",
-                              "rollout_trim_cuda_cache", "rollout_paged_cache",
-                              "batch_snapshot_encoder",
-                              "rollout_triton_paged_attention", "rollout_decoder_kv_cache",
-                              "rollout_snapshot_decoder_kv_cache",
-                              "rollout_compact_snapshot_kv",
-                              "learner_length_groups", "learner_chosen_response",
-                              "factor_scorer_input", "candidate_router_triton",
-                              "rollout_page_span", "rollout_prefill_learner_cache",
-                              "profile_learn",
-                              "aux_heads", "aux_coef", "aux_warmup_updates",
-                              # FP32 matmul precision on CUDA (IEEE or TF32): same weights,
-                              # different rounding in every matmul from the switch on.
-                              "tf32",
-                              # Changes the function and the dynamics (no parameter is added):
-                              # every hidden unit switches from ReLU to the given leaky slope,
-                              # or canonical move generation switches wild-card enumeration.
-                              "negative_slope", "wild_usage"})
+# Resume contract: the stored configuration wins except for these keys (fields
+# declared with ``resume``): batch layout over processes and threads, checkpoint
+# cadence, population schedule, diagnostics, speed paths whose numerics are
+# bitwise or tier 2, the TF32 switch, added auxiliary heads, and three that
+# change the dynamics: snapshot_updates/snapshot_greedy, negative_slope and
+# wild_usage. Architecture choices are never resumable.
+RESUME_OVERRIDES = frozenset(f.name for f in fields(HistoryPPOConfig) if f.metadata["resume"])
+_SCALARS = {"int": int, "float": float, "float | None": float, "str": str}
+
+
+def _truth(raw: str, *, optional: bool) -> bool | None:
+    """``true``/``1`` and ``false``/``0``; with ``optional`` also ``auto``/``none`` -> None."""
+    value = raw.lower()
+    if optional and value in ("auto", "none"):
+        return None
+    if value not in ("true", "false", "1", "0"):
+        raise ValueError("expected auto, true or false" if optional else "expected true or false")
+    return value in ("true", "1")
+
+
+def optional_bool(raw: str) -> bool | None:
+    """``auto``/``none`` -> None, ``true``/``1`` -> True, ``false``/``0`` -> False."""
+    try:
+        return _truth(raw, optional=True)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
 
 
 def parse_resume_overrides(items: list[str] | None) -> dict[str, Any]:
@@ -501,23 +538,34 @@ def parse_resume_overrides(items: list[str] | None) -> dict[str, Any]:
         key = key.strip().replace("-", "_")
         if not sep or key not in RESUME_OVERRIDES:
             raise ValueError(f"--resume-set takes KEY=VALUE with KEY in {sorted(RESUME_OVERRIDES)}")
-        if "None" in str(types[key]) and "bool" in str(types[key]) and raw.lower() in (
-                "auto", "none"):
-            values[key] = None
-        elif "bool" in str(types[key]):
-            if raw.lower() not in ("true", "false", "1", "0"):
-                raise ValueError(f"{key} needs true/false")
-            values[key] = raw.lower() in ("true", "1")
-        elif str(types[key]) == "str":
-            values[key] = raw
-        elif "float" in str(types[key]):
-            values[key] = float(raw)
+        kind = types[key]
+        if kind.startswith("bool"):
+            try:
+                values[key] = _truth(raw, optional=kind == "bool | None")
+            except ValueError:
+                raise ValueError(f"{key} needs true/false") from None
         else:
-            values[key] = int(raw)
+            values[key] = _SCALARS[kind](raw)
     return values
 
 
 # ---- CLI ------------------------------------------------------------------------
+
+def add_config_argument(parser: argparse.ArgumentParser, name: str) -> None:
+    """Add the flag of ``HistoryPPOConfig`` field ``name`` as declared."""
+    f = next(f for f in fields(HistoryPPOConfig) if f.name == name)
+    kwargs: dict[str, Any] = dict(default=f.default, help=f.metadata["help"])
+    if f.type == "bool":
+        assert f.default is False, name
+        kwargs["action"] = "store_true"
+    elif f.type == "bool | None":
+        kwargs.update(type=optional_bool, metavar="auto|true|false")
+    elif f.type != "str":
+        kwargs["type"] = _SCALARS[f.type]
+    if f.metadata["choices"]:
+        kwargs["choices"] = f.metadata["choices"]
+    parser.add_argument("--" + name.replace("_", "-"), **kwargs)
+
 
 # Fresh-run contract: CLI defaults and options populate HistoryPPOConfig.
 def build_parser() -> argparse.ArgumentParser:
@@ -525,200 +573,12 @@ def build_parser() -> argparse.ArgumentParser:
         description="Cold-start PPO for the history Transformer player "
                     "(STAGE_C T2, DESIGN v0.6 8).")
     parser.add_argument("--output", required=True)
-    parser.add_argument("--updates", type=int, default=1)
-    parser.add_argument("--num-envs", type=int, default=16)
-    parser.add_argument("--num-threads", type=int, default=1)
-    parser.add_argument("--steps-per-update", type=int, default=64)
-    parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--wild-usage", choices=_WILD_USAGES, default="all",
-                        help="canonical wild-card enumeration: 'all' (default) allows "
-                             "substituting a wild card for an owned natural card; "
-                             "'minimal' restricts wild cards to genuine shortfalls")
-    parser.add_argument("--tribute-policy", choices=TRIBUTE_POLICIES, default="heuristic",
-                        help="who chooses tribute and back-tribute cards: 'heuristic' "
-                             "(default, the engine's fixed rule; exchange rows never train) "
-                             "or 'learned' (the policy chooses and its multi-candidate "
-                             "exchange rows are PPO rows). Fixed for a lineage")
-    parser.add_argument("--width", type=int, default=64)
-    parser.add_argument("--layers", type=int, default=2)
-    parser.add_argument("--heads", type=int, default=4)
-    parser.add_argument("--max-rounds", type=int, default=16)
-    parser.add_argument("--response-mode", choices=("none", "auxiliary"), default="none")
-    parser.add_argument("--response-coef", type=float, default=0.1)
-    parser.add_argument("--aux-heads", default="",
-                        help="auxiliary heads on the shared encoder, a comma-separated subset "
-                             f"of {','.join(_AUX_HEADS)} (train/history_aux.py)")
-    parser.add_argument("--aux-coef", type=float, default=0.1,
-                        help="weight of the summed auxiliary losses in the actor loss")
-    parser.add_argument("--aux-warmup-updates", type=int, default=0,
-                        help="ramp the auxiliary weight linearly over this many updates "
-                             "from the heads' insertion (0: full weight at once)")
-    parser.add_argument("--private-decoder-layers", type=int, default=0,
-                        help="layers in the relative-position private cross-decoder (0: legacy)")
-    parser.add_argument("--private-query-slots", type=int, default=1,
-                        help="query slots per decision in PrivateCrossDecoder (1: single slot)")
-    parser.add_argument("--round-summary-tokens", type=int, default=0,
-                        help="route A: summary vectors per finished round (a positive multiple "
-                             "of 4, 4 recommended); the current round stays a raw event stream "
-                             "(0: whole-match history); needs --private-decoder-layers >= 1; "
-                             "fresh lineages only")
-    parser.add_argument("--round-summary-layers", type=int, default=2,
-                        help="layers of the round summarizer when --round-summary-tokens is positive")
-    parser.add_argument("--private-hidden", type=int, default=0,
-                        help="private decision width (0: legacy decision path)")
-    parser.add_argument("--private-layers", type=int, default=2,
-                        help="private MLP depth when --private-hidden is positive")
-    parser.add_argument("--trunk-hidden", type=int, default=0,
-                        help="hidden width of the residual decision trunk")
-    parser.add_argument("--negative-slope", type=float, default=0.0,
-                        help="slope of hidden units on negative inputs (0: ReLU; e.g. 0.01 "
-                             "keeps a gradient on units that would otherwise switch off)")
-    parser.add_argument("--hidden-norm", action="store_true",
-                        help="LayerNorm before each activation of the action scorer and the "
-                             "critic tower (new parameters: only for a run from random "
-                             "initialization)")
-    parser.add_argument("--candidate-afterstate", action="store_true",
-                        help="score every candidate with the hand it would leave behind "
-                             "(new parameters: only for a run from random initialization)")
-    parser.add_argument("--candidate-context", action="store_true",
-                        help="give every candidate the element-wise maximum of its decision's "
-                             "candidate features (new parameters: random initialization only)")
-    parser.add_argument("--candidate-router-rounds", type=int, default=0,
-                        help="candidate-board interaction rounds (0: legacy scorer)")
-    parser.add_argument("--candidate-router-width", type=int, default=256,
-                        help="candidate-board interaction width")
-    parser.add_argument("--candidate-router-heads", type=int, default=8,
-                        help="attention heads per candidate-board interaction")
-    parser.add_argument("--candidate-router-slots", type=int, default=8,
-                        help="global board slots per decision")
-    parser.add_argument("--private-rank-layers", type=int, default=0,
-                        help="15-rank structured private frontend: layers of 16 x 16 attention "
-                             "over 15 rank drawers and one global drawer (0: private MLP); "
-                             "needs --private-hidden > 0")
-    parser.add_argument("--private-rank-width", type=int, default=192,
-                        help="width of each rank-field drawer token")
-    parser.add_argument("--private-rank-heads", type=int, default=8,
-                        help="attention heads of the rank-field layers")
-    parser.add_argument("--candidate-rank-readout", action="store_true",
-                        help="add each candidate's rank tokens (weighted by its cards' ranks) to "
-                             "its router input; needs --private-rank-layers and "
-                             "--candidate-router-rounds")
-    parser.add_argument("--critic-seat-identity", action="store_true",
-                        help="tell the critic which other seats are frozen snapshots and how "
-                             "old they are (new parameters: random initialization only)")
-    parser.add_argument("--action-width", type=int, default=128)
-    parser.add_argument("--fusion-width", type=int, default=128)
-    parser.add_argument("--critic-width", type=int, default=256)
-    parser.add_argument("--critic-layers", type=int, default=3)
-    parser.add_argument("--private-obs-mode", choices=_PRIVATE_OBS_MODES, default="full",
-                        help="actor observation mode: 'full' (legacy), 'card_counter', or "
-                             "'card_counter_tribute' (card_counter plus the public tribute "
-                             "exchanges and known tribute holdings)")
+    for f in fields(HistoryPPOConfig):
+        if f.metadata["cli"]:
+            add_config_argument(parser, f.name)
     parser.add_argument("--obs-mask-warmup-updates", type=int, choices=(0,), default=0,
                         help="retired observation-mask warmup; accepted at 0 only, so "
                              "existing launch scripts keep working (masked actors always mask)")
-    parser.add_argument("--lr", type=float, default=3e-4)
-    parser.add_argument("--critic-lr", type=float, default=None)
-    parser.add_argument("--clip", type=float, default=0.2)
-    parser.add_argument("--entropy", type=float, default=0.01)
-    parser.add_argument("--value-coef", type=float, default=1.0)
-    parser.add_argument("--epochs", type=int, default=2)
-    parser.add_argument("--minibatch-matches", type=int, default=4)
-    parser.add_argument("--microbatch-matches", type=int, default=0,
-                        help="split each minibatch into match microbatches of at most this size "
-                             "to bound learner memory while keeping the same global minibatch and "
-                             "optimizer step (0: disabled)")
-    parser.add_argument("--gamma", type=float, default=1.0)
-    parser.add_argument("--gae-lambda", type=float, default=0.95)
-    parser.add_argument("--grad-clip", type=float, default=10.0)
-    parser.add_argument("--checkpoint-updates", type=int, default=1)
-    parser.add_argument("--torch-threads", type=int, default=0)
-    parser.add_argument("--snapshot-updates", type=int, default=2)
-    parser.add_argument("--population-recent", type=int, default=4)
-    parser.add_argument("--snapshot-probability", type=float, default=0.5)
-    parser.add_argument("--snapshot-greedy", action="store_true",
-                        help="frozen snapshot seats play their highest-scored candidate "
-                             "instead of sampling; the learner's seats still sample")
-    parser.add_argument("--population-archive-every", type=int, default=0)
-    parser.add_argument("--population-archive-size", type=int, default=16)
-    parser.add_argument("--population-archive-share", type=float, default=0.5)
-    parser.add_argument("--population-archive-filter", choices=_ARCHIVE_FILTERS, default="thin",
-                        help="archive admission rule: thin (default), strength_behavior, or nearest_pair")
-    parser.add_argument("--population-archive-min-tv", type=float, default=0.05,
-                        help="minimum probe total-variation distance for near-duplicate admission")
-    parser.add_argument("--population-archive-max-age-updates", type=int, default=0,
-                        help="evict archive members older than this many updates (0: unbounded)")
-    parser.add_argument("--population-behavior-probe-rows", type=int,
-                        default=_DEFAULT_BEHAVIOR_PROBE_ROWS,
-                        help="number of stratified decisions in the archive behavior probe")
-    parser.add_argument("--population-behavior-probe-seed", type=int,
-                        default=_DEFAULT_BEHAVIOR_PROBE_SEED,
-                        help="deterministic seed for generating the archive behavior probe")
-    parser.add_argument("--causal-sdpa", action="store_true")
-    parser.add_argument("--rollout-kv-cache", action="store_true")
-    parser.add_argument("--rollout-batched-attention", action="store_true")
-    parser.add_argument("--rollout-wide-projection", action="store_true",
-                        help="with --rollout-batched-attention: one q/out projection over all "
-                             "rows (FP32; reduction order differs, not bitwise)")
-    parser.add_argument("--rollout-page-span", action="store_true",
-                        help="with --rollout-paged-cache: pad cache attention and decision "
-                             "memory to 64-token pages, not powers of two (FP32; not bitwise)")
-    parser.add_argument("--learner-batched-attention", action="store_true",
-                        help="learner: all matches of a minibatch in one padded attention "
-                             "call (FP32; reduction order differs, not bitwise)")
-    parser.add_argument("--learner-length-groups", type=int, default=0,
-                        help="learner: encode each minibatch in up to N length groups, each "
-                             "stream only as far as its rows read (FP32; not bitwise)")
-    parser.add_argument("--learner-chosen-response", action="store_true",
-                        help="learner, auxiliary response mode: run the response head on "
-                             "executed candidates only, the rows its loss reads (FP32; not bitwise)")
-    parser.add_argument("--factor-scorer-input", action="store_true",
-                        help="split the candidate scorer's first linear layer (and that of the "
-                             "all-candidate response head) into per-decision and per-candidate "
-                             "halves so shared state/context columns are projected once per "
-                             "decision (FP32; summation order differs)")
-    parser.add_argument("--candidate-router-triton", action="store_true",
-                        help="fused FP32 Triton report/feedback attention for candidate_router "
-                             "on NVIDIA CUDA (no 4D candidate expansion; deterministic)")
-    parser.add_argument("--rollout-triton-paged-attention", action="store_true",
-                        help="read public encoder K/V directly from pages with Triton on NVIDIA CUDA")
-    parser.add_argument("--rollout-decoder-kv-cache", action="store_true",
-                        help="cache the learner decoder's K/V alongside public rollout pages")
-    parser.add_argument("--rollout-snapshot-decoder-kv-cache", action="store_true",
-                        help="cache the snapshot seats' decoder K/V in their shared rollout "
-                             "pages too (FP32; snapshot seats' reduction order differs)")
-    parser.add_argument("--rollout-compact-snapshot-kv", action="store_true",
-                        help="project only occupied snapshot streams in the merged decoder")
-    parser.add_argument("--rollout-paged-cache", action="store_true",
-                        help="one shared page pool for the public KV cache: fixed operations "
-                             "per encode call (bitwise on CPU)")
-    parser.add_argument("--batch-snapshot-policies", action="store_true",
-                        help="all snapshot identities' rows of a vector step in one merged "
-                             "actor call (FP32; snapshot seats' reduction order differs)")
-    parser.add_argument("--batch-snapshot-encoder", action="store_true",
-                        help="with --batch-snapshot-policies and --rollout-paged-cache: encode "
-                             "all snapshot identities' public streams in one pass per step "
-                             "(FP32; snapshot seats' reduction order differs)")
-    parser.add_argument("--rollout-trim-cuda-cache", type=optional_bool, default=None,
-                        metavar="auto|true|false",
-                        help="torch.cuda.empty_cache() after collect and after learn "
-                             "(allocator timing only); auto follows --batch-snapshot-policies")
-    parser.add_argument("--rollout-prefill-learner-cache", action="store_true",
-                        help="rebuild the learner's public KV cache for all current matches "
-                             "at the start of each collection (FP32; learner seats' "
-                             "reduction order differs)")
-    parser.add_argument("--profile-collection", action="store_true")
-    parser.add_argument("--profile-learn", action="store_true",
-                        help="synchronized wall time per learn phase (learn_phase_seconds)")
-    parser.add_argument("--profile-collection-warmup", type=int, default=0,
-                        help="with --profile-collection: unprofiled updates of this process "
-                             "before profiling starts (resident snapshots and histories "
-                             "need ~25 updates to reach steady state after a resume)")
-    parser.add_argument("--tf32", action="store_true",
-                        help="let CUDA FP32 matmuls (cuBLAS) and cuDNN use TF32 Tensor Cores "
-                             "(default: IEEE FP32). Recorded in the checkpoint and manifest; "
-                             "Triton kernels are unaffected; refused if NVIDIA_TF32_OVERRIDE "
-                             "disagrees")
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--resume", default=None)
     parser.add_argument("--allow-source-change", action="store_true",
@@ -728,19 +588,9 @@ def build_parser() -> argparse.ArgumentParser:
                              "--allow-source-change; same token schema). You vouch that "
                              "game dynamics are unchanged; recorded as engine_changed")
     parser.add_argument("--resume-set", action="append", default=[], metavar="KEY=VALUE",
-                        help="with --resume: change a batch-layout field (recorded); "
-                             "see RESUME_OVERRIDES")
+                        help="with --resume: change one of the RESUME_OVERRIDES fields "
+                             "(recorded)")
     return parser
-
-
-def optional_bool(raw: str) -> bool | None:
-    """``auto``/``none`` -> None, ``true``/``1`` -> True, ``false``/``0`` -> False."""
-    value = raw.lower()
-    if value in ("auto", "none"):
-        return None
-    if value not in ("true", "false", "1", "0"):
-        raise argparse.ArgumentTypeError("expected auto, true or false")
-    return value in ("true", "1")
 
 
 def config_from_args(args: argparse.Namespace) -> HistoryPPOConfig:

@@ -27,7 +27,7 @@ from the old player; no old weights, references or datasets.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 import math
 from pathlib import Path
 from typing import Any
@@ -46,10 +46,11 @@ from train.history_candidates import (AFTERSTATE_DIM, SEAT_FEATURES, afterstate_
                                       candidate_context)
 from train.history_candidate_router import CandidateBoardRouter
 from train.history_response import LEAD_CLASSES, RESPONSE_CLASSES
+from train.history_config import check_architecture
 from train.history_aux import (HIDDEN_SEATS, NEXT_LOGITS, NUM_CARDS, canonical_aux_heads,
                                parse_aux_heads)
 from train.history_attention import private_sdpa
-from train.history_decoder import (PRIVATE_OBS_MODES, PrivateCrossDecoder, extract_stream_pos,
+from train.history_decoder import (PrivateCrossDecoder, extract_stream_pos,
                                    infer_decision_rounds, mask_public_obs)
 from train.history_round_summary import RoundSummarizer, decode_round_states
 from train.history_rank_encoder import RankFieldPrivateEncoder, candidate_rank_addon
@@ -64,9 +65,24 @@ RETIRED_POLICY_KEYS = {"style_input": False, "private_qk_norm": "none",
                        "private_fusion": "sum", "candidate_share_rounds": False}
 
 
+_PRIVATE_MLP = ("private_hidden", "private_layers", "trunk_hidden")
+
+
+def _arch(default: Any, *omit_with: str) -> Any:
+    """A ``HistoryPolicyConfig`` field that ``config_record`` leaves out while every
+    field in ``omit_with`` (default: the field itself) is at its default, so a
+    checkpoint saved before the option existed keeps its exact record."""
+    return field(default=default, metadata={"omit_with": omit_with})
+
+
 @dataclass(frozen=True)
 class HistoryPolicyConfig:
-    """Architecture of the history player. Frozen into every checkpoint."""
+    """Architecture of the history player. Frozen into every checkpoint.
+
+    Fields made with ``_arch`` are recorded only when on (``config_record``).
+    The meaning of each option is the help text of its ``HistoryPPOConfig``
+    field (``train/history_config.py``); the rules shared with it are
+    ``check_architecture``."""
     width: int = 128
     layers: int = 4
     heads: int = 4
@@ -83,56 +99,37 @@ class HistoryPolicyConfig:
     # "auxiliary" trains a response head (its zero ``response_bridge`` stays in
     # the state dict of every auxiliary checkpoint); "none" has neither.
     response_mode: str = "none"
-    # Auxiliary prediction heads on the shared encoder (train/history_aux.py):
-    # a comma-separated subset of "next", "belief", "outcome", "lead" in that
-    # order. They read the encoder/decision state ("lead": the scorer's input
-    # of the executed candidate) and never enter the scoring path.
-    # Recorded in checkpoints only when non-empty (``config_record``).
-    aux_heads: str = ""
-    # Multi-layer relative-position private cross-decoder and public obs masking.
-    # Recorded in checkpoints only when non-default (``config_record``).
-    private_decoder_layers: int = 0
-    private_query_slots: int = 1
-    private_obs_mode: str = "full"
-    private_hidden: int = 0
-    private_layers: int = 2
-    trunk_hidden: int = 0
-    # Slope of every hidden unit on negative inputs: 0 is ReLU, > 0 leaky ReLU
-    # (``train.history_activation``). Recorded only when non-zero.
-    negative_slope: float = 0.0
-    # LayerNorm between each Linear and its activation in the action scorer
-    # (``fusion``) and the critic tower, the two plain stacks whose inputs grew
-    # without bound (plateau-diagnostics-2026-11-27). Recorded only when on.
-    hidden_norm: bool = False
-    # Candidate scorer and critic inputs (``train.history_candidates``). Each adds
-    # parameters (random initialization only) and is recorded only when on.
-    # candidate_afterstate: the action tower also reads the hand a candidate leaves.
-    # candidate_context: the scorer also reads the element-wise maximum of the
-    #   decision's action-tower outputs.
-    # critic_seat_identity: the critic also reads which other seats are frozen
-    #   snapshots and their age. Never an actor input.
-    candidate_afterstate: bool = False
-    candidate_context: bool = False
-    critic_seat_identity: bool = False
-    candidate_router_rounds: int = 0
-    candidate_router_width: int = 256
-    candidate_router_heads: int = 8
-    candidate_router_slots: int = 8
-    # Route A (train/history_round_summary.py): with K > 0 (a multiple of 4) the
-    # private decoder reads the current round as raw events and every finished
-    # round as K seat summaries from a seat-equivariant ``RoundSummarizer`` of
-    # ``round_summary_layers`` layers, instead of the whole match as one stream.
-    # Both are recorded in checkpoints only when K > 0 (``config_record``).
-    round_summary_tokens: int = 0
-    round_summary_layers: int = 2
-    # 15-rank structured private frontend (train/history_rank_encoder.py): with
-    # L > 0 layers, ``RankFieldPrivateEncoder`` (width, heads) replaces the private
-    # MLP. ``candidate_rank_readout`` (router actors) adds each candidate's rank
-    # tokens to its router input. Recorded in checkpoints only when on.
-    private_rank_layers: int = 0
-    private_rank_width: int = 192
-    private_rank_heads: int = 8
-    candidate_rank_readout: bool = False
+    # Canonical order "next", "belief", "outcome", "lead". The heads read the
+    # encoder/decision state ("lead": the scorer's input of the executed
+    # candidate) and never enter the scoring path.
+    aux_heads: str = _arch("")
+    private_decoder_layers: int = _arch(0)
+    private_query_slots: int = _arch(1)
+    private_obs_mode: str = _arch("full")
+    private_hidden: int = _arch(0, *_PRIVATE_MLP)
+    private_layers: int = _arch(2, *_PRIVATE_MLP)
+    trunk_hidden: int = _arch(0, *_PRIVATE_MLP)
+    negative_slope: float = _arch(0.0)
+    # LayerNorm in the action scorer (``fusion``) and the critic tower, the two
+    # plain stacks whose inputs grew without bound (plateau-diagnostics-2026-11-27).
+    hidden_norm: bool = _arch(False)
+    # ``train.history_candidates``; critic_seat_identity is never an actor input.
+    candidate_afterstate: bool = _arch(False)
+    candidate_context: bool = _arch(False)
+    critic_seat_identity: bool = _arch(False)
+    candidate_router_rounds: int = _arch(0)
+    candidate_router_width: int = _arch(256, "candidate_router_rounds")
+    candidate_router_heads: int = _arch(8, "candidate_router_rounds")
+    candidate_router_slots: int = _arch(8, "candidate_router_rounds")
+    # Route A (train/history_round_summary.py): the private decoder reads the
+    # current round as raw events and every finished round as K seat summaries.
+    round_summary_tokens: int = _arch(0)
+    round_summary_layers: int = _arch(2, "round_summary_tokens")
+    # 15-rank frontend (train/history_rank_encoder.py) replaces the private MLP.
+    private_rank_layers: int = _arch(0)
+    private_rank_width: int = _arch(192, "private_rank_layers")
+    private_rank_heads: int = _arch(8, "private_rank_layers")
+    candidate_rank_readout: bool = _arch(False)
 
     def __post_init__(self) -> None:
         check_slope(self.negative_slope)
@@ -146,52 +143,13 @@ class HistoryPolicyConfig:
             raise ValueError("width must be divisible by heads")
         if self.obs_dim != int(gd.OBS_DIM) or self.act_dim != int(gd.ACT_DIM):
             raise ValueError("observation and action widths must match the engine")
-        if self.response_mode not in ("none", "auxiliary"):
-            raise ValueError("response_mode must be none or auxiliary")
-        if self.private_decoder_layers < 0:
-            raise ValueError("private_decoder_layers must not be negative")
-        if self.private_query_slots < 1:
-            raise ValueError("private_query_slots must be positive")
-        if self.private_obs_mode not in PRIVATE_OBS_MODES:
-            raise ValueError(f"private_obs_mode must be one of {PRIVATE_OBS_MODES}")
         if self.private_hidden < 0 or self.trunk_hidden < 0 or self.private_layers < 1:
             raise ValueError("private_hidden and trunk_hidden must be nonnegative; "
                              "private_layers must be positive")
         if self.private_hidden > 0 and (self.trunk_hidden < 1 or self.private_decoder_layers < 1):
             raise ValueError("private_hidden > 0 requires trunk_hidden > 0 and "
                              "private_decoder_layers >= 1")
-        if self.private_query_slots > 1 and self.private_decoder_layers < 1:
-            raise ValueError("private_query_slots > 1 requires private_decoder_layers >= 1")
-        if self.candidate_router_rounds < 0:
-            raise ValueError("candidate_router_rounds must not be negative")
-        if min(self.candidate_router_width, self.candidate_router_heads,
-               self.candidate_router_slots) < 1:
-            raise ValueError("candidate_router_width, candidate_router_heads and "
-                             "candidate_router_slots must be positive")
-        if self.candidate_router_width % self.candidate_router_heads:
-            raise ValueError("candidate_router_width must be divisible by candidate_router_heads")
-        if self.candidate_router_rounds > 0 and self.candidate_context:
-            raise ValueError("candidate_router replaces candidate_context; disable candidate_context")
-        if self.round_summary_tokens < 0 or self.round_summary_tokens % 4:
-            raise ValueError("round_summary_tokens must be 0 (off) or a positive multiple of 4")
-        if self.round_summary_tokens > 0:
-            if self.private_decoder_layers < 1:
-                raise ValueError("round_summary_tokens > 0 requires private_decoder_layers >= 1")
-            if self.round_summary_layers < 1:
-                raise ValueError("round_summary_layers must be at least 1")
-        if self.private_rank_layers < 0:
-            raise ValueError("private_rank_layers must not be negative")
-        if self.private_rank_layers > 0:
-            if self.private_hidden < 1:
-                raise ValueError("private_rank_layers > 0 requires private_hidden > 0")
-            if self.private_rank_width < 1 or self.private_rank_heads < 1:
-                raise ValueError("private_rank_width and private_rank_heads must be positive")
-            if self.private_rank_width % self.private_rank_heads:
-                raise ValueError("private_rank_width must be divisible by private_rank_heads")
-        if self.candidate_rank_readout and (self.private_rank_layers < 1
-                                            or self.candidate_router_rounds < 1):
-            raise ValueError("candidate_rank_readout requires private_rank_layers > 0 and "
-                             "candidate_router_rounds > 0")
+        check_architecture(self)
 
     @classmethod
     def from_record(cls, record: dict[str, Any]) -> "HistoryPolicyConfig":
@@ -233,40 +191,18 @@ class HistoryPolicyConfig:
 
 
 def config_record(config: HistoryPolicyConfig) -> dict[str, Any]:
-    """``asdict(config)`` without ``aux_heads`` when empty and without
-    sequence-decoder and decision-trunk fields when at their defaults. Omit the
-    router and round-summary fields when disabled, so every legacy checkpoint
-    keeps its exact architecture record."""
+    """``asdict(config)`` without the ``_arch`` fields that are off (see ``_arch``)."""
     record = asdict(config)
-    if not record["aux_heads"]:
-        del record["aux_heads"]
-    if record["private_decoder_layers"] == 0:
-        del record["private_decoder_layers"]
-    if record["private_query_slots"] == 1:
-        del record["private_query_slots"]
-    if record["private_obs_mode"] == "full":
-        del record["private_obs_mode"]
-    if (config.private_hidden, config.private_layers, config.trunk_hidden) == (0, 2, 0):
-        del record["private_hidden"], record["private_layers"], record["trunk_hidden"]
-    if not record["negative_slope"]:
-        del record["negative_slope"]
-    if not record["hidden_norm"]:
-        del record["hidden_norm"]
-    for name in ("candidate_afterstate", "candidate_context", "critic_seat_identity"):
-        if not record[name]:
-            del record[name]
-    if config.candidate_router_rounds == 0:
-        for name in ("candidate_router_rounds", "candidate_router_width",
-                     "candidate_router_heads", "candidate_router_slots"):
-            del record[name]
-    if config.round_summary_tokens == 0:
-        del record["round_summary_tokens"], record["round_summary_layers"]
-    if config.private_rank_layers == 0:
-        del record["private_rank_layers"], record["private_rank_width"]
-        del record["private_rank_heads"]
-    if not config.candidate_rank_readout:
-        del record["candidate_rank_readout"]
+    for f in fields(config):
+        if "omit_with" not in f.metadata:
+            continue
+        names = f.metadata["omit_with"] or (f.name,)
+        if all(getattr(config, n) == _DEFAULTS[n] for n in names):
+            del record[f.name]
     return record
+
+
+_DEFAULTS = {f.name: f.default for f in fields(HistoryPolicyConfig)}
 
 
 @dataclass

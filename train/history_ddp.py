@@ -49,8 +49,9 @@ import torch.multiprocessing as mp
 
 from infra.node_local import require_node_local
 from train import history_ppo
-from train.history_config import (HistoryPPOConfig, build_parser as base_parser,
-                                  config_from_args, parse_resume_overrides)
+from train.history_config import (HistoryPPOConfig, add_config_argument,
+                                  build_parser as base_parser, config_from_args,
+                                  parse_resume_overrides)
 from train.history_ppo import HistoryTrainer
 
 RANK_SEED_STRIDE = 7919
@@ -362,9 +363,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="gradient all-reduce backend: gloo (default, host copies, "
                              "multiple ranks may share a GPU) or ipc (GPU sum with several "
                              "ranks per GPU: CUDA IPC within a GPU, NCCL between GPUs)")
-    parser.add_argument("--ddp-global-minibatch", action="store_true",
-                        help="normalize advantages and weight the loss over the union of "
-                             "the ranks' minibatches, as one minibatch would be")
+    add_config_argument(parser, "ddp_global_minibatch")
     return parser
 
 
