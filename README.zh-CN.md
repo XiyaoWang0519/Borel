@@ -81,7 +81,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://github.com/XiyaoWang0519/Borel/raw/live/training-zh-dark.svg">
-    <img src="https://github.com/XiyaoWang0519/Borel/raw/live/training-zh-light.svg" alt="Borel 1 Lemma 和 Borel 1 Theorem 的实时训练情况，每五分钟更新：已下的自我博弈步数（旁边是已完成的 Borel 1 Sketch），以及猜没见过的牌在谁手里、猜下一墩谁先出的准确度" width="100%">
+    <img src="https://github.com/XiyaoWang0519/Borel/raw/live/training-zh-light.svg" alt="Borel 1 Lemma 和 Borel 1 Theorem 的实时训练情况，每五分钟更新：已下的自我博弈步数、对公开最强掼蛋 AI 的每局净升级（旁边是已完成的 Borel 1 Sketch），以及猜没见过的牌在谁手里、猜下一墩谁先出的准确度" width="100%">
   </picture>
 </p>
 

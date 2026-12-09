@@ -79,7 +79,7 @@ Named after Émile Borel, who founded mathematical game theory by studying imper
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://github.com/XiyaoWang0519/Borel/raw/live/training-en-dark.svg">
-    <img src="https://github.com/XiyaoWang0519/Borel/raw/live/training-en-light.svg" alt="Borel 1 Lemma and Borel 1 Theorem while they train, refreshed every five minutes: self-play decisions so far next to the finished Borel 1 Sketch, and how well each reads who holds the unseen cards and who leads the next trick" width="100%">
+    <img src="https://github.com/XiyaoWang0519/Borel/raw/live/training-en-light.svg" alt="Borel 1 Lemma and Borel 1 Theorem while they train, refreshed every five minutes: self-play decisions so far, net levels per round against the strongest published Guandan agent next to the finished Borel 1 Sketch, and how well each reads who holds the unseen cards and who leads the next trick" width="100%">
   </picture>
 </p>
 

@@ -34,6 +34,18 @@ import readme_figures as rf  # noqa: E402
 RUNS = {"lemma": "scale-bplus-2026-12-07", "theorem": "scale-c-2026-12-07"}
 PROJECT = "guanzero"
 SKETCH_B = 2.21  # Borel 1 Sketch's published checkpoint, billions of decisions
+TARGET_B = 5.0  # planned length of the Lemma and Theorem runs, billions of decisions
+XMIN_B = 0.005  # left end of the log-scale decision axis
+XTICKS_B = (0.01, 0.03, 0.1, 0.3, 1.0, 3.0)
+# Strength against DanLM. Cloud evaluations are read from the HF dataset each run
+# publishes to (GZ_HF_REPO or ~/.config/gz/hf-upload-repo, public, no token);
+# both are 4,000 standard duplicate deals, the same deals the Mac evaluation plays.
+EVAL_FOLDERS = {"lemma": ["scale-bplus-2026-12-07/"],
+                "theorem": ["scale-c-2026-12-07/", "scale-c-2026-12-07-milestones/"]}
+# Measured on the Mac before the cloud evaluation existed: (updates, mean, lo, hi).
+EVAL_EXTRA = {"lemma": [(4588, -0.091, -0.126, -0.053)], "theorem": []}
+DECISIONS_PER_UPDATE = 65536
+SXMIN_B, SY_LO, SY_HI = 0.05, -0.8, 0.4  # strength chart: x from 50M, y range in levels
 KEYS = ["00_overview/decisions_billions", "03_card_reading/belief_loss",
         "03_card_reading/belief_gain_over_baseline", "03_card_reading/lead_accuracy",
         "03_card_reading/lead_over_baseline"]
@@ -43,10 +55,14 @@ T = {
     "en": {
         "title": "Lemma and Theorem, training now",
         "desc": "Live training of Borel 1 Lemma (43.3M parameters) and Borel 1 Theorem (92.2M) next to the "
-                "finished Borel 1 Sketch (6.9M): self-play decisions so far, how much probability each gives "
+                "finished Borel 1 Sketch (6.9M): self-play decisions so far, net levels per round against the "
+                "strongest published Guandan agent by self-play decisions, how much probability each gives "
                 "to the seat that really holds an unseen card, and how often each names the seat that leads "
                 "the next trick.",
         "decisions": "Self-play decisions",
+        "strength": "Against the strongest published agent",
+        "yaxis": "net levels per round, 4,000 deals, 95% interval",
+        "ref": "Even with it",
         "belief": "Who holds each unseen card",
         "lead": "Who leads the next trick",
         "belief_base": "Split by hand size",
@@ -57,8 +73,11 @@ T = {
     "zh": {
         "title": "Lemma 和 Theorem 正在训练",
         "desc": "Borel 1 Lemma（43.3M 参数）和 Borel 1 Theorem（92.2M）的实时训练情况，旁边是已完成的 Borel 1 Sketch"
-                "（6.9M）：已经下了多少步自我博弈；猜一张没见过的牌在谁手里时，给真正持有那家的概率；猜下一墩谁先出的命中率。",
+                "（6.9M）：已经下了多少步自我博弈；对公开最强掼蛋 AI 的每局净升级随训练量的变化；猜一张没见过的牌在谁手里时，给真正持有那家的概率；猜下一墩谁先出的命中率。",
         "decisions": "自我博弈步数",
+        "strength": "对公开最强的掼蛋 AI",
+        "yaxis": "每局净升级，4,000 副牌，95% 区间",
+        "ref": "和它打平",
         "belief": "猜每张没见过的牌在谁手里",
         "lead": "猜下一墩谁先出",
         "belief_base": "按手牌数平均猜",
@@ -91,21 +110,72 @@ def fetch(out: Path) -> None:
             series.append([round(r[KEYS[0]], 5), round(math.exp(-loss), 4),
                            round(math.exp(-(loss + gain)), 4), round(lead, 4), round(lead - over, 4)])
         data["runs"][name] = {"state": run.state, "series": series}
+    data["evals"] = _fetch_evals(out)
     tmp = out.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
     tmp.replace(out)
+
+
+def _fetch_evals(out: Path) -> dict:
+    """Each run's DanLM evaluations as [decisions in billions, mean, lo, hi], oldest first.
+
+    A folder that cannot be read keeps what the previous data file had for that run."""
+    import os
+    import urllib.error
+    import urllib.request
+    repo = os.environ.get("GZ_HF_REPO", "").strip()
+    cfg = Path.home() / ".config" / "gz" / "hf-upload-repo"
+    if not repo and cfg.exists():
+        repo = cfg.read_text().strip()
+    try:
+        old = json.loads(out.read_text(encoding="utf-8")).get("evals", {})
+    except Exception:
+        old = {}
+    evals = {}
+    for name, folders in EVAL_FOLDERS.items():
+        rows = {u: (m, lo, hi) for u, m, lo, hi in EVAL_EXTRA[name]}
+        ok = bool(repo)
+        for folder in folders:
+            if not ok:
+                break
+            url = f"https://huggingface.co/datasets/{repo}/resolve/main/{folder}eval_danlm_history.json"
+            try:
+                with urllib.request.urlopen(url, timeout=30) as r:
+                    hist = json.loads(r.read().decode())
+            except urllib.error.HTTPError as exc:
+                if exc.code == 404:  # folder has no evaluation yet
+                    continue
+                ok = False
+                break
+            except Exception:
+                ok = False
+                break
+            for row in hist:
+                lo, hi = row["levels_per_round_ci95"]
+                rows[int(row["updates"])] = (row["levels_per_round"], lo, hi)
+        if not ok:
+            evals[name] = old.get(name, [])
+            continue
+        evals[name] = [[round(u * DECISIONS_PER_UPDATE / 1e9, 5), round(m, 4), round(lo, 4), round(hi, 4)]
+                       for u, (m, lo, hi) in sorted(rows.items())]
+    return evals
 
 
 # ---------------------------------------------------------------- render
 
 
 def _smooth(ys: list[float], w: int) -> list[float]:
-    out, acc = [], 0.0
-    for i, y in enumerate(ys):
-        acc += y
-        if i >= w:
-            acc -= ys[i - w]
-        out.append(acc / min(i + 1, w))
+    """Trailing mean over at most w points and at most the last fifth of the run so far.
+
+    Samples are spread evenly in decisions, so the second cap keeps the window
+    a fixed width on the log axis instead of blurring the early rise."""
+    pre = [0.0]
+    for y in ys:
+        pre.append(pre[-1] + y)
+    out = []
+    for i in range(len(ys)):
+        n = max(1, min(w, (i + 1) // 5))
+        out.append((pre[i + 1] - pre[i + 1 - n]) / n)
     return out
 
 
@@ -113,6 +183,10 @@ def _fmt_b(v: float, lang: str) -> str:
     if lang == "zh":
         return f"{v * 10:.1f} 亿" if v < 10 else f"{v * 10:.0f} 亿"
     return f"{v * 1000:.0f}M" if v < 1 else f"{v:.2f}B"
+
+
+def _fmt_tick(v: float) -> str:
+    return f"{v * 1000:.0f}M" if v < 1 else f"{v:g}B"
 
 
 def _when(ts: float, lang: str) -> str:
@@ -124,11 +198,69 @@ def _when(ts: float, lang: str) -> str:
     return dt.strftime(T[lang]["when"])
 
 
+def _strength(b: list[str], evals: dict, t: dict, c: dict, col: dict, grey: str) -> None:
+    """Net levels per round against DanLM by self-play decisions (log scale), Sketch's whole run for scale."""
+    text = rf.text
+    X0, X1, Y0, Y1 = 76, 744, 330, 548
+    xmax = TARGET_B
+    span = math.log(xmax / SXMIN_B)
+    b.append(text(t["strength"], 32, 270, "head", c["ink"]))
+    b.append(text(t["yaxis"], 32, 294, "axis", c["muted"]))
+
+    def sx(x: float) -> float:
+        return X0 + math.log(max(x, SXMIN_B) / SXMIN_B) / span * (X1 - X0)
+
+    def sy(y: float) -> float:
+        return Y0 + (SY_HI - min(max(y, SY_LO), SY_HI)) / (SY_HI - SY_LO) * (Y1 - Y0)
+
+    for y in (0.4, 0.2, -0.2, -0.4, -0.6, -0.8):
+        b.append(f'<rect x="{X0}" y="{sy(y):.1f}" width="{X1 - X0}" height="1" fill="{c["hairline"]}"/>')
+        b.append(text(f"{y:+.1f}".replace("-", "−"), X0 - 10, sy(y) + 4, "tick", c["muted"], "end"))
+    for xv in (0.1, 0.3, 1.0, 3.0, xmax):
+        b.append(f'<rect x="{sx(xv):.1f}" y="{Y0}" width="1" height="{Y1 - Y0}" fill="{c["hairline"]}" opacity=".6"/>')
+        b.append(text(_fmt_tick(xv), sx(xv), Y1 + 22, "tick", c["muted"], "middle"))
+    z = sy(0)
+    b.append(f'<rect x="{X0}" y="{z - 0.75:.1f}" width="{X1 - X0}" height="1.5" fill="{c["ink"]}"/>')
+    b.append(text("0", X0 - 10, z + 4, "tick", c["ink"], "end"))
+    b.append(text(t["ref"], X0 + 8, z - 10, "axis", c["ink"]))
+
+    def path(pts: list[tuple[float, float]], colour: str, w: float) -> None:
+        d = " L".join(f"{sx(x):.1f},{sy(y):.1f}" for x, y in pts)
+        b.append(f'<path d="M{d}" fill="none" stroke="{colour}" stroke-width="{w}" '
+                 'stroke-linejoin="round" stroke-linecap="round"/>')
+
+    # Sketch's finished run, thin and grey, for scale.
+    sk = [(x / 1000, y) for x, y in rf.SKETCH]
+    path(sk, grey, 1.6)
+    for x, y in sk:
+        b.append(f'<circle cx="{sx(x):.1f}" cy="{sy(y):.1f}" r="2.4" fill="{grey}"/>')
+    labels = [(sy(sk[-1][1]), sx(sk[-1][0]), f"Sketch {sk[-1][1]:+.2f}".replace("-", "−"), grey)]
+    for name in ("lemma", "theorem"):
+        pts = evals.get(name) or []
+        if not pts:
+            continue
+        for x, m, lo, hi in pts:  # 95% interval of each evaluation
+            b.append(f'<rect x="{sx(x) - 0.75:.1f}" y="{sy(hi):.1f}" width="1.5" height="{sy(lo) - sy(hi):.1f}" '
+                     f'fill="{col[name]}" opacity=".45"/>')
+        path([(x, m) for x, m, _, _ in pts], col[name], 2.2)
+        for x, m, _, _ in pts:
+            b.append(f'<circle cx="{sx(x):.1f}" cy="{sy(m):.1f}" r="3.2" fill="{col[name]}"/>')
+        x, m = pts[-1][0], pts[-1][1]
+        labels.append((sy(m), sx(x), f"{name.title()} {m:+.2f}".replace("-", "−"), col[name]))
+    # Direct labels right of each line's newest point, pushed apart vertically.
+    labels.sort()
+    placed: list[float] = []
+    for y, x, s, fill in labels:
+        y = max(y, placed[-1] + 18) if placed else y
+        placed.append(y)
+        b.append(text(s, x + 10, y + 5, "series", fill))
+
+
 def training(data: dict, lang: str, theme: str) -> str:
     t = T[lang]
     c = rf.THEMES[theme]
     text, string = rf.text, rf.string
-    W, H = 880, 520
+    W, H = 880, 830
     grey = "#7d8892" if theme == "light" else "#7a858f"
     col = {"lemma": c["string_ink"], "theorem": c["leaf_ink"] if theme == "light" else c["leaf"]}
     runs = data["runs"]
@@ -137,10 +269,10 @@ def training(data: dict, lang: str, theme: str) -> str:
     b.append(text(t["updated"].format(when=_when(data["time"], lang)), W - 32, 47, "unit", c["muted"], "end"))
     b.append(f'<rect x="32" y="68" width="{W - 64}" height="1" fill="{c["hairline"]}"/>')
 
-    # Self-play decisions: Sketch's whole run as the yardstick, the two live runs so far.
+    # Self-play decisions: the planned run length as the yardstick for all three.
     b.append(text(t["decisions"], 32, 102, "head", c["ink"]))
     done = {n: (runs[n]["series"][-1][0] if runs.get(n, {}).get("series") else 0.0) for n in ("lemma", "theorem")}
-    top = max(SKETCH_B, *done.values())
+    top = max(TARGET_B, *done.values())
     bx0, bx1 = 236, W - 120
     rows = [("Sketch", "6.9M", SKETCH_B, 1.0, grey), ("Lemma", "43.3M", done["lemma"], 0.5, col["lemma"]),
             ("Theorem", "92.2M", done["theorem"], 0.5, col["theorem"])]
@@ -154,16 +286,20 @@ def training(data: dict, lang: str, theme: str) -> str:
                  f'rx="2" fill="{fill}"/>')
         b.append(text(_fmt_b(v, lang), W - 32, y, "value", c["ink"], "end"))
 
+    _strength(b, data.get("evals", {}), t, c, col, grey)
+
     # Two card-reading panels, against self-play decisions.
-    panels = [("belief", 1, 2, t["belief_base"], 0.30, 0.50, 4), ("lead", 3, 4, t["lead_base"], 0.20, 0.80, 6)]
-    xmax = max(0.05, *done.values())
+    panels = [("belief", 1, 2, t["belief_base"], 0.30, 0.50, 2), ("lead", 3, 4, t["lead_base"], 0.20, 0.80, 3)]
+    # Log scale from XMIN_B to the planned end, so each tenfold stretch of training gets equal width.
+    xmax = max(TARGET_B, *done.values())
+    span = math.log(xmax / XMIN_B)
     for k, (key, col_v, col_b, base_label, lo, hi, steps) in enumerate(panels):
         px0 = 32 + k * 432
-        X0, X1, Y0, Y1 = px0 + 40, px0 + 300, 298, 470
-        b.append(text(t[key], px0, 270, "head", c["ink"]))
+        X0, X1, Y0, Y1 = px0 + 40, px0 + 392, 640, 770
+        b.append(text(t[key], px0, 612, "head", c["ink"]))
 
         def sx(x: float) -> float:
-            return X0 + x / xmax * (X1 - X0)
+            return X0 + math.log(max(x, XMIN_B) / XMIN_B) / span * (X1 - X0)
 
         def sy(y: float) -> float:
             return Y1 - (min(max(y, lo), hi) - lo) / (hi - lo) * (Y1 - Y0)
@@ -172,15 +308,15 @@ def training(data: dict, lang: str, theme: str) -> str:
             yv = lo + (hi - lo) * j / steps
             b.append(f'<rect x="{X0}" y="{sy(yv):.1f}" width="{X1 - X0}" height="1" fill="{c["hairline"]}"/>')
             b.append(text(f"{yv * 100:.0f}%", X0 - 8, sy(yv) + 4, "tick", c["muted"], "end"))
-        tick = 10 ** math.floor(math.log10(xmax * 1000)) / 1000
-        if xmax / tick < 3:
-            tick /= 2
-        xv = tick
-        while xv <= xmax * 1.001:
-            b.append(text(_fmt_b(xv, "en"), sx(xv), Y1 + 20, "tick", c["muted"], "middle"))
-            xv += tick
+        for xv in (*XTICKS_B, xmax):
+            b.append(f'<rect x="{sx(xv):.1f}" y="{Y1}" width="1" height="5" fill="{c["hairline"]}"/>')
+            b.append(text(_fmt_tick(xv), sx(xv), Y1 + 20, "tick", c["muted"], "middle"))
+        # Where Sketch stopped, for scale.
+        b.append(f'<rect x="{sx(SKETCH_B):.1f}" y="{Y0}" width="1" height="{Y1 - Y0}" fill="{grey}" opacity="0.45"/>')
+        b.append(text("Sketch", sx(SKETCH_B) - 5, Y0 + 14, "tick", grey, "end"))
         labels = []
         base_drawn = False
+        end_x = X0
         for name in ("lemma", "theorem"):
             ser = runs.get(name, {}).get("series") or []
             if len(ser) < 2:
@@ -188,24 +324,29 @@ def training(data: dict, lang: str, theme: str) -> str:
             w = max(3, len(ser) // 40)
             xs = [r[0] for r in ser]
             ys = _smooth([r[col_v] for r in ser], w)
+            keep = [i for i, x in enumerate(xs) if x >= XMIN_B]
+            if len(keep) < 2:
+                continue
+            end_x = max(end_x, sx(xs[-1]))
             if name == "lemma" or not base_drawn:
                 bs = _smooth([r[col_b] for r in ser], w)
-                d = " L".join(f"{sx(x):.1f},{sy(y):.1f}" for x, y in zip(xs, bs))
+                d = " L".join(f"{sx(xs[i]):.1f},{sy(bs[i]):.1f}" for i in keep)
                 b.append(f'<path d="M{d}" fill="none" stroke="{grey}" stroke-width="1.5" stroke-dasharray="5 4"/>')
-                b.append(text(f"{base_label} {bs[-1] * 100:.0f}%", X1, sy(bs[-1]) + 20, "entry", grey, "end"))
+                b.append(text(f"{base_label} {bs[-1] * 100:.0f}%", sx(xs[-1]), sy(bs[-1]) + 20, "entry", grey,
+                              "end"))
                 base_drawn = True
-            d = " L".join(f"{sx(x):.1f},{sy(y):.1f}" for x, y in zip(xs, ys))
+            d = " L".join(f"{sx(xs[i]):.1f},{sy(ys[i]):.1f}" for i in keep)
             b.append(f'<path d="M{d}" fill="none" stroke="{col[name]}" stroke-width="2.2" '
                      'stroke-linejoin="round" stroke-linecap="round"/>')
             b.append(f'<circle cx="{sx(xs[-1]):.1f}" cy="{sy(ys[-1]):.1f}" r="3.2" fill="{col[name]}"/>')
             labels.append((sy(ys[-1]), f"{name.title()} {ys[-1] * 100:.0f}%", col[name]))
-        # Direct labels at the right edge, pushed apart so they never overlap.
+        # Direct labels just past the newest point, pushed apart so they never overlap.
         labels.sort()
         placed: list[float] = []
         for y, s, fill in labels:
             y = max(y, placed[-1] + 18) if placed else y
             placed.append(y)
-            b.append(text(s, X1 + 12, y + 5, "entry", fill))
+            b.append(text(s, end_x + 10, y + 5, "entry", fill))
     return rf.svg(W, H, t["title"], t["desc"], b)
 
 
