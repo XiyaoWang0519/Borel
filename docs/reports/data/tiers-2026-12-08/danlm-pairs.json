@@ -1,0 +1,204 @@
+{
+ "written": "2026-12-08 America/Toronto",
+ "what": "DanLM v1 standard evaluation (seed 2026111001, tribute fraction 0.5, first 4,000 deals, greedy, no search) of Borel 1 Lemma (run scale-bplus-2026-12-07) and Borel 1 Theorem (run scale-c-2026-12-07), and deal-by-deal differences; intervals resample whole deals 5,000 times",
+ "points": [
+  {
+   "line": "lemma",
+   "update": 1984,
+   "decisions": 130023424,
+   "deals": 4000,
+   "scored_deals": 4000,
+   "levels_per_round": -0.32325,
+   "ci95": [
+    -0.359125,
+    -0.28461875000000003
+   ],
+   "round_win_rate": 0.434625,
+   "checkpoint_sha256": "c92495c94b11c865b6de25b5fa1cb9a27be413a7aebeb04c6d7982e1954c5b31",
+   "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+   "evaluator": "eval.danlm.pure_arena",
+   "evaluated_on": "Mac",
+   "model_repo_path": null
+  },
+  {
+   "line": "lemma",
+   "update": 3844,
+   "decisions": 251920384,
+   "deals": 4000,
+   "scored_deals": 4000,
+   "levels_per_round": -0.15,
+   "ci95": [
+    -0.188875,
+    -0.11299375000000003
+   ],
+   "round_win_rate": 0.470125,
+   "checkpoint_sha256": "9e782767a78157121576c08d66db1b357d8a17374d655e83492e430f3c6d1970",
+   "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+   "evaluator": "eval.danlm.pure_arena",
+   "evaluated_on": "GitHub Linux",
+   "model_repo_path": "scale-bplus-2026-12-07/eval/danlm-bplus-u3844-4000.json"
+  },
+  {
+   "line": "lemma",
+   "update": 4588,
+   "decisions": 300679168,
+   "deals": 4000,
+   "scored_deals": 4000,
+   "levels_per_round": -0.09125,
+   "ci95": [
+    -0.12614999999999996,
+    -0.05337187500000001
+   ],
+   "round_win_rate": 0.4685,
+   "checkpoint_sha256": "c651ccb686bac51f4dd97f42246d60d8bae549e283151aa19dfcc33a5054cbc2",
+   "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+   "evaluator": "eval.danlm.pure_arena",
+   "evaluated_on": "Mac",
+   "model_repo_path": null
+  },
+  {
+   "line": "lemma",
+   "update": 4836,
+   "decisions": 316932096,
+   "deals": 4000,
+   "scored_deals": 4000,
+   "levels_per_round": -0.01675,
+   "ci95": [
+    -0.056003124999999994,
+    0.021015624999999916
+   ],
+   "round_win_rate": 0.48375,
+   "checkpoint_sha256": "9e0b3d7de5bd5f78c0ae5fad7863ba7e2884dbc6edea0663d77351a16c479437",
+   "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+   "evaluator": "eval.danlm.pure_arena",
+   "evaluated_on": "GitHub Linux",
+   "model_repo_path": "scale-bplus-2026-12-07/eval/danlm-bplus-u4836-4000.json"
+  },
+  {
+   "line": "theorem",
+   "update": 1984,
+   "decisions": 130023424,
+   "deals": 4000,
+   "scored_deals": 4000,
+   "levels_per_round": -0.317625,
+   "ci95": [
+    -0.352128125,
+    -0.280871875
+   ],
+   "round_win_rate": 0.43225,
+   "checkpoint_sha256": "7c840b110ff31e56595f97545ff317b2747f65443693c2c3dcd4c72302436e51",
+   "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+   "evaluator": "eval.danlm.pure_arena",
+   "evaluated_on": "GitHub Linux",
+   "model_repo_path": "scale-c-2026-12-07-milestones/eval/danlm-bplus-u1984-4000.json"
+  },
+  {
+   "line": "theorem",
+   "update": 3844,
+   "decisions": 251920384,
+   "deals": 4000,
+   "scored_deals": 4000,
+   "levels_per_round": -0.078875,
+   "ci95": [
+    -0.115375,
+    -0.041875
+   ],
+   "round_win_rate": 0.458375,
+   "checkpoint_sha256": "d00eb546070cb682f90458b21150209dd6611dc4bc8b1d450254e59697103e36",
+   "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+   "evaluator": "eval.danlm.pure_arena",
+   "evaluated_on": "GitHub Linux",
+   "model_repo_path": "scale-c-2026-12-07/eval/danlm-bplus-u3844-4000.json"
+  },
+  {
+   "line": "theorem",
+   "update": 4588,
+   "decisions": 300679168,
+   "deals": 4000,
+   "scored_deals": 4000,
+   "levels_per_round": 0.041125,
+   "ci95": [
+    0.004121875000000006,
+    0.07825312499999998
+   ],
+   "round_win_rate": 0.485625,
+   "checkpoint_sha256": "71defe13249ad8a89d6067f945c85956c1037eff86cb5c8be44d13bfa9a05a56",
+   "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+   "evaluator": "eval.danlm.pure_arena",
+   "evaluated_on": "GitHub Linux",
+   "model_repo_path": "scale-c-2026-12-07-milestones/eval/danlm-bplus-u4588-4000.json"
+  }
+ ],
+ "paired": [
+  {
+   "a": "theorem u1984",
+   "b": "lemma u1984",
+   "deals": 4000,
+   "a_minus_b": 0.005625,
+   "ci95": [
+    -0.042753125,
+    0.054375
+   ]
+  },
+  {
+   "a": "theorem u3844",
+   "b": "lemma u3844",
+   "deals": 4000,
+   "a_minus_b": 0.071125,
+   "ci95": [
+    0.023746875,
+    0.1198812499999999
+   ]
+  },
+  {
+   "a": "theorem u4588",
+   "b": "lemma u4588",
+   "deals": 4000,
+   "a_minus_b": 0.132375,
+   "ci95": [
+    0.08412187500000001,
+    0.180875
+   ]
+  },
+  {
+   "a": "theorem u4588",
+   "b": "lemma u4836",
+   "deals": 4000,
+   "a_minus_b": 0.057875,
+   "ci95": [
+    0.0115,
+    0.1065
+   ]
+  },
+  {
+   "a": "lemma u4836",
+   "b": "lemma u4588",
+   "deals": 4000,
+   "a_minus_b": 0.0745,
+   "ci95": [
+    0.0265,
+    0.120375
+   ]
+  },
+  {
+   "a": "theorem u3844",
+   "b": "theorem u1984",
+   "deals": 4000,
+   "a_minus_b": 0.23875,
+   "ci95": [
+    0.191121875,
+    0.284625
+   ]
+  },
+  {
+   "a": "theorem u4588",
+   "b": "theorem u3844",
+   "deals": 4000,
+   "a_minus_b": 0.12,
+   "ci95": [
+    0.07425,
+    0.16612812499999996
+   ]
+  }
+ ]
+}
