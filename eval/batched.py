@@ -18,7 +18,7 @@ import torch
 from .duplicate import DuplicateScore, RoundScore
 from .history_events import HistoryStreamStore, needs_history
 from .history_policy import HistoryPolicy
-from .policies import GreedyPolicy, ModelPolicy, Policy, PrunedPolicy, RandomPolicy, StyledPolicy
+from .policies import GreedyPolicy, ModelPolicy, Policy, PrunedPolicy, RandomPolicy
 from train.model import select_actions
 from train.policy import sample_segments, segment_log_softmax
 
@@ -106,8 +106,7 @@ class BatchActor:
     def __init__(self, policy: Policy, seed: int, streams: HistoryStreamStore | None = None,
                  kv_cache: bool = False):
         # Exact types avoid silently ignoring a custom subclass's select().
-        if type(policy) not in (GreedyPolicy, RandomPolicy, StyledPolicy, ModelPolicy, PrunedPolicy,
-                                HistoryPolicy):
+        if type(policy) not in (GreedyPolicy, RandomPolicy, ModelPolicy, PrunedPolicy, HistoryPolicy):
             raise TypeError(f"unsupported batched policy {type(policy).__name__}; use scalar backend")
         if isinstance(policy, HistoryPolicy) and streams is None:
             raise ValueError("a history policy needs the runner's per-slot stream store")
@@ -124,8 +123,6 @@ class BatchActor:
 
     def act(self, batch, index):
         policy = self.policy
-        if isinstance(policy, StyledPolicy):
-            return np.asarray(batch.styled_choice)[index]
         out = np.asarray(batch.greedy_choice)[index].copy()
         if isinstance(policy, GreedyPolicy):
             return out
@@ -250,13 +247,6 @@ def _play(env, seats, seed, *, matches=False, max_rounds=1000, max_decisions=200
     # (the events are public; each policy still encodes them with its own weights).
     streams = HistoryStreamStore(env.num_envs) if any(needs_history(p) for p in policies) else None
     actors = [BatchActor(p, seed + i, streams, kv_cache) for i, p in enumerate(policies)]
-    if any(isinstance(p, StyledPolicy) for p in policies):
-        styles = np.tile(np.asarray(gd.StyleParams.neutral().to_array(), np.float32), (len(seats), 4, 1))
-        for e, lineup in enumerate(seats):
-            for s, p in enumerate(lineup):
-                if isinstance(p, StyledPolicy):
-                    styles[e, s] = p.style
-        env.set_styles(styles)
     done = np.zeros(len(seats), bool)
     decisions = np.zeros(len(seats), np.int64)
     rounds = np.zeros(len(seats), np.int64)

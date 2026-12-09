@@ -105,7 +105,7 @@ def test_claims_name_exactly_one_reading():
         deck = [c for c in range(54) for _ in range(2)]
         rng.shuffle(deck)
         hand, level = sorted(deck[:27]), rng.randrange(13)
-        readings = gd.legal_actions(hand, level, None, False)
+        readings = gd.legal_actions(hand, level, None)
         by_cards = {}
         for kind, key, cards in readings:
             k = key[1] if isinstance(key, tuple) else key

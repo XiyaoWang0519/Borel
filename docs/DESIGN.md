@@ -41,7 +41,7 @@ whether the extra internal computation is useful.
   snapshot with a different move-selection rule, or with a fixed direction
   added to its internal state. Each variant is declared in the run
   configuration and recorded with the policy identities.
-- Evaluation against MLPs, rule bots, styled bots or external models is
+- Evaluation against MLPs, rule bots or external models is
   isolated from training. Those trajectories do not enter any learner,
   auxiliary dataset, reward-shaping fit or training pool.
 - All new learned modules start randomly, including the critic and action
@@ -222,7 +222,7 @@ contract. `VecEnv` supplies observations, ragged candidate arrays and decision
 identities; the collector submits chosen candidate indices and drains round
 results and public events. Enable public event logging for the new rollout.
 History storage, model-versioned caches and PPO sequence references belong
-to the new collector/learner contract, not an assumed `history_len` switch.
+to the collector/learner, not to the engine.
 
 Python sees read-only NumPy views of reusable CPU buffers. The learner copies
 features into owned storage and pins transfer tensors when using CUDA; the

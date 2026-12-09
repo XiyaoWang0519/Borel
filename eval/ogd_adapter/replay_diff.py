@@ -57,7 +57,7 @@ class EngineAdapter:
     def legal_actions(self, hand_ids: tuple[int, ...], level: int, top) -> set[tuple]:
         if not self.available:
             raise EngineNotBuilt(self.import_error or "gd not built")
-        return set(self._gd.legal_actions(list(hand_ids), level, top, canonical=False))
+        return set(self._gd.legal_actions(list(hand_ids), level, top))
 
 
 class EngineNotBuilt(RuntimeError):

@@ -40,6 +40,6 @@ OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
   PYTHONPATH="$ROOT/python:$ROOT/oracle:$ROOT" \
   "$PY" -m pytest -q tests -n "$PYTEST_WORKERS" --dist=worksteal
 ./build/cpp/fuzz/gd_fuzz --rounds 20000 --threads 4 --deep-every 1
-./build/cpp/fuzz/gd_fuzz --rounds 20000 --threads 4 --deep-every 1 --driver styled
+./build/cpp/fuzz/gd_fuzz --rounds 20000 --threads 4 --deep-every 1 --driver greedy
 "$PY" scripts/check_docs.py
 echo "all checks passed"

@@ -32,7 +32,7 @@ comparison, the first 4,000 for a quick curve point.
 
 | Spec | Result |
 |---|---|
-| `random`, `greedy`, `styled:bomb-happy` | Scripted bots (style names: `train.styles.FIXED_STYLES`) |
+| `random`, `greedy` | Scripted bots (the `styled:<name>` heuristic bots were removed on December 9, 2026) |
 | `path/to/latest.pt` | The checkpoint, greedy; the saved stage picks the loader (MLP or history Transformer) |
 | `sample:path.pt` | Sample from the policy. `sample=0.5:path.pt` sets a temperature for MLP checkpoints only; a Transformer checkpoint rejects it |
 | `tribute=learned:path.pt`, `tribute=heuristic:path.pt` | Who chooses tribute and back-tribute, overriding the checkpoint's `tribute_policy` (also the `tribute_policy=` argument of `load_policy` / `load_history_policy`); scripted bots refuse `learned` |

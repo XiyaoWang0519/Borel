@@ -137,7 +137,7 @@ def test_is_legal_agrees_with_generation():
         rng.shuffle(pool)
         hand = sorted(pool[:rng.randint(1, 12)])
         top = None if rng.random() < 0.3 else (g.SINGLE, rng.randrange(15))
-        acts = gd.legal_actions(hand, level, top, canonical=False)
+        acts = gd.legal_actions(hand, level, top)
         for a in acts:
             assert gd.is_legal(hand, level, top, a), a
         # A play of cards we do not hold is never legal.

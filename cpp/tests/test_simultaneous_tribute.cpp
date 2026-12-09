@@ -195,32 +195,15 @@ TEST("VecEnv publishes a double exchange only once it settles") {
   }
   choose("S8");
   CHECK(env.drain_public_actions().empty());
-  // A copy taken between the two returns inherits the held first return.
-  const std::vector<int> forked = env.fork(0, 1);
-  CHECK_EQ(forked.size(), size_t(1));
-  {
-    const DecisionBatch batch = env.pending();
-    CHECK_EQ(batch.rows, 2);
-    std::vector<int32_t> picks = {-1, -1};
-    for (int row = 0; row < 2; ++row) {
-      CHECK_EQ(batch.seat[row], 0);
-      const auto& actions = env.row_actions(row);
-      for (size_t k = 0; k < actions.size(); ++k)
-        if (actions[k].cards == Hand::from_string("S3")) picks[row] = static_cast<int32_t>(k);
-      CHECK(picks[row] >= 0);
-    }
-    env.step(picks);
-  }
-  const auto events = env.drain_public_actions();
-  std::vector<PublicActionEvent> back[2];
-  for (const auto& ev : events)
-    if (ev.phase == Phase::BackTribute) back[ev.env_id].push_back(ev);
-  for (int i = 0; i < 2; ++i) {
-    CHECK_EQ(back[i].size(), size_t(2));
-    if (back[i].size() != 2) continue;
-    CHECK_EQ(int(back[i][0].seat), 2);
-    CHECK_EQ(int(back[i][1].seat), 0);
-    CHECK_EQ(back[i][0].cards_left, 3);
-    CHECK_EQ(back[i][1].cards_left, 3);
+  choose("S3");
+  std::vector<PublicActionEvent> back;
+  for (const auto& ev : env.drain_public_actions())
+    if (ev.phase == Phase::BackTribute) back.push_back(ev);
+  CHECK_EQ(back.size(), size_t(2));
+  if (back.size() == 2) {
+    CHECK_EQ(int(back[0].seat), 2);
+    CHECK_EQ(int(back[1].seat), 0);
+    CHECK_EQ(back[0].cards_left, 3);
+    CHECK_EQ(back[1].cards_left, 3);
   }
 }

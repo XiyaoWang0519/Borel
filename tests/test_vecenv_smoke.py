@@ -83,21 +83,3 @@ def test_forced_passes_never_reach_a_decision():
     logged, forced = run(True)
     assert forced > 0
     assert quiet == logged
-
-
-def test_fork_copies_a_decision_point():
-    env = gd.VecEnv(num_envs=4, num_threads=1, seed=99)
-    env.reset()
-    b = env.pending()
-    assert b.offsets.shape[0] - 1 > 0
-    # The batch buffers alias engine memory and die at the next pending(),
-    # so read what we need out of them first.
-    src_env = int(b.env_id[0])
-    new_ids = env.fork(src_env, 3)
-    assert len(new_ids) == 3
-    b2 = env.pending()
-    rows = {int(e): i for i, e in enumerate(b2.env_id)}
-    src = rows[src_env]
-    for nid in new_ids:
-        i = rows[int(nid)]
-        assert np.array_equal(b2.obs[i], b2.obs[src])

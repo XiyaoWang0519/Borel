@@ -283,8 +283,8 @@ def test_sampled_history_policy_replays_with_fixed_seed(checkpoint):
 
 def test_batched_history_play_equals_scalar_history_play(checkpoint):
     policy = history_policy(checkpoint)
-    team = (policy, load_policy("styled:high-lead"))
-    opponents = (GreedyPolicy(), load_policy("styled:bomb-happy"))
+    team = (policy, load_policy("greedy"))
+    opponents = (GreedyPolicy(), GreedyPolicy())
     deals = generate_deals(3, 33) + generate_tribute_deals(3, 33)
     expected = [play_duplicate_teams(d, team, opponents, 101 + i) for i, d in enumerate(deals)]
     config = EvalConfig(batch_size=4, engine_threads=2)
@@ -293,7 +293,7 @@ def test_batched_history_play_equals_scalar_history_play(checkpoint):
 
 def test_batched_match_slots_equal_scalar_seed_pairs(checkpoint):
     policy = history_policy(checkpoint)
-    opponent = load_policy("styled:low-lead")
+    opponent = load_policy("greedy")
     slots = [(seed, team) for seed in (11, 12) for team in (0, 1)]
     expected = [play_matches(policy, opponent, [team], seed=seed - team, max_rounds=200)
                 for seed, team in slots]
@@ -306,7 +306,7 @@ def test_batched_kv_cache_plays_like_full_prefix(checkpoint):
     # The KV cache equals full-prefix recomputation up to floating point; on
     # this small actor the greedy choices, hence every result, coincide.
     policy = history_policy(checkpoint)
-    opponent = load_policy("styled:low-lead")
+    opponent = load_policy("greedy")
     deals = generate_deals(4, 21)
     slots = [(seed, team) for seed in (31, 32) for team in (0, 1)]
     reference = None

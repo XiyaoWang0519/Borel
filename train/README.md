@@ -72,16 +72,15 @@ floating-point summation order). Background: [docs/topics/speed.md](../docs/topi
 The Transformer training path still imports some of these, so "legacy" does not mean
 removable: `history_model.py` imports `mlp` and `select_actions` from `model.py` and the
 checkpoint reader/writer from `ckpt.py`; `history_ppo.py` imports the RNG helpers from
-`ckpt.py`. It imports neither `policy.py` nor `styles.py`. The round-log writer
-(`logs.py`, `buffer.py`) and the belief probe (`belief_probe.py`) were removed on
-December 9, 2026; `TOKEN_DIM` and `public_token` live in `public_history.py`.
+`ckpt.py`. It does not import `policy.py`. The round-log writer
+(`logs.py`, `buffer.py`), the belief probe (`belief_probe.py`) and the styled-bot
+style table (`styles.py`) were removed on December 9, 2026; `TOKEN_DIM` and `public_token` live in `public_history.py`.
 
 | File | What it is | Used by |
 |---|---|---|
 | `model.py` | MLP scoring towers (old DMC and Stage B players) | `eval.policies`, `eval.batched`, history actor |
 | `ckpt.py` | Atomic checkpoint save/load and RNG state | **all** trainers and loaders |
 | `policy.py` | Stage B policy: softmax over a set pruned by the frozen M1 MLP | `eval.policies`, `eval.batched` |
-| `styles.py` | Named fixed styles of the in-engine styled bot | `eval.policies` (`styled:`) |
 
 ## Where the training recipe lives
 

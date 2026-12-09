@@ -271,11 +271,6 @@ void Engine::open_tribute(MatchState& m) const {
   r.to_move = r.tribute_payers[0];
 }
 
-bool Engine::needs_decision(const MatchState& m) const {
-  const Phase p = m.round.phase;
-  return p == Phase::Tribute || p == Phase::BackTribute || p == Phase::Play;
-}
-
 uint64_t RoundState::known_tribute_faces(int seat) const {
   Hand known;
   for (int i = 0; i < num_tribute_moves; ++i) {

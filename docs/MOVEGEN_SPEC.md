@@ -73,8 +73,8 @@ whatever pair rank it could be written as.
 Each is behind its own flag in `ActionConfig` and each must be individually
 switchable. By default none is active, so `ActionConfig{}` equals
 `ActionConfig::full()`. Training uses Full and keeps every legal multiset of
-faces and every declared key. `ActionConfig::mode` is stored but not read; the
-flags below decide everything.
+faces and every declared key. The flags below decide everything (the unread
+`ActionConfig::mode` was removed on 2026-12-09).
 
 1. `prune_dominated_readings` defaults to `false`. When enabled, keep the
    strongest key for each type on a given multiset. For bomb-class types use

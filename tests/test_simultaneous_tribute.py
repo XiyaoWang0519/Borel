@@ -289,24 +289,6 @@ def test_drain_public_actions_and_batch_agree_through_both_exchanges():
     np.testing.assert_array_equal(rounds, [int(e.round_index) for e in events])
 
 
-def test_fork_between_two_returns_keeps_the_held_return():
-    d = Driver()
-    d.choose(_cid("SK"))
-    d.choose(_cid("SB"))
-    d.pull()
-    d.choose(index=0)
-    assert d.pull() == []
-    (child,) = d.env.fork(0, 1)
-    batch = d.env.pending()
-    assert batch.rows == 2 and list(batch.seat) == [0, 0]
-    d.env.step(np.zeros(2, dtype=np.int32))
-    events = d.pull()
-    per_env = {0: [], child: []}
-    for e in events:
-        per_env[int(e.env_id)].append((int(e.seat), int(e.phase), int(e.cards_left)))
-    assert per_env[0] == per_env[child] == [(2, BACK, 27), (0, BACK, 27)]
-
-
 # ---- the to_partner bit during the tribute phase -------------------------------
 
 @pytest.mark.parametrize("prev_order, expected", [

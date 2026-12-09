@@ -27,8 +27,8 @@ def model_policy(pruned=False, learned=False, sample=False, margin=0):
 @pytest.mark.parametrize('pruned,learned,wave,threads', [(False, False, 1, 1), (True, True, 7, 2)])
 def test_duplicate_all_fields_match_reference(pruned, learned, wave, threads):
     agent = model_policy(pruned, learned)
-    team = (agent, load_policy('styled:high-lead'))
-    opponents = (GreedyPolicy(), load_policy('styled:bomb-happy'))
+    team = (agent, load_policy('greedy'))
+    opponents = (GreedyPolicy(), GreedyPolicy())
     deals = generate_deals(9, 33) + generate_tribute_deals(7, 33)
     expected = [play_duplicate_teams(d, team, opponents, 101 + i) for i, d in enumerate(deals)]
     assert play_duplicate_batch(deals, team, opponents, 101, EvalConfig(batch_size=wave, engine_threads=threads)) == expected
@@ -37,7 +37,7 @@ def test_duplicate_all_fields_match_reference(pruned, learned, wave, threads):
 @pytest.mark.parametrize('pruned,learned', [(True, True)])
 def test_full_match_seed_schedule_counters_and_order(pruned, learned):
     agent = model_policy(pruned, learned)
-    opponent = load_policy('styled:low-lead')
+    opponent = load_policy('greedy')
     indices = [3, 0, 7]
     expected = play_matches(agent, opponent, indices, seed=81)
     assert play_matches_batch(agent, opponent, indices, seed=81, config=EvalConfig(batch_size=2)) == expected
@@ -65,8 +65,8 @@ def test_scripted_policies_skip_encoding_with_identical_results(monkeypatch):
         return real_vec_env(*args, **kwargs)
 
     monkeypatch.setattr(gd, "VecEnv", make_env)
-    team = (load_policy('styled:high-lead'), RandomPolicy())
-    opponents = (GreedyPolicy(), load_policy('styled:bomb-happy'))
+    team = (load_policy('greedy'), RandomPolicy())
+    opponents = (GreedyPolicy(), GreedyPolicy())
     deals = generate_deals(7, 63) + generate_tribute_deals(3, 63)
     config = EvalConfig(batch_size=4)
     expected = play_duplicate_batch(deals, team, opponents, 17, config)

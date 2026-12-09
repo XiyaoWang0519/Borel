@@ -119,21 +119,6 @@ def test_invalid_env_dimensions(kwargs):
         gd.VecEnv(**kwargs)
 
 
-def test_fork_validates_bounds_and_invalidates_previous_batch():
-    env = gd.VecEnv(2)
-    env.reset()
-    env.pending()
-    for idx in (-1, 2):
-        with pytest.raises(IndexError):
-            env.fork(idx, 1)
-    with pytest.raises(ValueError):
-        env.fork(0, -1)
-    env.fork(0, 1)
-    with pytest.raises(RuntimeError):
-        env.step(np.zeros(2, dtype=np.int32))
-    assert env.pending().rows == 3
-
-
 def test_views_are_read_only_and_keep_environment_alive():
     env = gd.VecEnv(2)
     env.reset()

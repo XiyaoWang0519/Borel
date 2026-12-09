@@ -4,15 +4,14 @@
 #include <algorithm>
 #include <array>
 #include <condition_variable>
-#include <cstring>
 #include <functional>
 #include <mutex>
 #include <limits>
 #include <stdexcept>
 #include <thread>
 
-#include "gd/movegen.h"
 #include "gd/bots.h"
+#include "gd/movegen.h"
 
 namespace gd {
 namespace {
@@ -98,14 +97,10 @@ struct VecEnv::Impl {
   std::vector<int64_t> match_ids;
   std::vector<std::vector<Action>> cands;   // per environment, reused
   std::vector<uint8_t> waiting;             // per environment: needs a decision
-  std::vector<uint8_t> idle;                // per environment: round over, stopped
 
   // Flat batch buffers, reused across iterations.
   std::vector<float> obs, cand;
   std::vector<int32_t> offsets, env_id, seat, phase, round_index, greedy_choice;
-  std::vector<int32_t> styled_choice;
-  std::vector<float> styles;           // [envs, 4, StyleParams::kDim] or empty
-  std::vector<uint64_t> style_rng_base;  // per environment, derived from seed
   std::vector<int64_t> batch_match_id;
   std::vector<uint8_t> hidden_counts;
   std::vector<int> rows_env;                // environment index per row
@@ -140,10 +135,6 @@ struct VecEnv::Impl {
     match_ids.assign(num_envs, 0);
     cands.resize(num_envs);
     waiting.assign(num_envs, 0);
-    idle.assign(num_envs, 0);
-    style_rng_base.resize(num_envs);
-    uint64_t root = s ^ 0xB0B5EED5B0B5EED5ULL;
-    for (int i = 0; i < num_envs; ++i) style_rng_base[i] = splitmix64(root) | 1ULL;
     finished_shards.resize(std::max(1, pool.size()));
     events.resize(num_envs);
     exchange.resize(num_envs);
@@ -151,34 +142,6 @@ struct VecEnv::Impl {
     // anyway. With auto-pass on, Engine::apply would generate the next seat's
     // moves once more only to detect them.
     engine.set_auto_pass(false);
-  }
-
-  // Styled-bot choice of pending row `r` under the current style rows. Needs
-  // greedy_choice[r] and rows_env to be filled for the current batch.
-  int32_t styled_for_row(int r) const {
-    const int i = rows_env[r];
-    if (styles.empty()) return greedy_choice[r];
-    const MatchState& m = states[i];
-    StyleParams style;
-    const size_t base = (size_t(i) * 4 + size_t(m.round.to_move)) * StyleParams::kDim;
-    std::memcpy(style.v.data(), styles.data() + base, sizeof(float) * StyleParams::kDim);
-    // A per-environment stream derived from the env seed. Mixing the state
-    // hash keeps the draw reproducible for a given seed and action sequence
-    // without mutating any shared RNG.
-    uint64_t style_rng = style_rng_base[i] ^ m.hash();
-    return styled_bot(m, cands[i], style, style_rng);
-  }
-
-  // A style change while a batch is pending must reach that batch: a match can
-  // restart inside pending(), and the opponent source only learns of it after
-  // pending() returned. Recomputes in place, so spans and numpy views of
-  // styled_choice already handed out see the new values.
-  void refresh_styled_choice() {
-    if (!batch_ready) return;
-    const int rows = static_cast<int>(rows_env.size());
-    pool.run([&](int shard, int shards) {
-      for (int r = shard; r < rows; r += shards) styled_choice[r] = styled_for_row(r);
-    });
   }
 
   void apply(int i, const Action& action, bool forced) {
@@ -246,11 +209,6 @@ struct VecEnv::Impl {
         r.env_id = i;
         r.match_id = match_ids[i];
         out.push_back(r);
-        if (cfg.stop_at_round_end) {
-          idle[i] = 1;
-          waiting[i] = 0;
-          return;
-        }
         if (m.winner >= 0) {
           ++match_ids[i];
           engine.new_match(m, splitmix64(rngs[i]));
@@ -299,7 +257,6 @@ void VecEnv::reset(std::span<const DealSpec> deals, std::span<const uint64_t> ma
       s.engine.new_match(s.states[i], splitmix64(s.rngs[i]));
     }
     s.waiting[i] = 0;
-    s.idle[i] = 0;
   }
   s.finished.clear();
   s.drained.clear();
@@ -321,12 +278,12 @@ DecisionBatch VecEnv::pending() {
   s.pool.run([&](int shard, int shards) {
     auto& out = s.finished_shards[shard];
     for (int i = shard; i < n; i += shards)
-      if (!s.waiting[i] && !s.idle[i]) s.advance(i, out);
+      if (!s.waiting[i]) s.advance(i, out);
   });
   for (auto& shard : s.finished_shards)
     s.finished.insert(s.finished.end(), shard.begin(), shard.end());
   for (int i = 0; i < n; ++i)
-    if (!s.waiting[i] && !s.idle[i])
+    if (!s.waiting[i])
       throw std::runtime_error("environment has no legal decision; check explicit deal");
 
   // Lay the rows out in environment order so that the batch is deterministic
@@ -349,7 +306,6 @@ DecisionBatch VecEnv::pending() {
   s.round_index.resize(rows);
   s.batch_match_id.resize(rows);
   s.greedy_choice.resize(rows);
-  s.styled_choice.resize(rows);
   s.hidden_counts.resize(size_t(rows) * 3 * kNumCardIds);
   if (s.cfg.encode) {
     // No zero fill: the encoders below write every element of their rows.
@@ -371,7 +327,6 @@ DecisionBatch VecEnv::pending() {
       s.batch_match_id[r] = s.match_ids[i];
       uint64_t bot_rng = m.rng; // inspecting a batch must never alter shuffle RNG
       s.greedy_choice[r] = greedy_bot(m, s.cands[i], bot_rng);
-      s.styled_choice[r] = s.styled_for_row(r);
       for (int rel = 1; rel <= 3; ++rel)
         for (int card = 0; card < kNumCardIds; ++card)
           s.hidden_counts[(size_t(r) * 3 + rel - 1) * kNumCardIds + card] =
@@ -397,7 +352,6 @@ DecisionBatch VecEnv::pending() {
   b.round_index = s.round_index;
   b.match_id = s.batch_match_id;
   b.greedy_choice = s.greedy_choice;
-  b.styled_choice = s.styled_choice;
   b.hidden_counts = s.hidden_counts;
   s.batch_ready = true;
   return b;
@@ -425,100 +379,11 @@ void VecEnv::step(std::span<const int32_t> choice_index) {
   s.batch_ready = false;
 }
 
-void VecEnv::set_styles(std::span<const float> styles) {
-  Impl& s = *impl_;
-  const size_t want = s.states.size() * 4 * StyleParams::kDim;
-  if (styles.size() != want)
-    throw std::invalid_argument("styles must be [num_envs, 4, STYLE_DIM] float32");
-  s.styles.assign(styles.begin(), styles.end());
-  s.refresh_styled_choice();
-}
-
-void VecEnv::clear_styles() {
-  impl_->styles.clear();
-  impl_->refresh_styled_choice();
-}
-
 std::span<const RoundResult> VecEnv::drain_finished_rounds() {
   Impl& s = *impl_;
   s.drained.swap(s.finished);
   s.finished.clear();
   return s.drained;
-}
-
-std::vector<int> VecEnv::fork(int env_id, int copies) {
-  Impl& s = *impl_;
-  if (!s.initialized) throw std::logic_error("reset() must precede fork()");
-  if (env_id < 0 || size_t(env_id) >= s.states.size())
-    throw std::out_of_range("env_id outside environment slots");
-  if (copies < 0 || size_t(copies) > size_t(std::numeric_limits<int>::max()) - s.states.size())
-    throw std::invalid_argument("invalid number of fork copies");
-  std::vector<int> ids;
-  ids.reserve(copies);
-  for (int c = 0; c < copies; ++c) {
-    const int id = static_cast<int>(s.states.size());
-    s.states.push_back(s.states[env_id]);
-    s.rngs.push_back(splitmix64(s.rngs[env_id]));
-    s.match_ids.push_back(s.match_ids[env_id]);
-    s.cands.push_back(s.cands[env_id]);
-    s.waiting.push_back(s.waiting[env_id]);
-    s.idle.push_back(s.idle[env_id]);
-    s.events.emplace_back();
-    // The copy inherits a held exchange decision: it is part of the decision
-    // point being copied and must be published once the copy's phase settles.
-    const Impl::ExchangeBuffer held = s.exchange[env_id];
-    s.exchange.push_back(held);
-    // A fresh stream for the copy that leaves the source environment's own
-    // stream untouched, so forking never changes the parent's decisions.
-    uint64_t derived = s.style_rng_base[env_id] + uint64_t(c) + 1ULL;
-    s.style_rng_base.push_back(splitmix64(derived) | 1ULL);
-    if (!s.styles.empty()) {
-      constexpr size_t kRow = 4 * StyleParams::kDim;
-      const std::array<float, kRow> row = [&] {
-        std::array<float, kRow> out{};
-        std::memcpy(out.data(), s.styles.data() + size_t(env_id) * kRow,
-                    sizeof(float) * kRow);
-        return out;
-      }();
-      s.styles.insert(s.styles.end(), row.begin(), row.end());
-    }
-    ids.push_back(id);
-  }
-  s.batch_ready = false;
-  return ids;
-}
-
-void VecEnv::load(std::span<const MatchState> states) {
-  Impl& s = *impl_;
-  if (states.empty()) throw std::invalid_argument("load() needs at least one state");
-  const size_t n = states.size();
-  s.states.assign(states.begin(), states.end());
-  s.rngs.resize(n);
-  uint64_t root = s.seed;
-  for (size_t i = 0; i < n; ++i) s.rngs[i] = splitmix64(root) | 1ULL;
-  s.match_ids.assign(n, 0);
-  s.cands.assign(n, {});
-  s.waiting.assign(n, 0);
-  s.idle.assign(n, 0);
-  s.style_rng_base.resize(n);
-  uint64_t style_root = s.seed ^ 0xB0B5EED5B0B5EED5ULL;
-  for (size_t i = 0; i < n; ++i) s.style_rng_base[i] = splitmix64(style_root) | 1ULL;
-  s.styles.clear();
-  s.events.assign(n, {});
-  // A loaded state carries no record of decisions taken before it was saved.
-  s.exchange.assign(n, {});
-  s.finished.clear();
-  s.drained.clear();
-  s.drained_events.clear();
-  s.rows_env.clear();
-  s.initialized = true;
-  s.batch_ready = false;
-}
-
-int VecEnv::idle_count() const {
-  int n = 0;
-  for (uint8_t v : impl_->idle) n += v;
-  return n;
 }
 
 std::span<const PublicActionEvent> VecEnv::drain_public_actions() {

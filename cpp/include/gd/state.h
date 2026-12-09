@@ -150,8 +150,6 @@ class Engine {
   // Apply one action by the seat to move. Advances phases and resolves forced
   // moves (a seat with pass as its only option passes without being asked).
   void apply(MatchState& m, const Action& a) const;
-  // True when the current phase needs a decision from a network or a bot.
-  bool needs_decision(const MatchState& m) const;
   // Close the round, fill `out` and update levels, ownership and the fail count.
   void end_round(MatchState& m, RoundResult& out) const;
 

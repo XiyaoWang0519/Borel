@@ -27,9 +27,9 @@ A rule profile is a set of `RuleConfig` values (`cpp/include/gd/config.h`):
 | `double_win_tail` | NextFollower | AscendingSeat | as house |
 | `first_leader` | Random | Random | Random |
 
-`pass_a_requires_owner` (always true) and `shuffle_limit` (50 in `ogd`) are
-declared but nothing in the engine reads them: ownership is always required to
-pass A, and a match never ends by reset count.
+Ownership is always required to pass A, and a match never ends by reset count;
+neither has a field (the unread `pass_a_requires_owner` and `shuffle_limit` were
+removed on 2026-12-09).
 
 ## Phases
 
@@ -37,7 +37,7 @@ pass A, and a match never ends by reset count.
 round or `MatchEnd`. Round 1 of a match skips both tribute phases, and so does
 an anti-tribute round.
 
-`needs_decision` is true in `Tribute`, `BackTribute` and `Play`. The engine
+A decision is needed in `Tribute`, `BackTribute` and `Play`. The engine
 resolves forced moves itself: when a seat's only legal play is pass, it passes
 and records it without the caller being asked. `legal_actions` therefore never
 returns a single-element pass list during `Play`, unless the caller turned this

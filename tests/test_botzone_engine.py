@@ -121,7 +121,7 @@ def test_move_generation_with_tops_and_wilds():
         size = rng.choice([5, 8, 12, 18, 27])
         hand = sorted(deck[:size - 2] + [wild, wild])
         top_hand = sorted(deck[size:size + 12])
-        tops = [None] + [t for t in gd.legal_actions(top_hand, level, None, False)]
+        tops = [None] + [t for t in gd.legal_actions(top_hand, level, None)]
         top = rng.choice(tops)
         top = None if top is None else top[:2]
         if top is None:
@@ -134,7 +134,7 @@ def test_move_generation_with_tops_and_wilds():
         ours = {(a.type_name, a.key, a.bomb_size, tuple(a.cards))
                 for a in pe.generate_moves(pe.counts_of(hand), level, port_top)}
         theirs = set()
-        for kind, key, cards in gd.legal_actions(hand, level, top, False):
+        for kind, key, cards in gd.legal_actions(hand, level, top):
             bomb = key[0] if isinstance(key, tuple) else 0
             key = key[1] if isinstance(key, tuple) else (key if key is not None else 0)
             theirs.add((kind, key, bomb, tuple(sorted(cards))))

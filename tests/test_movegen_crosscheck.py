@@ -1,5 +1,5 @@
-"""M0 tasks 4 and 5: full mode equals the oracle, canonical mode is a sound
-subset of it.
+"""M0 tasks 4 and 5: move generation equals the oracle on small hands and is
+sound on full hands; the opt-in ActionConfig reductions stay sound subsets.
 """
 import os
 import random
@@ -36,7 +36,7 @@ def test_full_mode_equals_oracle_on_small_hands():
         level = rng.randrange(13)
         hand = _random_hand(rng, rng.randint(1, 12))
         top = _random_top(rng, hand, level)
-        got = gd.legal_actions(hand, level, top, canonical=False)
+        got = gd.legal_actions(hand, level, top)
         want = g.legal_actions(hand, level, top, canonical=False)
         assert got == want, (i, level, [g.cstr(c) for c in hand], top,
                              sorted(got - want, key=repr)[:3],
@@ -51,7 +51,7 @@ def test_full_mode_sound_on_full_hands():
         level = rng.randrange(13)
         hand = _random_hand(rng, 27)
         top = _random_top(rng, hand, level)
-        acts = gd.legal_actions(hand, level, top, canonical=False)
+        acts = gd.legal_actions(hand, level, top)
         assert acts
         counts = {}
         for c in hand:
@@ -78,32 +78,14 @@ def _reading_order(kind, key):
     return (0, key)
 
 
-def test_canonical_is_a_sound_subset():
-    """Default suit dedup preserves every legal type and key."""
-    rng = random.Random(9)
-    for _ in range(700):
-        level = rng.randrange(13)
-        hand = _random_hand(rng, rng.randint(1, 14))
-        top = _random_top(rng, hand, level)
-        full = gd.legal_actions(hand, level, top, canonical=False)
-        canon = gd.legal_actions(hand, level, top, canonical=True)
-
-        assert canon <= full
-        assert (top is None) == all(a[0] != g.PASS for a in full)
-
-        assert {(kind, key) for kind, key, _ in canon} == {
-            (kind, key) for kind, key, _ in full
-        }, (level, hand, top)
-
-
 def test_lead_and_follow_shape():
     rng = random.Random(10)
     for _ in range(170):
         level = rng.randrange(13)
         hand = _random_hand(rng, rng.randint(1, 20))
-        lead = gd.legal_actions(hand, level, None, canonical=True)
+        lead = gd.legal_actions(hand, level, None)
         assert lead and all(a[0] != g.PASS for a in lead)
-        follow = gd.legal_actions(hand, level, (g.SINGLE, 0), canonical=True)
+        follow = gd.legal_actions(hand, level, (g.SINGLE, 0))
         assert (g.PASS, 0, ()) in follow
 
 
@@ -177,8 +159,8 @@ def test_action_config_wild_usage_binding_and_vectors():
 
     # Full default preserves either natural three alongside the wild.
     hand4 = gd.cards("S3 D3 H7 SB")
-    canon4 = gd.legal_actions(hand4, 5, (g.PAIR, 0), canonical=True)
-    assert canon4 == {
+    moves4 = gd.legal_actions(hand4, 5, (g.PAIR, 0))
+    assert moves4 == {
         (g.PASS, 0, ()),
         (g.PAIR, 1, tuple(sorted(gd.cards("S3 D3")))),
         (g.PAIR, 1, tuple(sorted(gd.cards("S3 H7")))),

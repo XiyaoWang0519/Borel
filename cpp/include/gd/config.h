@@ -27,7 +27,6 @@ enum class DoubleWinTail : uint8_t {
   NextFollower = 0,  // house: by seat from next(Follower)
   AscendingSeat = 1, // ogd: by ascending seat index
 };
-enum class ActionMode : uint8_t { Full = 0, Canonical = 1 };
 enum class WildUsage : uint8_t { Minimal = 0, All = 1 };
 enum class FirstLeader : uint8_t { Random = 0, Fixed = 1 };
 
@@ -49,8 +48,7 @@ struct RuleConfig {
   bool single_tribute_partner_leads = false;
   bool return_from_original_hand = false;
   int back_tribute_max_rank = 8;         // natural ten in house
-  // O4
-  bool pass_a_requires_owner = true;
+  // O4. Passing A only in an owned round is fixed in the engine (no field).
   // A failed attempt is counted when the owner wins the round with Banker and
   // Dweller. house also counts a plain loss of an owned A round; ogd does not.
   bool a_fail_on_loss = true;
@@ -58,8 +56,6 @@ struct RuleConfig {
   // passes. 3 is the Nanjing / 翻山 variant (reset to the deuce).
   int a_fail_limit = 0;          // 0 disables the reset
   int a_fail_reset_level = 0;    // rank index, 0 == the deuce
-  // ogd ends the match by victory count after this many resets; 0 disables.
-  int shuffle_limit = 0;
   // O5
   DoubleWinTail double_win_tail = DoubleWinTail::NextFollower;
   // O10
@@ -93,7 +89,6 @@ struct RuleConfig {
     c.back_tribute_fallback = false;
     c.a_fail_on_loss = false;
     c.a_fail_limit = 4;
-    c.shuffle_limit = 50;
     c.double_win_tail = DoubleWinTail::AscendingSeat;
     return c;
   }
@@ -102,19 +97,11 @@ struct RuleConfig {
 // The three canonical-mode reductions of docs/RULES.md 11.2, each behind its
 // own flag. The default keeps every distinct house action.
 struct ActionConfig {
-  ActionMode mode = ActionMode::Full;
   bool prune_dominated_readings = false;
   bool suit_dedup = false;
   WildUsage wild_usage = WildUsage::All;
 
-  static ActionConfig full() {
-    ActionConfig c;
-    c.mode = ActionMode::Full;
-    c.prune_dominated_readings = false;
-    c.suit_dedup = false;
-    c.wild_usage = WildUsage::All;
-    return c;
-  }
+  static ActionConfig full() { return {}; }
 };
 
 }  // namespace gd
