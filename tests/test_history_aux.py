@@ -11,7 +11,7 @@ from train.history_aux import (BOMB, NEXT_LOGITS, NEXT_SLICES, ONE_HOT_FIELDS, M
 from train.history_model import (HistoryPolicyConfig, config_record, extend_actor, fresh_player,
                                  load_history_checkpoint)
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer, parse_resume_overrides
-from train.logs import TOKEN_DIM
+from train.public_history import TOKEN_DIM
 
 
 def small_config(**overrides) -> HistoryPPOConfig:

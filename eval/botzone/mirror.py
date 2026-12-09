@@ -44,7 +44,7 @@ TOKEN_DIM = 4 + 154 + 28
 
 
 class TokenStream(object):
-    """The public tokens of one round, laid out as ``train.logs.public_token``.
+    """The public tokens of one round, laid out as ``train.public_history.public_token``.
 
     A torch-free stand-in for ``train.history_model.PublicStream``;
     ``tests/test_botzone.py`` checks the two agree token for token.

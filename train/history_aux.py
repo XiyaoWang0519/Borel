@@ -51,7 +51,7 @@ from train.public_history import TOKEN_DIM
 
 AUX_HEADS = ("next", "belief", "outcome", "lead")
 
-# Public token layout (train/logs.py public_token, cpp/include/gd/encoder.h).
+# Public token layout (train/public_history.py public_token, cpp/include/gd/encoder.h).
 SEAT = slice(0, 4)
 CARDS1 = slice(4, 58)
 CARDS2 = slice(58, 112)

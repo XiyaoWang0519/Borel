@@ -17,7 +17,6 @@ from eval.botzone.numpy_actor import validate_architecture
 from eval.duplicate import generate_deals, play_duplicate_teams
 from eval.history_policy import HistoryPolicy, apply_and_observe, explicit_passes
 from eval.policies import load_policy
-from eval.private_attention_audit import capture
 from tests.test_history_snapshot_batch import Step, _merged_decoder
 from train.history_config import parse_resume_overrides
 from train.history_inference import BatchedHistoryCache
@@ -404,7 +403,7 @@ def test_checkpoint_head_extension_slope_and_explicit_rejections(tmp_path, share
         assert torch.isfinite(changed).all() and not torch.equal(original, changed)
     # The NumPy Botzone actor implements independent router rounds (Dec 8, 2026;
     # parity in tests/test_botzone.py) but still refuses shared ones.
-    refusals = [lambda: capture(actor, None)]
+    refusals = []
     if shared:
         refusals += [lambda: validate_architecture(config_record(cfg)),
                      lambda: export(path, tmp_path / "must-not-exist.npz")]

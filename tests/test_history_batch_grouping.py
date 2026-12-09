@@ -6,7 +6,7 @@ import torch
 
 from train.history_model import HIDDEN_DIM, PublicStream, StreamBatch
 from train.history_rollout import MatchEventStore, SequenceRolloutBuffer
-from train.logs import TOKEN_DIM
+from train.public_history import TOKEN_DIM
 
 
 def fixture(matches=64, decisions=128, tokens=600, candidates=12):

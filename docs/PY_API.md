@@ -257,7 +257,7 @@ deleting the environment do not change the returned arrays.
 |---|---|---|
 | `env_id`, `match_id`, `round_index` | `[N]`, int64 | Source trajectory, in scalar event order |
 | `phase` | `[N]`, int64 | Phase before the action |
-| `tokens` | `[N, 186]`, uint8 | The same bytes as `train.logs.public_token(event)` |
+| `tokens` | `[N, 186]`, uint8 | The same bytes as `train.public_history.public_token(event)` |
 
 The token contains four seat bits, 154 action features and 28 cards-left bits.
 Private tribute flags (token columns 150 through 157) are zeroed while copying;
@@ -280,56 +280,14 @@ stream views remain unchanged after append, capacity growth and reset.
 Specialized stores, including `RoundEventStore`, keep their scalar `ingest`
 override; environments without the new method also keep the scalar path.
 
-## Round-log schema 2
+## Round logs (removed)
 
-`train/logs.save_round` writes schema 1 when called without `meta`. Nothing outside
-the tests calls it since the legacy MLP trainer was removed (December 7, 2026);
-the history trainer writes no round logs. Passing
-`meta` gives schema 2, which adds styled-opponent labels. Nothing outside the
-tests passes `meta` today; archived datasets from the belief experiments use it.
-
-| Field | Shape / type | Meaning |
-|---|---|---|
-| `schema_version` | scalar int | `2` |
-| `group`, `obs`, `hidden`, `seat`, `prefix`, `tokens` | as schema 1 | Unchanged |
-| `match_id` | scalar int64 | Source match, per environment |
-| `round_index` | scalar int64 | Zero-based round within that match |
-| `env_id` | scalar int64 | Source environment |
-| `driver` | int64 `[decisions]` | `0` policy-driven, `1` bot-driven, per decision |
-| `seat_driver` | int64 `[4]` | Driver of each of the four seats for this match |
-| `styles` | float32 `[4, STYLE_DIM]` | Style vector of each seat; NaN when unknown |
-| `style_region` | str | `train`, `heldout`, `mixed` or `unknown` |
-| `styled` | bool | Whether the collection requested styled opponents |
-
-`driver` is derived from `seat_driver[seat]`, so a policy row can never be
-marked bot-driven and a bot row can never be marked policy-driven. The reader
-`train/belief_probe.load_rounds` needs only the belief tensors and accepts schema
-1, 2 and 3.
-
-## Round-log schema 3
-
-Passing `token_metas` (with `meta`) to `save_round` gives schema 3 on top of
-schema 2. It records the candidate set each policy seat chose from and per-token
-metadata, for an offline behaviour probe. The collector and the probe were
-removed on November 29, 2026 ([record](reports/code-cleanup-2026-11-29.md)); the
-writer stays, but nothing calls it with `token_metas` now. Every candidate carries its abstract id
-(`Action.abstract_id`, one of `gd.NUM_ABSTRACT` = 393 play entries).
-
-| Field | Shape / type | Meaning |
-|---|---|---|
-| `schema_version` | scalar int | `3` |
-| `cand` | uint8 `[sum_k, ACT_DIM]` | Ragged candidate rows of all decisions, in order |
-| `cand_offsets` | int64 `[decisions + 1]` | Row range of each decision inside `cand` |
-| `cand_abstract` | int64 `[sum_k]` | Abstract id of each candidate |
-| `choice` | int64 `[decisions]` | Index of the chosen candidate; `cand[offset + choice]` equals the token at `prefix` |
-| `token_abstract` | int64 `[tokens]` | Abstract id of each public token, `-1` for tribute exchanges |
-| `token_forced` | int64 `[tokens]` | `1` for an automatically applied pass |
-| `token_phase` | int64 `[tokens]` | Engine phase of the token's action |
-
-The removed probe joined the rounds of one `(env_id, match_id)` in `round_index`
-order, so a decision's `prefix` became an offset into the whole match, and
-rejected a match whose earlier rounds were missing. A dataset read again needs
-the same treatment.
+`train/logs.py` wrote per-round training logs for the MLP-era belief and behaviour
+probes (schema 1; schema 2 added styled-opponent labels; schema 3 added candidate
+sets and per-token metadata). Nothing had called it since the legacy MLP trainer was
+removed, and it was deleted on December 9, 2026 together with `train/belief_probe.py`.
+Archived datasets keep their format; commit `d18381a` has the writer, the reader and
+the field tables.
 
 ## Notes on the event stream
 

@@ -22,7 +22,7 @@ from train.history_ppo import (HistoryPPOConfig, HistoryTrainer, build_parser, c
 from train.history_snapshot_batch import (LAYOUT_FIELDS, SnapshotHeads, _head_values,
                                           decoder_extra_arrays, head_signature, merged_greedy,
                                           merged_layout, merged_log_probs, merged_sample, validate_actor)
-from train.logs import TOKEN_DIM
+from train.public_history import TOKEN_DIM
 from test_history_rollout import make_env
 
 # Merged vs per-identity log-probabilities, FP32 (observed ~1e-6; see report).

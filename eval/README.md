@@ -12,7 +12,7 @@ through `scripts/eval_danlm.sh`, which refuses.
 | Command | Use it to |
 |---|---|
 | `python -m eval.danlm.batched_arena duplicate` | Score a greedy Transformer checkpoint against DanLM, batched on `--device` (e.g. `mps`) |
-| `python -m eval.danlm.arena duplicate` | The same protocol one decision at a time (CPU reference); accepts any policy spec. `diff` compares the two engines' legal moves |
+| `python -m eval.danlm.arena duplicate` | The same protocol one decision at a time (CPU reference); accepts any policy spec |
 | `python -m eval.danlm.pure_arena duplicate` / `merge` / `compare` | The same deals against DanLM v1 on any platform: DanLM's weights run by our own code (`danlm/pure.py`), our engine as referee. `--deal-offset` and `merge` split the deals over machines; `compare` counts the legs that differ between two reports |
 | `python -m eval.danlm.style_arena run` / `stats` | The batched DanLM evaluation for steered copies of one checkpoint (`steering.py`: a fixed direction added to the decision state, no weight change), with every move logged; `stats` prints strength, the paired difference from the unsteered arm and style counts |
 | `python -m eval.lineage_eval` (`lineage_eval.py`) | Head to head: a checkpoint against an earlier one, both greedy, one engine |
@@ -49,7 +49,6 @@ comparison, the first 4,000 for a quick curve point.
 | `arena.py` | Duplicate rounds and full matches between two policies; also a CLI |
 | `batched.py` | `VecEnv`-based batched evaluator (`arena.py` is the scalar reference) |
 | `duplicate.py` | Fixed deals, duplicate scoring, paired bootstrap intervals |
-| `elo.py` | Elo ratings from `arena` JSON reports (CLI) |
 
 ## Search (experimental)
 
@@ -114,8 +113,9 @@ Nothing from these projects is vendored.
 
 | File | What it is |
 |---|---|
-| `history_entropy.py` | Policy entropy of a checkpoint by decision type |
-| `private_attention_audit.py` | CPU audit of the actor's private attention; single-layer-reader checkpoints only |
-| `tribute_review.py` | Standalone script over recorded DanLM games: `python eval/tribute_review.py RECORDS_DIR OUT_DIR` |
 | `tribute.py` | Learned against heuristic tribute on paired deals: `--checkpoint` compares a history checkpoint with itself (learned vs heuristic exchanges), `--agent`/`--opponent` the old Stage A2 MLP pair; reports the partner single-tribute subgroup separately |
 | `probes.py` | Small scripted legal-play scenarios used by `arena.py` |
+
+`elo.py`, `history_entropy.py`, `private_attention_audit.py`, `tribute_review.py`, the
+`danlm.arena diff` mode and the `arena.py --belief-logs` probe were removed on December 9,
+2026; commit `d18381a` has them.

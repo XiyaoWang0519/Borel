@@ -5,7 +5,7 @@ Run from the repo root. `.sh` and `.py` files here are part of the
 
 | Script | What it does | Invoke |
 |---|---|---|
-| `check.sh` | Release build, C++ tests, oracle, pytest, three fuzz runs, `check_docs.py`. CI runs the same checks and adds Linux sanitizers | `./scripts/check.sh` (`PYTEST_WORKERS` sets parallelism) |
+| `check.sh` | Release build, C++ tests, oracle, pytest, two fuzz runs, `check_docs.py`. CI runs the same checks and adds Linux sanitizers | `./scripts/check.sh` (`PYTEST_WORKERS` sets parallelism) |
 | `check_docs.py` | Checks Markdown links and heading anchors, that every report is indexed once, that report data files sit under `docs/reports/data/`, and that no absolute home-directory path or local-file URL appears | `python scripts/check_docs.py` |
 | `readme_figures.py` | Draws the README figures (banner, headline numbers, strength chart, self-play loop) in English and Chinese, Day and Night, with text outlined so GitHub shows the real fonts. Needs `fonttools`, `uharfbuzz` and the font files listed in its docstring | `python scripts/readme_figures.py FONT_DIR docs/assets` |
 | `live_figures.py` | The README's live training figure (Lemma and Theorem while they train): `fetch` reads both runs from W&B, `render` draws the SVGs with the standard library only, from outlines stored in `docs/assets/live-glyphs.json`; `glyphs` rebuilds that file with the real fonts after a text change | `python scripts/live_figures.py render DATA.json docs/assets/live-glyphs.json OUT` |

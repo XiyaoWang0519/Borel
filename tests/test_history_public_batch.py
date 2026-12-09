@@ -10,7 +10,7 @@ from train.history_habit import RoundEventStore
 from train.history_model import HistoryPolicyConfig, PublicStream, fresh_player
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 from train.history_rollout import HistoryCollector, MatchEventStore, SequenceRolloutBuffer
-from train.logs import TOKEN_DIM, public_token
+from train.public_history import TOKEN_DIM, public_token
 
 
 class ScalarEvents:

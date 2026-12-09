@@ -44,7 +44,7 @@ OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "$PY" -m pytest -q te
 Without `-DPython_EXECUTABLE`, a fresh configure picks the system's newest Python (Homebrew 3.14 here) and builds an extension the 3.12
 environment cannot import. `scripts/check.sh` passes the flag. It uses `$PY` if set, otherwise an active environment, `.venv`, or
 `.work/external/danlm-venv`, in that order (a relative `PY` is taken from the caller's directory), then runs the build, C++ tests, oracle,
-pytest, three fuzz runs and `scripts/check_docs.py`.
+pytest, two fuzz runs and `scripts/check_docs.py`.
 
 Sanitizers on macOS: `undefined` only (AddressSanitizer hangs here). Keep the Python extension out, or the instrumented module replaces
 the one in `python/gd/`:
@@ -183,8 +183,7 @@ architecture choice: `--resume-set` refuses it, a resume keeps the checkpoint's 
 config record and old checkpoints unchanged. It runs with `--rollout-kv-cache`, `--rollout-paged-cache`, `--rollout-page-span`,
 `--rollout-decoder-kv-cache`, `--rollout-snapshot-decoder-kv-cache`, `--batch-snapshot-policies`, `--batch-snapshot-encoder`,
 `--candidate-router-rounds`, `--aux-heads` and `--tf32`; it is refused with `--rollout-prefill-learner-cache` and `--habit-pack`, and the Botzone NumPy player
-implements summaries (without search). Matches are limited to 254 rounds. After a first checkpoint, `python -m bench.round_summary_probe --checkpoint
-CKPT` measures whether the actor reads its summaries. The CUDA variants (including `--rollout-triton-paged-attention`) have tests
+implements summaries (without search). Matches are limited to 254 rounds. The CUDA variants (including `--rollout-triton-paged-attention`) have tests
 that skip on a CPU host; run them on a GPU before a real launch. In the update log, `mean_prefix`/`max_prefix` still count the
 public events of the whole match before each learner decision; `mean_effective_prefix`/`max_effective_prefix` count what the
 private decoder actually reads (`4 · min(round, max_rounds)` summaries plus the current round's events); the latter two are `null` without
@@ -235,8 +234,8 @@ paged cache, Route A, the router (Triton included) and fully merged snapshots; t
   `NVIDIA_TF32_OVERRIDE=0`, or the flag off with the variable set to anything but `0`, refuses to start; a job that turns on
   `--tf32` must drop `NVIDIA_TF32_OVERRIDE=0` from its environment. Data-parallel ranks must all report the same precision.
   The effective precision is printed at start, stored as `float32_precision` in `manifest.json` and the checkpoint, and logged per
-  update. Gate before use: `python -m bench.tf32_check --checkpoint CKPT --device cuda` on a trained `router4` checkpoint
-  (first-choice flips, total variation, one-step gradient difference against the FP32 run-to-run floor).
+  update. It passed its gate on a trained `router4` checkpoint on December 6, 2026 (0 non-tie first-choice flips; the
+  one-off checker `bench/tf32_check.py` was removed on December 9, 2026, see [speed](topics/speed.md)).
 - `--rollout-snapshot-decoder-kv-cache` (implemented December 6, 2026; default off, resume key) stores the private decoder's
   projected key/value in the snapshot seats' paged pool, as `--rollout-decoder-kv-cache` does for the learner. Requires
   `--rollout-paged-cache` and a private decoder; same function up to FP32 summation order; opponent sampling and population

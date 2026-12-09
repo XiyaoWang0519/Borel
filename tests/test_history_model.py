@@ -22,7 +22,7 @@ from train.ckpt import load_checkpoint, save_checkpoint
 from train.history_model import (DecisionInputs, HistoryActor, HistoryCritic, HistoryPolicyConfig,
                                  PublicStream, StreamBatch, checkpoint_payload, fresh_player,
                                  load_history_checkpoint, save_history_checkpoint)
-from train.logs import TOKEN_DIM
+from train.public_history import TOKEN_DIM
 from train.model import GuandanModel, ModelConfig
 
 PLAY = int(gd.Phase.Play)

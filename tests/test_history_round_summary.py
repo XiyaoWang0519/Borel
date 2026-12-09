@@ -10,7 +10,7 @@ rounds as per-seat summaries. Acceptance for ``train/history_round_summary.py``:
 5. old-round pages are recycled (the pool stays bounded);
 6. gradients from a late round reach the early rounds' events and every summarizer weight;
 7. two training updates (router4, auxiliary heads, TF32), checkpoint and resume;
-8. rejected combinations, the DanLM round-0 slab cache and the probe's smoke run.
+8. rejected combinations and the DanLM round-0 slab cache.
 
 Tolerances. A cache and the uncached reference run different kernels on the same inputs
 (observed 6e-7 .. 1.2e-6); batched and paged storage run the same kernels (bitwise on the CPU,
@@ -19,7 +19,6 @@ Tolerances. A cache and the uncached reference run different kernels on the same
 from __future__ import annotations
 
 from functools import lru_cache
-import json
 
 import gd
 import numpy as np
@@ -748,24 +747,3 @@ def test_danlm_arena_refuses_later_rounds(monkeypatch):
                                        None, None, 1])
     with pytest.raises(ValueError, match="round 0 only"):
         batched_arena._queue_ours([request])
-
-
-def test_probe_smoke_run_writes_valid_json(tmp_path):
-    from bench import round_summary_probe
-
-    output = tmp_path / "probe.json"
-    assert round_summary_probe.main(["--fresh", "--device", "cpu", "--num-envs", "4", "--steps",
-                                     "260", "--max-rows", "48", "--chunk-matches", "4",
-                                     "--output", str(output)]) == 0
-    result = json.loads(output.read_text())
-    assert result["decisions"] > 0 and result["summary_entries"] > 0
-    assert result["round_summary_tokens"] == 4 and result["source"] == "fresh"
-    for arm in ("zero", "swap"):
-        stats = result["policy"][arm]["all"]
-        assert 0.0 <= stats["flip_rate"] <= 1.0 and 0.0 <= stats["tv_mean"] <= 1.0, arm
-    layers = result["attention"]["layers"]
-    assert len(layers) == 2
-    for layer in layers:
-        assert abs(layer["bos"] + layer["summary"] + layer["current"] - 1.0) < 1e-3
-        assert abs(layer["keys_bos"] + layer["keys_summary"] + layer["keys_current"] - 1.0) < 1e-3
-    assert result["attention"]["reconstruction_max_abs_diff"] < 1e-4

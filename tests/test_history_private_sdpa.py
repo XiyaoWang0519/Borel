@@ -9,7 +9,7 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from train import history_attention, history_model
 from train.history_model import DecisionInputs, HistoryActor, HistoryPolicyConfig, StreamBatch
-from train.logs import TOKEN_DIM
+from train.public_history import TOKEN_DIM
 
 
 @pytest.mark.parametrize("cuda", [False, True])

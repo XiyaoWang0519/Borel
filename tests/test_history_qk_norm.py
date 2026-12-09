@@ -9,7 +9,7 @@ lineage (docs/reports/private-attention-diagnosis-2026-10-15.md).
 import pytest
 import torch
 
-from eval.private_attention_audit import batch_inputs, capture, collect_sample
+from tests.history_sample import batch_inputs, collect_sample
 from train.history_model import (HistoryPolicyConfig, checkpoint_payload, config_record,
                                  fresh_player, load_history_checkpoint, save_history_checkpoint)
 
@@ -65,7 +65,6 @@ def test_attention_paths_agree(arm, sample):
         actor.batched_match_attention = True
         batched = actor.decision_states(None, inputs)
         actor.batched_match_attention = False
-        explicit = capture(actor, inputs)
         encoded = actor.encode_batch(inputs.streams)
         keys, values = actor.project_keys_values(encoded)
         query = actor.private(inputs.obs.float()) + actor.seat(inputs.seat)
@@ -78,7 +77,6 @@ def test_attention_paths_agree(arm, sample):
         k, v = actor.project_keys_values(streams)
         independent = actor._attend_independent(query, k, v, allowed)
     torch.testing.assert_close(batched, looped, rtol=1e-5, atol=1e-5)
-    assert explicit["state_error"] < 1e-5
     torch.testing.assert_close(independent, per_row, rtol=1e-5, atol=1e-5)
 
 

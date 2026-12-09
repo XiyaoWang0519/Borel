@@ -128,7 +128,7 @@
 
 上表的说法对应的代码和报告用词：“更快的注意力算法”是因果 SDPA（`--causal-sdpa`）；“切成小块的缓存”是分页缓存（paged cache）；“只算真正用到的块”是 page-span；“省掉空位计算”的两种做法是折叠投影和 packed；“换取数方式”是 `index_select`，“换内存汇总”是 pinned 归约，“记住位置”是索引复用；“自己写的显卡程序”是 Triton 分页注意力；“带遮罩的注意力反向算错”指 masked efficient SDPA backward；“修不好的内存错误”是不可纠正 ECC。
 
-测速工具：`bench/history_arms.py`（同进程内切换开关比较）、`bench/history_stack.py`、`bench/training_revision.py` 等，用法都在 [bench/README.md](../../bench/README.md)。10 月的性能日志原文在 [PERF_TODO](../archive/PERF_TODO.md)，是历史记录。`scripts/benchmark-paged-attention.sh` 已删（[清理记录](../reports/code-cleanup-2026-11-29.md)）。
+测速工具：`bench/history_arms.py`（同进程内切换开关比较）、`bench/training_revision.py` 等，用法都在 [bench/README.md](../../bench/README.md)。12 月 9 日删掉了结果已写进报告的一次性工具（`history_stack.py`、`tf32_check.py`、`candidate_router.py` 等七个），可以从提交 `d18381a` 取回。10 月的性能日志原文在 [PERF_TODO](../archive/PERF_TODO.md)，是历史记录。`scripts/benchmark-paged-attention.sh` 已删（[清理记录](../reports/code-cleanup-2026-11-29.md)）。
 
 ## 怎样维护这一页
 

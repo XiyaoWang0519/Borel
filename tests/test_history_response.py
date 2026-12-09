@@ -12,7 +12,7 @@ from train.history_habit import RoundEventStore
 from train.history_response import (PLAY_ACTION_TYPES, RESPONSE_CLASSES,
                                     _scalar_opponent_response_labels, opponent_response_labels)
 from train.history_rollout import MatchEventStore
-from train.logs import TOKEN_DIM
+from train.public_history import TOKEN_DIM
 
 
 def action(kind=1):

@@ -34,7 +34,8 @@ is absent, so a fresh clone skips more.
 
 Test files are intentionally **not** moved into subfolders: cluster job launchers name
 some of them by path (marked **§** below, as of the newest job scripts), and some tests
-import helpers from other test modules. Fixtures are in `fixtures/`: `botzone_guandan_judge.py` (a Botzone
+import helpers from other test modules; `history_sample.py` (not a test file) collects a small CPU
+self-play sample in learner layout. Fixtures are in `fixtures/`: `botzone_guandan_judge.py` (a Botzone
 judge, independent of our referee), `ogd_trace_sample.jsonl` (an OpenGuanDan trace),
 `v1t_reference.json.gz` (recorded outputs of the compiled V1T agent),
 `danlm_pure_reference.json.gz` (the same for the compiled DanLM v1 agent).
@@ -89,10 +90,10 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 | `test_history_snapshot_batch.py` §, `test_history_snapshot_layout.py`, `test_history_wide_projection.py`, `test_history_cached_sampling.py` | Merged opponent inference and sampling |
 | `test_history_learner_attention.py`, `test_history_learner_layout.py`, `test_history_length_groups.py` | Learner attention batching |
 | `test_history_scorer_and_adam.py` | Factorized candidate scorer first layer, auxiliary zero-bridge cleanup, resumed Adam CPU steps |
-| `test_history_round_summary.py` | Route A round summaries (`--round-summary-tokens`): default off, causality, seat equivariance, reference vs batched/paged/merged caches and collector over 4+ rounds, page recycling, gradients, training and resume, rejected consumers, DanLM round-0 slab cache, probe smoke |
+| `test_history_round_summary.py` | Route A round summaries (`--round-summary-tokens`): default off, causality, seat equivariance, reference vs batched/paged/merged caches and collector over 4+ rounds, page recycling, gradients, training and resume, rejected consumers, DanLM round-0 slab cache |
 | `test_history_snapshot_decoder_kv.py` | Snapshot seats' decoder K/V pages (`--rollout-snapshot-decoder-kv-cache`): cached against projected scoring for router and legacy scorers, pruning, invalidation, release, resume |
 | `test_history_input_indexing.py` | Snapshot-head slot checks once per frozen collection: bitwise-identical collection, a weight change still fails it |
-| `test_history_tf32.py` | `--tf32`: config, resume, checkpoint and manifest record, `NVIDIA_TF32_OVERRIDE` conflicts, the `bench.tf32_check` tool |
+| `test_history_tf32.py` | `--tf32`: config, resume, checkpoint and manifest record, `NVIDIA_TF32_OVERRIDE` conflicts |
 | `test_history_snapshot_offload.py` | Population snapshots on the CPU under fully merged snapshot inference: stacked slot growth in steps of 4 and per-tensor resize, cross-device slots, the cache device guard, identical Route A + router rollouts, fingerprints, checkpoints, schedule arms and trainer resume (cross-device cases on CUDA only); fault injection in the stacked copy's resize, shrink and slot write; CPU-first memory-mapped checkpoint loading and exact resume |
 | `test_history_rank_encoder.py` | `--private-rank-layers` / `--candidate-rank-readout`: default off unchanged (init digests recorded at baed63f), lossless observation split at every level and mask, power order against the engine, candidate rank weights and the exact-zero pass addon, fail-closed scorer, scalar/cache/learner/merged and Route A parity, gradients, steering and DanLM arena callers, trainer save/slim/resume, refusals |
 | `test_history_snapshot_greedy.py` | Snapshot seats playing their top candidate (`--snapshot-greedy`): both collector paths agree, the learner still samples, resume and manifest |
@@ -109,7 +110,7 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 | `test_history_eval.py`, `test_lineage_eval.py`, `test_paired.py`, `test_checkpoint_average.py` | History-aware evaluators, head to head, paired differences, averaging |
 | `test_learned_tribute_eval.py` | Simultaneous exchange reveal in scalar/batched/DanLM/Botzone/play evaluators, `tribute_policy` override, same-checkpoint learned-vs-heuristic A/B and Botzone masking/export |
 | `test_history_pilot.py` ‡ | The frozen evaluator (`eval.history_frozen`): input hashes and seat pairs. Not a training pilot |
-| `test_search.py`, `test_history_entropy.py`, `test_private_attention_audit.py` | Search and diagnostics |
+| `test_search.py` | Search |
 
 ### External opponents, Botzone and play
 

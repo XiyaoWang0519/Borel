@@ -26,7 +26,7 @@ from eval.tribute import generate_tribute_deals
 from train.ckpt import save_checkpoint
 from train.history_model import (HistoryPolicyConfig, PublicStream, checkpoint_payload,
                                  fresh_player, save_history_checkpoint)
-from train.logs import public_token
+from train.public_history import public_token
 
 TINY = HistoryPolicyConfig(width=16, layers=1, heads=2, action_width=16, fusion_width=16,
                            critic_width=16, critic_layers=1)

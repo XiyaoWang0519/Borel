@@ -16,7 +16,7 @@ import gd
 
 from .duplicate import evaluate_duplicates, generate_deals, play_round
 from .history_events import history_listeners, needs_history
-from .policies import ModelPolicy, Policy, load_policy
+from .policies import Policy, load_policy
 from .probes import evaluate_probes
 
 
@@ -107,59 +107,6 @@ def summarize_matches(totals: dict) -> dict:
             "mean_net_levels_per_round": totals["net"] / rounds, "results": totals["records"]}
 
 
-def evaluate_checkpoint_belief(policy: Policy, directory: Path, batch_size: int = 64,
-                               max_rounds: int = 10000) -> dict:
-    """Measure a checkpoint's existing hidden-hand head without fitting weights.
-
-    The same deterministic match split as the architecture probe is used.
-    This split cannot retroactively hold data out of checkpoint training: use
-    independent evaluation logs for claims about unseen matches.
-    """
-    if not isinstance(policy, ModelPolicy):
-        raise ValueError("belief metrics require a checkpoint policy")
-    if batch_size < 1 or max_rounds < 1:
-        raise ValueError("belief batch size and maximum rounds must be positive")
-    from torch import nn
-    from train.belief_probe import evaluate, examples, load_rounds
-
-    class CheckpointBelief(nn.Module):
-        def __init__(self, model: object) -> None:
-            super().__init__()
-            self.model = model
-
-        def forward(self, obs, tokens, lengths, seat):
-            state = self.model.state_tower(obs)
-            return self.model.hidden_head(state).reshape(-1, 3, 54, 3)
-
-    excluded, selected = load_rounds(directory, max_rounds)
-    data = examples(selected)
-    if not data:
-        raise ValueError("belief evaluation split contains no decisions")
-    metrics = evaluate(CheckpointBelief(policy.model), data, str(policy.device), batch_size)
-    report = {
-        "checkpoint": policy.name, "logs": str(directory),
-        "split": "deterministic match-hash holdout: 20%, at least one match",
-        "checkpoint_training_overlap": "not_verified",
-        "split_note": "Use independent evaluation logs for unseen-data claims; training logs provide diagnostics only.",
-        "evaluated_matches": len({record["group"] for record in selected}),
-        "excluded_matches": len({record["group"] for record in excluded}),
-        "evaluated_rounds": len(selected), "evaluated_decisions": len(data),
-        **metrics,
-    }
-    provenance_path = directory / "provenance.json"
-    if provenance_path.is_file():
-        provenance = json.loads(provenance_path.read_text())
-        report["collection_provenance"] = provenance
-        if (provenance.get("purpose") == "evaluation_only"
-                and provenance.get("status") == "complete"
-                and provenance.get("learner_updates") == 0
-                and provenance.get("checkpoint_id") == getattr(policy, "checkpoint_id", None)
-                and provenance.get("seed") != provenance.get("training_seed")):
-            report["checkpoint_training_overlap"] = "independent_frozen_checkpoint_collection"
-            report["split_note"] = "Collected from this frozen checkpoint with an independent seed and no learner updates."
-    return report
-
-
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--agent", default="greedy", help="random, greedy, or checkpoint path")
@@ -174,10 +121,6 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--threads", type=int, default=1, help="PyTorch CPU threads for checkpoint inference")
     parser.add_argument("--margin", type=float, default=0.0,
                         help="uniform near-best Q margin for both checkpoint policies; 0 uses argmax")
-    parser.add_argument("--belief-logs", type=Path,
-                        help="evaluate agent checkpoint's hidden-hand head on the match holdout from these logs")
-    parser.add_argument("--belief-batch-size", type=int, default=64)
-    parser.add_argument("--belief-max-rounds", type=int, default=10000)
     parser.add_argument("--output", type=Path)
     from .batched import (add_eval_arguments, config_from_args, play_duplicate_batch,
                           play_matches_batch)
@@ -189,17 +132,13 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("require deals > 0, matches >= 0, bootstrap samples > 0 and probe repeats > 0")
     if not math.isfinite(args.margin) or args.margin < 0:
         parser.error("margin must be nonnegative and finite")
-    if min(args.threads, args.belief_batch_size, args.belief_max_rounds) < 1:
-        parser.error("threads, belief batch size and belief maximum rounds must be positive")
-    if args.belief_logs and args.agent in ("random", "greedy"):
-        parser.error("--belief-logs requires --agent to be a checkpoint")
+    if args.threads < 1:
+        parser.error("threads must be positive")
     if args.agent not in ("random", "greedy") or args.opponent not in ("random", "greedy"):
         import torch
         torch.set_num_threads(args.threads)
     agent = load_policy(args.agent, args.device, args.margin)
     opponent = load_policy(args.opponent, args.device, args.margin)
-    belief = (evaluate_checkpoint_belief(agent, args.belief_logs, args.belief_batch_size,
-                                         args.belief_max_rounds) if args.belief_logs else None)
     deals = generate_deals(args.deals, args.seed, args.level)
     duplicate = (summarize_duplicates(play_duplicate_batch(
         deals, (agent, agent), (opponent, opponent), args.seed, eval_config),
@@ -225,8 +164,6 @@ def main(argv: list[str] | None = None) -> None:
             agent, opponent, range(args.matches), args.seed, config=eval_config))
             if eval_config.backend == "batched" else
             evaluate_matches(agent, opponent, args.matches, args.seed))
-    if belief is not None:
-        report["belief"] = belief
     output = json.dumps(report, indent=2, allow_nan=False) + "\n"
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

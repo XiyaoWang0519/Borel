@@ -73,18 +73,16 @@ floating-point summation order). Background: [docs/topics/speed.md](../docs/topi
 The Transformer training path still imports some of these, so "legacy" does not mean
 removable: `history_model.py` imports `mlp` and `select_actions` from `model.py` and the
 checkpoint reader/writer from `ckpt.py`; `history_ppo.py` imports the RNG helpers from
-`ckpt.py`. It imports none of `policy.py`, `logs.py`, `buffer.py`, `styles.py`
-or the belief modules.
+`ckpt.py`. It imports neither `policy.py` nor `styles.py`. The round-log writer
+(`logs.py`, `buffer.py`) and the belief probe (`belief_probe.py`) were removed on
+December 9, 2026; `TOKEN_DIM` and `public_token` live in `public_history.py`.
 
 | File | What it is | Used by |
 |---|---|---|
 | `model.py` | MLP scoring towers (old DMC and Stage B players) | `eval.policies`, `eval.batched`, history actor |
 | `ckpt.py` | Atomic checkpoint save/load and RNG state | **all** trainers and loaders |
-| `logs.py` | Round logs for offline probes; `public_token` | tests |
-| `buffer.py` | Round record type (`Decision`) | `logs.py` |
 | `policy.py` | Stage B policy: softmax over a set pruned by the frozen M1 MLP | `eval.policies`, `eval.batched` |
-| `styles.py` | Style vectors of heuristic bots | `eval.policies` (`styled:`) |
-| `belief_probe.py` | Offline belief comparison CLI | `eval.arena --belief-logs` |
+| `styles.py` | Named fixed styles of the in-engine styled bot | `eval.policies` (`styled:`) |
 
 ## Where the training recipe lives
 
@@ -163,8 +161,7 @@ Steps, in order:
      `serialize_`/`deserialize_decision_inputs`: the behaviour probe is saved in
      checkpoints);
    - evaluation: `eval/history_policy.py` (`decision_inputs`, `batch_inputs`),
-     `eval/batched.py`, `eval/danlm/batched_arena.py`,
-     `eval/private_attention_audit.py`.
+     `eval/batched.py`, `eval/danlm/batched_arena.py`.
 5. **Parallel forward implementations:**
 
    | Implementation | What to do |
@@ -173,7 +170,7 @@ Steps, in order:
    | `history_inference.py`, `history_paged_cache.py` (`_append`, `_merged_append`), `SlabHistoryCache` in `eval/danlm/batched_arena.py` | Only if the public stream **encoder** changes: each has its own incremental append |
    | `history_paged_attention.py`, `history_paged_attention_kernel.py` | Only if the encoder's **attention** itself changes: they recompute it straight from the cache pages (FP32, head depths in `DEPTHS`). `require_triton` refuses what they do not support |
    | Route A, `round_summary_tokens > 0` (all of the above) | Implemented in the reference forward, `BatchedHistoryCache`, `PagedHistoryCache` (page span, decoder K/V pages), the merged snapshot encoder and its decoder K/V, the collector and the learner; the DanLM `SlabHistoryCache` serves round 0 only. Rejected by the forked search cache, the NumPy Botzone actor, `habit_pack`, learner cache prefill and per-round habit streams |
-   | Rank field frontend, `private_rank_layers > 0` | The reference model and the merged snapshot head (`rk.*` / `rr.*` stacked tensors, each layer's two attention bias tables pre-assembled per round level when a slot is written; `rank_field_stacked`). The caches only encode the public stream, so they are unchanged. Rejected by the NumPy Botzone actor and its export, and the private attention audit |
+   | Rank field frontend, `private_rank_layers > 0` | The reference model and the merged snapshot head (`rk.*` / `rr.*` stacked tensors, each layer's two attention bias tables pre-assembled per round level when a slot is written; `rank_field_stacked`). The caches only encode the public stream, so they are unchanged. Rejected by the NumPy Botzone actor and its export |
    | `eval/botzone/numpy_actor.py` | Pure NumPy copy for Botzone. Reject in `validate_architecture` (called at export and at load) what it does not implement; if it does implement it, check `POLICY_PREFIXES` in `eval/botzone/export.py`. It implements the current decoder architecture (Dec 4, 2026); `tests/test_botzone.py` checks it against torch |
 
 6. **Callers of the scorer.** Check these when `candidate_logits` / `candidate_outputs`
@@ -182,8 +179,8 @@ Steps, in order:
    | Call | Callers |
    |---|---|
    | `candidate_outputs` | `history_ppo.py` (`minibatch_loss`) |
-   | `candidate_logits` | `eval/batched.py`, `eval/danlm/batched_arena.py`, `eval/search.py`, `eval/private_attention_audit.py` (the audit refuses decoder actors) |
-   | `candidate_log_probs` (wraps the above) | `history_model.py` (`act`, `explore`), `history_ppo.py`, `history_population.py`, `history_habit.py`, `eval/history_entropy.py`, `play/server.py` |
+   | `candidate_logits` | `eval/batched.py`, `eval/danlm/batched_arena.py`, `eval/search.py` |
+   | `candidate_log_probs` (wraps the above) | `history_model.py` (`act`, `explore`), `history_ppo.py`, `history_population.py`, `history_habit.py`, `play/server.py` |
 
    An actor with `candidate_rank_readout` needs the rank tokens of the same call: pass
    `rank_out=actor.rank_out()` to `decision_states` and `rank_tokens=actor.rank_tokens(rank_out)`
@@ -239,8 +236,7 @@ Boundaries: not in `RESUME_OVERRIDES` (a fresh-lineage choice), omitted from `co
 (old checkpoints load unchanged, same-seed weights and outputs bit for bit), and rejected by
 the forked search cache, the NumPy Botzone actor,
 `habit_pack` and learner cache prefill. The DanLM arena serves a route A actor in round 0 only
-(a DanLM game is one round). `bench/round_summary_probe.py` asks whether a trained actor reads its
-summaries (swap/zero flips, attention mass); acceptance is `tests/test_history_round_summary.py`.
+(a DanLM game is one round). Acceptance is `tests/test_history_round_summary.py`.
 
 ## Source identity
 

@@ -99,7 +99,7 @@
 
 上表的说法对应的代码和报告用词：“解卡死的改动”是 `qk-both`，“只缩放要找什么的一半”是 `query_norm`（query），“注意力的小分支”是 head，“练习题”是辅助任务（aux heads），“假想裁判”是 ideal observer，“另外训练的小预测器”是探针（probe），“合并”是融合（fusion）。
 
-检查工具只剩 `eval/private_attention_audit.py`。`train/history_sequence_migrate.py`、`eval/history_habit_eval.py` 和 `bench/` 里的换历史、探针脚本在 11 月 29 日删掉了，可以从提交 `767f7f9` 取回（[清理记录](../reports/code-cleanup-2026-11-29.md)）。
+这类检查工具已经都删了。`eval/private_attention_audit.py` 只能读旧的单层读取器，读不了现在的模型，12 月 9 日删掉，跨局摘要探针 `bench/round_summary_probe.py` 同日删掉，都可以从提交 `d18381a` 取回。`train/history_sequence_migrate.py`、`eval/history_habit_eval.py` 和 `bench/` 里的换历史、探针脚本在 11 月 29 日删掉了，可以从提交 `767f7f9` 取回（[清理记录](../reports/code-cleanup-2026-11-29.md)）。
 
 ## 怎样维护这一页
 

@@ -9,7 +9,7 @@ import torch
 from train.history_model import HistoryPolicyConfig, PublicStream, fresh_player
 from train.history_rollout import (HistoryCollector, MatchEventStore, SequenceRolloutBuffer,
                                    compute_gae)
-from train.logs import public_token
+from train.public_history import public_token
 
 PLAY = int(gd.Phase.Play)
 NUM_ENVS = 4

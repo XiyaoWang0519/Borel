@@ -1,4 +1,4 @@
-"""Public history stays usable without model, training-log or engine dependencies."""
+"""Public history stays usable without model or engine dependencies."""
 from pathlib import Path
 import subprocess
 import sys
@@ -31,7 +31,7 @@ def test_public_schema_import_and_stream_use_need_no_engine_or_training_runtime(
             def find_spec(self, fullname, path=None, target=None):
                 if fullname.split('.')[0] in {'torch', 'gd'}:
                     raise RuntimeError(f'public schema imported {fullname}')
-                if fullname in {'train.buffer', 'train.logs', 'train.history_model'}:
+                if fullname in {'train.history_model'}:
                     raise RuntimeError(f'public schema imported {fullname}')
 
         sys.meta_path.insert(0, NoTrainingRuntime())
@@ -63,8 +63,7 @@ def test_evaluator_event_capture_and_stream_store_need_no_policy_model():
             def find_spec(self, fullname, path=None, target=None):
                 if fullname.split('.')[0] == 'torch':
                     raise RuntimeError(f'event plumbing imported {fullname}')
-                if fullname in {'train.buffer', 'train.logs', 'train.history_model',
-                                'eval.history_policy'}:
+                if fullname in {'train.history_model', 'eval.history_policy'}:
                     raise RuntimeError(f'event plumbing imported {fullname}')
 
         sys.meta_path.insert(0, NoPolicyModel())
@@ -97,12 +96,12 @@ def test_evaluator_event_capture_and_stream_store_need_no_policy_model():
 
 def test_public_history_compatibility_exports_keep_the_same_objects():
     from eval import history_events, history_policy
-    from train import history_model, logs, public_history
+    from train import history_model, public_history
 
     assert history_model.PublicStream is public_history.PublicStream
-    assert history_model.public_token is logs.public_token is public_history.public_token
+    assert history_model.public_token is public_history.public_token
     assert history_model.TOKEN_SCHEMA_VERSION == public_history.TOKEN_SCHEMA_VERSION
-    assert history_model.TOKEN_DIM == logs.TOKEN_DIM == public_history.TOKEN_DIM
+    assert history_model.TOKEN_DIM == public_history.TOKEN_DIM
     for name in ("PublicEvent", "HistoryStreamStore", "needs_history", "history_listeners",
                  "apply_and_observe", "resolve_forced_passes", "explicit_passes"):
         assert getattr(history_policy, name) is getattr(history_events, name)

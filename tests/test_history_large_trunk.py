@@ -7,7 +7,6 @@ import torch
 from eval.batched import EvalConfig, play_duplicate_batch
 from eval.duplicate import generate_deals, play_duplicate_teams
 from eval.history_policy import load_history_policy
-from eval.private_attention_audit import capture
 from train.history_config import build_parser, config_from_args, parse_resume_overrides
 from train.history_model import (HistoryPolicyConfig, checkpoint_payload, config_record,
                                  count_parameters, fresh_player, save_history_checkpoint)
@@ -63,12 +62,6 @@ def test_large_widths_cli_checkpoint_record_and_parameters(tmp_path):
 def test_invalid_large_combinations(field, value):
     with pytest.raises(ValueError, match="private_hidden"):
         HistoryPolicyConfig(**(SMALL | {"private_query_slots": 1, field: value}))
-
-
-def test_unsupported_large_paths_reject():
-    actor, _ = fresh_player(HistoryPolicyConfig(**SMALL), 17)
-    with pytest.raises(ValueError, match="private_hidden|single-layer reader"):
-        capture(actor, None)
 
 
 def test_large_initialization_and_complete_actor_loss(tmp_path):

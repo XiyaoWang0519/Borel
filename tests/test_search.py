@@ -257,7 +257,7 @@ def test_kv_rollouts_need_batched_rollouts_and_forks_must_extend_the_root():
     import numpy as np
     from train.history_inference import BatchedHistoryCache, ForkedHistoryCache
     from train.history_model import HistoryPolicyConfig, PublicStream, fresh_player
-    from train.logs import TOKEN_DIM
+    from train.public_history import TOKEN_DIM
 
     with pytest.raises(ValueError, match="invalid search configuration"):
         SearchConfig(rollout_kv_cache=True)

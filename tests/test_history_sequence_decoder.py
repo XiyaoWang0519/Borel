@@ -35,7 +35,7 @@ from train.history_ppo import (
 )
 from train.history_rollout import HistoryCollector, MatchEventStore, SequenceRolloutBuffer
 from train.history_snapshot_batch import SnapshotHeads, validate_actor
-from train.logs import TOKEN_DIM
+from train.public_history import TOKEN_DIM
 
 BASE = dict(width=32, layers=1, heads=4)
 SEQ = dict(

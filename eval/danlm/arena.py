@@ -4,8 +4,6 @@ Run inside the Python 3.12 environment that has DanLM's dependencies and a
 ``gd`` extension built for 3.12 (``docs/archive/STAGE_C_TODO.md`` row C0)::
 
     PYTHONPATH=python:. DANLM_ROOT=.work/external/DanLM \\
-      .work/external/danlm-venv/bin/python -m eval.danlm.arena diff --rounds 200 --output .work/danlm-diff.json
-    PYTHONPATH=python:. DANLM_ROOT=.work/external/DanLM \\
       .work/external/danlm-venv/bin/python -m eval.danlm.arena duplicate \\
       --checkpoint .work/runpod-b8/results/runs/league/run/latest.pt --deals 400 \\
       --output .work/danlm-duplicate.json
@@ -16,9 +14,8 @@ its own observation encoding. Every point where the two engines disagree is
 counted as a divergence class; a round whose mirror cannot continue is
 reported as ``mirror_failed`` and excluded from the score, with its count.
 
-``diff`` plays DanLM (or ``random``) in all four seats and compares the full
-legal sets at every decision; ``duplicate`` seats our policy and DanLM as
-teams, each deal played twice with the teams swapped.
+``duplicate`` seats our policy and DanLM as teams, each deal played twice
+with the teams swapped.
 """
 from __future__ import annotations
 
@@ -164,9 +161,12 @@ class LockstepRound:
                  round_id: str = "", wild_usage: str = "all") -> None:
         if wild_usage not in ("all", "minimal"):
             raise ValueError("wild_usage must be 'all' or 'minimal'")
+        if diff:
+            # ``diff`` stays a keyword so older analysis kits that pass diff=False still run.
+            raise ValueError("the legal-set diff mode was removed on December 9, 2026")
         self.cards, self.game, self.tribute, _ = import_danzero()
         self.deal, self.seat_kind, self.rng = deal, seat_kind, rng
-        self.our_policy, self.danlm, self.diff, self.round_id = our_policy, danlm, diff, round_id
+        self.our_policy, self.danlm, self.round_id = our_policy, danlm, round_id
         rules = rules or gd.RuleConfig.house()
         canon_cfg = gd.ActionConfig()
         canon_cfg.wild_usage = (gd.WildUsage.Minimal if wild_usage == "minimal"
@@ -389,8 +389,6 @@ class LockstepRound:
                     continue
                 status = self.fail("to_move_mismatch", f"theirs {player} ours {self.state.to_move}")
                 break
-            if self.diff:
-                self.compare_legal_sets(index, ours_actions)
             if self.seat_kind[player] != "ours":
                 choice = int(self.their_agent(player).select_play(obs, rnd))
                 play = index.play(choice)
@@ -468,21 +466,6 @@ class LockstepRound:
             self.note("their_choice_reading", f"{play} -> {same_cards[0]}")
             return same_cards[0]
         return None
-
-    def compare_legal_sets(self, index: PlayIndex, ours_actions) -> None:
-        theirs = set(index.plays)
-        ours = {normalize_action(a) for a in ours_actions}
-        ours_cards = {(p.type, p.cards) for p in ours}
-        theirs_cards = {(p.type, p.cards) for p in theirs}
-        for play in theirs - ours:
-            kind = "reading" if (play.type, play.cards) in ours_cards else "cards"
-            self.note(f"legal_theirs_only/{play.type}/{kind}",
-                      f"{play}" if kind == "cards" or self.rng.random() < 0.05 else "")
-        for play in ours - theirs:
-            kind = "reading" if (play.type, play.cards) in theirs_cards else "cards"
-            self.note(f"legal_ours_only/{play.type}/{kind}",
-                      f"{play}" if kind == "cards" or self.rng.random() < 0.05 else "")
-        self.note("decisions_compared")
 
 
 # -- deals -----------------------------------------------------------------
@@ -566,7 +549,7 @@ def _run_rounds(job: dict) -> list[dict]:
         deal = deal_from_json(item["deal"])
         rng = random.Random(item["seed"])
         record = LockstepRound(deal, tuple(item["seats"]), policy, danlm, rng,
-                               diff=job["diff"], round_id=item["id"],
+                               round_id=item["id"],
                                wild_usage=wild_usage).play()
         out.append({"id": item["id"], "status": record.status, "seats": list(record.seats),
                     "finish_order": record.finish_order, "rewards": record.rewards,
@@ -579,9 +562,11 @@ def _run_rounds(job: dict) -> list[dict]:
 
 
 def run_jobs(rounds: list[dict], *, checkpoint: str | None, danlm_spec: str, workers: int,
-             diff: bool, torch_threads: int = 1, chunk: int = 8,
+             diff: bool = False, torch_threads: int = 1, chunk: int = 8,
              wild_usage: str = "all") -> list[dict]:
-    jobs = [{"rounds": rounds[i:i + chunk], "diff": diff, "wild_usage": wild_usage}
+    if diff:
+        raise ValueError("the legal-set diff mode was removed on December 9, 2026")
+    jobs = [{"rounds": rounds[i:i + chunk], "wild_usage": wild_usage}
             for i in range(0, len(rounds), chunk)]
     if workers <= 1:
         _init_worker(checkpoint, danlm_spec, torch_threads)
@@ -607,25 +592,6 @@ def merge_divergences(records: list[dict]) -> dict:
 
 # -- modes -----------------------------------------------------------------
 
-def run_diff(rounds: int, seed: int, danlm_spec: str, workers: int, tribute_fraction: float) -> dict:
-    deals = generate_deals(rounds, seed, tribute_fraction)
-    items = [{"id": f"diff-{i}", "deal": deal_to_json(deal), "seed": seed + i,
-              "seats": ["danlm"] * 4} for i, deal in enumerate(deals)]
-    started = time.monotonic()
-    records = run_jobs(items, checkpoint=None, danlm_spec=danlm_spec, workers=workers, diff=True)
-    elapsed = time.monotonic() - started
-    statuses = {}
-    for r in records:
-        statuses[r["status"]] = statuses.get(r["status"], 0) + 1
-    tributes = {}
-    for r in records:
-        tributes[r["tribute"]] = tributes.get(r["tribute"], 0) + 1
-    return {"mode": "diff", "rounds": rounds, "seed": seed, "danlm": danlm_spec,
-            "tribute_fraction": tribute_fraction, "elapsed_seconds": elapsed,
-            "decisions": sum(r["decisions"] for r in records), "statuses": statuses,
-            "tribute_kinds": tributes, "divergences": merge_divergences(records)}
-
-
 def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, workers: int,
                   tribute_fraction: float, bootstrap_samples: int = 2000, *,
                   wild_usage: str = "all", level: int | None = None) -> dict:
@@ -649,7 +615,7 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
                       "seats": ["danlm", team_a, "danlm", team_a]})
     started = time.monotonic()
     records = run_jobs(items, checkpoint=checkpoint, danlm_spec=danlm_spec, workers=workers,
-                       diff=False, wild_usage=wild_usage)
+                       wild_usage=wild_usage)
     elapsed = time.monotonic() - started
     scores = score_duplicate(records, len(deal_specs), seed, bootstrap_samples)
     if checkpoint.startswith("danlm:"):
@@ -734,35 +700,26 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="mode", required=True)
-    for name in ("diff", "duplicate"):
-        p = sub.add_parser(name)
-        p.add_argument("--danlm", default=DEFAULT_DANLM_CHECKPOINT,
-                       help="DanLM checkpoint relative to DANLM_ROOT, 'random' or 'bot:<name>'")
-        p.add_argument("--seed", type=int, default=20260928)
-        p.add_argument("--workers", type=int, default=1)
-        p.add_argument("--tribute-fraction", type=float, default=0.5)
-        p.add_argument("--output", required=True)
-    sub.choices["diff"].add_argument("--rounds", type=int, default=200)
-    sub.choices["duplicate"].add_argument(
-        "--checkpoint", required=True,
-        help="our load_policy spec for team A, or danlm:<spec> for a DanLM-side agent")
-    sub.choices["duplicate"].add_argument("--deals", type=int, default=400)
-    sub.choices["duplicate"].add_argument("--wild-usage", choices=("all", "minimal"), default="all",
-                                          help="canonical wild-card enumeration for our seats")
-    sub.choices["duplicate"].add_argument(
-        "--level", type=int, default=None,
-        help="pin every deal to this rank index (0 = rank 2, the first level); default: random")
+    p = sub.add_parser("duplicate")
+    p.add_argument("--danlm", default=DEFAULT_DANLM_CHECKPOINT,
+                   help="DanLM checkpoint relative to DANLM_ROOT, 'random' or 'bot:<name>'")
+    p.add_argument("--seed", type=int, default=20260928)
+    p.add_argument("--workers", type=int, default=1)
+    p.add_argument("--tribute-fraction", type=float, default=0.5)
+    p.add_argument("--output", required=True)
+    p.add_argument("--checkpoint", required=True,
+                   help="our load_policy spec for team A, or danlm:<spec> for a DanLM-side agent")
+    p.add_argument("--deals", type=int, default=400)
+    p.add_argument("--wild-usage", choices=("all", "minimal"), default="all",
+                   help="canonical wild-card enumeration for our seats")
+    p.add_argument("--level", type=int, default=None,
+                   help="pin every deal to this rank index (0 = rank 2, the first level); "
+                        "default: random")
     args = parser.parse_args(argv)
-    if args.mode == "diff":
-        report = run_diff(args.rounds, args.seed, args.danlm, args.workers, args.tribute_fraction)
-        output = args.output
-    else:
-        report = run_duplicate(args.checkpoint, args.deals, args.seed, args.danlm, args.workers,
-                               args.tribute_fraction, wild_usage=args.wild_usage,
-                               level=args.level)
-        output = args.output
+    report = run_duplicate(args.checkpoint, args.deals, args.seed, args.danlm, args.workers,
+                           args.tribute_fraction, wild_usage=args.wild_usage, level=args.level)
     report["danlm_root"] = str(danlm_root())
-    output = Path(output)
+    output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({k: v for k, v in report.items() if k not in ("divergences", "per_deal")},

@@ -11,7 +11,7 @@ and private-attention-audit-checkpoints-2026-10-18.md.
 import pytest
 import torch
 
-from eval.private_attention_audit import batch_inputs, capture, collect_sample
+from tests.history_sample import batch_inputs, collect_sample
 from train.history_model import (DecisionInputs, HistoryPolicyConfig, MatchGroup, StreamBatch,
                                  checkpoint_payload, config_record, fresh_player,
                                  load_history_checkpoint, save_history_checkpoint)
@@ -166,8 +166,6 @@ def test_split_decision_states_equal_the_manual_formula(qk, sample):
         want = manual_fusion(actor, query, attended)
         assert torch.equal(actor.decision_states(None, each), want)
         actor.batched_private_attention = False
-        # the audit's explicit recomputation agrees (it uses the same methods)
-        assert capture(actor, inputs)["state_error"] < 1e-5
 
 
 def test_cli_config_and_checkpoint_round_trip(tmp_path):
