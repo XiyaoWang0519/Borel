@@ -5,8 +5,8 @@
 # exits after the ~10 s plan job:
 # 1. Checks the latest slim checkpoint published to HuggingFace by the training job.
 # 2. If a new milestone has been reached (first >= u1400, then each time training has
-#    grown by at least a quarter since the last evaluated checkpoint, so the points sit
-#    evenly on a log axis: u3844 -> >= u4805 -> ...), fans out 4,000 standard duplicate deals across
+#    grown by at least 10% since the last evaluated checkpoint, so the points sit
+#    evenly on a log axis: u3844 -> >= u4229 -> ...), fans out 4,000 standard duplicate deals across
 #    20 free Linux runners (GitHub's concurrent-job limit for this account) using
 #    eval.danlm.pure_arena.
 # 3. Merges shards, saves the result JSON back to HuggingFace (and as a workflow
@@ -152,10 +152,10 @@ jobs:
                   print(f"u{upd} ({dec/1e6:.1f}M) below initial u1400 threshold; waiting.", file=sys.stderr)
                   emit(False)
                   raise SystemExit(0)
-              # One evaluation per 25% more training: equal spacing on a log axis.
-              nxt = (5 * last_eval_upd + 3) // 4
+              # One evaluation per 10% more training: equal spacing on a log axis.
+              nxt = (11 * last_eval_upd + 9) // 10
               if last_eval_upd > 0 and upd < nxt:
-                  print(f"u{upd} below 1.25 x last eval u{last_eval_upd} (next at u{nxt}); waiting.", file=sys.stderr)
+                  print(f"u{upd} below 1.1 x last eval u{last_eval_upd} (next at u{nxt}); waiting.", file=sys.stderr)
                   emit(False)
                   raise SystemExit(0)
 

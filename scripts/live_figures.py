@@ -191,7 +191,7 @@ def due() -> None:
     """Print `name prefix latest last` for each run whose newest slim copy is due a DanLM evaluation.
 
     Same rule as the plan job of .github/workflows/danlm-eval-bplus-auto.yml: the first
-    evaluation at u1400 or later, then each time training has grown by a quarter since the
+    evaluation at u1400 or later, then each time training has grown by 10% since the
     newest evaluated update (the run's folder and its -milestones folder both count)."""
     repo = _hf_repo()
     if not repo:
@@ -211,7 +211,7 @@ def due() -> None:
             continue
         if upd == last:
             continue
-        nxt = 1400 if last == 0 else (5 * last + 3) // 4
+        nxt = 1400 if last == 0 else (11 * last + 9) // 10
         if upd >= nxt:
             print(name, f"{rid}/", upd, last)
 
