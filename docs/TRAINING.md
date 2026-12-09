@@ -115,7 +115,10 @@ directory, `<run dir>/segments/lr-main`:
 Unlike the earlier kits, this job does not call `scripts/velocity/dynamic_gpu.py`: the layout is fixed at 2 GPUs and 8 processes
 (`--microbatch-matches 4` keeps the peak near 32 GiB per card). Every later slice adds `--resume "$SEG/latest.pt" --allow-source-change`
 and `--resume-set` for `snapshot_greedy`, `rollout_snapshot_decoder_kv_cache`, `tf32`, `aux_heads` and the layout values; all of
-them repeat the first slice's settings. The job unsets `NVIDIA_TF32_OVERRIDE` (required by `--tf32`) and exports
+them repeat the first slice's settings. One setting differs from the first slice since December 9, 2026 (the owner's decision):
+`--resume-set population_archive_max_age_updates=4000` instead of 40000, on Lemma from the slice that follows job 23919 and on
+Theorem from u7692. With 40000 the archive had frozen on 15 snapshots from the first 2,700 updates
+([measurement](topics/history-use.md)). The job unsets `NVIDIA_TF32_OVERRIDE` (required by `--tf32`) and exports
 `OMP_NUM_THREADS=2`, `MKL_NUM_THREADS=2` and `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`.
 
 Compared with the Route A run (job 23860): the 15-rank frontend and candidate rank readout are on; private hidden 1024 instead of
