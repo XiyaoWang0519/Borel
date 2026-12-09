@@ -1,10 +1,12 @@
-# Automatic cloud DanLM evaluation for B+ (scale-bplus-2026-12-07).
+# Automatic cloud DanLM evaluation for Lemma (scale-bplus-2026-12-07, hourly at :30)
+# and Theorem (scale-c-2026-12-07, hourly at :00).
 #
 # Runs hourly (and via manual workflow_dispatch); a run that finds no new milestone
 # exits after the ~10 s plan job:
 # 1. Checks the latest slim checkpoint published to HuggingFace by the training job.
-# 2. If a new milestone has been reached (first >= u1400, then each time training has at
-#    least doubled since the last evaluated checkpoint: u1984 -> >= u3968 -> ...), fans out 4,000 standard duplicate deals across
+# 2. If a new milestone has been reached (first >= u1400, then each time training has
+#    grown by at least a quarter since the last evaluated checkpoint, so the points sit
+#    evenly on a log axis: u3844 -> >= u4805 -> ...), fans out 4,000 standard duplicate deals across
 #    20 free Linux runners (GitHub's concurrent-job limit for this account) using
 #    eval.danlm.pure_arena.
 # 3. Merges shards, saves the result JSON back to HuggingFace (and as a workflow
@@ -15,6 +17,7 @@ name: danlm-eval-bplus-auto
 on:
   schedule:
     - cron: '30 * * * *'
+    - cron: '0 * * * *'
   # A push to eval-request (made by the Theorem machine after it publishes a milestone
   # slim copy) evaluates the newest file under scale-c-2026-12-07-milestones/, forced.
   push:
@@ -31,7 +34,7 @@ on:
         description: Parallel Linux runners (1 to 20)
         default: '20'
       force:
-        description: Force evaluation even if latest checkpoint was already evaluated or below the next doubling
+        description: Force evaluation even if latest checkpoint was already evaluated or below the next milestone
         type: boolean
         default: false
       updates:
@@ -42,7 +45,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: danlm-eval-bplus-auto
+  # One queue per HF folder: runs on the same folder rewrite the same history file.
+  group: danlm-eval-${{ inputs.hf_prefix || (github.event_name == 'push' && 'scale-c-2026-12-07-milestones/') || (github.event.schedule == '0 * * * *' && 'scale-c-2026-12-07/') || 'scale-bplus-2026-12-07/' }}
   cancel-in-progress: false
 
 jobs:
@@ -67,7 +71,7 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_UPLOAD_TOKEN }}
           HF_REPO: ${{ secrets.HF_UPLOAD_REPO }}
-          HF_PREFIX: ${{ inputs.hf_prefix || (github.event_name == 'push' && 'scale-c-2026-12-07-milestones/') || 'scale-bplus-2026-12-07/' }}
+          HF_PREFIX: ${{ inputs.hf_prefix || (github.event_name == 'push' && 'scale-c-2026-12-07-milestones/') || (github.event.schedule == '0 * * * *' && 'scale-c-2026-12-07/') || 'scale-bplus-2026-12-07/' }}
           DEALS: ${{ inputs.deals || '4000' }}
           MACHINES: ${{ inputs.machines || '20' }}
           FORCE: ${{ inputs.force || (github.event_name == 'push' && 'true') || 'false' }}
@@ -120,18 +124,21 @@ jobs:
               model_sha = ""
               force = True
 
+          # The run's milestone folder (filled by eval-request pushes) counts too.
           evaluated = set()
           last_eval_upd = 0
-          try:
-              hist_path = api.hf_hub_download(repo, f"{prefix}eval_danlm_history.json", repo_type="dataset", local_dir=tmp)
-              hist = json.loads(Path(hist_path).read_text())
+          base = prefix.rstrip("/").removesuffix("-milestones")
+          for folder in {prefix, f"{base}/", f"{base}-milestones/"}:
+              try:
+                  hist_path = api.hf_hub_download(repo, f"{folder}eval_danlm_history.json", repo_type="dataset", local_dir=tmp / folder)
+                  hist = json.loads(Path(hist_path).read_text())
+              except Exception:
+                  continue
               for row in hist:
                   u = int(row.get("updates", 0))
                   evaluated.add(u)
                   if u > last_eval_upd:
                       last_eval_upd = u
-          except Exception:
-              pass
 
           if not force:
               if upd in evaluated:
@@ -142,9 +149,10 @@ jobs:
                   print(f"u{upd} ({dec/1e6:.1f}M) below initial u1400 threshold; waiting.", file=sys.stderr)
                   emit(False)
                   raise SystemExit(0)
-              # One evaluation per doubling of training: equal spacing on a log axis.
-              if last_eval_upd > 0 and upd < 2 * last_eval_upd:
-                  print(f"u{upd} below 2 x last eval u{last_eval_upd} (next at u{2 * last_eval_upd}); waiting.", file=sys.stderr)
+              # One evaluation per 25% more training: equal spacing on a log axis.
+              nxt = (5 * last_eval_upd + 3) // 4
+              if last_eval_upd > 0 and upd < nxt:
+                  print(f"u{upd} below 1.25 x last eval u{last_eval_upd} (next at u{nxt}); waiting.", file=sys.stderr)
                   emit(False)
                   raise SystemExit(0)
 
