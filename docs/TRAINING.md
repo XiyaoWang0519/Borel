@@ -179,8 +179,8 @@ current round as raw events and every finished round as 4 per-seat summary vecto
 architecture choice: `--resume-set` refuses it, a resume keeps the checkpoint's value, and the default 0 leaves the model, its
 config record and old checkpoints unchanged. It runs with `--rollout-kv-cache`, `--rollout-paged-cache`, `--rollout-page-span`,
 `--rollout-decoder-kv-cache`, `--rollout-snapshot-decoder-kv-cache`, `--batch-snapshot-policies`, `--batch-snapshot-encoder`,
-`--candidate-router-rounds`, `--aux-heads` and `--tf32`; it is refused with `--rollout-prefill-learner-cache` and `--habit-pack`, and a checkpoint with summaries cannot be
-exported to Botzone. Matches are limited to 254 rounds. After a first checkpoint, `python -m bench.round_summary_probe --checkpoint
+`--candidate-router-rounds`, `--aux-heads` and `--tf32`; it is refused with `--rollout-prefill-learner-cache` and `--habit-pack`, and the Botzone NumPy player
+implements summaries (without search). Matches are limited to 254 rounds. After a first checkpoint, `python -m bench.round_summary_probe --checkpoint
 CKPT` measures whether the actor reads its summaries. The CUDA variants (including `--rollout-triton-paged-attention`) have tests
 that skip on a CPU host; run them on a GPU before a real launch. In the update log, `mean_prefix`/`max_prefix` still count the
 public events of the whole match before each learner decision; `mean_effective_prefix`/`max_effective_prefix` count what the
@@ -205,7 +205,7 @@ MLP with 16 x 16 attention over 15 rank drawers (2..A, two jokers) and one globa
 observation; `--candidate-rank-readout` (with `--candidate-router-rounds`) adds each candidate's rank tokens to its router
 input ([plan](reports/rank-field-frontend-plan-2026-12-06.md), `train/history_rank_encoder.py`). Like Route A it is an
 architecture choice: `--resume-set` refuses it and the defaults leave the model and old checkpoints unchanged. It runs with the
-paged cache, Route A, the router (Triton included) and fully merged snapshots; it is refused by Botzone export and the private attention audit.
+paged cache, Route A, the router (Triton included) and fully merged snapshots; the Botzone NumPy player implements it; the private attention audit refuses it.
 
 ## 4. Where we run
 
@@ -568,8 +568,12 @@ therefore still needs that setup or new code. Background: [play-support review](
 - **Botzone.** `eval.botzone.export` and the NumPy player both call `validate_architecture` (`eval/botzone/numpy_actor.py`). Since Dec 4, 2026
   the NumPy player implements the decoder actor of the current run (private trunk and decoder, masked observation, leaky units, hidden
   norms, afterstate and context inputs) as well as the old single-reader one; checked against torch on u25792 (120 decisions, all argmaxes
-  equal, largest logit difference 4.6e-5). It still refuses windowed, style-input and explicit-response actors. Export with
-  `python -m eval.botzone.export CHECKPOINT OUT.npz`, package with `python -m eval.botzone.pack --single-file`. See
+  equal, largest logit difference 4.6e-5). Since Dec 8, 2026 it also implements the Lemma/Theorem additions (router with
+  independent rounds, rank frontend and candidate rank readout, round summaries; search is refused for summary actors); checked
+  against torch on Lemma u7688 and Theorem u5828 (1,000 decisions each, all argmaxes equal). It still refuses windowed,
+  style-input and explicit-response actors and shared router rounds. Export with
+  `python -m eval.botzone.export CHECKPOINT OUT.npz` (`--dtype float16` halves the file; Theorem fits Botzone's 256 MB only
+  that way), package with `python -m eval.botzone.pack --single-file`. See
   [action-set-and-botzone](topics/action-set-and-botzone.md).
 - **Play server.** [play/README.md](../play/README.md). It binds `0.0.0.0` unless `--host` is given, and its default checkpoint is an
   October one; pass `--checkpoint`.

@@ -65,12 +65,19 @@ comparison, the first 4,000 for a quick curve point.
 A player for the Botzone platform, which has NumPy but cannot load the native engine or
 a usable PyTorch. `pyengine.py` is therefore an **intentional duplicate** of parts of
 the C++ rules, move generator and encoders, checked against `gd` by tests.
-`numpy_actor.py` implements two architectures: the earlier single-reader actor and the
-decoder actor of the Nov 30, 2026 run (private trunk, multi-slot private decoder, leaky
-units, hidden norms, masked observation, candidate afterstate and context).
-`validate_architecture` rejects anything else (windowed, style input, explicit response
-bridge, private Q/K norms, split fusion) both at export and at load; `tests/test_botzone.py`
-checks both architectures against the torch actor. See [action set and Botzone](../docs/topics/action-set-and-botzone.md).
+`numpy_actor.py` implements three architectures: the earlier single-reader actor, the
+decoder actor of the Nov 30, 2026 run (Sketch: private trunk, multi-slot private decoder,
+leaky units, hidden norms, masked observation, candidate afterstate and context), and,
+since Dec 8, 2026, the Lemma/Theorem structure on top of it (candidate router, rank
+frontend with the candidate rank readout, round summaries). `validate_architecture`
+rejects anything else (windowed, style input, explicit response bridge, private Q/K norms,
+split fusion, shared router rounds, a router or rank frontend without the private trunk)
+both at export and at load; `tests/test_botzone.py` checks all three against the torch
+actor, across several rounds for summary actors. `export.py --dtype float16` stores the
+weights at half size; the actor widens each one to float32 when it is used. Search and
+`IncrementalStream` refuse round-summary actors. A Botzone game is one deal, so a summary
+actor sees an empty past (and, on a deal that opens with tribute, one empty summarized
+round, as the torch reference does). See [action set and Botzone](../docs/topics/action-set-and-botzone.md).
 
 | File | What it is |
 |---|---|

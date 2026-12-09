@@ -402,9 +402,15 @@ def test_checkpoint_head_extension_slope_and_explicit_rejections(tmp_path, share
         assert torch.equal(original, logits(extended, inputs))
         changed = logits(sloped, inputs)
         assert torch.isfinite(changed).all() and not torch.equal(original, changed)
-    for use in (lambda: validate_architecture(config_record(cfg)),
-                lambda: export(path, tmp_path / "must-not-exist.npz"),
-                lambda: capture(actor, None)):
+    # The NumPy Botzone actor implements independent router rounds (Dec 8, 2026;
+    # parity in tests/test_botzone.py) but still refuses shared ones.
+    refusals = [lambda: capture(actor, None)]
+    if shared:
+        refusals += [lambda: validate_architecture(config_record(cfg)),
+                     lambda: export(path, tmp_path / "must-not-exist.npz")]
+    else:
+        validate_architecture(config_record(cfg))
+    for use in refusals:
         with pytest.raises(ValueError, match="candidate_router"):
             use()
     assert not (tmp_path / "must-not-exist.npz").exists()

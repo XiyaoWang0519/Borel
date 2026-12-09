@@ -34,9 +34,9 @@ def rollout(actor, sample, prefix, action, seat, deadline):
             choice = 0
         else:
             obs = pe.encode_observation(state, state.to_move)
-            context = actor.decision_state(stream.encoded, obs, state.to_move, state.round_index,
-                                           stream.stream_positions())
-            logits = actor.score_actions(context, actions, state, obs)
+            context, rank_tokens = actor.decision(stream.encoded, obs, state.to_move,
+                                                  state.round_index, stream.stream_positions())
+            logits = actor.score_actions(context, actions, state, obs, rank_tokens)
             choice = int(np.argmax(logits))
         apply_and_record(state, actions[choice], stream)
     if time.perf_counter() >= deadline:

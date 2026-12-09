@@ -152,13 +152,13 @@ class Bot(object):
         state = built.state
         tokens, rounds, phases = built.stream.arrays()
         if isinstance(self.actor, NumpyHistoryActor):
-            from .numpy_actor import stream_positions
-            encoded = self.actor.encode_stream(tokens, rounds, phases)
+            # Each Botzone game is one deal: the stream holds this round only, and a
+            # round-summary actor reads no earlier round (see NumpyHistoryActor.memory).
+            encoded, positions = self.actor.memory(tokens, rounds, phases, state.round_index)
             obs = pe.encode_observation(state, log.me)
-            context = self.actor.decision_state(
-                encoded, obs, log.me, state.round_index,
-                stream_positions(tokens, rounds, self.actor.max_rounds))
-            return self.actor.score_actions(context, actions, state, obs)
+            context, rank_tokens = self.actor.decision(
+                encoded, obs, log.me, state.round_index, positions, public_prefix=len(tokens))
+            return self.actor.score_actions(context, actions, state, obs, rank_tokens)
         obs, cand = decision_arrays(built, actions)
         return self.actor.logits(tokens, rounds, phases, obs, log.me, cand, state.round_index)
 

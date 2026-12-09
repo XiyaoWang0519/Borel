@@ -464,8 +464,9 @@ regression at larger K is a result to retain, not a reason to tune the test.
 > flags for Lemma are in
 > [TRAINING.md section 3](TRAINING.md#3-the-live-recipe). The Route A run
 > before it (job 23860, stopped at u2994) had the first three changes without
-> the rank frontend, at 14,092,131 + 4,172,801 parameters. The Botzone NumPy
-> actor refuses the router, round summaries and the rank frontend.
+> the rank frontend, at 14,092,131 + 4,172,801 parameters. Since December 8
+> the Botzone NumPy actor implements the router (independent rounds only),
+> round summaries and the rank frontend.
 
 This was the model the live recipe trained until December 5, 2026. It was read from the code and from the
 trainer flags of the run queued on November 29, 2026
@@ -530,7 +531,7 @@ the configuration with an error:
 | `train/history_model.py` with `train/history_decoder.py` | Reference; the learner uses it |
 | `train/history_snapshot_batch.py` | One merged call over the stacked weights of all snapshot seats. Used by the current recipe |
 | `train/history_inference.py`, `train/history_paged_cache.py`, `train/history_paged_attention*.py`, `SlabHistoryCache` in `eval/danlm/batched_arena.py` | Incremental history encoders over cached keys and values. The current recipe uses the paged cache; the last is for evaluation |
-| `eval/botzone/numpy_actor.py` | NumPy copy for Botzone; implements this architecture since Dec 4, 2026 |
+| `eval/botzone/numpy_actor.py` | NumPy copy for Botzone; implements this architecture since Dec 4, 2026, and the Lemma/Theorem additions since Dec 8 |
 
 The checklist for changing the actor is in [train/README.md](../train/README.md).
 
