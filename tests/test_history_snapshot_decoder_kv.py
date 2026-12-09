@@ -21,23 +21,9 @@ from train.history_paged_cache import KVPagePool, PagedDecoderKV
 from train.history_ppo import HistoryTrainer
 import tests.test_history_snapshot_batch as snapshot_tests
 
+pytestmark = pytest.mark.usefixtures("no_tf32")
+
 ATOL = snapshot_tests.ATOL
-
-
-@pytest.fixture(params=["cpu", "cuda"])
-def device(request):
-    if request.param == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA acceptance")
-    return request.param
-
-
-@pytest.fixture(autouse=True)
-def strict_fp32():
-    previous = (torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32)
-    torch.backends.cuda.matmul.allow_tf32 = False
-    torch.backends.cudnn.allow_tf32 = False
-    yield
-    torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32 = previous
 
 
 def router_players(device, rounds=4):

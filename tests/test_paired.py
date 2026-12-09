@@ -7,11 +7,10 @@ import torch
 
 from eval import lineage_eval, paired
 from eval.danlm.arena import Divergences, LockstepRound, score_duplicate
-from train.history_model import (HistoryPolicyConfig, checkpoint_payload, fresh_player,
-                                 save_history_checkpoint)
+from train.history_model import checkpoint_payload, fresh_player, save_history_checkpoint
+from tests.helpers import tiny_config
 
-TINY = HistoryPolicyConfig(width=16, layers=1, heads=2, action_width=16, fusion_width=16,
-                           critic_width=16, critic_layers=1)
+TINY = tiny_config(heads=2, critic_layers=1)
 
 
 def leg(deal: int, side: str, reward: int | None, first: int = 0, failure: str | None = None,

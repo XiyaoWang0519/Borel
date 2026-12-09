@@ -10,6 +10,7 @@ import torch
 
 import tests.test_history_large_trunk as large_trunk
 from train.history_ppo import (HistoryPPOConfig, HistoryTrainer, _move_optimizer_steps_to_cpu)
+from tests.helpers import DEVICES
 
 SMALL_DECODER = dict(large_trunk.SMALL, **large_trunk.HEADS)
 
@@ -148,8 +149,7 @@ def test_move_optimizer_steps_to_cpu_unit_behavior():
     assert opt_cap.state[param]["step"] is fake_step
 
 
-@pytest.mark.parametrize("device", ["cpu", pytest.param(
-    "cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA"))])
+@pytest.mark.parametrize("device", DEVICES)
 def test_resumed_optimizers_keep_steps_on_cpu_across_all_load_paths(tmp_path, device, monkeypatch):
     import train.history_ppo as history_ppo
     cfg = HistoryPPOConfig(width=16, layers=1, heads=2, num_envs=4, steps_per_update=120,

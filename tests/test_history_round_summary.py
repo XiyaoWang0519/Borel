@@ -39,37 +39,14 @@ from test_history_model import valid_token
 from test_history_rollout import make_env
 from test_history_snapshot_batch import assert_same_collection
 
+pytestmark = pytest.mark.usefixtures("exact_torch")
+
 SMALL = dict(width=32, layers=2, heads=2, action_width=16, fusion_width=16, critic_width=16,
              critic_layers=1, max_rounds=4, private_decoder_layers=2)
 PER_ROUND = (9, 14, 7, 11, 8, 10)       # events per round of the synthetic matches
 TOLERANCE = dict(rtol=3e-5, atol=3e-6)  # cache vs uncached reference, FP32
 ROUTER = dict(candidate_router_rounds=4, candidate_router_width=32, candidate_router_heads=4,
               candidate_router_slots=4)
-
-
-@pytest.fixture(autouse=True)
-def strict_fp32():
-    previous = (torch.get_num_threads(), torch.are_deterministic_algorithms_enabled(),
-                torch.is_deterministic_algorithms_warn_only_enabled(),
-                torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32)
-    torch.set_num_threads(1)
-    torch.use_deterministic_algorithms(True)
-    torch.backends.cuda.matmul.allow_tf32 = False
-    torch.backends.cudnn.allow_tf32 = False
-    try:
-        yield
-    finally:
-        torch.set_num_threads(previous[0])
-        torch.use_deterministic_algorithms(previous[1], warn_only=previous[2])
-        torch.backends.cuda.matmul.allow_tf32 = previous[3]
-        torch.backends.cudnn.allow_tf32 = previous[4]
-
-
-@pytest.fixture(params=["cpu", "cuda"])
-def device(request):
-    if request.param == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA route A acceptance")
-    return request.param
 
 
 def policy_config(tokens=4, **extra) -> HistoryPolicyConfig:

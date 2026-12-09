@@ -8,6 +8,7 @@ heart ace and the scripted hands simply avoid aces unless the case needs them.
 """
 import gd
 import gd_reference as g
+import pytest
 
 LEVEL_A = 12
 
@@ -48,35 +49,25 @@ def _play(e, m, text):
 
 # ---- tricks and the teammate lead -----------------------------------------
 
-def test_t_flow_01_holder_leads_the_next_trick():
-    e, m = _state([_c("S3 D3 S7"), _c("S4 D4 C7"), _c("S6 D6 D7"), _c("SK DK H7")])
-    _play(e, m, "S3 D3")          # seat 0 leads a pair
-    _pass(e, m)                   # seat 1 could beat it and does not
-    _pass(e, m)                   # seat 2 likewise
-    _play(e, m, "SK DK")          # seat 3 takes the trick
-    # Seats 0, 1 and 2 hold only singles now, so the engine passes for them.
-    assert m.to_move == 3
-    assert m.top_is_open
-
-
-def test_t_flow_02_teammate_lead_after_going_out():
-    e, m = _state([_c("S7"), _c("S8 D8"), _c("S9 D9"), _c("ST DT")])
-    _play(e, m, "S7")             # seat 0 plays its last card
-    assert m.order[0] == 0
-    _pass(e, m)
-    _pass(e, m)
-    _pass(e, m)
-    assert m.to_move == 2, "the partner of the seat that went out inherits the lead"
-    assert m.top_is_open
-
-
-def test_t_flow_03_overtaking_the_finishing_play():
-    e, m = _state([_c("S7"), _c("S8 D8"), _c("S9 D9"), _c("ST DT")])
-    _play(e, m, "S7")
-    _play(e, m, "S8")             # seat 1 beats the last card
-    _pass(e, m)
-    _pass(e, m)
-    assert m.to_move == 1
+@pytest.mark.parametrize("hands,script,out,to_move", [
+    # Seat 0 leads a pair, seats 1 and 2 could beat it and pass, seat 3 takes the
+    # trick. Seats 0, 1 and 2 hold only singles now, so the engine passes for them.
+    pytest.param(["S3 D3 S7", "S4 D4 C7", "S6 D6 D7", "SK DK H7"], ["S3 D3", None, None, "SK DK"],
+                 [], 3, id="01-holder-leads-the-next-trick"),
+    # Seat 0 plays its last card and nobody beats it: the partner of the seat
+    # that went out inherits the lead.
+    pytest.param(["S7", "S8 D8", "S9 D9", "ST DT"], ["S7", None, None, None],
+                 [0], 2, id="02-teammate-lead-after-going-out"),
+    # Seat 1 beats the finishing card and keeps the lead.
+    pytest.param(["S7", "S8 D8", "S9 D9", "ST DT"], ["S7", "S8", None, None],
+                 [0], 1, id="03-overtaking-the-finishing-play"),
+])
+def test_t_flow_trick_lead(hands, script, out, to_move):
+    e, m = _state([_c(h) for h in hands])
+    for play in script:
+        _play(e, m, play) if play else _pass(e, m)
+    assert list(m.order[:len(out)]) == out
+    assert m.to_move == to_move
     assert m.top_is_open
 
 
@@ -206,51 +197,42 @@ def test_t_flow_10_under_the_ogd_profile_leads_from_the_last_finisher():
 
 # ---- match bookkeeping at level A -----------------------------------------
 
-def test_t_flow_09_banker_and_dweller_at_a_is_a_failed_attempt():
-    levels, fails, owner, winner = gd.end_of_round([12, 5], [0, 0], 0, 12, [0, 1, 3, 2])
-    assert winner is None
-    assert levels == [12, 5]
-    assert fails == [1, 0]
-    assert owner == 0, "the owner keeps the round"
-
-
-def test_t_flow_11_a_round_at_a_lost_by_the_owner():
-    levels, fails, owner, winner = gd.end_of_round([12, 12], [0, 0], 1, 12, [0, 2, 1, 3])
-    assert winner is None
-    assert fails == [0, 1]
-    assert owner == 0
-
-
 def test_house_default_has_no_a_fail_reset():
     assert gd.RuleConfig.house().a_fail_limit == 0
     assert gd.RuleConfig.ogd().a_fail_limit == 4
 
 
-def test_t_flow_12_third_failure_does_not_reset_under_house_rules():
-    levels, fails, owner, winner = gd.end_of_round([12, 5], [2, 0], 0, 12, [1, 3, 0, 2])
-    assert winner is None
-    assert levels == [12, 8], "the owner stays at A, the winners promote"
-    assert fails == [3, 0]
-    assert owner == 1
-
-
-def test_t_flow_12_third_failure_resets_the_owner_with_limit_3():
+def _house(**fields):
     rules = gd.RuleConfig.house()
-    rules.a_fail_limit = 3
-    levels, fails, owner, winner = gd.end_of_round([12, 5], [2, 0], 0, 12, [1, 3, 0, 2],
-                                                   rules)
-    assert winner is None
-    assert levels == [0, 8], "the owner drops to the deuce, the winners promote"
-    assert fails == [0, 0]
-    assert owner == 1
+    for name, value in fields.items():
+        setattr(rules, name, value)
+    return rules
 
 
-def test_t_flow_13_winning_a_round_at_the_other_level_is_not_an_attempt():
-    levels, fails, owner, winner = gd.end_of_round([12, 11], [1, 0], 1, 11, [0, 2, 1, 3])
+# end_of_round(team_levels, fails, owner, level, order[, rules]) -> levels, fails, owner;
+# None = not checked. No case finishes the match.
+@pytest.mark.parametrize("args,levels,fails,owner", [
+    # Banker and Dweller at A is a failed attempt; the owner keeps the round.
+    pytest.param(([12, 5], [0, 0], 0, 12, [0, 1, 3, 2]), [12, 5], [1, 0], 0,
+                 id="09-banker-and-dweller-at-a-is-a-failed-attempt"),
+    pytest.param(([12, 12], [0, 0], 1, 12, [0, 2, 1, 3]), None, [0, 1], 0,
+                 id="11-a-round-at-a-lost-by-the-owner"),
+    # House rules: the owner stays at A, the winners promote.
+    pytest.param(([12, 5], [2, 0], 0, 12, [1, 3, 0, 2]), [12, 8], [3, 0], 1,
+                 id="12-third-failure-does-not-reset-under-house-rules"),
+    # With a limit of 3 the owner drops to the deuce, the winners promote.
+    pytest.param(([12, 5], [2, 0], 0, 12, [1, 3, 0, 2], _house(a_fail_limit=3)), [0, 8], [0, 0], 1,
+                 id="12-third-failure-resets-the-owner-with-limit-3"),
+    # No failure: the round was not the owner's attempt.
+    pytest.param(([12, 11], [1, 0], 1, 11, [0, 2, 1, 3]), [12, 11], [1, 0], 0,
+                 id="13-winning-a-round-at-the-other-level-is-not-an-attempt"),
+])
+def test_t_flow_level_a_bookkeeping(args, levels, fails, owner):
+    got_levels, got_fails, got_owner, winner = gd.end_of_round(*args)
     assert winner is None
-    assert levels == [12, 11]
-    assert fails == [1, 0], "no failure: the round was not the owner's attempt"
-    assert owner == 0
+    assert levels is None or got_levels == levels
+    assert got_fails == fails
+    assert got_owner == owner
 
 
 def test_passing_a_requires_winning_your_own_round():

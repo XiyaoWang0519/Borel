@@ -18,7 +18,7 @@ fuzzer and `check_docs.py` ([scripts/](../scripts/README.md)).
 
 ## Skips
 
-On an Apple Silicon Mac about 1,130 tests pass and about 230 skip (December 7, 2026, after the test cut).
+On an Apple Silicon Mac about 1,165 tests pass and about 220 skip (December 9, 2026).
 
 | Skipped | Reason |
 |---|---|
@@ -34,8 +34,21 @@ is absent, so a fresh clone skips more.
 
 Test files are intentionally **not** moved into subfolders: cluster job launchers name
 some of them by path (marked **§** below, as of the newest job scripts), and some tests
-import helpers from other test modules; `history_sample.py` (not a test file) collects a small CPU
-self-play sample in learner layout. Fixtures are in `fixtures/`: `botzone_guandan_judge.py` (a Botzone
+import helpers from other test modules.
+
+Shared pieces, so a file does not copy them:
+
+- `conftest.py` fixtures: `device` (CPU, and CUDA where available), `single_thread`,
+  `deterministic`, `no_tf32`, and `exact_torch` (all three, for bitwise path comparisons).
+  Apply a numerics fixture to a whole file with
+  `pytestmark = pytest.mark.usefixtures("exact_torch")`.
+- `helpers.py` (import as `tests.helpers`; not a test file): `DEVICES` and `CUDA` for
+  `parametrize` and marks, `torch_mode` (the same settings as a context manager, for
+  module-scoped fixtures), `assert_bits`, tiny models (`tiny_config`, `tiny_actor`,
+  `small_trainer`), `danlm_arena_or_skip`, and the replay of recorded compiled-agent rounds
+  shared by `test_v1t.py` and `test_danlm_pure.py`.
+
+Data fixtures are in `fixtures/`: `botzone_guandan_judge.py` (a Botzone
 judge, independent of our referee), `ogd_trace_sample.jsonl` (an OpenGuanDan trace),
 `v1t_reference.json.gz` (recorded outputs of the compiled V1T agent),
 `danlm_pure_reference.json.gz` (the same for the compiled DanLM v1 agent).
@@ -53,7 +66,7 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 | `test_flow_scenarios.py`, `test_engine_invariants.py` | Round-flow scenarios and invariants of `docs/RULES.md` |
 | `test_simultaneous_tribute.py` | Simultaneous double tribute and back-tribute (RULES.md 9.2, T-FLOW-14): hidden first choice, joint reveal, tribute-phase partner bit |
 | `test_encoder_golden.py` | Observation and action encodings |
-| `test_bots.py` | In-engine greedy and random bots |
+| `test_bots.py` | In-engine greedy bot, random walks, `is_legal` |
 | `test_vecenv_smoke.py`, `test_training_env.py` | Vectorized environment buffers, labels, logs |
 
 ### Transformer model

@@ -11,20 +11,15 @@ import torch.multiprocessing as mp
 
 from train.history_ddp import HistoryDDPTrainer
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
+from tests.helpers import small_trainer, torch_mode
 
 
 def small_config(**overrides) -> HistoryPPOConfig:
-    values = dict(width=32, layers=1, heads=4, num_envs=4, steps_per_update=90, seed=3,
-                  updates=2, epochs=1, minibatch_matches=2, snapshot_updates=1)
-    values.update(overrides)
-    return HistoryPPOConfig(**values)
+    return small_trainer(**({"updates": 2, "snapshot_updates": 1} | overrides))
 
 
 def test_single_rank_matches_base_trainer(tmp_path):
-    previous = (torch.are_deterministic_algorithms_enabled(),
-                torch.is_deterministic_algorithms_warn_only_enabled())
-    torch.use_deterministic_algorithms(True)
-    try:
+    with torch_mode(deterministic=True):
         base = HistoryTrainer(small_config(), tmp_path / "base")
         ddp = HistoryDDPTrainer(small_config(), tmp_path / "ddp", rank=0, world_size=1)
         for _ in range(2):
@@ -33,8 +28,6 @@ def test_single_rank_matches_base_trainer(tmp_path):
             assert a["policy_loss"] == b["policy_loss"]
         for p, q in zip(base.actor.state_dict().values(), ddp.actor.state_dict().values()):
             assert torch.equal(p, q)
-    finally:
-        torch.use_deterministic_algorithms(previous[0], warn_only=previous[1])
 
 
 def _resume_one_lineage(first, rank, root):

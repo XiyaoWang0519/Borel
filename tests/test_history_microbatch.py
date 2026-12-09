@@ -9,6 +9,7 @@ import torch
 
 from train.history_config import HistoryPPOConfig, RESUME_OVERRIDES, build_parser, parse_resume_overrides
 from train.history_ppo import HistoryTrainer
+from tests.helpers import DEVICES
 
 
 def _base_config(**extra) -> HistoryPPOConfig:
@@ -62,10 +63,7 @@ def test_match_chunks_partition_whole_matches(tmp_path):
     assert len(trainer.buffer.match_chunks(rows, 10)) == 1
 
 
-@pytest.mark.parametrize("device", [
-    "cpu",
-    pytest.param("cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")),
-])
+@pytest.mark.parametrize("device", DEVICES)
 def test_microbatch_matches_single_process_gradients(tmp_path, device):
     """Row-mean losses (PPO + response + outcome + lead) give the same gradients and step."""
     ref_cfg = _base_config(num_envs=8, steps_per_update=80, minibatch_matches=4, microbatch_matches=0)

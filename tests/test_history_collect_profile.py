@@ -6,32 +6,19 @@ import pytest
 import torch
 
 from train import history_rollout as rollout
-from train.history_model import HistoryPolicyConfig, fresh_player
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer, parse_resume_overrides
 from test_history_rollout import make_env
+from tests.helpers import tiny_actor
+
+pytestmark = pytest.mark.usefixtures("single_thread", "deterministic")
 
 PHASES = {"env_pending", "events_and_rounds", "metadata_and_assignment", "input_indexing",
           "decision_upload", "public_cache_or_collation", "actor_and_sampling",
           "decision_download", "buffer_and_counters", "env_step"}
 
 
-@pytest.fixture(autouse=True)
-def single_thread():
-    previous = (torch.get_num_threads(), torch.are_deterministic_algorithms_enabled(),
-                torch.is_deterministic_algorithms_warn_only_enabled())
-    torch.set_num_threads(1)
-    torch.use_deterministic_algorithms(True)
-    try:
-        yield
-    finally:
-        torch.set_num_threads(previous[0])
-        torch.use_deterministic_algorithms(previous[1], warn_only=previous[2])
-
-
 def player(seed):
-    actor, _ = fresh_player(HistoryPolicyConfig(width=16, layers=1, action_width=16,
-                                               fusion_width=16, critic_width=16), seed)
-    return actor
+    return tiny_actor(seed)
 
 
 def test_profile_leaves_rows_choices_and_streams_unchanged():

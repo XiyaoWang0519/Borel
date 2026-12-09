@@ -19,8 +19,8 @@ import torch
 
 from train.history_model import HistoryActor, HistoryPolicyConfig
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
+from tests.helpers import DEVICES, torch_mode
 
-DEVICES = ["cpu", "cuda"]
 # Deterministic cuBLAS for the bitwise comparison; must precede cuBLAS init.
 os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
@@ -46,11 +46,6 @@ def device_layout(match_index: torch.Tensor, matches: int) -> tuple[torch.Tensor
     rank = torch.empty_like(match_index)
     rank[order] = torch.arange(len(match_index), device=match_index.device) - starts[match_index[order]]
     return rank, int(per_match.max())
-
-
-def skip_without(device):
-    if device == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA acceptance")
 
 
 def test_layout_keeps_existing_packed_field_alignment(tmp_path, monkeypatch):
@@ -82,7 +77,6 @@ def test_layout_keeps_existing_packed_field_alignment(tmp_path, monkeypatch):
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("groups", [0, 3])
 def test_host_layout_equals_device_layout(tmp_path, device, groups):
-    skip_without(device)
     t = trainer(tmp_path, device)
     rng = np.random.default_rng(groups)
     rows = rng.permutation(t.buffer.samples)[: len(t.buffer.samples) * 2 // 3]
@@ -98,16 +92,11 @@ def test_host_layout_equals_device_layout(tmp_path, device, groups):
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("groups", [0, 3])
 def test_planned_layout_is_bitwise(tmp_path, device, groups):
-    skip_without(device)
     t = trainer(tmp_path, device, learner_length_groups=groups)
     rows = t.buffer.samples
     results = []
     # Same-path backward is not run-to-run bitwise on the CPU encoder without it.
-    previous = torch.are_deterministic_algorithms_enabled()
-    previous_warn_only = torch.is_deterministic_algorithms_warn_only_enabled()
-    # warn_only=True permits the nondeterministic CUDA attention backward.
-    torch.use_deterministic_algorithms(True)
-    try:
+    with torch_mode(deterministic=True):
         for planned in (True, False):
             batch = t.buffer.training_batch(rows, t.store, device, length_groups=groups, width=32)
             if not planned:
@@ -121,8 +110,6 @@ def test_planned_layout_is_bitwise(tmp_path, device, groups):
             results.append((state.detach(), log_probs.detach(),
                             [None if p.grad is None else p.grad.clone()
                              for p in t.actor.parameters()]))
-    finally:
-        torch.use_deterministic_algorithms(previous, warn_only=previous_warn_only)
     (s0, l0, g0), (s1, l1, g1) = results
     assert torch.equal(s0, s1) and torch.equal(l0, l1)
     names = [name for name, _ in t.actor.named_parameters()]
@@ -135,7 +122,6 @@ def test_planned_layout_is_bitwise(tmp_path, device, groups):
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("groups", [0, 3])
 def test_chosen_response_matches_full_response(tmp_path, device, groups):
-    skip_without(device)
     t = trainer(tmp_path, device, learner_length_groups=groups)
     rows = t.buffer.samples
     results = []
@@ -176,7 +162,6 @@ def test_response_rows_are_the_indexed_prediction():
 
 @pytest.mark.parametrize("device", DEVICES)
 def test_inference_skips_the_zero_bridge_bitwise(device):
-    skip_without(device)
     torch.manual_seed(1)
     actor = HistoryActor(HistoryPolicyConfig(width=32, layers=1, heads=4,
                                              response_mode="auxiliary")).to(device)

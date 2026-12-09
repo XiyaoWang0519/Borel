@@ -7,25 +7,17 @@ import pytest
 import torch
 
 from train.history_inference import BatchedHistoryCache
-from train.history_model import HistoryPolicyConfig, PublicStream, fresh_player
+from train.history_model import PublicStream
 from train.history_rollout import HistoryCollector, MatchEventStore, SequenceRolloutBuffer
 from test_history_host_cache import append
 from test_history_rollout import make_env
+from tests.helpers import tiny_actor
 
-
-@pytest.fixture(autouse=True)
-def single_thread():
-    previous = torch.get_num_threads()
-    torch.set_num_threads(1)
-    try:
-        yield
-    finally:
-        torch.set_num_threads(previous)
+pytestmark = pytest.mark.usefixtures("single_thread")
 
 
 def player(seed=17):
-    return fresh_player(HistoryPolicyConfig(width=16, layers=1, heads=2,
-                        action_width=16, fusion_width=16, critic_width=16), seed)[0]
+    return tiny_actor(seed, heads=2)
 
 
 def test_cache_scans_only_boundaries_and_rebuilds_after_update(monkeypatch):

@@ -15,33 +15,13 @@ from train import history_rollout as rollout
 from train.history_model import DecisionInputs, HistoryActor, HistoryPolicyConfig, fresh_player
 from test_history_model import Rollout
 from test_history_rollout import make_env
-
-
-@pytest.fixture(params=["cpu", "cuda"])
-def device(request):
-    if request.param == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA bitwise rollout acceptance")
-    return request.param
+from tests.helpers import torch_mode
 
 
 @pytest.fixture(scope="module", autouse=True)
 def single_thread():
-    # Strict CUDA byte comparisons require deterministic reductions and FP32.
-    # Keep native pytest independent of the external GPU acceptance runner.
-    previous = (torch.get_num_threads(), torch.are_deterministic_algorithms_enabled(),
-                torch.is_deterministic_algorithms_warn_only_enabled(),
-                torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32)
-    torch.set_num_threads(1)
-    torch.use_deterministic_algorithms(True)
-    torch.backends.cuda.matmul.allow_tf32 = False
-    torch.backends.cudnn.allow_tf32 = False
-    try:
+    with torch_mode(threads=1, deterministic=True, tf32=False):
         yield
-    finally:
-        torch.set_num_threads(previous[0])
-        torch.use_deterministic_algorithms(previous[1], warn_only=previous[2])
-        torch.backends.cuda.matmul.allow_tf32 = previous[3]
-        torch.backends.cudnn.allow_tf32 = previous[4]
 
 
 @pytest.fixture(scope="module")

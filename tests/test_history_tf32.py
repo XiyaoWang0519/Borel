@@ -11,6 +11,7 @@ from train.history_config import (HistoryPPOConfig, RESUME_OVERRIDES, build_pars
 from train.history_ppo import HistoryTrainer
 from train.history_transfers import (TF32_OVERRIDE_ENV, configure_float32_precision,
                                      float32_precision_record, runtime_settings)
+from tests.helpers import small_trainer as small_config
 
 
 @pytest.fixture(autouse=True)
@@ -23,13 +24,6 @@ def restore_precision(monkeypatch):
     torch.backends.cuda.matmul.allow_tf32 = before[0]
     torch.backends.cudnn.allow_tf32 = before[1]
     torch.set_float32_matmul_precision(before[2])
-
-
-def small_config(**overrides) -> HistoryPPOConfig:
-    values = dict(width=32, layers=1, heads=4, num_envs=4, steps_per_update=90, seed=3,
-                  updates=1, epochs=1, minibatch_matches=2)
-    values.update(overrides)
-    return HistoryPPOConfig(**values)
 
 
 def test_default_off_cli_flag_and_resume_key():

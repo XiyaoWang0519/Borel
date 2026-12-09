@@ -13,28 +13,16 @@ decision that changed).
 """
 from __future__ import annotations
 
-import gzip
-import json
-from pathlib import Path
 import sys
 
-import gd
 import numpy as np
 import pytest
 
-from eval.danlm.arena import deal_from_json
-from eval.history_policy import apply_and_observe
 from eval.v1t import encoder as enc
-from eval.v1t.player import V1TPlayer, action_identity, danlm_order_key, default_model_path
+from eval.v1t.player import V1TPlayer, danlm_order_key, default_model_path
+from tests.helpers import assert_covers_every_tribute_kind, dense, recorded_rounds, replay
 
-FIXTURE = Path(__file__).parent / "fixtures" / "v1t_reference.json.gz"
-ROUNDS = json.loads(gzip.open(FIXTURE, "rt").read())["rounds"]
-
-
-def dense(sparse: list, size: int) -> np.ndarray:
-    out = np.zeros(size, np.float32)
-    out[sparse[0]] = sparse[1]
-    return out
+ROUNDS = recorded_rounds("v1t_reference.json.gz")
 
 
 class ZeroModel:
@@ -53,30 +41,8 @@ def real_model():
     return V1TModel()
 
 
-def replay(round_: dict, player: V1TPlayer):
-    """Yield (player decision, reference decision) along the recorded round."""
-    deal = deal_from_json(round_["deal"])
-    engine = gd.Engine(gd.RuleConfig.house(), gd.ActionConfig.full())
-    engine.auto_pass = False
-    state = gd.MatchState()
-    engine.set_deal(state, deal)
-    player.begin_round(deal, state)
-    player.start_match()
-    for step in round_["steps"]:
-        if "decision" in step:
-            yield player.decide(state), step["decision"]
-            continue
-        kind, cards, key = step["action"]
-        target = (kind, tuple(cards), key)
-        action = next(a for a in engine.legal_actions(state) if action_identity(a) == target)
-        apply_and_observe(engine, state, action, [player])
-    assert state.phase == gd.Phase.RoundEnd
-
-
 def test_fixture_covers_every_tribute_kind():
-    assert sorted(r["tribute"] for r in ROUNDS) == ["anti", "double", "none", "single"]
-    phases = {d["decision"]["phase"] for r in ROUNDS for d in r["steps"] if "decision" in d}
-    assert phases == {"play", "give", "back"}
+    assert_covers_every_tribute_kind(ROUNDS)
 
 
 @pytest.mark.parametrize("index", range(len(ROUNDS)), ids=[r["tribute"] for r in ROUNDS])

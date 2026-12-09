@@ -22,6 +22,8 @@ from train.history_model import (
 from train.history_paged_cache import PagedHistoryCache
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 
+pytestmark = pytest.mark.usefixtures("single_thread")
+
 ATOL = 3e-5
 SMALL = dict(width=32, layers=1, heads=4, private_decoder_layers=1,
              private_query_slots=2, private_hidden=32, private_layers=2,
@@ -32,16 +34,6 @@ SMALL = dict(width=32, layers=1, heads=4, private_decoder_layers=1,
 ROUTER = dict(candidate_router_rounds=2, candidate_router_width=32,
               candidate_router_heads=4, candidate_router_slots=4)
 HEADS = dict(response_mode="auxiliary", aux_heads="next,belief,outcome,lead")
-
-
-@pytest.fixture(autouse=True)
-def single_thread():
-    old = torch.get_num_threads()
-    torch.set_num_threads(1)
-    try:
-        yield
-    finally:
-        torch.set_num_threads(old)
 
 
 def model_config(**overrides):

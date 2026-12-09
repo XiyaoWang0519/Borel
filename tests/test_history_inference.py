@@ -11,6 +11,7 @@ from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 from train.history_rollout import HistoryCollector, MatchEventStore, SequenceRolloutBuffer
 from test_history_model import valid_token
 from test_history_rollout import make_env
+from tests.helpers import DEVICES
 
 
 def append(stream, count, offset=0):
@@ -19,10 +20,8 @@ def append(stream, count, offset=0):
                             (i+offset) // 17, (i+offset) % 4)
 
 
-@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("device", DEVICES)
 def test_sdpa_valid_prefix_values_and_gradients(device):
-    if device == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA backend acceptance")
     actor, _ = fresh_player(HistoryPolicyConfig(width=32, layers=2), 13)
     actor.to(device).train()
     optimized = copy.deepcopy(actor)
@@ -50,10 +49,8 @@ def test_sdpa_valid_prefix_values_and_gradients(device):
     torch.testing.assert_close(before[1, :12], after[1, :12], rtol=0, atol=0)
 
 
-@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("device", DEVICES)
 def test_batched_ragged_cache_prefill_append_reorder_and_weight_rebuild(device):
-    if device == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA cache acceptance")
     actor, _ = fresh_player(HistoryPolicyConfig(width=32, layers=2), 7)
     actor.to(device).train()
     cache = BatchedHistoryCache(actor, chunk_size=16)
@@ -96,10 +93,8 @@ def test_batched_ragged_cache_prefill_append_reorder_and_weight_rebuild(device):
     assert cache.bytes == 0
 
 
-@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("device", DEVICES)
 def test_cached_population_rollout_choices_probabilities_and_private_isolation(device):
-    if device == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA sampled-action and population equivalence")
     actor, _ = fresh_player(HistoryPolicyConfig(width=32, layers=2), 4)
     actor.to(device)
     opponents = {i: fresh_player(actor.config, 10+i)[0] for i in (1, 2)}
@@ -142,10 +137,8 @@ def test_cached_population_rollout_choices_probabilities_and_private_isolation(d
     assert all((0, 0) not in c.entries for c in cached.caches.values())
 
 
-@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("device", DEVICES)
 def test_cached_trainer_update_resume_and_probability_recomputation(tmp_path, device):
-    if device == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA PPO integration acceptance")
     cfg = HistoryPPOConfig(width=32, layers=1, num_envs=2, steps_per_update=90,
                            epochs=1, minibatch_matches=1, snapshot_updates=1, seed=3,
                            causal_sdpa=True, rollout_kv_cache=True, profile_collection=True)
@@ -201,10 +194,8 @@ def test_forked_branch_cache_matches_full_encode_through_growth_and_chunks(devic
     assert root_cache.entries[(0, 0)].length == root.prefix + 1
 
 
-@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("device", DEVICES)
 def test_long_match_cache_keeps_all_2403_tokens(device):
-    if device == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA long-prefix acceptance")
     actor, _ = fresh_player(HistoryPolicyConfig(width=32, layers=1), 42)
     actor.to(device)
     stream = PublicStream(6)

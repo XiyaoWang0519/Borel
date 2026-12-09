@@ -21,7 +21,7 @@ import pytest
 import torch
 
 from eval.batched import play_duplicate_batch
-from eval.duplicate import generate_deals, play_duplicate, play_round_seats
+from eval.duplicate import play_duplicate, play_round_seats
 from eval.history_events import apply_and_observe, held_exchange_count
 from eval.history_policy import HistoryPolicy, load_history_policy
 from eval.policies import GreedyPolicy, checkpoint_path_from_spec, load_policy
@@ -30,9 +30,9 @@ from eval.tribute import (assert_same_play_model, evaluate_tribute_duplicates,
 from train.history_model import (HistoryPolicyConfig, PublicStream, checkpoint_payload,
                                  fresh_player, save_history_checkpoint)
 from train.public_history import public_token
+from tests.helpers import danlm_arena_or_skip, tiny_config
 
-TINY = HistoryPolicyConfig(width=16, layers=1, heads=2, action_width=16, fusion_width=16,
-                           critic_width=16, critic_layers=1)
+TINY = tiny_config(heads=2, critic_layers=1)
 PLAY, TRIBUTE, BACK = int(gd.Phase.Play), int(gd.Phase.Tribute), int(gd.Phase.BackTribute)
 EXCHANGE = (TRIBUTE, BACK)
 
@@ -403,15 +403,6 @@ def test_pure_danlm_second_returner_ignores_the_first_return():
     assert checked >= 3
 
 
-def _danlm_or_skip():
-    pytest.importorskip("danzero.engine.game")
-    from eval.danlm import arena
-
-    if not (arena.danlm_root() / arena.DEFAULT_DANLM_CHECKPOINT).is_file():
-        pytest.skip("DanLM checkpoint not present")
-    return arena
-
-
 def _with_danlm_path():
     import os
     import sys
@@ -424,7 +415,7 @@ def _with_danlm_path():
 def test_lockstep_arena_back_records_are_simultaneous_and_learned_tribute_runs(checkpoint,
                                                                               monkeypatch):
     _with_danlm_path()
-    arena = _danlm_or_skip()
+    arena = danlm_arena_or_skip()
     seats = arena.DanLMSeats()
     records_seen = []
     for agent in seats.agents:

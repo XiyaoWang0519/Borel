@@ -16,6 +16,7 @@ from train.history_population import (
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 from train.history_rollout import HistoryCollector, MatchEventStore, SequenceRolloutBuffer
 from test_history_rollout import make_env
+from tests.helpers import DEVICES
 
 
 def test_snapshot_seats_act_and_only_learner_trains():
@@ -71,10 +72,8 @@ def test_population_restore_and_lineage_validation():
         restored.load_state_dict(state)
 
 
-@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("device", DEVICES)
 def test_trainer_population_and_device_sampler_resume(tmp_path, device):
-    if device == "cuda" and not torch.cuda.is_available():
-        pytest.skip("remote CUDA acceptance required")
     cfg = HistoryPPOConfig(width=32, layers=1, num_envs=2, steps_per_update=90,
                            epochs=1, minibatch_matches=1, snapshot_updates=1,
                            snapshot_probability=1.0, seed=3)

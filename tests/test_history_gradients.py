@@ -5,10 +5,7 @@ import pytest
 import torch
 
 from train.history_gradients import ActorGradientClipper
-
-
-DEVICES = ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(
-    not torch.cuda.is_available(), reason="CUDA is unavailable"))]
+from tests.helpers import DEVICES, torch_mode
 
 
 class OriginalActorGradientClipper:
@@ -134,10 +131,7 @@ def test_complete_ppo_updates_match_original(tmp_path, monkeypatch):
                               steps_per_update=90, seed=3, updates=2, epochs=1,
                               minibatch_matches=2, aux_heads="next,belief,outcome",
                               aux_coef=0.1, snapshot_updates=1)
-    previous = (torch.are_deterministic_algorithms_enabled(),
-                torch.is_deterministic_algorithms_warn_only_enabled())
-    torch.use_deterministic_algorithms(True)
-    try:
+    with torch_mode(deterministic=True):
         with monkeypatch.context() as context:
             context.setattr(history_gradients, "ActorGradientClipper", OriginalActorGradientClipper)
             baseline = HistoryTrainer(config, tmp_path / "baseline")
@@ -154,5 +148,3 @@ def test_complete_ppo_updates_match_original(tmp_path, monkeypatch):
         assert_exact(candidate.critic_optimizer.state_dict(), baseline.critic_optimizer.state_dict())
         assert_exact(candidate.generator.get_state(), baseline.generator.get_state())
         assert candidate.rng.bit_generator.state == baseline.rng.bit_generator.state
-    finally:
-        torch.use_deterministic_algorithms(previous[0], warn_only=previous[1])

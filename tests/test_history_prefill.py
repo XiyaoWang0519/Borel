@@ -1,18 +1,9 @@
 """The learner's own page pool and its reset."""
 import pytest
-import torch
 
 from train.history_paged_cache import KVPagePool
 from test_history_snapshot_batch import assert_same_collection, run_collector
-
-
-def devices():
-    return ["cpu", "cuda"]
-
-
-def skip_without(device):
-    if device == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA learner pool acceptance")
+from tests.helpers import DEVICES
 
 
 def test_pool_reset_returns_storage_and_restores_its_size_in_one_step():
@@ -34,9 +25,8 @@ def test_pool_reset_returns_storage_and_restores_its_size_in_one_step():
     assert pool.grows == grows + 1
 
 
-@pytest.mark.parametrize("device", devices())
+@pytest.mark.parametrize("device", DEVICES)
 def test_collector_gives_the_learner_its_own_pool_and_returns_it(device):
-    skip_without(device)
 
     def invalidate(chunk, policies, collector):
         used = collector.learner_pool.used_pages

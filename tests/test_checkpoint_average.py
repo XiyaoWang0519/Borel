@@ -10,9 +10,9 @@ from train.checkpoint_average import average_checkpoints, average_state_dicts, m
 from train.history_model import (HistoryPolicyConfig, checkpoint_payload, fresh_player,
                                  load_history_checkpoint, save_history_checkpoint)
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
+from tests.helpers import tiny_config
 
-TINY = HistoryPolicyConfig(width=16, layers=1, heads=2, action_width=16, fusion_width=16,
-                           critic_width=16, critic_layers=1)
+TINY = tiny_config(heads=2, critic_layers=1)
 
 
 def write(path, config=TINY, seed=1, lineage="t", updates=0, weights_seed=None):

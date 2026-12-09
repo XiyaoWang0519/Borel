@@ -4,6 +4,7 @@ import pytest
 import torch
 
 from train.history_transfers import download_tensors, runtime_settings, upload_arrays
+from tests.helpers import DEVICES
 
 
 @pytest.mark.parametrize("enabled", [False, True])
@@ -36,11 +37,9 @@ def test_runtime_settings_use_imported_upload_flag_and_current_numerics(monkeypa
         torch.set_float32_matmul_precision(original[4])
 
 
-@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("pinned", [False, True])
 def test_upload_preserves_ragged_mixed_fields_and_owns_packed_memory(device, pinned):
-    if device == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA transfer acceptance")
     floats = np.array([0, 0x80000000, 1, 0x7FC00123], np.uint32).view(np.float32)
     arrays = (np.arange(3, dtype=np.uint8), np.array([-(2**63), 2**63 - 1], np.int64),
               floats.reshape(2, 2).T, np.array(13, np.int64),
@@ -74,12 +73,10 @@ def test_pinned_upload_setting_keeps_cpu_zero_copy_and_packed_bytes(monkeypatch)
     assert torch.equal(packed, torch.arange(17))
 
 
-@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("pinned", [False, True])
 @pytest.mark.parametrize("stride", [2])
 def test_packed_upload_accepts_singleton_strides_and_empty_fields(device, pinned, stride):
-    if device == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA transfer acceptance")
     sources = (np.array([-(2**63), 0, 2**63 - 1], np.int64),
                np.array([0x7FC00123, 0, 0x80000000], np.uint32).view(np.float32),
                np.array([0x8000000000000000, 0, 1], np.uint64).view(np.float64),
@@ -98,11 +95,9 @@ def test_packed_upload_accepts_singleton_strides_and_empty_fields(device, pinned
     assert tuple(array.strides for array in arrays) == strides
 
 
-@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("stride", [2])
 def test_packed_download_accepts_singleton_strides_and_preserves_float_bits(device, stride):
-    if device == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA transfer acceptance")
     sources = (np.array([-(2**63), 0, 2**63 - 1], np.int64),
                np.array([0x7FC00123, 0, 0x80000000], np.uint32).view(np.float32),
                np.array([0x8000000000000000, 0, 1], np.uint64).view(np.float64),

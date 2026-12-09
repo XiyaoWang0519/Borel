@@ -22,6 +22,7 @@ from eval.history_events import apply_and_observe  # noqa: E402
 from train.history_inference import BatchedHistoryCache  # noqa: E402
 from train.history_model import HistoryPolicyConfig, fresh_player  # noqa: E402
 from train.public_history import PublicStream  # noqa: E402
+from tests.helpers import danlm_arena_or_skip  # noqa: E402
 
 
 def _play_streams(count: int, steps: int, seed: int) -> list[list]:
@@ -91,17 +92,8 @@ if os.path.isdir(_root) and _root not in sys.path:
     sys.path.insert(0, _root)
 
 
-def _danlm_or_skip():
-    pytest.importorskip("danzero.engine.game")
-    from eval.danlm import arena
-
-    if not (arena.danlm_root() / arena.DEFAULT_DANLM_CHECKPOINT).is_file():
-        pytest.skip("DanLM checkpoint not present")
-    return arena
-
-
 def test_cached_danlm_forward_matches_original():
-    arena = _danlm_or_skip()
+    arena = danlm_arena_or_skip()
     from eval.danlm.batched_arena import DanLMBatchedModel
 
     seats = arena.DanLMSeats()
@@ -136,7 +128,7 @@ def test_cached_danlm_forward_matches_original():
 
 
 def test_batched_arena_matches_scalar_arena(tmp_path: Path):
-    arena = _danlm_or_skip()
+    arena = danlm_arena_or_skip()
     from eval.danlm import batched_arena
     from train.history_model import checkpoint_payload, save_history_checkpoint
 

@@ -29,37 +29,14 @@ from train.history_snapshot_batch import SHRINK_SLACK, SLOT_STEP, SnapshotHeads,
 from test_history_rollout import make_env
 from test_history_snapshot_batch import TIMING_KEYS
 
+pytestmark = pytest.mark.usefixtures("exact_torch")
+
 ROUTE_A = dict(width=32, layers=1, heads=4, action_width=16, fusion_width=24, critic_width=16,
                critic_layers=1, max_rounds=4, private_decoder_layers=1, round_summary_tokens=4,
                candidate_router_rounds=4, candidate_router_width=32, candidate_router_heads=4,
                candidate_router_slots=4)
 MERGED = dict(kv_cache=True, paged_cache=True, batch_snapshot_policies=True,
               batch_snapshot_encoder=True, decoder_kv_cache=True, snapshot_decoder_kv_cache=True)
-
-
-@pytest.fixture(params=["cpu", "cuda"])
-def device(request):
-    if request.param == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CPU snapshots with CUDA stacked weights")
-    return request.param
-
-
-@pytest.fixture(autouse=True)
-def strict_fp32():
-    previous = (torch.get_num_threads(), torch.are_deterministic_algorithms_enabled(),
-                torch.is_deterministic_algorithms_warn_only_enabled(),
-                torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32)
-    torch.set_num_threads(1)
-    torch.use_deterministic_algorithms(True)
-    torch.backends.cuda.matmul.allow_tf32 = False
-    torch.backends.cudnn.allow_tf32 = False
-    try:
-        yield
-    finally:
-        torch.set_num_threads(previous[0])
-        torch.use_deterministic_algorithms(previous[1], warn_only=previous[2])
-        torch.backends.cuda.matmul.allow_tf32 = previous[3]
-        torch.backends.cudnn.allow_tf32 = previous[4]
 
 
 def route_a_players(device, ids=(0, 1, 2, 3)):

@@ -16,18 +16,12 @@ from train.ckpt import save_checkpoint
 from train.history_model import load_history_checkpoint
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 from train.history_rollout import HIDDEN_DIM, MatchEventStore, SequenceRolloutBuffer, compute_gae
+from tests.helpers import small_trainer as small_config
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = (ROOT / "train" / "history_ppo.py", ROOT / "train" / "history_rollout.py")
 BANNED = ("StageBPolicy", "prune_candidates", "top_k", "reference", "load_policy",
           "train.policy", "train.model.GuandanModel")
-
-
-def small_config(**overrides) -> HistoryPPOConfig:
-    values = dict(width=32, layers=1, heads=4, num_envs=4, steps_per_update=90, seed=3,
-                  updates=1, epochs=1, minibatch_matches=2)
-    values.update(overrides)
-    return HistoryPPOConfig(**values)
 
 
 def test_cold_start_source_boundary(tmp_path, monkeypatch):

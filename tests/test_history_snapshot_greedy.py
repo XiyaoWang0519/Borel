@@ -11,14 +11,15 @@ import json
 import pytest
 import torch
 
-from train import history_rollout as rollout
 from train.history_model import HistoryActor
 from train.history_ppo import (HistoryPPOConfig, HistoryTrainer, build_parser, config_from_args,
                                parse_resume_overrides)
 from train.history_snapshot_batch import SnapshotHeads, merged_greedy, merged_log_probs
 from test_history_snapshot_batch import (SPECS, TIMING_KEYS, Step, _DecoderStep, _decoder_players,
-                                         _merged_decoder, assert_same_collection, device, merged,
-                                         players, run_collector, strict_fp32)  # noqa: F401
+                                         _merged_decoder, assert_same_collection, merged,
+                                         players, run_collector)
+
+pytestmark = pytest.mark.usefixtures("exact_torch")
 
 
 def _sharpen(policies):

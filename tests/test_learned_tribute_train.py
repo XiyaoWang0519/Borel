@@ -36,6 +36,8 @@ from train.history_response import next_leader_labels, opponent_response_labels
 from train.history_rollout import (HIDDEN_DIM, HistoryCollector, MatchEventStore,
                                    SequenceRolloutBuffer)
 
+pytestmark = pytest.mark.usefixtures("single_thread")
+
 TRIBUTE = int(gd.Phase.Tribute)
 BACK = int(gd.Phase.BackTribute)
 LEVEL_A = 12
@@ -48,16 +50,6 @@ LIVE = dict(SMALL, private_decoder_layers=1, private_query_slots=2, private_hidd
             candidate_router_heads=4, candidate_router_slots=4, private_rank_layers=2,
             private_rank_width=16, private_rank_heads=4, candidate_rank_readout=True,
             round_summary_tokens=4)
-
-
-@pytest.fixture(autouse=True)
-def single_thread():
-    previous = torch.get_num_threads()
-    torch.set_num_threads(1)
-    try:
-        yield
-    finally:
-        torch.set_num_threads(previous)
 
 
 def double_deal(seed: int = 5) -> gd.DealSpec:

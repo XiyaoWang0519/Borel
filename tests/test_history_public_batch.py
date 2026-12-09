@@ -6,10 +6,13 @@ import numpy as np
 import pytest
 import torch
 
-from train.history_model import HistoryPolicyConfig, PublicStream, fresh_player
+from train.history_model import PublicStream
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 from train.history_rollout import HistoryCollector, MatchEventStore, SequenceRolloutBuffer
 from train.public_history import TOKEN_DIM, public_token
+from tests.helpers import tiny_actor
+
+pytestmark = pytest.mark.usefixtures("single_thread")
 
 
 class ScalarEvents:
@@ -209,19 +212,8 @@ def test_invalid_final_match_run_leaves_every_stream_unchanged(first):
     assert store.current == current
 
 
-@pytest.fixture(autouse=True)
-def single_thread():
-    previous = torch.get_num_threads()
-    torch.set_num_threads(1)
-    try:
-        yield
-    finally:
-        torch.set_num_threads(previous)
-
-
 def player(seed=17):
-    return fresh_player(HistoryPolicyConfig(width=16, layers=1, heads=2,
-                        action_width=16, fusion_width=16, critic_width=16), seed)[0]
+    return tiny_actor(seed, heads=2)
 
 
 @pytest.mark.parametrize("variant", ["plain", "paged", "merged"])

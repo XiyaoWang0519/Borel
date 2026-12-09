@@ -12,6 +12,7 @@ from train.history_response import (PLAY_ACTION_TYPES, RESPONSE_CLASSES,
                                     _scalar_opponent_response_labels, opponent_response_labels)
 from train.history_rollout import MatchEventStore
 from train.public_history import TOKEN_DIM
+from tests.helpers import DEVICES
 
 
 def action(kind=1):
@@ -103,8 +104,7 @@ def test_matched_initialization_and_policy_isolation():
 
 
 @pytest.mark.parametrize('mode', ['auxiliary'])
-@pytest.mark.parametrize('device', ['cpu', pytest.param('cuda', marks=pytest.mark.skipif(
-    not torch.cuda.is_available(), reason='CUDA unavailable'))])
+@pytest.mark.parametrize('device', DEVICES)
 def test_real_rollout_labels_probability_parity_and_resume(tmp_path, mode, device):
     cfg = HistoryPPOConfig(width=16, layers=1, heads=2, num_envs=2, num_threads=1,
                            steps_per_update=90, seed=29, torch_threads=1, epochs=1,

@@ -25,6 +25,8 @@ from train.history_snapshot_batch import (LAYOUT_FIELDS, SnapshotHeads, _head_va
 from train.public_history import TOKEN_DIM
 from test_history_rollout import make_env
 
+pytestmark = pytest.mark.usefixtures("exact_torch")
+
 # Merged vs per-identity log-probabilities, FP32 (observed ~1e-6; see report).
 ATOL = 2e-5
 OBS_DIM, ACT_DIM = 1849, 154
@@ -36,31 +38,6 @@ TIMING_KEYS = {"collection_phase_seconds", "collection_profile_synchronized",
                "rollout_batch_snapshot_policies", "snapshot_heads",
                # the allocator cache trim follows the merged arm by default
                "rollout_trim_cuda_cache", "cuda_trim", "cuda_trim_seconds"}
-
-
-@pytest.fixture(params=["cpu", "cuda"])
-def device(request):
-    if request.param == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA merged snapshot inference")
-    return request.param
-
-
-@pytest.fixture(autouse=True)
-def strict_fp32():
-    previous = (torch.get_num_threads(), torch.are_deterministic_algorithms_enabled(),
-                torch.is_deterministic_algorithms_warn_only_enabled(),
-                torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32)
-    torch.set_num_threads(1)
-    torch.use_deterministic_algorithms(True)
-    torch.backends.cuda.matmul.allow_tf32 = False
-    torch.backends.cudnn.allow_tf32 = False
-    try:
-        yield
-    finally:
-        torch.set_num_threads(previous[0])
-        torch.use_deterministic_algorithms(previous[1], warn_only=previous[2])
-        torch.backends.cuda.matmul.allow_tf32 = previous[3]
-        torch.backends.cudnn.allow_tf32 = previous[4]
 
 
 def config(response_mode="auxiliary", width=32, heads=4):

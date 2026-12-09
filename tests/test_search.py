@@ -171,16 +171,15 @@ def test_history_search_checkpoint_duplicate_lifecycle(tmp_path):
     assert search.blueprint.stream is not opponent.stream
 
 
-@pytest.mark.parametrize('batch_size', [5])
-def test_all_actions_batched_search_matches_scalar(batch_size):
-    import numpy as np
+def history_late_root(layers, seed):
+    """A tiny history policy that played match 33 to a late root with more than four actions,
+    and its stream arrays at that root."""
     import torch
     from eval.history_policy import HistoryPolicy, apply_and_observe, resolve_forced_passes
-    from train.history_model import HistoryPolicyConfig, fresh_player
+    from tests.helpers import tiny_actor
+
     torch.set_num_threads(1)
-    actor, _ = fresh_player(HistoryPolicyConfig(width=16, layers=1, heads=2,
-        action_width=16, fusion_width=16, critic_width=16, critic_layers=1), seed=3)
-    base = HistoryPolicy(actor)
+    base = HistoryPolicy(tiny_actor(seed, layers=layers, heads=2, critic_layers=1))
     base.start_match()
     engine, state = gd.Engine(), gd.MatchState()
     engine.auto_pass = False
@@ -194,7 +193,13 @@ def test_all_actions_batched_search_matches_scalar(batch_size):
         apply_and_observe(engine, state, actions[engine.greedy(state)], [base])
     else:
         raise AssertionError('no wide late root')
-    original = [a.copy() for a in base.stream.arrays()]
+    return base, engine, state, actions, [a.copy() for a in base.stream.arrays()]
+
+
+@pytest.mark.parametrize('batch_size', [5])
+def test_all_actions_batched_search_matches_scalar(batch_size):
+    import numpy as np
+    base, engine, state, actions, original = history_late_root(layers=1, seed=3)
     results = []
     for size in (0, batch_size):
         policy = SearchPolicy(base, SearchConfig(max_actions=0, max_worlds=4, min_worlds=4,
@@ -213,27 +218,7 @@ def test_all_actions_batched_search_matches_scalar(batch_size):
 @pytest.mark.parametrize('batch_size', [5])
 def test_kv_cached_rollouts_match_full_reencode(batch_size):
     import numpy as np
-    import torch
-    from eval.history_policy import HistoryPolicy, apply_and_observe, resolve_forced_passes
-    from train.history_model import HistoryPolicyConfig, fresh_player
-    torch.set_num_threads(1)
-    actor, _ = fresh_player(HistoryPolicyConfig(width=16, layers=2, heads=2,
-        action_width=16, fusion_width=16, critic_width=16, critic_layers=1), seed=5)
-    base = HistoryPolicy(actor)
-    base.start_match()
-    engine, state = gd.Engine(), gd.MatchState()
-    engine.auto_pass = False
-    engine.new_match(state, 33)
-    for _ in range(300):
-        resolve_forced_passes(engine, state, [base])
-        actions = engine.legal_actions(state)
-        unseen = 108-len(state.hand(state.to_move))-sum(len(state.played(s)) for s in range(4))
-        if unseen <= 12 and len(actions) > 4:
-            break
-        apply_and_observe(engine, state, actions[engine.greedy(state)], [base])
-    else:
-        raise AssertionError('no wide late root')
-    original = [a.copy() for a in base.stream.arrays()]
+    base, engine, state, actions, original = history_late_root(layers=2, seed=5)
     results = []
     for kv in (False, True):
         policy = SearchPolicy(base, SearchConfig(max_actions=0, max_worlds=4, min_worlds=4,

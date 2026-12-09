@@ -10,7 +10,6 @@ resumes; the unsupported fast paths refuse. CUDA cases skip on a CPU host.
 """
 from __future__ import annotations
 
-from dataclasses import replace
 import hashlib
 import json
 import math
@@ -40,6 +39,8 @@ from train.history_population import copy_actor, weights_digest
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 from train.history_snapshot_batch import SnapshotHeads
 
+pytestmark = pytest.mark.usefixtures("single_thread", "no_tf32")
+
 ATOL = 3e-5
 NEW_FIELDS = ("private_rank_layers", "private_rank_width", "private_rank_heads",
               "candidate_rank_readout")
@@ -51,28 +52,6 @@ BASE = dict(width=32, layers=1, heads=4, max_rounds=4, action_width=16, fusion_w
 RANK = dict(private_rank_layers=2, private_rank_width=16, private_rank_heads=4,
             candidate_rank_readout=True)
 ROUTE_A = dict(round_summary_tokens=4)
-
-
-@pytest.fixture(autouse=True)
-def strict_fp32():
-    previous = (torch.get_num_threads(), torch.backends.cuda.matmul.allow_tf32,
-                torch.backends.cudnn.allow_tf32)
-    torch.set_num_threads(1)
-    torch.backends.cuda.matmul.allow_tf32 = False
-    torch.backends.cudnn.allow_tf32 = False
-    try:
-        yield
-    finally:
-        torch.set_num_threads(previous[0])
-        torch.backends.cuda.matmul.allow_tf32 = previous[1]
-        torch.backends.cudnn.allow_tf32 = previous[2]
-
-
-@pytest.fixture(params=["cpu", "cuda"])
-def device(request):
-    if request.param == "cuda" and not torch.cuda.is_available():
-        pytest.skip("needs CUDA")
-    return request.param
 
 
 def close(actual, expected, atol=ATOL):

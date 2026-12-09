@@ -6,17 +6,7 @@ import torch
 
 from train.history_model import length_groups
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
-
-
-@pytest.fixture
-def deterministic_gradients():
-    previous = torch.are_deterministic_algorithms_enabled()
-    previous_warn_only = torch.is_deterministic_algorithms_warn_only_enabled()
-    torch.use_deterministic_algorithms(True)
-    try:
-        yield
-    finally:
-        torch.use_deterministic_algorithms(previous, warn_only=previous_warn_only)
+from tests.helpers import DEVICES
 
 
 @pytest.mark.parametrize("groups", [1, 3])
@@ -47,14 +37,12 @@ def trainer(tmp_path, device="cpu", **overrides):
     return t
 
 
-@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("response_mode,causal_sdpa,batched", [
     ("auxiliary", True, True), ("none", False, False)])
 def test_grouped_loss_and_gradients_match_the_padded_minibatch(tmp_path, device, response_mode,
                                                                 causal_sdpa, batched,
-                                                                deterministic_gradients):
-    if device == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA length-group acceptance")
+                                                                deterministic):
     t = trainer(tmp_path, device, response_mode=response_mode, causal_sdpa=causal_sdpa,
                 learner_batched_attention=batched)
     rows = t.buffer.samples

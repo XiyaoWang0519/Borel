@@ -24,6 +24,7 @@ from train.history_decoder import (CARD_COUNTER_OBS_KEEP_SLICES, PRIVATE_OBS_MOD
 from train.history_model import (HIDDEN_DIM, HistoryPolicyConfig, config_record, fresh_player,
                                  segment_log_softmax)
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
+from tests.helpers import DEVICES
 
 SMALL = dict(large_trunk.SMALL, **large_trunk.HEADS)
 NEW = dict(candidate_afterstate=True, candidate_context=True, critic_seat_identity=True)
@@ -212,8 +213,7 @@ def test_merged_snapshot_head_matches_reference_with_new_inputs(monkeypatch):
         "full", 3, monkeypatch)
 
 
-@pytest.mark.parametrize("device", ["cpu", pytest.param(
-    "cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA"))])
+@pytest.mark.parametrize("device", DEVICES)
 def test_rollout_fast_paths_match_the_learner_with_new_inputs(tmp_path, device):
     # Every rollout speed flag of the main run on (plus the Triton paged attention on
     # CUDA); the collector's stored log-probabilities must match the learner's

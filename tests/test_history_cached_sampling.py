@@ -4,28 +4,13 @@ import torch
 
 from test_history_model import Rollout
 from train.history_model import HistoryPolicyConfig, fresh_player
-
-
-def assert_bits(actual, expected):
-    assert actual.dtype == expected.dtype and actual.shape == expected.shape
-    assert torch.equal(actual.contiguous().view(torch.uint8),
-                       expected.contiguous().view(torch.uint8))
+from tests.helpers import assert_bits, torch_mode
 
 
 @pytest.fixture(scope="module", autouse=True)
 def exact_backend():
-    previous = (torch.get_num_threads(), torch.are_deterministic_algorithms_enabled(),
-                torch.is_deterministic_algorithms_warn_only_enabled(),
-                torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32)
-    torch.set_num_threads(1)
-    torch.use_deterministic_algorithms(True)
-    torch.backends.cuda.matmul.allow_tf32 = False
-    torch.backends.cudnn.allow_tf32 = False
-    yield
-    torch.set_num_threads(previous[0])
-    torch.use_deterministic_algorithms(previous[1], warn_only=previous[2])
-    torch.backends.cuda.matmul.allow_tf32 = previous[3]
-    torch.backends.cudnn.allow_tf32 = previous[4]
+    with torch_mode(threads=1, deterministic=True, tf32=False):
+        yield
 
 
 @pytest.fixture(scope="module")

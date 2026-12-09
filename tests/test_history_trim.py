@@ -15,6 +15,8 @@ import torch
 from train.history_ppo import (HistoryPPOConfig, HistoryTrainer, build_parser, config_from_args,
                                parse_resume_overrides)
 
+pytestmark = pytest.mark.usefixtures("exact_torch")
+
 # Deterministic cuBLAS for the CUDA variants; set before any CUDA work in this process.
 os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
@@ -33,24 +35,6 @@ MEMORY_KEYS = {"cuda_allocated_bytes", "cuda_peak_allocated_bytes", "cuda_reserv
                "cuda_allocation_retries"}
 EXCLUDED_KEYS = TIMING_KEYS | MEMORY_KEYS | TRIM_KEYS
 POINTS = {"after_collect", "after_learn"}
-
-
-@pytest.fixture(autouse=True)
-def strict_fp32():
-    previous = (torch.get_num_threads(), torch.are_deterministic_algorithms_enabled(),
-                torch.is_deterministic_algorithms_warn_only_enabled(),
-                torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32)
-    torch.set_num_threads(1)
-    torch.use_deterministic_algorithms(True)
-    torch.backends.cuda.matmul.allow_tf32 = False
-    torch.backends.cudnn.allow_tf32 = False
-    try:
-        yield
-    finally:
-        torch.set_num_threads(previous[0])
-        torch.use_deterministic_algorithms(previous[1], warn_only=previous[2])
-        torch.backends.cuda.matmul.allow_tf32 = previous[3]
-        torch.backends.cudnn.allow_tf32 = previous[4]
 
 
 def base(**extra):

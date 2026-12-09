@@ -20,6 +20,7 @@ from train.history_activation import activate, activation_module, module_slope
 from train.history_config import build_parser, config_from_args, parse_resume_overrides
 from train.history_model import HistoryPolicyConfig, config_record, fresh_player
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
+from tests.helpers import DEVICES
 
 SLOPE = 0.01
 SMALL = dict(large_trunk.SMALL, **large_trunk.HEADS)
@@ -108,8 +109,7 @@ def test_merged_snapshot_head_matches_reference_with_fix(monkeypatch):
         "full", 3, monkeypatch)
 
 
-@pytest.mark.parametrize("device", ["cpu", pytest.param(
-    "cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA"))])
+@pytest.mark.parametrize("device", DEVICES)
 def test_rollout_fast_paths_match_the_learner_with_fix(tmp_path, device):
     # KV cache, paged cache, merged snapshot policies and encoder, wide projection and
     # prefill on (plus the Triton paged attention on CUDA); the collector's stored

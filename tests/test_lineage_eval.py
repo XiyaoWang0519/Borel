@@ -4,11 +4,10 @@ import json
 import torch
 
 from eval import lineage_eval
-from train.history_model import (HistoryPolicyConfig, checkpoint_payload, fresh_player,
-                                 save_history_checkpoint)
+from train.history_model import checkpoint_payload, fresh_player, save_history_checkpoint
+from tests.helpers import tiny_config
 
-TINY = HistoryPolicyConfig(width=16, layers=1, heads=2, action_width=16, fusion_width=16,
-                           critic_width=16, critic_layers=1)
+TINY = tiny_config(heads=2, critic_layers=1)
 
 
 def test_identical_checkpoints_score_zero_and_report_fields(tmp_path):

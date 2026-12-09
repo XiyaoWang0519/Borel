@@ -6,8 +6,9 @@ import torch
 
 from train import history_inference as inference
 from train.history_inference import BatchedHistoryCache
-from train.history_model import HistoryPolicyConfig, PublicStream, fresh_player, sinusoidal
+from train.history_model import PublicStream, sinusoidal
 from test_history_model import valid_token
+from tests.helpers import CUDA, DEVICES, tiny_actor
 
 
 class ReferenceCache(BatchedHistoryCache):
@@ -39,15 +40,11 @@ def append(stream, count):
 
 
 def player(device="cpu"):
-    actor, _ = fresh_player(HistoryPolicyConfig(width=32, layers=2, action_width=16,
-                                               fusion_width=16, critic_width=16), 17)
-    return actor.to(device)
+    return tiny_actor(17, device, width=32, layers=2)
 
 
-@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("device", DEVICES)
 def test_position_reuse_matches_uncached_append_exactly(device):
-    if device == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA position-cache acceptance")
     actor = player(device)
     reference_actor = copy.deepcopy(actor)
     cached = BatchedHistoryCache(actor, chunk_size=8)
@@ -137,45 +134,31 @@ def test_position_buffers_keep_one_exact_shape_and_account_for_bytes(monkeypatch
     assert cache.bytes == 0
 
 
-def test_parameter_dtype_change_replaces_position_buffers():
-    actor = player()
-    cache = BatchedHistoryCache(actor)
-    reference = ReferenceCache(actor)
-    stream = PublicStream(0)
-    append(stream, 5)
-    cache.encode([(0, 0)], [stream])
-    previous = cache._position_cache
-    actor.double()  # invalidation test only; production precision is unchanged
-    _, actual = cache.encode([(0, 0)], [stream])
-    _, expected = reference.encode([(0, 0)], [stream])
-    assert torch.equal(actual, expected)
-    assert cache._position_cache is not previous
-    assert cache._position_cache[1].dtype == torch.float64
-
-
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA migration acceptance")
-def test_parameter_device_change_replaces_position_buffers():
+# "double" is an invalidation test only; production precision is unchanged.
+@pytest.mark.parametrize("move", ["double", pytest.param("cuda", marks=CUDA)])
+def test_parameter_dtype_or_device_change_replaces_position_buffers(move):
     actor = player()
     cache = BatchedHistoryCache(actor)
     stream = PublicStream(0)
     append(stream, 5)
     cache.encode([(0, 0)], [stream])
     previous = cache._position_cache
-    actor.cuda()
+    getattr(actor, move)()
     _, actual = cache.encode([(0, 0)], [stream])
     _, expected = ReferenceCache(actor).encode([(0, 0)], [stream])
     assert torch.equal(actual, expected)
     assert cache._position_cache is not previous
-    assert cache._position_cache[1].device.type == "cuda"
+    if move == "double":
+        assert cache._position_cache[1].dtype == torch.float64
+    else:
+        assert cache._position_cache[1].device.type == "cuda"
 
 
 @pytest.mark.parametrize("lengths,counts,capacity", [
     ([20, 22], [21, 23], 32), ([2, 80], [3, 70], 128),
 ])
-@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("device", DEVICES)
 def test_kv_packing_preserves_bits_shape_and_stride(lengths, counts, capacity, device):
-    if device == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA KV packing acceptance")
     actor = player(device)
     cached, reference = BatchedHistoryCache(actor), ReferenceCache(actor)
     streams = [PublicStream(i) for i in range(len(lengths))]
@@ -242,10 +225,8 @@ def test_packed_raw_upload_keeps_cached_encoding_exact(monkeypatch):
 
 
 @pytest.mark.parametrize("lengths", [[0], [2, 7], [2, 70]])
-@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("device", DEVICES)
 def test_encoded_memory_matches_original_packing_and_owns_snapshot(lengths, device):
-    if device == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA encoded-memory packing acceptance")
     actor = player(device)
     cache = BatchedHistoryCache(actor, chunk_size=8)
     streams = [PublicStream(i) for i in range(len(lengths))]

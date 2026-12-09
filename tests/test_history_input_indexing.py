@@ -10,21 +10,7 @@ from train import history_snapshot_batch as snapshot_batch
 from train.history_snapshot_batch import SnapshotHeads
 import tests.test_history_snapshot_batch as snapshot_tests
 
-
-@pytest.fixture(params=["cpu", "cuda"])
-def device(request):
-    if request.param == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA acceptance")
-    return request.param
-
-
-@pytest.fixture(autouse=True)
-def strict_fp32():
-    previous = (torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32)
-    torch.backends.cuda.matmul.allow_tf32 = False
-    torch.backends.cudnn.allow_tf32 = False
-    yield
-    torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32 = previous
+pytestmark = pytest.mark.usefixtures("no_tf32")
 
 
 def count_signatures(monkeypatch):

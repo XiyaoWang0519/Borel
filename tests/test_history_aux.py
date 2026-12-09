@@ -12,13 +12,7 @@ from train.history_model import (HistoryPolicyConfig, config_record, extend_acto
                                  load_history_checkpoint)
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer, parse_resume_overrides
 from train.public_history import TOKEN_DIM
-
-
-def small_config(**overrides) -> HistoryPPOConfig:
-    values = dict(width=32, layers=1, heads=4, num_envs=4, steps_per_update=90, seed=3,
-                  updates=1, epochs=1, minibatch_matches=2)
-    values.update(overrides)
-    return HistoryPPOConfig(**values)
+from tests.helpers import DEVICES, small_trainer as small_config, torch_mode
 
 
 def perfect_logits(tokens: torch.Tensor, scale: float = 30.0) -> torch.Tensor:
@@ -177,19 +171,11 @@ def repeatable_gradients():
     accumulation: with many CPU threads the encoder gradients otherwise differ
     in the last bit from run to run (measured on a 10-thread host), whatever
     the test changes. ``warn_only`` keeps CUDA runs from raising on cuBLAS."""
-    previous = (torch.get_num_threads(), torch.are_deterministic_algorithms_enabled(),
-                torch.is_deterministic_algorithms_warn_only_enabled())
-    torch.set_num_threads(1)
-    torch.use_deterministic_algorithms(True, warn_only=True)
-    try:
+    with torch_mode(threads=1, deterministic=True, warn_only=True):
         yield
-    finally:
-        torch.set_num_threads(previous[0])
-        torch.use_deterministic_algorithms(previous[1], warn_only=previous[2])
 
 
-@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(
-    not torch.cuda.is_available(), reason="CUDA is unavailable"))])
+@pytest.mark.parametrize("device", DEVICES)
 def test_single_group_without_concat_preserves_losses_and_gradients(tmp_path, monkeypatch, device,
                                                                     repeatable_gradients):
     from train import history_ppo

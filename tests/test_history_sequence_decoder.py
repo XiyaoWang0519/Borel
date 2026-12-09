@@ -37,14 +37,11 @@ from train.history_snapshot_batch import SnapshotHeads, validate_actor
 from train.public_history import TOKEN_DIM
 
 BASE = dict(width=32, layers=1, heads=4)
-SEQ = dict(
-    width=32,
-    layers=1,
-    heads=4,
-    private_decoder_layers=2,
-    private_query_slots=4,
-    private_obs_mode="card_counter",
-)
+SEQ = dict(BASE, private_decoder_layers=2, private_query_slots=4, private_obs_mode="card_counter")
+# The rollout and learner fast paths of the live recipe.
+FAST_PATHS = dict(rollout_kv_cache=True, rollout_paged_cache=True, rollout_page_span=True,
+                  rollout_batched_attention=True, rollout_wide_projection=True,
+                  learner_batched_attention=True, learner_length_groups=2)
 
 
 def _append_events(stream: PublicStream, count: int, seed: int = 0) -> None:
@@ -414,13 +411,7 @@ def test_ppo_ratio_one_with_fast_flags(tmp_path):
         **SEQ,
         aux_heads="next,belief,outcome",
         response_mode="auxiliary",
-        rollout_kv_cache=True,
-        rollout_paged_cache=True,
-        rollout_page_span=True,
-        rollout_batched_attention=True,
-        rollout_wide_projection=True,
-        learner_batched_attention=True,
-        learner_length_groups=2,
+        **FAST_PATHS,
         num_envs=4,
         steps_per_update=80,
         minibatch_matches=2,
@@ -521,13 +512,7 @@ def test_card_counter_ppo_resume_and_carried_ratio_one(tmp_path):
         **trunk,
         aux_heads="next,belief,outcome",
         response_mode="auxiliary",
-        rollout_kv_cache=True,
-        rollout_paged_cache=True,
-        rollout_page_span=True,
-        rollout_batched_attention=True,
-        rollout_wide_projection=True,
-        learner_batched_attention=True,
-        learner_length_groups=2,
+        **FAST_PATHS,
         rollout_decoder_kv_cache=bool(trunk),
         num_envs=4,
         steps_per_update=12,

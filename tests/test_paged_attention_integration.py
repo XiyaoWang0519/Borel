@@ -5,7 +5,6 @@ Only the paged rollout-attention implementation changes. They are NOT replaced
 by the CPU recurrence tests. A random checkpoint is a plumbing gate, not the
 final mature-checkpoint acceptance required before production adoption.
 """
-from contextlib import contextmanager
 import copy
 
 import numpy as np
@@ -22,19 +21,7 @@ from train.history_rollout import HistoryCollector, MatchEventStore, SequenceRol
 from train.history_snapshot_batch import SnapshotHeads
 from test_history_inference import append
 from test_history_rollout import make_env
-
-
-@contextmanager
-def strict_fp32():
-    matmul = torch.backends.cuda.matmul.allow_tf32
-    cudnn = torch.backends.cudnn.allow_tf32
-    try:
-        torch.backends.cuda.matmul.allow_tf32 = False
-        torch.backends.cudnn.allow_tf32 = False
-        yield
-    finally:
-        torch.backends.cuda.matmul.allow_tf32 = matmul
-        torch.backends.cudnn.allow_tf32 = cudnn
+from tests.helpers import torch_mode
 
 
 @pytest.fixture
@@ -42,7 +29,7 @@ def cuda_precision():
     if not torch.cuda.is_available():
         pytest.skip("needs CUDA kernel execution, not CPU emulation")
     pytest.importorskip("triton")
-    with strict_fp32():
+    with torch_mode(tf32=False):
         yield
 
 

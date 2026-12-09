@@ -15,31 +15,16 @@ import torch
 
 from train.history_model import HistoryActor, HistoryPolicyConfig
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer, build_parser, config_from_args
+from tests.helpers import torch_mode
 
 RTOL = 1e-5
 ATOL = 1e-6
 
 
-@pytest.fixture(params=["cpu", "cuda"])
-def device(request):
-    if request.param == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA learner-attention comparison")
-    return request.param
-
-
 @pytest.fixture(scope="module", autouse=True)
 def strict_fp32():
-    previous = (torch.get_num_threads(), torch.backends.cuda.matmul.allow_tf32,
-                torch.backends.cudnn.allow_tf32)
-    torch.set_num_threads(1)
-    torch.backends.cuda.matmul.allow_tf32 = False
-    torch.backends.cudnn.allow_tf32 = False
-    try:
+    with torch_mode(threads=1, tf32=False):
         yield
-    finally:
-        torch.set_num_threads(previous[0])
-        torch.backends.cuda.matmul.allow_tf32 = previous[1]
-        torch.backends.cudnn.allow_tf32 = previous[2]
 
 
 def per_match_reference(actor, query, keys, values, match_index, prefix):

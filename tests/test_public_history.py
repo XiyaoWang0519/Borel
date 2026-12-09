@@ -13,28 +13,30 @@ from train.public_history import PublicStream, public_token
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run_isolated(script: str) -> None:
-    done = subprocess.run([sys.executable, "-I", "-c", textwrap.dedent(script), str(ROOT)],
-                          capture_output=True, text=True, timeout=30)
+def run_isolated(script: str, *, blocked_packages: set[str], blocked_modules: set[str]) -> None:
+    """Run ``script`` in a fresh isolated interpreter (the repo and ``python/`` on its path)
+    that fails on any import of the blocked top-level packages or modules."""
+    guard = f"""
+        import importlib.abc
+        import sys
+        from types import SimpleNamespace
+
+        sys.path[:0] = [sys.argv[1], sys.argv[1] + '/python']
+
+        class Blocked(importlib.abc.MetaPathFinder):
+            def find_spec(self, fullname, path=None, target=None):
+                if fullname.split('.')[0] in {blocked_packages!r} or fullname in {blocked_modules!r}:
+                    raise RuntimeError(f'imported {{fullname}}')
+
+        sys.meta_path.insert(0, Blocked())
+    """
+    done = subprocess.run([sys.executable, "-I", "-c", textwrap.dedent(guard) + textwrap.dedent(script),
+                           str(ROOT)], capture_output=True, text=True, timeout=30)
     assert done.returncode == 0, done.stderr
 
 
 def test_public_schema_import_and_stream_use_need_no_engine_or_training_runtime():
     run_isolated("""
-        import importlib.abc
-        import sys
-        from types import SimpleNamespace
-
-        sys.path.insert(0, sys.argv[1])
-
-        class NoTrainingRuntime(importlib.abc.MetaPathFinder):
-            def find_spec(self, fullname, path=None, target=None):
-                if fullname.split('.')[0] in {'torch', 'gd'}:
-                    raise RuntimeError(f'public schema imported {fullname}')
-                if fullname in {'train.history_model'}:
-                    raise RuntimeError(f'public schema imported {fullname}')
-
-        sys.meta_path.insert(0, NoTrainingRuntime())
         import numpy as np
         from train.public_history import TOKEN_DIM, TOKEN_SCHEMA_VERSION, PublicStream, public_token
 
@@ -48,25 +50,11 @@ def test_public_schema_import_and_stream_use_need_no_engine_or_training_runtime(
         assert stream.rounds.tolist() == [0] and stream.phases.tolist() == [3]
         stream.reset(9)
         assert stream.match_id == 9 and stream.prefix == 0
-    """)
+    """, blocked_packages={"torch", "gd"}, blocked_modules={"train.history_model"})
 
 
 def test_evaluator_event_capture_and_stream_store_need_no_policy_model():
     run_isolated("""
-        import importlib.abc
-        import sys
-        from types import SimpleNamespace
-
-        sys.path[:0] = [sys.argv[1], sys.argv[1] + '/python']
-
-        class NoPolicyModel(importlib.abc.MetaPathFinder):
-            def find_spec(self, fullname, path=None, target=None):
-                if fullname.split('.')[0] == 'torch':
-                    raise RuntimeError(f'event plumbing imported {fullname}')
-                if fullname in {'train.history_model', 'eval.history_policy'}:
-                    raise RuntimeError(f'event plumbing imported {fullname}')
-
-        sys.meta_path.insert(0, NoPolicyModel())
         import gd
         import numpy as np
         from eval.history_events import HistoryStreamStore, apply_and_observe, explicit_passes
@@ -91,7 +79,7 @@ def test_evaluator_event_capture_and_stream_store_need_no_policy_model():
         store.sync(np.array([1]), np.array([6]))
         assert store.prefix(1) == 0 and store.streams[1].match_id == 6
         assert len(old) == 1 and store.ingested == 1
-    """)
+    """, blocked_packages={"torch"}, blocked_modules={"train.history_model", "eval.history_policy"})
 
 
 def test_public_history_compatibility_exports_keep_the_same_objects():

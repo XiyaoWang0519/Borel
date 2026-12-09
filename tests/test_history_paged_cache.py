@@ -8,15 +8,7 @@ from train.history_inference import BatchedHistoryCache
 from train.history_model import HistoryPolicyConfig, PublicStream, fresh_player
 from train.history_paged_cache import KVPagePool, PagedHistoryCache
 from test_history_inference import append
-
-
-def devices():
-    return ["cpu", "cuda"]
-
-
-def skip_without(device):
-    if device == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA paged-cache acceptance")
+from tests.helpers import DEVICES
 
 
 def check_pool(pool, caches):
@@ -28,7 +20,7 @@ def check_pool(pool, caches):
     assert not pool.memory[:P].any() and not any(kv[:P].any() for kv in pool.kv)
 
 
-@pytest.mark.parametrize("device", devices())
+@pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("merged", [False, True])
 def test_batched_page_reservation_grows_once_and_reuses_storage(device, merged):
     """Cold/restore batches allocate once; warm/released pages allocate nothing.
@@ -37,7 +29,6 @@ def test_batched_page_reservation_grows_once_and_reuses_storage(device, merged):
     Re-encoding the same data after release/reset must preserve exact values,
     including zero padding, even when the allocator chooses different page ids.
     """
-    skip_without(device)
     from train.history_paged_cache import merged_encode
     from train.history_snapshot_batch import SnapshotHeads
 
@@ -85,10 +76,9 @@ def test_batched_page_reservation_grows_once_and_reuses_storage(device, merged):
         check_pool(pool, caches)
 
 
-@pytest.mark.parametrize("device", devices())
+@pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("chunk", [128])
 def test_paged_cache_matches_per_entry_cache_bitwise(device, chunk):
-    skip_without(device)
     actor, _ = fresh_player(HistoryPolicyConfig(width=32, layers=2, heads=4), 7)
     actor.to(device).train()
     reference = BatchedHistoryCache(actor, chunk_size=chunk)
@@ -129,9 +119,8 @@ def test_paged_cache_matches_per_entry_cache_bitwise(device, chunk):
     assert pool.used_pages == 0 and paged.bytes == 0
 
 
-@pytest.mark.parametrize("device", devices())
+@pytest.mark.parametrize("device", DEVICES)
 def test_identities_share_one_pool(device):
-    skip_without(device)
     config = HistoryPolicyConfig(width=32, layers=2, heads=4)
     first, _ = fresh_player(config, 1)
     second, _ = fresh_player(config, 2)
@@ -172,10 +161,9 @@ def test_returned_memory_is_independent_of_later_appends():
     assert torch.equal(before, snapshot)
 
 
-@pytest.mark.parametrize("device", devices())
+@pytest.mark.parametrize("device", DEVICES)
 @torch.no_grad()
 def test_decoder_kv_appends_once_and_survives_page_reuse(device):
-    skip_without(device)
     actor, _ = fresh_player(HistoryPolicyConfig(width=32, layers=1, heads=4,
                                                 private_decoder_layers=3), 5)
     actor.to(device)
@@ -219,12 +207,11 @@ def test_decoder_kv_appends_once_and_survives_page_reuse(device):
         hook.remove()
 
 
-@pytest.mark.parametrize("device", devices())
+@pytest.mark.parametrize("device", DEVICES)
 def test_merged_snapshot_encode_matches_per_identity_encodes(device):
     """One merged pass over three identities equals their separate encodes up to
     FP32 reduction order, including prefill chunks, fresh BOS rows, uneven row
     counts per slot and a slot gap; counters and pages stay per identity."""
-    skip_without(device)
     from train.history_paged_cache import merged_encode
     from train.history_snapshot_batch import SnapshotHeads
     config = HistoryPolicyConfig(width=32, layers=2, heads=4)
@@ -270,13 +257,12 @@ def test_merged_snapshot_encode_matches_per_identity_encodes(device):
 
 # ---- collector wiring ------------------------------------------------------------
 
-@pytest.mark.parametrize("device", devices())
+@pytest.mark.parametrize("device", DEVICES)
 def test_collector_paged_and_merged_encoder_match_the_plain_rollout(device):
     encoder = True
     """Paged cache: bitwise. Merged snapshot encoding: tier 2 on snapshot seats
     only; on these seeds the float noise flips no choice, so the whole rollout
     (learner rows, sampler state, snapshot choices) is identical."""
-    skip_without(device)
     from test_history_snapshot_batch import assert_same_collection, run_collector
     plain = run_collector(device, False, kv_cache=True)[0]
     fast = run_collector(device, True, kv_cache=True, paged_cache=True,
@@ -286,9 +272,8 @@ def test_collector_paged_and_merged_encoder_match_the_plain_rollout(device):
     assert fast.cache_metrics()["pool_used_pages"] > 0
 
 
-@pytest.mark.parametrize("device", devices())
+@pytest.mark.parametrize("device", DEVICES)
 def test_merged_encoder_refreshes_when_snapshots_change(device):
-    skip_without(device)
     from test_history_snapshot_batch import (assert_same_collection, config, players,
                                              run_collector)
 
@@ -328,11 +313,10 @@ def test_merged_encoder_requires_the_paged_cache():
                      rollout_paged_cache=True, batch_snapshot_encoder=True)
 
 
-@pytest.mark.parametrize("device", devices())
+@pytest.mark.parametrize("device", DEVICES)
 def test_page_span_matches_within_fp32_order(device):
     """Page-padded spans: same values on every real position (tier 2), memory
     padded to whole pages rather than powers of two."""
-    skip_without(device)
     actor, _ = fresh_player(HistoryPolicyConfig(width=32, layers=2, heads=4), 7)
     actor.to(device).train()
     reference = BatchedHistoryCache(actor, chunk_size=32)
