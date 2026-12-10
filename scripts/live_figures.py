@@ -49,7 +49,7 @@ EVAL_FOLDERS = {"lemma": ["scale-bplus-2026-12-07/"],
 # Measured on the Mac before the cloud evaluation existed: (updates, mean, lo, hi).
 EVAL_EXTRA = {"lemma": [(4588, -0.091, -0.126, -0.053)], "theorem": []}
 DECISIONS_PER_UPDATE = 65536
-SXMIN_B, SY_LO, SY_HI = 0.05, -0.8, 0.4  # strength chart: x from 50M, y range in levels
+SXMIN_B, SY_LO, SY_HI = 0.05, -0.8, 0.4  # strength chart: x from 50M, smallest y range in levels
 KEYS = ["00_overview/decisions_billions", "03_card_reading/belief_loss",
         "03_card_reading/belief_gain_over_baseline", "03_card_reading/lead_accuracy",
         "03_card_reading/lead_over_baseline"]
@@ -262,10 +262,19 @@ def _strength(b: list[str], evals: dict, t: dict, c: dict, col: dict, grey: str)
     def sx(x: float) -> float:
         return X0 + math.log(max(x, SXMIN_B) / SXMIN_B) / span * (X1 - X0)
 
-    def sy(y: float) -> float:
-        return Y0 + (SY_HI - min(max(y, SY_LO), SY_HI)) / (SY_HI - SY_LO) * (Y1 - Y0)
+    # The y range grows to fit every point and interval, in whole grid steps; the grid
+    # coarsens from 0.2 to 0.4 levels once the range is too tall for 0.2 to stay legible.
+    ys = [y for _, y in rf.SKETCH] + [v for pts in evals.values() for p in pts for v in p[1:]]
+    top, bot = max([SY_HI, *ys]), min([SY_LO, *ys])
+    step = 0.2 if top - bot <= 1.4 + 1e-9 else 0.4
+    y_hi = step * math.ceil((top + 0.04) / step - 1e-9)
+    y_lo = step * math.floor(bot / step + 1e-9)
 
-    for y in (0.4, 0.2, -0.2, -0.4, -0.6, -0.8):
+    def sy(y: float) -> float:
+        return Y0 + (y_hi - min(max(y, y_lo), y_hi)) / (y_hi - y_lo) * (Y1 - Y0)
+
+    grid = [round(y_lo + step * i, 2) for i in range(round((y_hi - y_lo) / step) + 1)]
+    for y in (g for g in grid if abs(g) > 1e-9):
         b.append(f'<rect x="{X0}" y="{sy(y):.1f}" width="{X1 - X0}" height="1" fill="{c["hairline"]}"/>')
         b.append(text(f"{y:+.1f}".replace("-", "−"), X0 - 10, sy(y) + 4, "tick", c["muted"], "end"))
     for xv in (0.1, 0.3, 1.0, 3.0, xmax):
@@ -304,6 +313,8 @@ def _strength(b: list[str], evals: dict, t: dict, c: dict, col: dict, grey: str)
     placed: list[float] = []
     for y, x, s, fill in labels:
         y = max(y, placed[-1] + 18) if placed else y
+        if z - 7 < y < z + 10:  # keep the text off the zero line
+            y = z - 7 if y < z + 1.5 else z + 10
         placed.append(y)
         b.append(text(s, x + 10, y + 5, "series", fill))
 
