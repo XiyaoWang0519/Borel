@@ -60,9 +60,7 @@ T = {
         "title": "Lemma and Theorem, training now",
         "desc": "Live training of Borel 1 Lemma (43.3M parameters) and Borel 1 Theorem (92.2M) next to the "
                 "finished Borel 1 Sketch (6.9M): self-play decisions so far, net levels per round against the "
-                "strongest published Guandan agent by self-play decisions, how much probability each gives "
-                "to the seat that really holds an unseen card, and how often each names the seat that leads "
-                "the next trick.",
+                "strongest published Guandan agent by self-play decisions, on a linear scale.",
         "decisions": "Self-play decisions",
         "strength": "Against the strongest published agent",
         "yaxis": "net levels per round, 4,000 deals, 95% interval",
@@ -77,7 +75,7 @@ T = {
     "zh": {
         "title": "Lemma 和 Theorem 正在训练",
         "desc": "Borel 1 Lemma（43.3M 参数）和 Borel 1 Theorem（92.2M）的实时训练情况，旁边是已完成的 Borel 1 Sketch"
-                "（6.9M）：已经下了多少步自我博弈；对公开最强掼蛋 AI 的每局净升级随训练量的变化；猜一张没见过的牌在谁手里时，给真正持有那家的概率；猜下一墩谁先出的命中率。",
+                "（6.9M）：已经下了多少步自我博弈；对公开最强掼蛋 AI 的每局净升级随训练量的变化（线性坐标）。",
         "decisions": "自我博弈步数",
         "strength": "对公开最强的掼蛋 AI",
         "yaxis": "每局净升级，4,000 副牌，95% 区间",
@@ -250,17 +248,52 @@ def _when(ts: float, lang: str) -> str:
     return dt.strftime(T[lang]["when"])
 
 
-def _strength(b: list[str], evals: dict, t: dict, c: dict, col: dict, grey: str) -> None:
-    """Net levels per round against DanLM by self-play decisions (log scale), Sketch's whole run for scale."""
+def _curve(pts: list[tuple[float, float]]) -> str:
+    """Shape-preserving cubic Hermite path through the measured coordinates."""
+    if not pts:
+        return ""
+    if len(pts) == 1:
+        return f"M{pts[0][0]:.2f},{pts[0][1]:.2f}"
+    h = [b[0] - a[0] for a, b in zip(pts, pts[1:])]
+    if any(v <= 0 for v in h):
+        return "M" + " L".join(f"{x:.2f},{y:.2f}" for x, y in pts)
+    d = [(b[1] - a[1]) / w for a, b, w in zip(pts, pts[1:], h)]
+    def edge(h0, h1, d0, d1):
+        v = ((2 * h0 + h1) * d0 - h0 * d1) / (h0 + h1)
+        if v * d0 <= 0:
+            return 0.0
+        if d0 * d1 <= 0 and abs(v) > 3 * abs(d0):
+            return 3 * d0
+        return v
+    if len(pts) == 2:
+        m = [d[0], d[0]]
+    else:
+        m = [edge(h[0], h[1], d[0], d[1])]
+        for i in range(1, len(pts) - 1):
+            a, b = d[i-1], d[i]
+            w1, w2 = 2*h[i] + h[i-1], h[i] + 2*h[i-1]
+            m.append((w1+w2)/(w1/a+w2/b) if a*b > 0 else 0.0)
+        m.append(edge(h[-1], h[-2], d[-1], d[-2]))
+    out = [f"M{pts[0][0]:.2f},{pts[0][1]:.2f}"]
+    for i, ((x0,y0),(x1,y1)) in enumerate(zip(pts, pts[1:])):
+        a = h[i] / 3
+        out.append(f"C{x0+a:.2f},{y0+a*m[i]:.2f} {x1-a:.2f},{y1-a*m[i+1]:.2f} {x1:.2f},{y1:.2f}")
+    return " ".join(out)
+
+
+def _strength(b: list[str], evals: dict, t: dict, c: dict, col: dict, grey: str, done: dict) -> None:
+    """Net levels per round against DanLM on an expanding linear decision axis."""
     text = rf.text
     X0, X1, Y0, Y1 = 76, 744, 330, 548
-    xmax = TARGET_B
-    span = math.log(xmax / SXMIN_B)
+    furthest = max(SKETCH_B, *(x / 1000 for x, _ in rf.SKETCH), *done.values(),
+                   *(p[0] for pts in evals.values() for p in pts))
+    tick = 0.5 if furthest < 3 else 1.0 if furthest < 6 else 2.0
+    xmax = tick * math.ceil((furthest + 0.04) / tick)
     b.append(text(t["strength"], 32, 270, "head", c["ink"]))
     b.append(text(t["yaxis"], 32, 294, "axis", c["muted"]))
 
     def sx(x: float) -> float:
-        return X0 + math.log(max(x, SXMIN_B) / SXMIN_B) / span * (X1 - X0)
+        return X0 + x / xmax * (X1 - X0)
 
     # The y range grows to fit every point and interval, in whole grid steps; the grid
     # coarsens from 0.2 to 0.4 levels once the range is too tall for 0.2 to stay legible.
@@ -277,24 +310,31 @@ def _strength(b: list[str], evals: dict, t: dict, c: dict, col: dict, grey: str)
     for y in (g for g in grid if abs(g) > 1e-9):
         b.append(f'<rect x="{X0}" y="{sy(y):.1f}" width="{X1 - X0}" height="1" fill="{c["hairline"]}"/>')
         b.append(text(f"{y:+.1f}".replace("-", "−"), X0 - 10, sy(y) + 4, "tick", c["muted"], "end"))
-    for xv in (0.1, 0.3, 1.0, 3.0, xmax):
+    for i in range(round(xmax / tick) + 1):
+        xv = i * tick
         b.append(f'<rect x="{sx(xv):.1f}" y="{Y0}" width="1" height="{Y1 - Y0}" fill="{c["hairline"]}" opacity=".6"/>')
-        b.append(text(_fmt_tick(xv), sx(xv), Y1 + 22, "tick", c["muted"], "middle"))
+        b.append(text("0" if xv == 0 else _fmt_tick(xv), sx(xv), Y1 + 22, "tick", c["muted"], "middle"))
     z = sy(0)
     b.append(f'<rect x="{X0}" y="{z - 0.75:.1f}" width="{X1 - X0}" height="1.5" fill="{c["ink"]}"/>')
     b.append(text("0", X0 - 10, z + 4, "tick", c["ink"], "end"))
-    b.append(text(t["ref"], X0 + 8, z - 10, "axis", c["ink"]))
+    b.append(text(t["ref"], X1 - 8, z + 17, "axis", c["ink"], "end"))
+    b.append(text(t["decisions"], (X0 + X1) / 2, 603, "axis", c["muted"], "middle"))
 
     def path(pts: list[tuple[float, float]], colour: str, w: float) -> None:
-        d = " L".join(f"{sx(x):.1f},{sy(y):.1f}" for x, y in pts)
-        b.append(f'<path d="M{d}" fill="none" stroke="{colour}" stroke-width="{w}" '
+        d = _curve([(sx(x), sy(y)) for x, y in pts])
+        b.append(f'<path d="{d}" fill="none" stroke="{colour}" stroke-width="{w}" '
                  'stroke-linejoin="round" stroke-linecap="round"/>')
+
+    def ring(x, y, colour, radius, width=1.4):
+        b.append(f'<circle cx="{sx(x):.1f}" cy="{sy(y):.1f}" r="{radius}" '
+                 f'fill="none" stroke="{colour}" stroke-width="{width}"/>')
 
     # Sketch's finished run, thin and grey, for scale.
     sk = [(x / 1000, y) for x, y in rf.SKETCH]
     path(sk, grey, 1.6)
     for x, y in sk:
         b.append(f'<circle cx="{sx(x):.1f}" cy="{sy(y):.1f}" r="2.4" fill="{grey}"/>')
+    ring(*sk[-1], grey, 5.8)
     labels = [(sy(sk[-1][1]), sx(sk[-1][0]), f"Sketch {sk[-1][1]:+.2f}".replace("-", "−"), grey)]
     for name in ("lemma", "theorem"):
         pts = evals.get(name) or []
@@ -307,6 +347,9 @@ def _strength(b: list[str], evals: dict, t: dict, c: dict, col: dict, grey: str)
         for x, m, _, _ in pts:
             b.append(f'<circle cx="{sx(x):.1f}" cy="{sy(m):.1f}" r="3.2" fill="{col[name]}"/>')
         x, m = pts[-1][0], pts[-1][1]
+        ring(x, m, col[name], 6.2)
+        if name == "theorem":
+            ring(x, m, col[name], 9.0, 1.0)
         labels.append((sy(m), sx(x), f"{name.title()} {m:+.2f}".replace("-", "−"), col[name]))
     # Direct labels right of each line's newest point, pushed apart vertically.
     labels.sort()
@@ -316,14 +359,14 @@ def _strength(b: list[str], evals: dict, t: dict, c: dict, col: dict, grey: str)
         if z - 7 < y < z + 10:  # keep the text off the zero line
             y = z - 7 if y < z + 1.5 else z + 10
         placed.append(y)
-        b.append(text(s, x + 10, y + 5, "series", fill))
+        b.append(text(s, min(x + 12, 848 - rf.text_width(s, "series")), y + 5, "series", fill))
 
 
 def training(data: dict, lang: str, theme: str) -> str:
     t = T[lang]
     c = rf.THEMES[theme]
     text, string = rf.text, rf.string
-    W, H = 880, 830
+    W, H = 880, 625
     grey = "#7d8892" if theme == "light" else "#7a858f"
     col = {"lemma": c["string_ink"], "theorem": c["leaf_ink"] if theme == "light" else c["leaf"]}
     runs = data["runs"]
@@ -349,67 +392,7 @@ def training(data: dict, lang: str, theme: str) -> str:
                  f'rx="2" fill="{fill}"/>')
         b.append(text(_fmt_b(v, lang), W - 32, y, "value", c["ink"], "end"))
 
-    _strength(b, data.get("evals", {}), t, c, col, grey)
-
-    # Two card-reading panels, against self-play decisions.
-    panels = [("belief", 1, 2, t["belief_base"], 0.30, 0.50, 2), ("lead", 3, 4, t["lead_base"], 0.20, 0.80, 3)]
-    # Log scale from XMIN_B to the planned end, so each tenfold stretch of training gets equal width.
-    xmax = max(TARGET_B, *done.values())
-    span = math.log(xmax / XMIN_B)
-    for k, (key, col_v, col_b, base_label, lo, hi, steps) in enumerate(panels):
-        px0 = 32 + k * 432
-        X0, X1, Y0, Y1 = px0 + 40, px0 + 392, 640, 770
-        b.append(text(t[key], px0, 612, "head", c["ink"]))
-
-        def sx(x: float) -> float:
-            return X0 + math.log(max(x, XMIN_B) / XMIN_B) / span * (X1 - X0)
-
-        def sy(y: float) -> float:
-            return Y1 - (min(max(y, lo), hi) - lo) / (hi - lo) * (Y1 - Y0)
-
-        for j in range(steps + 1):
-            yv = lo + (hi - lo) * j / steps
-            b.append(f'<rect x="{X0}" y="{sy(yv):.1f}" width="{X1 - X0}" height="1" fill="{c["hairline"]}"/>')
-            b.append(text(f"{yv * 100:.0f}%", X0 - 8, sy(yv) + 4, "tick", c["muted"], "end"))
-        for xv in (*XTICKS_B, xmax):
-            b.append(f'<rect x="{sx(xv):.1f}" y="{Y1}" width="1" height="5" fill="{c["hairline"]}"/>')
-            b.append(text(_fmt_tick(xv), sx(xv), Y1 + 20, "tick", c["muted"], "middle"))
-        # Where Sketch stopped, for scale.
-        b.append(f'<rect x="{sx(SKETCH_B):.1f}" y="{Y0}" width="1" height="{Y1 - Y0}" fill="{grey}" opacity="0.45"/>')
-        b.append(text("Sketch", sx(SKETCH_B) - 5, Y0 + 14, "tick", grey, "end"))
-        labels = []
-        base_drawn = False
-        end_x = X0
-        for name in ("lemma", "theorem"):
-            ser = runs.get(name, {}).get("series") or []
-            if len(ser) < 2:
-                continue
-            w = max(3, len(ser) // 40)
-            xs = [r[0] for r in ser]
-            ys = _smooth([r[col_v] for r in ser], w)
-            keep = [i for i, x in enumerate(xs) if x >= XMIN_B]
-            if len(keep) < 2:
-                continue
-            end_x = max(end_x, sx(xs[-1]))
-            if name == "lemma" or not base_drawn:
-                bs = _smooth([r[col_b] for r in ser], w)
-                d = " L".join(f"{sx(xs[i]):.1f},{sy(bs[i]):.1f}" for i in keep)
-                b.append(f'<path d="M{d}" fill="none" stroke="{grey}" stroke-width="1.5" stroke-dasharray="5 4"/>')
-                b.append(text(f"{base_label} {bs[-1] * 100:.0f}%", sx(xs[-1]), sy(bs[-1]) + 20, "entry", grey,
-                              "end"))
-                base_drawn = True
-            d = " L".join(f"{sx(xs[i]):.1f},{sy(ys[i]):.1f}" for i in keep)
-            b.append(f'<path d="M{d}" fill="none" stroke="{col[name]}" stroke-width="2.2" '
-                     'stroke-linejoin="round" stroke-linecap="round"/>')
-            b.append(f'<circle cx="{sx(xs[-1]):.1f}" cy="{sy(ys[-1]):.1f}" r="3.2" fill="{col[name]}"/>')
-            labels.append((sy(ys[-1]), f"{name.title()} {ys[-1] * 100:.0f}%", col[name]))
-        # Direct labels just past the newest point, pushed apart so they never overlap.
-        labels.sort()
-        placed: list[float] = []
-        for y, s, fill in labels:
-            y = max(y, placed[-1] + 18) if placed else y
-            placed.append(y)
-            b.append(text(s, end_x + 10, y + 5, "entry", fill))
+    _strength(b, data.get("evals", {}), t, c, col, grey, done)
     return rf.svg(W, H, t["title"], t["desc"], b)
 
 
