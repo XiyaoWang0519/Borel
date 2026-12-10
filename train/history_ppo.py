@@ -62,7 +62,8 @@ from train.history_round_summary import RoundNextTargets
 from train.history_rollout import (EXCHANGE_PHASES, CollectStats, HistoryCollector, MatchEventStore,
                                    SequenceRolloutBuffer, _PhaseTimer)
 from train.history_population import (HOUSE_ACTION_SET, HistoryPopulation, behavior_fingerprint,
-                                      build_behavior_probe, decision_inputs_on_device)
+                                      build_behavior_probe, decision_inputs_on_device,
+                                      population_config_from_state, probe_matches)
 from train.history_response import (LEAD_SCHEMA, RESPONSE_SCHEMA, next_leader_labels,
                                     opponent_response_labels)
 from train.history_aux import (belief_loss, lead_loss, next_token_loss, outcome_loss,
@@ -303,16 +304,7 @@ class HistoryTrainer:
                 raise ValueError("resume requires the same sampler device type")
             if "population" in payload:
                 saved_pop = payload["population"]
-                saved_schedule = dict(
-                    recent=saved_pop["recent"],
-                    probability=saved_pop["probability"],
-                    archive_every=saved_pop.get("archive_every", 0),
-                    archive_size=saved_pop.get("archive_size", 16),
-                    archive_share=saved_pop.get("archive_share", 0.5),
-                    archive_filter=saved_pop.get("archive_filter", "thin"),
-                    archive_min_tv=float(saved_pop.get("archive_min_tv", 0.05)),
-                    archive_max_age_updates=int(saved_pop.get("archive_max_age_updates", 0)),
-                )
+                saved_schedule = population_config_from_state(saved_pop)
                 probe_unchanged = (
                     saved_config.population_behavior_probe_rows
                     == config.population_behavior_probe_rows
@@ -721,7 +713,6 @@ class HistoryTrainer:
         if not predict and not heads:
             all_log_probs = self.actor.candidate_log_probs(inputs)
         else:
-            from train.history_model import segment_log_softmax
             encoded_streams: list = []
             rank_out = self.actor.rank_out()
             state = self.actor.decision_states(None, inputs, encoded_streams if heads else None,
@@ -1109,21 +1100,8 @@ class HistoryTrainer:
         ):
             existing = self.population.behavior_probe
             existing_meta = self.population.behavior_probe_meta
-            rows_ok = (
-                existing is not None
-                and int(existing.decisions) == int(cfg.population_behavior_probe_rows)
-            )
-            seed_ok = (
-                existing_meta is None
-                or "seed" not in existing_meta
-                or int(existing_meta["seed"]) == int(cfg.population_behavior_probe_seed)
-            )
-            wild_ok = (
-                existing_meta is None
-                or "wild_usage" not in existing_meta
-                or str(existing_meta["wild_usage"]) == str(cfg.wild_usage)
-            )
-            if rows_ok and seed_ok and wild_ok and (existing_meta or {}).get("action_set") == HOUSE_ACTION_SET:
+            if probe_matches(existing, existing_meta, cfg.population_behavior_probe_rows,
+                             cfg.population_behavior_probe_seed, cfg.wild_usage):
                 frozen, meta = existing, existing_meta
             else:
                 frozen, meta = build_behavior_probe(
