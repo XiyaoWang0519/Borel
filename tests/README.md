@@ -88,6 +88,7 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 | `test_history_config.py`, `test_advantages.py` | Config and CLI, removed options, the stored configs of kept checkpoints; advantage estimation |
 | `test_learned_tribute_train.py` | Learned tribute/back-tribute training (`--tribute-policy learned`): simultaneous invisibility gate across caches, order-invariant simultaneous GAE gate, forced single-candidate skip, aux-head filtering, exchange metrics and resume contract |
 | `test_history_ppo.py`, `test_history_ddp.py`, `test_history_microbatch.py` | End-to-end update, resume, multi-rank, learner microbatch gradient accumulation |
+| `test_history_muon.py` | Muon parameter partition, exact optimizer continuation, two-rank Gloo sync, critic calibration buckets |
 | `test_history_shared_reduce.py` | `--ddp-backend ipc` group planning; on CUDA, 4 ranks agree bitwise with each other and with the host sum |
 | `test_history_rollout.py`, `test_history_public_batch.py`, `test_history_batch_grouping.py` | Event store, prefixes, privacy, learner batches |
 | `test_history_population.py`, `test_history_population_filter.py` | Snapshot opponents, archive, behaviour probe |

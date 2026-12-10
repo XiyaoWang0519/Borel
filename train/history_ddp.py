@@ -270,6 +270,15 @@ class HistoryDDPTrainer(HistoryTrainer):
         line["global_update_seconds"] = float(slowest[2])
         line["global_decisions_per_sec"] = float(totals[1]) / max(float(slowest[0]), 1e-9)
         line["global_update_decisions_per_sec"] = float(totals[1]) / max(float(slowest[2]), 1e-9)
+        if self.config.critic_calibration:
+            buckets = line["critic_calibration"]
+            sums = torch.tensor([[b["count"], b["count"] * (b["mse"] or 0),
+                                  b["count"] * (b["signed_error"] or 0)]
+                                 for b in buckets.values()], dtype=torch.float64)
+            dist.all_reduce(sums)
+            for b, (count, squared, signed) in zip(buckets.values(), sums.tolist()):
+                b.update(count=int(count), mse=squared / count if count else None,
+                         signed_error=signed / count if count else None)
         line["world_size"] = self.world_size
         line["ddp_backend"] = self.ddp_backend
 

@@ -17,7 +17,7 @@ auxiliary-head, observation-mode and archive-filter names are copies of
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields
 import math
 import numbers
 from typing import Any, TYPE_CHECKING
@@ -307,6 +307,10 @@ class HistoryPPOConfig:
     # ---- learner ----
     lr: float = _opt(3e-4)
     critic_lr: float | None = _opt(None, "critic learning rate (default: --lr)")
+    muon_lr: float = _opt(0.0, "Muon learning rate for actor hidden matrices (0: all Adam; "
+                                "fresh lineages only)")
+    critic_calibration: bool = _opt(
+        False, "log pre-update critic errors against GAE returns by own hand size")
     clip: float = _opt(0.2)
     entropy: float = _opt(0.01)
     value_coef: float = _opt(1.0)
@@ -439,6 +443,8 @@ class HistoryPPOConfig:
             raise ValueError("microbatch_matches must not be negative")
         if not 0 < self.gamma <= 1 or not 0 <= self.gae_lambda <= 1:
             raise ValueError("gamma must be in (0, 1] and gae_lambda in [0, 1]")
+        if self.muon_lr < 0:
+            raise ValueError("muon_lr must be nonnegative")
         if self.lr <= 0 or self.clip <= 0 or self.entropy < 0:
             raise ValueError("lr and clip must be positive; entropy must not be negative")
         if (self.snapshot_updates < 0 or self.population_recent < 1
@@ -465,6 +471,14 @@ class HistoryPPOConfig:
             raise ValueError("aux_coef must be finite and nonnegative; aux_warmup_updates >= 0")
         if self.aux_heads and self.aux_coef == 0:
             raise ValueError("auxiliary heads require a positive aux_coef")
+
+    def record(self) -> dict[str, Any]:
+        """Run configuration, omitting disabled new training-only options."""
+        record = asdict(self)
+        for key in ("muon_lr", "critic_calibration"):
+            if not record[key]:
+                del record[key]
+        return record
 
     def policy_config(self) -> HistoryPolicyConfig:
         """The stored architecture: the fields declared with ``policy``."""
