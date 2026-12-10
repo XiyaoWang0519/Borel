@@ -189,10 +189,10 @@ class RankFieldLayer(nn.Module):
 
     def forward(self, x: Tensor, bucket: Tensor) -> Tensor:
         n, heads, depth = len(x), self.heads, self.depth
-        qkv = self.qkv(self.ln1(x)).view(n, TOKENS, 3, heads, depth)
-        q = self.q_norm(qkv[:, :, 0]).transpose(1, 2)
-        k = self.k_norm(qkv[:, :, 1]).transpose(1, 2)
-        v = qkv[:, :, 2].transpose(1, 2)
+        q, k, v = self.qkv(self.ln1(x)).view(n, TOKENS, 3, heads, depth).unbind(2)
+        q = self.q_norm(q).transpose(1, 2)
+        k = self.k_norm(k).transpose(1, 2)
+        v = v.transpose(1, 2)
         x = x + self.attn_out(attention_16(q, k, v, self.bias(bucket)))
         return x + self.ffn(self.ln2(x))
 
@@ -389,12 +389,12 @@ def rank_field_stacked(tensors: dict[str, Tensor], obs: Tensor, slots: int, rows
     x = x + torch.cat((ranks, glob_pos), dim=1)
     for index in range(layers):
         h = norm(x.view(S, M * TOKENS, width), f"{index}_ln1")
-        qkv = lin(h, f"{index}_qkv").view(n, TOKENS, 3, heads, depth)
-        q = norm(qkv[:, :, 0].reshape(S, M * TOKENS * heads, depth), f"{index}_qn")
-        k = norm(qkv[:, :, 1].reshape(S, M * TOKENS * heads, depth), f"{index}_kn")
+        q, k, v = lin(h, f"{index}_qkv").view(n, TOKENS, 3, heads, depth).unbind(2)
+        q = norm(q.reshape(S, M * TOKENS * heads, depth), f"{index}_qn")
+        k = norm(k.reshape(S, M * TOKENS * heads, depth), f"{index}_kn")
         q = q.view(n, TOKENS, heads, depth).transpose(1, 2)
         k = k.view(n, TOKENS, heads, depth).transpose(1, 2)
-        v = qkv[:, :, 2].transpose(1, 2)
+        v = v.transpose(1, 2)
         bias = tensors[f"rk.{index}_bias"][slot, level]                   # [n, heads, 16, 16]
         out = attention_16(q, k, v, bias)
         x = x + lin(out.reshape(S, M * TOKENS, width), f"{index}_ao").view(n, TOKENS, width)

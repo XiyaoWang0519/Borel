@@ -55,10 +55,10 @@ def report_attention(q_b: Tensor, k_x: Tensor, v_x: Tensor, rows: Tensor, n: int
         from train.history_candidate_router_kernel import triton_report_attention
         return triton_report_attention(q_b, k_x, v_x, offsets)
     scale = d ** -0.5
-    scores_r = (k_x[:, None, :, :] * q_b[rows]).sum(-1) * scale
+    scores_r = (k_x.unsqueeze(1) * q_b[rows]).sum(-1) * scale
     attn_r = segment_softmax_nd(scores_r, rows, n)
     return k_x.new_zeros((n, slots, heads, d)).index_add(
-        0, rows, attn_r[..., None] * v_x[:, None, :, :])
+        0, rows, attn_r[..., None] * v_x.unsqueeze(1))
 
 
 def feedback_attention(q_x: Tensor, k_b: Tensor, v_b: Tensor, rows: Tensor, *,
@@ -72,7 +72,7 @@ def feedback_attention(q_x: Tensor, k_b: Tensor, v_b: Tensor, rows: Tensor, *,
         from train.history_candidate_router_kernel import triton_feedback_attention
         return triton_feedback_attention(q_x, k_b, v_b, offsets)
     scale = d ** -0.5
-    scores_f = (q_x[:, None, :, :] * k_b[rows]).sum(-1) * scale
+    scores_f = (q_x.unsqueeze(1) * k_b[rows]).sum(-1) * scale
     attn_f = F.softmax(scores_f, dim=1)
     return (attn_f[..., None] * v_b[rows]).sum(1)
 
@@ -170,19 +170,18 @@ def _round_forward(layer: _Layer, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tens
     # Candidates report to the board: softmax across ragged candidate sets.
     b1, x1 = layer("ln_b1", b_in), layer("ln_x1", x_in)
     q_b = layer("q_norm_b", layer("q_proj_b", b1).view(n, slots, heads, d))
-    kv_x = layer("kv_proj_x", x1).view(c, 2, heads, d)
-    k_x = layer("k_norm_x", kv_x[:, 0])
-    v_x = kv_x[:, 1]
+    k_x, v_x = layer("kv_proj_x", x1).view(c, 2, heads, d).unbind(1)
+    k_x = layer("k_norm_x", k_x)
     agg_b = report_attention(q_b, k_x, v_x, rows, n,
                              offsets=offsets, use_triton=use_triton).reshape(n, slots, width)
     b_mid = b_in + layer("out_proj_b", agg_b)
 
     # Unmasked board self-attention, using explicit FP32 attention math.
     bsa = layer("ln_b_sa", b_mid)
-    qkv_sa = layer("qkv_proj_sa", bsa).view(n, slots, 3, heads, d)
-    q_sa = layer("q_norm_sa", qkv_sa[:, :, 0]).transpose(1, 2)
-    k_sa = layer("k_norm_sa", qkv_sa[:, :, 1]).transpose(1, 2)
-    v_sa = qkv_sa[:, :, 2].transpose(1, 2)
+    q_sa, k_sa, v_sa = layer("qkv_proj_sa", bsa).view(n, slots, 3, heads, d).unbind(2)
+    q_sa = layer("q_norm_sa", q_sa).transpose(1, 2)
+    k_sa = layer("k_norm_sa", k_sa).transpose(1, 2)
+    v_sa = v_sa.transpose(1, 2)
     sa_scores = torch.matmul(q_sa.float(), k_sa.float().transpose(-2, -1)) * scale
     sa_attn = F.softmax(sa_scores, dim=-1)
     sa_out = torch.matmul(sa_attn, v_sa.float()).transpose(1, 2).reshape(
@@ -194,9 +193,8 @@ def _round_forward(layer: _Layer, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tens
     # Feedback must read the gated board, including on the final round.
     x2, b3 = layer("ln_x2", x_in), layer("ln_b3", b_next)
     q_x = layer("q_norm_x", layer("q_proj_x", x2).view(c, heads, d))
-    kv_b = layer("kv_proj_b", b3).view(n, slots, 2, heads, d)
-    k_b = layer("k_norm_b", kv_b[:, :, 0])
-    v_b = kv_b[:, :, 1]
+    k_b, v_b = layer("kv_proj_b", b3).view(n, slots, 2, heads, d).unbind(2)
+    k_b = layer("k_norm_b", k_b)
     agg_x = feedback_attention(q_x, k_b, v_b, rows,
                                offsets=offsets, use_triton=use_triton).reshape(c, width)
     x_mid = x_in + layer("out_proj_x", agg_x)

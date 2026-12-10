@@ -51,7 +51,6 @@ from train.history_model import (HIDDEN_DIM, PLAY_PHASE, DecisionInputs, History
                                  StreamBatch)
 from train.public_history import PublicStream
 from train.history_decoder import POS_ROUND_LIMIT
-from train.history_round_summary import effective_prefixes, round_bounds
 from train.history_snapshot_batch import LAYOUT_FIELDS
 from train.history_transfers import download_tensors as _download_tensors, upload_arrays
 
@@ -649,6 +648,7 @@ class _StepRows:
     acting: np.ndarray | None = None   # learner play rows: stored for PPO
     policy: np.ndarray | None = None   # rows a policy chooses (all identities)
     rule_choice: np.ndarray | None = None   # learned tribute: greedy_choice before replacement
+    effective_prefix: np.ndarray | None = None  # length of the compact round context
 
 
 @dataclass
@@ -763,9 +763,8 @@ class HistoryCollector:
             if factor_scorer_input:
                 raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
         self.round_summary = actor.config.round_summary_tokens > 0
-        # env_id -> (match_id, round, first event index of that round), for the
-        # effective-prefix statistic of round-summary actors.
-        self._round_start: dict[int, tuple[int, int, int]] = {}
+        # Per environment, summaries replace the same public prefix for every seat of a round.
+        self._round_offset: dict[int, tuple[PublicStream, int, int, int]] = {}
         if self.round_summary:
             if prefill_learner_cache:
                 raise ValueError("round summaries (round_summary_tokens > 0) do not support "
@@ -1154,10 +1153,24 @@ class HistoryCollector:
             choices=np.array(batch.greedy_choice, dtype=np.int32, copy=True),
             logp=np.zeros(n, np.float32),
             prefix=np.zeros(n, np.int64), identities=np.zeros(n, np.int64))
+        cfg = self.actor.config
+        if self.round_summary:
+            rows.effective_prefix = np.empty(n, np.int64)
         for i in range(n):
-            seats = self.assignment(rows.env_id[i], rows.match_id[i])
+            env, match = int(rows.env_id[i]), int(rows.match_id[i])
+            seats = self.assignment(env, match)
             rows.identities[i] = seats[rows.seat[i]]
-            rows.prefix[i] = self.store.stream(rows.env_id[i], rows.match_id[i]).prefix
+            stream = self.store.stream(env, match)
+            rows.prefix[i] = stream.prefix
+            if self.round_summary:
+                rnd = int(rows.round_index[i])
+                cached = self._round_offset.get(env)
+                if (cached is None or cached[0] is not stream or cached[1] != stream.generation
+                        or cached[2] != rnd):
+                    start = int(np.searchsorted(stream.rounds, rnd))
+                    summaries = min(rnd, cfg.max_rounds) * cfg.round_summary_tokens
+                    cached = self._round_offset[env] = (stream, stream.generation, rnd, summaries - start)
+                rows.effective_prefix[i] = stream.prefix + cached[3]
         rows.policy = self._policy_rows(rows.phase, rows.counts)
         rows.acting = (rows.identities == LEARNER) & rows.policy
         if self.tribute_policy == "learned":
@@ -1199,14 +1212,15 @@ class HistoryCollector:
             else:
                 index = {key: i for i, key in enumerate(unique)}
                 match_index = np.asarray([index[k] for k in keys], np.int64)
-            src = ragged_index(r.offsets[rows], r.counts[rows])
-            local = np.concatenate(([0], np.cumsum(r.counts[rows])))
+            counts = r.counts[rows]
+            local = np.concatenate(([0], np.cumsum(counts)))
+            cand_rows = np.repeat(np.arange(len(rows), dtype=np.int64), counts)
+            src = (r.offsets[rows] - local[:-1])[cand_rows] + np.arange(len(cand_rows))
             plan.groups.append(group)
             plan.host_fields.extend((
                 match_index, r.prefix[rows],
-                r.obs[rows].astype(np.uint8), r.seat[rows], r.cand[src].astype(np.uint8),
-                local, np.repeat(np.arange(len(rows), dtype=np.int64), r.counts[rows]),
-                r.round_index[rows]))
+                r.obs[rows].astype(np.uint8, copy=False), r.seat[rows],
+                r.cand[src].astype(np.uint8, copy=False), local, cand_rows, r.round_index[rows]))
         if plan.merged:
             from train.history_snapshot_batch import (
                 SnapshotHeads, decoder_extra_arrays, merged_layout,
@@ -1221,24 +1235,16 @@ class HistoryCollector:
             plan.merged_actors = [self.resolve_policy(g.identity) for g in plan.merged]
             plan.slots = [self.snapshot_heads.slot(g.identity, actor)
                           for g, actor in zip(plan.merged, plan.merged_actors)]
-            effective = None
-            if self.round_summary:
-                # Positions of its compact context each snapshot decision reads.
-                effective = np.zeros(len(r.prefix), np.int64)
-                for group in plan.merged:
-                    effective[group.rows] = effective_prefixes(
-                        group.streams, r.round_index[group.rows], r.prefix[group.rows],
-                        self.actor.config.round_summary_tokens, self.actor.config.max_rounds)
             plan.layout = merged_layout(
                 plan.merged, plan.slots, r.prefix, r.obs, r.seat, r.cand,
                 r.offsets, r.counts, r.env_id, r.match_id,
                 padded_candidates=self.actor.config.candidate_router_rounds == 0,
-                context_prefix=effective,
+                context_prefix=r.effective_prefix,
             )
             plan.host_fields.extend(plan.layout.arrays)
             if self.actor.config.private_decoder_layers > 0:
                 plan.host_fields.extend(decoder_extra_arrays(
-                    plan.layout, plan.slots, r.round_index, effective))
+                    plan.layout, plan.slots, r.round_index, r.effective_prefix))
         return plan
 
     def _infer_group(self, group: _PolicyBatch, fields, r: _StepRows, stats: CollectStats,
@@ -1306,7 +1312,7 @@ class HistoryCollector:
             stats.prefix_sum += int(r.prefix[rows].sum())
             stats.prefix_max = max(stats.prefix_max, int(r.prefix[rows].max()))
             if self.round_summary:
-                effective = self._learner_effective_prefix(r, rows)
+                effective = r.effective_prefix[rows]
                 stats.effective_prefix_sum += int(effective.sum())
                 stats.effective_prefix_max = max(stats.effective_prefix_max, int(effective.max()))
         if self.choice_log is not None:
@@ -1344,24 +1350,6 @@ class HistoryCollector:
                       if self.actor.config.candidate_router_rounds > 0
                       else int(layout.slots * layout.cands_per_slot))
             cs["snapshot_padded_candidates"] = cs.get("snapshot_padded_candidates", 0) + padded
-
-    def _learner_effective_prefix(self, r: _StepRows, rows: np.ndarray) -> np.ndarray:
-        """``effective_prefixes`` of stored learner rows, with each environment's
-        current round start remembered so a row costs a dict lookup."""
-        tokens = self.actor.config.round_summary_tokens
-        max_rounds = self.actor.config.max_rounds
-        out = np.empty(len(rows), np.int64)
-        for i, (env, match, rnd, p) in enumerate(zip(
-                r.env_id[rows].tolist(), r.match_id[rows].tolist(),
-                r.round_index[rows].tolist(), r.prefix[rows].tolist())):
-            cached = self._round_start.get(env)
-            if cached is None or cached[0] != match or cached[1] != rnd:
-                start = round_bounds(self.store.stream(env, match).rounds, p, rnd)[0]
-                self._round_start[env] = (match, rnd, start)
-            else:
-                start = cached[2]
-            out[i] = min(rnd, max_rounds) * tokens + p - start
-        return out
 
     def step(self, stats: CollectStats | None = None) -> int:
         """One vector step. Returns the number of pending rows stepped."""
