@@ -2,13 +2,13 @@
 
 Shared instructions for Codex and Claude Code. Codex reads this file directly;
 Claude Code imports it from `CLAUDE.md`. Maintain project instructions here,
-not in two independent copies. Updated December 7, 2026.
+not in two independent copies. Updated December 9, 2026.
 
 ## Start here
 
-1. Read [docs/STATUS.md](docs/STATUS.md): what is running, how strong the
-   models are, open questions. It is the owner's page, written in plain
-   Chinese.
+1. Read [docs/STATUS.md](docs/STATUS.md) when the task depends on training,
+   evaluation results, project direction, or running jobs. For a local fix
+   or review, start with the relevant code, tests, and directory README.
 2. Use [docs/README.md](docs/README.md) to pick only the documents the task
    needs. For "what do we know about X", read the topic page in
    [docs/topics/](docs/topics/) before opening dated reports;
@@ -47,11 +47,28 @@ Public actor inputs and caches must not contain opponent-private information.
 [DESIGN.md](docs/DESIGN.md) defines the research boundary and describes the
 model that is trained today; [TRAINING.md](docs/TRAINING.md) is the operator
 guide (environment, live recipe, cluster, checkpoints, evaluation). Dated
-proposals are not authorization to launch experiments, rent compute or change
-the boundary. Scoped user-approved exceptions documented in reports remain
-scoped; do not apply them to the main lineage. Follow the user's current
-instructions and existing session authorization; do not request approval again
-for authorized work.
+proposals record possible work. Use actual owner approval to establish launch
+and compute authorization, and apply any approved research exception only
+within its recorded scope.
+
+## Authorization and live status
+
+- Carry authorized work through implementation, verification, and any approved
+  rollout. Use the owner's current instructions and existing authorization.
+  Once a run is approved, submit it, monitor it, and handle ordinary continuation
+  and recovery within the approved objective, configuration, resources, and
+  budget. Proceed without asking again for steps the approval already covers.
+- Get explicit authorization for a new cluster submission outside an approved
+  run, a new long training run, a new rental, an increase in resources or
+  budget beyond the approved scope, a change to the research boundary, or a
+  destructive action. Delete from `.work/` only with explicit authorization
+  for the files in scope. Preserve checkpoints and ongoing work during recovery.
+- Check live state when the task depends on it. Use the run's read-only status
+  tools at appropriate intervals for monitoring. Avoid SSH retry loops after
+  failures because the cluster bans addresses. If live state is unavailable,
+  give the last verified time and evidence, then continue work that can be done
+  independently. Defer only actions that require the missing state, such as
+  resubmitting a job when you cannot establish whether it is already active.
 
 ## Working with the owner
 
@@ -68,9 +85,7 @@ for authorized work.
   reasonable inferences will never get their own training run. In
   conversation, give a recommendation and act on it; do not attach "this is
   inferred, not measured" or a list of small risks to every step. Mention a
-  risk only when it would change the decision. When the owner has decided,
-  carry the change through to the running job without asking again; money,
-  deletion and other irreversible steps still need a confirmation.
+  risk only when it would change the decision.
 
 ## Layout
 
@@ -87,7 +102,7 @@ for authorized work.
 | `scripts/` | `check.sh`, the standard DanLM evaluation, slim checkpoint copies, docs checker, cluster staging helpers ([list](scripts/README.md)) |
 | `tests/` | pytest suites, including the oracle cross-checks ([map](tests/README.md)) |
 | `docs/` | living guides, `topics/` summaries, `reports/` dated evidence, `archive/` historical trackers ([map](docs/README.md)) |
-| `.work/` | ignored local evidence: checkpoints, run kits, the Python environment. Not portable; never delete from it without asking. |
+| `.work/` | ignored local evidence: checkpoints, run kits, and the Python environment for this checkout |
 
 ## Build and test
 
@@ -115,11 +130,11 @@ file takes seconds to about half a minute:
 $PY -m pytest -q tests/test_history_ppo.py
 ```
 
-Before committing, check in proportion to what changed. Documentation only
-(Markdown, report data and figures): `$PY scripts/check_docs.py` is enough.
-Any code, test, script or build file: run `./scripts/check.sh` in full once.
-Run it earlier when the change is to shared code whose users you cannot list
-(the engine, the model forward pass, rollout, config). The full check takes under a minute on
+For documentation-only changes (Markdown, report data and figures), run
+`$PY scripts/check_docs.py`. Before committing changes to code, tests, scripts
+or build files, run `./scripts/check.sh` in full once. Run it earlier for
+shared paths such as the engine, model forward pass, rollout and config.
+The full check takes under a minute on
 the owner's Mac; pytest is about 35 s of it (December 7, 2026);
 `check.sh` uses 8 pytest workers there and `PYTEST_WORKERS` overrides it.
 
@@ -153,10 +168,10 @@ standard: if the engine and that document disagree, one of them has a bug.
 1. The oracle in `oracle/gd_reference.py` was written independently of the
    engine and must stay that way. Never change the oracle to make the engine
    pass. If the oracle is wrong, fix it against `docs/RULES.md` and say so.
-2. Every rule decision lives behind a field of `RuleConfig` or `ActionConfig`
-   (`cpp/include/gd/config.h`), never as a hardcoded constant. The `house`
-   profile is the default; `ogd` and `botzone` exist for parity with those
-   platforms.
+2. Implement fixed rules as specified in `docs/RULES.md`. Put supported rule
+   variants behind fields of `RuleConfig` or `ActionConfig`
+   (`cpp/include/gd/config.h`). The `house` profile is the default. The `ogd`
+   and `botzone` profiles exist for parity with those platforms.
 3. `RoundState` and `MatchState` must stay trivially copyable: fixed-size
    arrays, no heap, no virtuals. Search clones them.
 4. Nothing allocates in the rollout hot loop. Move generation appends into a
@@ -186,9 +201,6 @@ standard: if the engine and that document disagree, one of them has a bug.
 9. Modules are called by path from cluster job scripts and local evaluation
    kits in `.work/`. Do not rename or move modules, test files or CLI flags
    without a clear payoff and a list of what breaks.
-10. Never contact the training cluster in a retry loop (it bans addresses),
-    and never rent compute or start long local training without the owner's
-    explicit approval.
 
 ## Keeping documentation usable
 
