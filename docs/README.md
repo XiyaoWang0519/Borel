@@ -1,14 +1,14 @@
 # Documentation map
 
-Start with [../AGENTS.md](../AGENTS.md) (rules shared by all coding agents),
-then [STATUS.md](STATUS.md). Read only the documents your task needs.
+Start with [../AGENTS.md](../AGENTS.md) for shared project rules. Use this map
+to pick the documents your task needs.
 Updated November 29, 2026.
 
 ## Living documents (kept true to today's code and state)
 
 | Document | Read it when |
 |---|---|
-| [STATUS.md](STATUS.md) | Always first. 项目现状：在跑什么、模型多强、没弄清的事、下一步（大白话，每次改写而不是追加） |
+| [STATUS.md](STATUS.md) | When the task depends on training, evaluation results, project direction, or running jobs. |
 | [GLOSSARY.md](GLOSSARY.md) | A term in the status page or a report is unclear. 术语对照表 |
 | [topics/](topics/) | You need today's answer on one subject before opening dated reports: [history use](topics/history-use.md), [training speed](topics/speed.md), [action set and Botzone](topics/action-set-and-botzone.md), [deal luck and playing strength](topics/deal-luck-and-strength.md) |
 | [TRAINING.md](TRAINING.md) | Setting up, launching or checking a run, resuming, finding checkpoints, evaluating a checkpoint |
