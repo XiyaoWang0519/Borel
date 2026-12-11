@@ -50,7 +50,7 @@ const STR = {
     bigJoker: "大王", smallJoker: "小王", jkBig: "大", jkSmall: "小",
     guessOf: (who) => `Borel 猜${who}的牌`, allOut: "已出完", updatesOnTurn: "轮到你出牌时更新",
     conf: (card, p) => `${card}：把握 ${p}%`,
-    expectHits: (k, n) => `预计猜中约 ${k}/${n} 张 · 颜色越深越有把握`,
+    expectHits: (k, n) => `预计猜中约 ${k}/${n} 张 · 绿色越满越有把握`,
     reviewHits: (k, n, avg) => `整局平均猜中 ${avg}% · 你最后一次出牌时猜中 ${k}/${n} 张`,
     reviewMiss: "划掉的是猜错的牌",
     reviewLine: (parts, avg) => `Borel 猜牌：${parts}。整局平均猜中 ${avg}%。`,
@@ -76,7 +76,7 @@ const STR = {
     welcomeTitle: (b) => `和 ${b} 打一场掼蛋`,
     welcome: (m) => `<p>你坐在下方。<b>队友（上）</b>和两个<b>对手（左右）</b>都是同一个 <b>${m}</b>：它从随机出牌开始，只靠自己跟自己对打学会了掼蛋。一整场从 2 打到 A，可以随时刷新页面继续。</p>
       <p><b>选牌</b>：点击或在牌上滑动；<b>理牌</b>：选中几张后点「理牌」放成一列，「还原」恢复自动排序；「同花顺」帮你找同花顺。</p>
-      <p><b>提示</b>按 Borel 认为最好的顺序给出可出的牌；打开 <b>Borel 视角</b>，能看到它猜的每家手牌（颜色越深越有把握）、胜率和它在你位置上会怎么出；一局结束后，它会标出哪些牌猜对、哪些猜错。红桃级牌（标「配」）是逢人配万能牌。</p>`,
+      <p><b>提示</b>按 Borel 认为最好的顺序给出可出的牌；打开 <b>Borel 视角</b>，能看到它猜的每家手牌（绿色越满越有把握）、胜率和它在你位置上会怎么出；一局结束后，它会标出哪些牌猜对、哪些猜错。红桃级牌（标「配」）是逢人配万能牌。</p>`,
     start: "开始比赛",
     helpTitle: "规则速览",
     help: `<p><b>人数</b>：4 人两队，对家是队友，两副牌 108 张，每人 27 张。</p>
@@ -124,7 +124,7 @@ const STR = {
     bigJoker: "Big joker", smallJoker: "Small joker", jkBig: "B", jkSmall: "S",
     guessOf: (who) => `Borel's read of ${who} hand`, allOut: "Out", updatesOnTurn: "Updates on your turn",
     conf: (card, p) => `${card}: ${p}% sure`,
-    expectHits: (k, n) => `Expects about ${k} of ${n} right · darker = surer`,
+    expectHits: (k, n) => `Expects about ${k} of ${n} right · more green = surer`,
     reviewHits: (k, n, avg) => `${avg}% right over the round · ${k} of ${n} at your last play`,
     reviewMiss: "Struck-through cards were wrong",
     reviewLine: (parts, avg) => `Borel's reads: ${parts}. Over the round it got ${avg}% of cards right.`,
@@ -150,7 +150,7 @@ const STR = {
     welcomeTitle: (b) => `A match of Guandan against ${b}`,
     welcome: (m) => `<p>You sit at the bottom. Your <b>partner (top)</b> and both <b>opponents (left and right)</b> are the same <b>${m}</b>, which learned Guandan from random play purely by playing itself. A match runs from level 2 to A; refresh any time to continue.</p>
       <p><b>Select</b> by tapping or swiping across cards. <b>Group</b> puts the selection into its own column, <b>Reset</b> restores the order, <b>Str. flush</b> finds straight flushes.</p>
-      <p><b>Hint</b> cycles legal plays in Borel's order of preference. Turn on <b>Borel view</b> to see the hands it believes each player holds (darker means surer), your team's chance to win the round and how it would play your cards; when the round ends it marks which of its guesses were right. The heart of the level rank (marked W) is wild.</p>`,
+      <p><b>Hint</b> cycles legal plays in Borel's order of preference. Turn on <b>Borel view</b> to see the hands it believes each player holds (more green means higher confidence), your team's chance to win the round and how it would play your cards; when the round ends it marks which of its guesses were right. The heart of the level rank (marked W) is wild.</p>`,
     start: "Start the match",
     helpTitle: "The rules in brief",
     help: `<p><b>Players</b>: four, in two teams; partners sit opposite. Two decks, 108 cards, 27 each.</p>
@@ -762,7 +762,6 @@ async function refreshInsight() {
 function guessCard(id, conf) {
   const el = document.createElement("div");
   el.className = "gcard" + (id === 53 || (id < 52 && (suitOf(id) & 1)) ? " red" : "") + (isWild(id) ? " wild" : "");
-  el.style.opacity = (0.28 + 0.72 * Math.min(1, conf)).toFixed(2);
   el.textContent = id === 53 ? tr("jkBig") : id === 52 ? tr("jkSmall") : RANKS[rankOf(id)] + SUITS[suitOf(id)];
   el.title = tr("conf", cardName(id), Math.round(conf * 100));
   return el;
@@ -858,7 +857,8 @@ function guessColumns(cards) {
     depth = Math.max(depth, list.length);
     list.forEach((c, i) => {
       const el = guessCard(c.id, c.conf);
-      if (c.hit !== undefined) { el.classList.add(c.hit ? "hit" : "miss"); el.style.opacity = ""; }
+      if (c.hit !== undefined) el.classList.add(c.hit ? "hit" : "miss");
+      else el.style.setProperty("--confidence", `${c.conf * 100}%`);
       el.style.top = `calc(var(--g-step) * ${i})`;
       col.appendChild(el);
     });

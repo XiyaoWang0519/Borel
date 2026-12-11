@@ -72,8 +72,8 @@ own prediction heads at each of the player's play decisions (`/api/insight`):
 
 - beside each other seat, a projected hand: the closest integer deal to the
   model's expected card ownership that matches the public hand sizes
-  (`play.ttigd_predictions.hidden_card_estimates`). Fainter cards are less
-  certain, and the line under the cards gives the expected number right
+  (`play.ttigd_predictions.hidden_card_estimates`). Green fills each visible card from
+  the bottom in proportion to confidence. The line below gives the expected number right
   (the sum of the card confidences). Between the player's turns the cards a
   seat plays are removed from its projection. When the round ends and the
   hands are shown, the browser scores every projection of the round against
