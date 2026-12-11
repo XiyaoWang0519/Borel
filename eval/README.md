@@ -114,6 +114,7 @@ Nothing from these projects is vendored.
 |---|---|
 | `tribute.py` | Learned against heuristic tribute on paired deals: `--checkpoint` compares a history checkpoint with itself (learned vs heuristic exchanges), `--agent`/`--opponent` the old Stage A2 MLP pair; reports the partner single-tribute subgroup separately |
 | `probes.py` | Small scripted legal-play scenarios used by `arena.py` |
+| `q_offline.py` | Offline check of Q-boosting against GAE on one checkpoint: `check` (reruns from a stored state change only the later draws; both teams' returns and the critic have the right sign), `collect` (rounds plus rerun truth points), `fit` (Q critic), `evaluate` (estimators against the truth). Port of the October scripts removed in `53f0030`; see [the critic topic](../docs/topics/critic-and-advantage.md) |
 
 `elo.py`, `history_entropy.py`, `private_attention_audit.py`, `tribute_review.py`, the
 `danlm.arena diff` mode and the `arena.py --belief-logs` probe were removed on December 9,

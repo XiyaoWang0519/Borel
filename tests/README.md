@@ -124,6 +124,7 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 | `test_learned_tribute_eval.py` | Simultaneous exchange reveal in scalar/batched/DanLM/Botzone/play evaluators, `tribute_policy` override, same-checkpoint learned-vs-heuristic A/B and Botzone masking/export |
 | `test_history_pilot.py` ‡ | The frozen evaluator (`eval.history_frozen`): input hashes and seat pairs. Not a training pilot |
 | `test_search.py` | Search |
+| `test_q_offline.py` | Q-boosting estimator, four-seat chain signs, reruns that differ only through their draws, `eval.q_offline check` on a tiny actor |
 
 ### External opponents, Botzone and play
 
