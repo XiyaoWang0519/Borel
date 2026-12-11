@@ -37,7 +37,6 @@ from __future__ import annotations
 
 import argparse
 import copy
-import json
 import math
 from pathlib import Path
 import random
@@ -709,16 +708,6 @@ def _run_step(danlm: list[_Request], ours: list[_Request]) -> None:
     stats["step_cpu_seconds"] += time.thread_time() - c
 
 
-def _record(item: dict, record) -> dict:
-    return {"id": item["id"], "status": record.status, "seats": list(record.seats),
-            "finish_order": record.finish_order, "rewards": record.rewards,
-            "our_order": record.our_order, "our_returns": record.our_returns,
-            "decisions": record.decisions, "tribute": record.tribute,
-            "finish_snapshots": record.finish_snapshots, "failure": record.failure,
-            "divergences": {"counts": record.divergences.counts,
-                            "samples": record.divergences.samples}}
-
-
 def _slot_thread(slot: int, items: list[dict], out: list) -> None:
     arena, group = _W["arena"], _W["group"]
     group.wait_turn(slot)
@@ -731,7 +720,7 @@ def _slot_thread(slot: int, items: list[dict], out: list) -> None:
                                   wild_usage=_W["wild_usage"])
             # decode_play is a pure function of (level, row bytes): share decodes across rounds.
             rnd._play_cache = _W["play_cache"]
-            row = _record(item, rnd.play())
+            row = arena.round_record(item, rnd.play())
             extra = getattr(rnd, "extra_record", None)   # a LockstepRound subclass may add fields
             if extra is not None:
                 row.update(extra())
@@ -795,21 +784,11 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
     importable by the worker processes); ``records_out`` receives the per-round records.
     The standard evaluation passes none of them.
     """
-    if wild_usage not in ("all", "minimal"):
-        raise ValueError("wild_usage must be 'all' or 'minimal'")
     from eval.danlm import arena
-    from eval.duplicate import deal_set_sha256
-    from infra.history_artifacts import sha256, source_identity
+    from infra.history_artifacts import sha256
 
-    deal_specs = arena.generate_deals(deal_offset + deals, seed, tribute_fraction)[deal_offset:]
-    items = []
-    for j, deal in enumerate(deal_specs):
-        i = deal_offset + j
-        payload = arena.deal_to_json(deal)
-        items.append({"id": f"deal-{j}/a", "deal": payload, "seed": seed + i,
-                      "seats": ["ours", "danlm", "ours", "danlm"]})
-        items.append({"id": f"deal-{j}/b", "deal": payload, "seed": seed + i,
-                      "seats": ["danlm", "ours", "danlm", "ours"]})
+    deal_specs, items = arena.duplicate_items(
+        deals, seed, tribute_fraction, wild_usage, deal_offset=deal_offset)
     started = time.monotonic()
     args = (checkpoint, danlm_spec, device, slots, tie_danlm, tie_ours, torch_threads, wild_usage,
             steer, round_cls)
@@ -838,22 +817,10 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
     policy = load_policy(checkpoint)
     path = checkpoint_path_from_spec(checkpoint)
     totals = {k: sum(s[k] for s in stats_list) for k in stats_list[0]}
-    summary = {"mode": "duplicate", "checkpoint": checkpoint, "checkpoint_name": policy.name,
-               "checkpoint_id": getattr(policy, "checkpoint_id", None),
-               "checkpoint_sha256": sha256(path) if path.is_file() else None,
-               "danlm": danlm_spec, "deals": deals, "seed": seed,
-               "tribute_fraction": tribute_fraction,
-               "wild_usage": wild_usage,
-               "deal_set_sha256": deal_set_sha256(deal_specs),
-               "source_sha256": source_identity()["source_sha256"],
-               "elapsed_seconds": elapsed, **scores,
-               "divergences": arena.merge_divergences(records),
-               "reading": "levels_per_round is our team's mean net level gain per round over "
-                          "both legs of each deal (DanLM's engine scores); round_win_rate is "
-                          "the fraction of legs whose first finisher is on our team, DanLM's "
-                          "single-round metric; per_deal holds both legs of every deal, "
-                          "excluded ones included, for eval.paired",
-               "evaluator": {"backend": "eval.danlm.batched_arena", "device": device,
+    summary = arena.duplicate_report(
+        checkpoint, policy.name, getattr(policy, "checkpoint_id", None), path, danlm_spec,
+        deals, seed, tribute_fraction, wild_usage, deal_specs, elapsed, scores, records)
+    summary["evaluator"] = {"backend": "eval.danlm.batched_arena", "device": device,
                              "workers": workers, "slots_per_worker": slots,
                              "tie_tolerance_danlm": tie_danlm, "tie_tolerance_ours": tie_ours,
                              "torch_threads": torch_threads,
@@ -861,7 +828,7 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
                              "note": "decisions whose relative top-two margin is within the "
                                      "tie tolerance "
                                      "are recomputed exactly as eval.danlm.arena does (CPU, "
-                                     "batch of one); the replayed counts are listed here"}}
+                                     "batch of one); the replayed counts are listed here"}
     if steer is not None:
         summary["steer"] = {"directions": str(steer[0]), "name": steer[1], "alpha": float(steer[2]),
                             "directions_sha256": sha256(Path(steer[0]))}
@@ -874,26 +841,14 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
 def main(argv: list[str] | None = None) -> None:
     from eval.danlm import arena
 
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = parser.add_subparsers(dest="mode", required=True)
-    p = sub.add_parser("duplicate")
-    p.add_argument("--checkpoint", required=True, help="a greedy history_ppo checkpoint")
-    p.add_argument("--danlm", default=arena.DEFAULT_DANLM_CHECKPOINT)
-    p.add_argument("--deals", type=int, default=400)
-    p.add_argument("--seed", type=int, default=20260928)
-    p.add_argument("--tribute-fraction", type=float, default=0.5)
-    p.add_argument("--workers", type=int, default=4)
+    parser, p = arena.duplicate_parser(__doc__, batched=True)
     p.add_argument("--slots", type=int, default=64, help="concurrent rounds per worker")
     p.add_argument("--device", default="mps")
     p.add_argument("--tie-tolerance", type=float, default=1e-4,
                    help="relative top-two margin at or below which a decision (either "
                         "network) is replayed exactly on the CPU")
     p.add_argument("--torch-threads", type=int, default=1)
-    p.add_argument("--wild-usage", choices=("all", "minimal"), default="all",
-                   help="canonical wild-card enumeration for our seats")
     p.add_argument("--deal-offset", type=int, default=0, help=argparse.SUPPRESS)
-    p.add_argument("--output", required=True)
     args = parser.parse_args(argv)
     if args.device == "mps":
         import torch
@@ -906,14 +861,7 @@ def main(argv: list[str] | None = None) -> None:
                            torch_threads=args.torch_threads,
                            deal_offset=args.deal_offset,
                            wild_usage=args.wild_usage)
-    report["danlm_root"] = str(arena.danlm_root())
-    output = Path(args.output)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(report, indent=2) + "\n")
-    print(json.dumps({k: v for k, v in report.items()
-                      if k not in ("divergences", "per_deal", "excluded_deal_ids")}, indent=2))
-    print("divergence counts:", json.dumps(report["divergences"]["counts"], indent=2))
-    print("written", output)
+    arena.write_report(report, args.output, batched=True)
 
 
 if __name__ == "__main__":

@@ -119,8 +119,9 @@ def test_arena_module_imports_without_danlm():
         arena.generate_deals(0, 1)
 
 
-def test_eval_requires_output(capsys):
+@pytest.mark.parametrize("module", ["eval.danlm.arena", "eval.danlm.batched_arena"])
+def test_eval_requires_output(module, capsys):
     with pytest.raises(SystemExit) as error:
-        importlib.import_module('eval.danlm.arena').main(['duplicate', '--checkpoint', 'unused'])
+        importlib.import_module(module).main(['duplicate', '--checkpoint', 'unused'])
     assert error.value.code == 2
     assert "--output" in capsys.readouterr().err

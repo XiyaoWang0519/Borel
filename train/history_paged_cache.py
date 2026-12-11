@@ -71,6 +71,14 @@ def _concrete(device) -> torch.device:
     return torch.empty(0, device=device).device
 
 
+def _write_positions(tokens, rounds, batch, slot, position, limit):
+    """Position metadata in pool write order. A newly appended BOS has no seat or round."""
+    seat, round_ = compute_stream_pos_arrays(tokens[batch, slot, :4], rounds[batch, slot], limit)
+    bos = position == 0
+    seat[bos] = round_[bos] = 0
+    return seat, round_
+
+
 class KVPagePool:
     """Token-major page storage: per layer ``[rows, 2, heads, depth]`` keys and
     values, plus ``[rows, width]`` top-layer memory; ``rows = pages * page_tokens``.
@@ -543,9 +551,6 @@ class PagedHistoryCache(BatchedHistoryCache):
         # Upload only new raw events, not the complete historical prefix.
         tokens = np.zeros((batch, width, TOKEN_DIM), np.uint8)
         rounds, phases = np.zeros((batch, width), np.int64), np.zeros((batch, width), np.int64)
-        if self._track_pos:
-            ps_arr = np.zeros((batch, width), np.uint8)
-            pr_arr = np.zeros((batch, width), np.uint8)
         for i, (entry, count) in enumerate(zip(entries, counts)):
             begin = max(entry.length - 1, 0)
             offset = int(entry.length == 0)  # first new item is BOS
@@ -555,14 +560,6 @@ class PagedHistoryCache(BatchedHistoryCache):
                 tokens[i, offset:offset + count] = entry.stream.tokens[begin:end]
                 rounds[i, offset:offset + count] = entry.stream.rounds[begin:end]
                 phases[i, offset:offset + count] = entry.stream.phases[begin:end]
-                if self._track_pos:
-                    ps, pr = compute_stream_pos_arrays(
-                        tokens[i, offset:offset + count],
-                        rounds[i, offset:offset + count],
-                        self._pos_limit,
-                    )
-                    ps_arr[i, offset:offset + count] = ps
-                    pr_arr[i, offset:offset + count] = pr
         table = self._page_table(entries, span)
         # New positions (row b, slot t < count_b) and the pool rows they fill.
         write_batch = np.repeat(np.arange(batch, dtype=np.int64), count_array)
@@ -574,7 +571,7 @@ class PagedHistoryCache(BatchedHistoryCache):
         host_arrays = (tokens, rounds, phases, starts, ends, table, write_batch, write_slot,
                        write_rows, fresh)
         if self._track_pos:
-            host_arrays = (*host_arrays, ps_arr, pr_arr)
+            host_arrays += _write_positions(tokens, rounds, write_batch, write_slot, position, self._pos_limit)
         uploaded = upload_arrays(host_arrays, device)
         (t, r, p, start_positions, end_positions, table_d, write_batch_d, write_slot_d,
          write_rows_d, fresh_d) = uploaded[:10]
@@ -626,8 +623,8 @@ class PagedHistoryCache(BatchedHistoryCache):
                 pool.decoder_kv[write_rows_d, index] = torch.stack(
                     (keys[0].transpose(0, 1), values[0].transpose(0, 1)), dim=1)
         if self._track_pos:
-            pool.pos_seat[write_rows_d] = uploaded[10][write_batch_d, write_slot_d]
-            pool.pos_round[write_rows_d] = uploaded[11][write_batch_d, write_slot_d]
+            pool.pos_seat[write_rows_d] = uploaded[10]
+            pool.pos_round[write_rows_d] = uploaded[11]
         for entry, end in zip(entries, ends.tolist()):
             entry.length = end
         self.encoded_tokens += int(count_array.sum())
@@ -781,7 +778,7 @@ def _merged_project_summary_kv(pool, heads, rows: Tensor, flat: Tensor, entry_sl
     row_slot = torch.as_tensor(np.repeat(np.asarray(entry_slots, np.int64), tokens), device=flat.device)
     padded = _pad(flat, index, S * M * tokens).view(S, M * tokens, cfg.width)
     for layer_index in range(pool.decoder_layers):
-        kv = _linear(padded, tensors, f"d{layer_index}_kv", S).view(S * M * tokens, 2, H, depth)[index]
+        kv = _linear(padded, heads, f"d{layer_index}_kv", S).view(S * M * tokens, 2, H, depth)[index]
         k_raw, v = kv.unbind(1)
         k = torch.addcmul(tensors[f"d{layer_index}_kn_b"][row_slot],
                           F.layer_norm(k_raw, (depth,), eps=eps),
@@ -824,9 +821,6 @@ def _merged_append(cache: PagedHistoryCache, entries: list[PagedEntry], counts: 
     cache._allocate_pages(entries, ends)
     tokens = np.zeros((R, width, TOKEN_DIM), np.uint8)
     rounds, phases = np.zeros((R, width), np.int64), np.zeros((R, width), np.int64)
-    if track_pos:
-        ps_arr = np.zeros((R, width), np.uint8)
-        pr_arr = np.zeros((R, width), np.uint8)
     starts_pad = np.zeros(R, np.int64)
     starts_pad[pad] = starts
     for i, (entry, count) in enumerate(zip(entries, counts)):
@@ -838,14 +832,6 @@ def _merged_append(cache: PagedHistoryCache, entries: list[PagedEntry], counts: 
             tokens[pad[i], offset:offset + count] = entry.stream.tokens[begin:end]
             rounds[pad[i], offset:offset + count] = entry.stream.rounds[begin:end]
             phases[pad[i], offset:offset + count] = entry.stream.phases[begin:end]
-            if track_pos:
-                ps, pr = compute_stream_pos_arrays(
-                    tokens[pad[i], offset:offset + count],
-                    rounds[pad[i], offset:offset + count],
-                    cache._pos_limit,
-                )
-                ps_arr[pad[i], offset:offset + count] = ps
-                pr_arr[pad[i], offset:offset + count] = pr
     table = cache._page_table(entries, span)
     write_batch = np.repeat(np.arange(batch, dtype=np.int64), count_array)
     write_slot = np.arange(len(write_batch), dtype=np.int64) - np.repeat(
@@ -853,18 +839,19 @@ def _merged_append(cache: PagedHistoryCache, entries: list[PagedEntry], counts: 
     position = starts[write_batch] + write_slot
     write_rows = table[write_batch, position // P] * P + position % P
     fresh = np.flatnonzero(starts == 0)
+    write_pad = pad[write_batch]
     host_arrays = (tokens, rounds, phases, starts_pad, starts, ends, table, pad,
-                   pad[write_batch], write_slot, write_rows, pad[fresh],
+                   write_pad, write_slot, write_rows, pad[fresh],
                    np.asarray(slots, np.int64)[fresh])
     if track_pos:
-        host_arrays = (*host_arrays, ps_arr, pr_arr)
+        host_arrays += _write_positions(tokens, rounds, write_pad, write_slot, position, cache._pos_limit)
     uploaded = upload_arrays(host_arrays, device)
     (t, r, p, starts_pad_d, start_positions, end_positions, table_d, pad_d, write_pad_d,
      write_slot_d, write_rows_d, fresh_pad_d, fresh_slot_d) = uploaded[:13]
     W, H = cfg.width, cfg.heads
     depth = W // H
     flat = lambda x: x.reshape(S, M * width, x.shape[-1])
-    state = _linear(flat(t.float()), tensors, "e_pub", S).view(R, width, W)
+    state = _linear(flat(t.float()), heads, "e_pub", S).view(R, width, W)
     slot_of = (torch.arange(R, device=device) // M)[:, None]
     state = (state + tensors["e_round"][slot_of, r.clamp(0, cfg.max_rounds - 1)]
              + tensors["e_phase"][slot_of, p.clamp(0, 3)])
@@ -885,8 +872,8 @@ def _merged_append(cache: PagedHistoryCache, entries: list[PagedEntry], counts: 
                    & (key_positions[None, None] < end_positions[:, None, None]))
         rows = cache._rows(table_d, end_positions, key_positions).view(-1)
     for index in range(cfg.layers):
-        hidden = _norm(flat(state), tensors, f"e{index}_n1", S, eps)
-        qkv = _linear(hidden, tensors, f"e{index}_in", S).view(R, width, 3, H, depth)
+        hidden = _norm(flat(state), heads, f"e{index}_n1", S, eps)
+        qkv = _linear(hidden, heads, f"e{index}_in", S).view(R, width, 3, H, depth)
         kv = pool.kv[index]
         kv[write_rows_d] = qkv[write_pad_d, write_slot_d, 1:]
         q = qkv[pad_d][:, :, 0].transpose(1, 2)
@@ -899,13 +886,13 @@ def _merged_append(cache: PagedHistoryCache, entries: list[PagedEntry], counts: 
                                                       attn_mask=allowed[:, None], dropout_p=0.0)
         attended = state.new_zeros(R, width, W).index_copy_(
             0, pad_d, attended.transpose(1, 2).reshape(batch, width, W))
-        state = state + _linear(flat(attended), tensors, f"e{index}_o", S).view(R, width, W)
-        hidden = _norm(flat(state), tensors, f"e{index}_n2", S, eps)
-        hidden = _linear(activate(_linear(hidden, tensors, f"e{index}_l1", S),
-                                  cfg.negative_slope), tensors,
+        state = state + _linear(flat(attended), heads, f"e{index}_o", S).view(R, width, W)
+        hidden = _norm(flat(state), heads, f"e{index}_n2", S, eps)
+        hidden = _linear(activate(_linear(hidden, heads, f"e{index}_l1", S),
+                                  cfg.negative_slope), heads,
                          f"e{index}_l2", S)
         state = state + hidden.view(R, width, W)
-    state = _norm(flat(state), tensors, "e_out", S, eps).view(R, width, W)
+    state = _norm(flat(state), heads, "e_out", S, eps).view(R, width, W)
     pool.memory[write_rows_d] = state[write_pad_d, write_slot_d]
     if pool.decoder_kv is not None:
         # PrivateDecoderLayer.project_kv of the new positions, per identity's slot:
@@ -913,14 +900,14 @@ def _merged_append(cache: PagedHistoryCache, entries: list[PagedEntry], counts: 
         # affine weights. Padding rows are projected but never written.
         row_slot = write_pad_d // M
         for index in range(pool.decoder_layers):
-            kv = _linear(flat(state), tensors, f"d{index}_kv", S).view(R, width, 2, H, depth)
+            kv = _linear(flat(state), heads, f"d{index}_kv", S).view(R, width, 2, H, depth)
             k_raw, v = kv[write_pad_d, write_slot_d].unbind(1)
             k = torch.addcmul(tensors[f"d{index}_kn_b"][row_slot],
                               F.layer_norm(k_raw, (depth,), eps=eps),
                               tensors[f"d{index}_kn_w"][row_slot])
             pool.decoder_kv[write_rows_d, index] = torch.stack((k, v), dim=1)
     if track_pos:
-        pool.pos_seat[write_rows_d] = uploaded[13][write_pad_d, write_slot_d]
-        pool.pos_round[write_rows_d] = uploaded[14][write_pad_d, write_slot_d]
+        pool.pos_seat[write_rows_d] = uploaded[13]
+        pool.pos_round[write_rows_d] = uploaded[14]
     for entry, end in zip(entries, ends.tolist()):
         entry.length = end

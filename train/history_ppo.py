@@ -33,7 +33,6 @@ from __future__ import annotations
 from contextlib import contextmanager
 import copy
 import gc
-from dataclasses import asdict
 import json
 import math
 import os
@@ -63,13 +62,15 @@ from train.history_round_summary import RoundNextTargets
 from train.history_rollout import (EXCHANGE_PHASES, CollectStats, HistoryCollector, MatchEventStore,
                                    SequenceRolloutBuffer, _PhaseTimer)
 from train.history_population import (HOUSE_ACTION_SET, HistoryPopulation, behavior_fingerprint,
-                                      build_behavior_probe, decision_inputs_on_device)
+                                      build_behavior_probe, decision_inputs_on_device,
+                                      population_config_from_state, probe_matches)
 from train.history_response import (LEAD_SCHEMA, RESPONSE_SCHEMA, next_leader_labels,
                                     opponent_response_labels)
 from train.history_aux import (belief_loss, lead_loss, next_token_loss, outcome_loss,
                                round_outcomes)
 from train.history_transfers import configure_float32_precision, runtime_settings
 from train.public_history import TOKEN_DIM
+from train.muon import Muon, split_actor_parameters
 
 
 def _move_optimizer_steps_to_cpu(optimizer: torch.optim.Optimizer) -> None:
@@ -104,10 +105,9 @@ def _own_optimizer_state(optimizer: torch.optim.Optimizer) -> None:
 
 def load_extended_optimizers(trainer: "HistoryTrainer", payload: dict[str, Any], *,
                              keep_lr: bool) -> None:
-    """Adam moments of a checkpoint whose actor had fewer parameters: the extra
+    """Optimizer moments of a checkpoint whose actor had fewer parameters: the extra
     ones (auxiliary heads) are registered last and start fresh. ``keep_lr`` keeps the configured learning rates instead of the saved."""
-    for name, optimizer in (("actor", trainer.actor_optimizer),
-                            ("critic", trainer.critic_optimizer)):
+    for name, optimizer in trainer.optimizers.items():
         saved = copy.deepcopy(payload["optimizer"][name])
         count = len(list(optimizer.param_groups[0]["params"]))
         known = saved["param_groups"][0]["params"]
@@ -119,7 +119,7 @@ def load_extended_optimizers(trainer: "HistoryTrainer", payload: dict[str, Any],
         # existing one would hand its neighbours the wrong moments: refuse.
         params = optimizer.param_groups[0]["params"]
         for index, entry in saved.get("state", {}).items():
-            for key in ("exp_avg", "exp_avg_sq"):
+            for key in ("exp_avg", "exp_avg_sq", "momentum_buffer"):
                 if key in entry and tuple(entry[key].shape) != tuple(params[index].shape):
                     raise ValueError("saved optimizer state does not line up with the extended "
                                      f"{name} (parameter {index}): new parameters must come last")
@@ -255,8 +255,15 @@ class HistoryTrainer:
             self.actor.candidate_router_triton = True
         self.critic = critic.to(self.device).train()
         critic_lr = config.critic_lr if config.critic_lr is not None else config.lr
-        self.actor_optimizer = torch.optim.Adam(self.actor.parameters(), lr=config.lr)
+        actor_params = self.actor.parameters()
+        if config.muon_lr:
+            muon_params, actor_params = split_actor_parameters(self.actor)
+            self.muon_optimizer = Muon(muon_params, config.muon_lr)
+        self.actor_optimizer = torch.optim.Adam(actor_params, lr=config.lr)
         self.critic_optimizer = torch.optim.Adam(self.critic.parameters(), lr=critic_lr)
+        self.optimizers = {"actor": self.actor_optimizer, "critic": self.critic_optimizer}
+        if config.muon_lr:
+            self.optimizers["muon"] = self.muon_optimizer
         self.rng = np.random.default_rng(config.seed)
         self.generator = torch.Generator(device=self.device)
         self.generator.manual_seed(config.seed)
@@ -282,9 +289,8 @@ class HistoryTrainer:
             if extended:
                 load_extended_optimizers(self, payload, keep_lr=False)
             else:
-                self.actor_optimizer.load_state_dict(payload["optimizer"]["actor"])
-                self.critic_optimizer.load_state_dict(payload["optimizer"]["critic"])
-                for optimizer in (self.actor_optimizer, self.critic_optimizer):
+                for name, optimizer in self.optimizers.items():
+                    optimizer.load_state_dict(payload["optimizer"][name])
                     _move_optimizer_steps_to_cpu(optimizer)
                     _own_optimizer_state(optimizer)
             self.progress.update(payload["progress"])
@@ -298,16 +304,7 @@ class HistoryTrainer:
                 raise ValueError("resume requires the same sampler device type")
             if "population" in payload:
                 saved_pop = payload["population"]
-                saved_schedule = dict(
-                    recent=saved_pop["recent"],
-                    probability=saved_pop["probability"],
-                    archive_every=saved_pop.get("archive_every", 0),
-                    archive_size=saved_pop.get("archive_size", 16),
-                    archive_share=saved_pop.get("archive_share", 0.5),
-                    archive_filter=saved_pop.get("archive_filter", "thin"),
-                    archive_min_tv=float(saved_pop.get("archive_min_tv", 0.05)),
-                    archive_max_age_updates=int(saved_pop.get("archive_max_age_updates", 0)),
-                )
+                saved_schedule = population_config_from_state(saved_pop)
                 probe_unchanged = (
                     saved_config.population_behavior_probe_rows
                     == config.population_behavior_probe_rows
@@ -511,7 +508,7 @@ class HistoryTrainer:
     def write_manifest(self) -> None:
         manifest = {
             "stage": STAGE, "lineage": self.lineage, "init": "random", "teacher": None,
-            "config": asdict(self.config), "model_config": config_record(self.actor.config),
+            "config": self.config.record(), "model_config": config_record(self.actor.config),
             "engine_digest": self.run_identity["engine_digest"],
             "source": self.run_identity["source"],
             "source_changes": self.source_changes,
@@ -716,7 +713,6 @@ class HistoryTrainer:
         if not predict and not heads:
             all_log_probs = self.actor.candidate_log_probs(inputs)
         else:
-            from train.history_model import segment_log_softmax
             encoded_streams: list = []
             rank_out = self.actor.rank_out()
             state = self.actor.decision_states(None, inputs, encoded_streams if heads else None,
@@ -855,6 +851,23 @@ class HistoryTrainer:
         stats["aux_coefficient"] = state.new_tensor(self.aux_coefficient())
         return stats
 
+    def critic_calibration(self, values: np.ndarray) -> dict[str, dict[str, Any]]:
+        """Pre-update critic vs. the GAE value target, one observation per Play row."""
+        data = self.buffer.compact()
+        rows = self.buffer.samples
+        rows = rows[~np.isin(data["phase"][rows], EXCHANGE_PHASES)]
+        start = int(gd.OBS_OWN_HAND)
+        sizes = data["obs"][rows, start:int(gd.OBS_UNSEEN)].sum(axis=1)
+        errors = values[rows] - self.buffer.returns[rows]
+        result = {}
+        for low, high in ((20, 27), (10, 19), (4, 9), (1, 3)):
+            e = errors[(sizes >= low) & (sizes <= high)]
+            result[f"{low}-{high}"] = {
+                "count": len(e), "mse": float(np.square(e).mean()) if len(e) else None,
+                "signed_error": float(e.mean()) if len(e) else None,
+            }
+        return result
+
     def learn_summary(self) -> tuple[dict[str, Any], int]:
         """Values, GAE and the update's data statistics; returns ``(stats, samples)``.
 
@@ -868,6 +881,8 @@ class HistoryTrainer:
         stats.update({key: None for key in self.STAT_KEYS})
         stats.update({"mean_reward": None, "mean_abs_reward": None, "mean_return": None,
                       "explained_variance": None})
+        if cfg.critic_calibration:
+            stats["critic_calibration"] = self.critic_calibration(values)
         if cfg.tribute_policy == "learned":
             stats["exchange"] = None    # filled below (all buckets empty without samples)
         if samples == 0:
@@ -1030,8 +1045,8 @@ class HistoryTrainer:
         clip_actor = ActorGradientClipper(self.actor.parameters(), self.actor.stream.parameters())
         for _ in range(cfg.epochs):
             for rows in self.epoch_batches(samples):
-                self.actor_optimizer.zero_grad(set_to_none=True)
-                self.critic_optimizer.zero_grad(set_to_none=True)
+                for optimizer in self.optimizers.values():
+                    optimizer.zero_grad(set_to_none=True)
                 mark("minibatch_setup")
                 terms = self.backward_minibatch(rows)
                 reduced = self.reduce_gradients(terms is not None)
@@ -1051,8 +1066,8 @@ class HistoryTrainer:
                 if not (math.isfinite(actor) and math.isfinite(critic)):
                     raise FloatingPointError("non-finite gradient; stopping before the step")
                 mark("norms_clip_and_stats")
-                self.actor_optimizer.step()
-                self.critic_optimizer.step()
+                for optimizer in self.optimizers.values():
+                    optimizer.step()
                 mark("optimizer")
                 steps += 1
                 if terms is None:
@@ -1085,21 +1100,8 @@ class HistoryTrainer:
         ):
             existing = self.population.behavior_probe
             existing_meta = self.population.behavior_probe_meta
-            rows_ok = (
-                existing is not None
-                and int(existing.decisions) == int(cfg.population_behavior_probe_rows)
-            )
-            seed_ok = (
-                existing_meta is None
-                or "seed" not in existing_meta
-                or int(existing_meta["seed"]) == int(cfg.population_behavior_probe_seed)
-            )
-            wild_ok = (
-                existing_meta is None
-                or "wild_usage" not in existing_meta
-                or str(existing_meta["wild_usage"]) == str(cfg.wild_usage)
-            )
-            if rows_ok and seed_ok and wild_ok and (existing_meta or {}).get("action_set") == HOUSE_ACTION_SET:
+            if probe_matches(existing, existing_meta, cfg.population_behavior_probe_rows,
+                             cfg.population_behavior_probe_seed, cfg.wild_usage):
                 frozen, meta = existing, existing_meta
             else:
                 frozen, meta = build_behavior_probe(
@@ -1276,9 +1278,8 @@ class HistoryTrainer:
         rng["sampler_device"] = self.device.type
         payload = checkpoint_payload(
             self.actor, self.critic, lineage=self.lineage, seed=self.config.seed,
-            optimizer={"actor": self.actor_optimizer.state_dict(),
-                       "critic": self.critic_optimizer.state_dict()},
-            config=asdict(self.config), progress=dict(self.progress), rng=rng)
+            optimizer={name: optimizer.state_dict() for name, optimizer in self.optimizers.items()},
+            config=self.config.record(), progress=dict(self.progress), rng=rng)
         payload.update(population=self.population.state_dict(), run_identity=self.run_identity,
                        resume_count=self.resume_count, source_changes=self.source_changes,
                        config_changes=self.config_changes,

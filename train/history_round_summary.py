@@ -152,15 +152,15 @@ class RoundSummarizer(nn.Module):
 
 def _lin(x: Tensor, values: dict[str, Tensor], name: str, slots: int) -> Tensor:
     flat = x.reshape(slots, -1, x.shape[-1])
-    out = torch.baddbmm(values[f"{name}_b"][:slots], flat, values[f"{name}_w"][:slots])
+    out = torch.baddbmm(values[f"{name}_b"], flat, values[f"{name}_w"])
     return out.view(*x.shape[:-1], out.shape[-1])
 
 
 def _ln(x: Tensor, values: dict[str, Tensor], name: str, slots: int) -> Tensor:
     width = x.shape[-1]
     shape = (slots, *([1] * (x.ndim - 2)), width)
-    return torch.addcmul(values[f"{name}_b"][:slots].view(shape),
-                         F.layer_norm(x, (width,), eps=EPS), values[f"{name}_w"][:slots].view(shape))
+    return torch.addcmul(values[f"{name}_b"].view(shape),
+                         F.layer_norm(x, (width,), eps=EPS), values[f"{name}_w"].view(shape))
 
 
 def summarize_stacked(values: dict[str, Tensor], encoded: Tensor, lengths: Tensor,
@@ -170,7 +170,7 @@ def summarize_stacked(values: dict[str, Tensor], encoded: Tensor, lengths: Tenso
 
     ``encoded`` ``[S, R, T1, W]``, ``lengths`` / ``round_ids`` ``[S, R]``, ``pos_seat``
     ``[S, R, T1]``; ``values`` as ``RoundSummarizer.values`` with a leading slot
-    dimension. Returns ``[S, R, K, W]``. ``RoundSummarizer.forward`` is ``S = 1``.
+    dimension restricted to the active slots. Returns ``[S, R, K, W]``; the reference uses ``S = 1``.
     """
     S, R, T1, W = encoded.shape
     K, D = tokens, W // heads
@@ -188,7 +188,7 @@ def summarize_stacked(values: dict[str, Tensor], encoded: Tensor, lengths: Tenso
                               0)                                               # [S, R, K, T1]
     progress = torch.where(event, (4 * (t - 1)) // lengths.clamp(min=1)[..., None] + 1, 0)
     slot_index = torch.arange(S, device=device)
-    q = (values["slot_embed"][:S][:, q_slot][:, None, :, :]
+    q = (values["slot_embed"][:, q_slot][:, None, :, :]
          + values["round_embed"][slot_index[:, None], round_ids.clamp(0, values["round_embed"].shape[1] - 1)]
          [:, :, None, :])                                                     # [S, R, K, W]
     mask_visible = ~visible[:, :, None, None, :]
@@ -197,13 +197,13 @@ def summarize_stacked(values: dict[str, Tensor], encoded: Tensor, lengths: Tenso
         # -- cross-attention to the round's encoding ------------------------------
         q_in = _ln(q, values, f"l{i}_cqln", S)
         qp = _lin(q_in, values, f"l{i}_cq", S).view(S, R, K, heads, D)
-        qp = _head_norm(qp, values, f"l{i}_cqn", S)
+        qp = _ln(qp, values, f"l{i}_cqn", S)
         kv = _lin(_ln(encoded, values, f"l{i}_ckvln", S), values, f"l{i}_ckv", S)
         k_raw, v_raw = kv.view(S, R, T1, 2, heads, D).unbind(3)
-        k_raw = _head_norm(k_raw, values, f"l{i}_ckn", S)
-        bias = (values[f"l{i}_crs"][:S][slot_index[:, None, None, None], :, seat_bucket]
+        k_raw = _ln(k_raw, values, f"l{i}_ckn", S)
+        bias = (values[f"l{i}_crs"][slot_index[:, None, None, None], :, seat_bucket]
                 .permute(0, 1, 4, 2, 3)
-                + values[f"l{i}_crp"][:S][slot_index[:, None, None], :, progress]
+                + values[f"l{i}_crp"][slot_index[:, None, None], :, progress]
                 .permute(0, 1, 3, 2)[:, :, :, None, :])                      # [S, R, H, K, T1]
         bias = bias.masked_fill(mask_visible, float("-inf")).reshape(S * R, heads, K, T1)
         out = private_sdpa(qp.reshape(S * R, K, heads, D).transpose(1, 2),
@@ -215,10 +215,10 @@ def summarize_stacked(values: dict[str, Tensor], encoded: Tensor, lengths: Tenso
         # -- the K summaries look at each other (relative seats only) -----------------
         qkv = _lin(_ln(q, values, f"l{i}_sln", S), values, f"l{i}_sqkv", S).view(S, R, K, 3, heads, D)
         sq, sk, sv = qkv.unbind(3)
-        sq, sk = _head_norm(sq, values, f"l{i}_sqn", S), _head_norm(sk, values, f"l{i}_skn", S)
-        sbias = values[f"l{i}_sseat"][:S][:, :, self_seat]                    # [S, H, K, K]
+        sq, sk = _ln(sq, values, f"l{i}_sqn", S), _ln(sk, values, f"l{i}_skn", S)
+        sbias = values[f"l{i}_sseat"][:, :, self_seat]                    # [S, H, K, K]
         if f"l{i}_sslot" in values:
-            sbias = sbias + values[f"l{i}_sslot"][:S][:, :, q_slot[:, None], q_slot[None, :]]
+            sbias = sbias + values[f"l{i}_sslot"][:, :, q_slot[:, None], q_slot[None, :]]
         sbias = sbias[:, None].expand(S, R, heads, K, K).reshape(S * R, heads, K, K)
         out = private_sdpa(sq.reshape(S * R, K, heads, D).transpose(1, 2),
                            sk.reshape(S * R, K, heads, D).transpose(1, 2),
@@ -228,15 +228,7 @@ def summarize_stacked(values: dict[str, Tensor], encoded: Tensor, lengths: Tenso
         # -- feed-forward ------------------------------------------------------------
         hidden = activate(_lin(_ln(q, values, f"l{i}_fln", S), values, f"l{i}_f0", S), slope)
         q = q + _lin(hidden, values, f"l{i}_f1", S)
-    return _ln(q, values, "out_n", S) + values["kind"][:S].view(S, 1, 1, W)
-
-
-def _head_norm(x: Tensor, values: dict[str, Tensor], name: str, slots: int) -> Tensor:
-    """Per-head LayerNorm over the depth of ``[S, R, N, heads, depth]``."""
-    depth = x.shape[-1]
-    shape = (slots, 1, 1, 1, depth)
-    return torch.addcmul(values[f"{name}_b"][:slots].view(shape),
-                         F.layer_norm(x, (depth,), eps=EPS), values[f"{name}_w"][:slots].view(shape))
+    return _ln(q, values, "out_n", S) + values["kind"].view(S, 1, 1, W)
 
 
 # ---- host planning of the reference forward ---------------------------------------
@@ -299,32 +291,44 @@ def plan_rounds(streams: Sequence[tuple[np.ndarray, int]], match_index: np.ndarr
     A token of a round after ``r`` among the first ``prefix`` is an error.
     """
     n = len(match_index)
-    contexts: dict[tuple[int, int], int] = {}
-    context = np.empty(n, np.int64)
-    local = np.empty(n, np.int64)
+    round_index = round_index.astype(np.int64, copy=False)
+    invalid = (round_index < 0) | (round_index > MAX_SUMMARY_ROUND)
+    if invalid.any():
+        raise ValueError(f"round summaries support decision rounds 0..{MAX_SUMMARY_ROUND}, "
+                         f"got {round_index[invalid][0]}")
+    # Pack by (match, round), preserving the first appearance of each context
+    # and the original order of its decisions.
+    codes = match_index.astype(np.int64, copy=False) * POS_ROUND_LIMIT + round_index
+    _, first, inverse, counts = np.unique(codes, return_index=True, return_inverse=True,
+                                          return_counts=True)
+    appearance = np.argsort(first)
+    context = np.argsort(appearance)[inverse]
+    first = first[appearance]
+    keys = list(zip(match_index[first].tolist(), round_index[first].tolist()))
+    rank = np.empty(n, np.int64)
+    group_starts = np.repeat(np.cumsum(counts) - counts, counts)
+    rank[np.argsort(inverse, kind="stable")] = np.arange(n) - group_starts
+
     bounds: dict[tuple[int, int], tuple[int, int]] = {}
-    checked: set[int] = set()
-    for i in range(n):
-        m, r, p = int(match_index[i]), int(round_index[i]), int(prefix[i])
+    for m in {m for m, _ in keys}:
         rounds, length = streams[m]
-        if not 0 <= r <= MAX_SUMMARY_ROUND:
-            raise ValueError(f"round summaries support decision rounds 0..{MAX_SUMMARY_ROUND}, got {r}")
-        if m not in checked:
-            if length and (np.diff(rounds[:length]) < 0).any():
-                raise ValueError("public stream rounds must not decrease")
-            checked.add(m)
-        if not 0 <= p <= length:
-            raise ValueError("a decision cites more events than its stream holds")
-        if (m, r) not in bounds:
-            bounds[m, r] = round_bounds(rounds, length, r)
-        start = bounds[m, r][0]
-        if p > 0 and int(rounds[p - 1]) > r:
-            raise ValueError("a decision reads an event of a later round than its own")
-        if p < start:
-            raise ValueError("a decision of round r must have seen every event of earlier rounds")
-        context[i] = contexts.setdefault((m, r), len(contexts))
-        local[i] = p - start
-    keys = list(contexts)
+        if length and (np.diff(rounds[:length]) < 0).any():
+            raise ValueError("public stream rounds must not decrease")
+    starts = np.empty(len(keys), np.int64)
+    ends = np.empty_like(starts)
+    lengths = np.empty_like(starts)
+    for i, (m, r) in enumerate(keys):
+        rounds, length = streams[m]
+        lengths[i] = length
+        bounds[m, r] = round_bounds(rounds, length, r)
+        starts[i], ends[i] = bounds[m, r]
+    if ((prefix < 0) | (prefix > lengths[context])).any():
+        raise ValueError("a decision cites more events than its stream holds")
+    if (prefix > ends[context]).any():
+        raise ValueError("a decision reads an event of a later round than its own")
+    local = prefix - starts[context]
+    if (local < 0).any():
+        raise ValueError("a decision of round r must have seen every event of earlier rounds")
     entries: dict[tuple[int, int], int] = {}
     entry_length: list[int] = []
     entry_active: list[int] = []
@@ -380,12 +384,7 @@ def plan_rounds(streams: Sequence[tuple[np.ndarray, int]], match_index: np.ndarr
         offset = 1 + len(h) * K
         count = int(maxlocal[c])
         source[c, offset:offset + count] = e * stride + 1 + np.arange(count)
-    effective = np.asarray([len(heads[c]) * K for c in context], np.int64) + local
-    rank = np.zeros(n, np.int64)
-    seen: dict[int, int] = {}
-    for i in range(n):
-        rank[i] = seen.get(int(context[i]), 0)
-        seen[int(context[i])] = rank[i] + 1
+    effective = np.minimum(round_index, max_summary_rounds) * K + local
     return RoundPlan(
         entry_match=np.asarray([m for (m, _k) in entries], np.int64),
         entry_round=np.asarray([k for (_m, k) in entries], np.int64),
@@ -393,7 +392,7 @@ def plan_rounds(streams: Sequence[tuple[np.ndarray, int]], match_index: np.ndarr
         entry_length=np.asarray(entry_length, np.int64),
         entry_active=np.asarray(entry_active, np.int64),
         past=past, source=source, context=context, effective_prefix=effective, rank=rank,
-        slots=max(seen.values(), default=0), longest=longest)
+        slots=int(counts.max(initial=0)), longest=longest)
 
 
 @dataclass

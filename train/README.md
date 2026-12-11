@@ -52,6 +52,7 @@ players, kept so old checkpoints load and CI runs.
 | `history_population.py` | prod | Past snapshots of this lineage used as partners and opponents; archive and its behaviour probe |
 | `advantages.py` | prod | NumPy advantage estimation |
 | `history_gradients.py` | prod | Gradient clipping that reuses the norms for logged metrics |
+| `muon.py` | opt-in | FP32 momentum and Newton–Schulz update for actor hidden weight matrices |
 
 ### Inference caches and speed paths
 
@@ -124,6 +125,20 @@ mode, and `normalize_advantages`. `--obs-mask-warmup-updates` still parses at 0.
 Two resume keys change the model: `aux_heads` (heads can only be added, `extend_actor`)
 and `negative_slope` (same weights, different function, `with_negative_slope`). Some
 others, such as `wild_usage`, `snapshot_updates` or `snapshot_greedy`, change training dynamics.
+
+Training-only options do not enter the stored model architecture.
+`--muon-lr L` (default 0, disabled) uses Muon for the actor's hidden Linear and
+attention matrices; embeddings, final prediction projections, gates, biases,
+norms, and the critic keep ordinary Adam. `--lr` still controls the remaining
+actor parameters. The Muon optimizer and its momentum are saved separately
+under `optimizer.muon`; the option is fixed for a lineage.
+`--critic-calibration` (default off) logs the pre-update critic's errors against
+the GAE value target on completed Play rows in own-hand-size buckets (20–27,
+10–19, 4–9, 1–3). `critic_calibration` contains the sample count, MSE and
+signed error (prediction minus target), aggregated over ranks; empty buckets
+have null errors. This is a diagnostic against the bootstrapped training
+target, not a Monte Carlo estimate of calibration against actual outcomes.
+Disabled new options are omitted from the saved run config (`record()`).
 
 ### Checkpoint contents
 
