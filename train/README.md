@@ -51,6 +51,8 @@ players, kept so old checkpoints load and CI runs.
 | `history_rollout.py` | prod | `MatchEventStore`, `SequenceRolloutBuffer` (learner batches), `HistoryCollector` |
 | `history_population.py` | prod | Past snapshots of this lineage used as partners and opponents; archive and its behaviour probe |
 | `advantages.py` | prod | NumPy advantage estimation |
+| `q_boost.py` | diag | Q-boosting advantages and critic targets (Fan and Farina 2026), used only by `eval/q_offline.py` |
+| `q_critic.py` | diag | Candidate-scoring Q critic warm-started from the V critic, for `eval/q_offline.py` |
 | `history_gradients.py` | prod | Gradient clipping that reuses the norms for logged metrics |
 
 ### Inference caches and speed paths
