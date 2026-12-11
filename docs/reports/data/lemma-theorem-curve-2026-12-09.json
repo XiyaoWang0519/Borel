@@ -1,0 +1,806 @@
+{
+  "series": {
+    "lemma": [
+      {
+        "u": 1984,
+        "mean": -0.32325,
+        "ci": [
+          -0.359125,
+          -0.28461875000000003
+        ],
+        "win": 0.434625,
+        "raw": "scale-bplus-2026-12-07/eval/danlm-bplus-u1984-4000.json",
+        "checkpoint_sha256": "c92495c94b11c865b6de25b5fa1cb9a27be413a7aebeb04c6d7982e1954c5b31"
+      },
+      {
+        "u": 3844,
+        "mean": -0.15,
+        "ci": [
+          -0.188875,
+          -0.11299375000000003
+        ],
+        "win": 0.470125,
+        "raw": "scale-bplus-2026-12-07/eval/danlm-bplus-u3844-4000.json",
+        "checkpoint_sha256": "9e782767a78157121576c08d66db1b357d8a17374d655e83492e430f3c6d1970"
+      },
+      {
+        "u": 4588,
+        "mean": -0.09125,
+        "ci": [
+          -0.12614999999999996,
+          -0.05337187500000001
+        ],
+        "win": 0.4685,
+        "raw": ".work/velocity-bplus-2026-12-07/eval/u4588/danlm-bplus-u4588-4000.json",
+        "checkpoint_sha256": "c651ccb686bac51f4dd97f42246d60d8bae549e283151aa19dfcc33a5054cbc2"
+      },
+      {
+        "u": 4836,
+        "mean": -0.01675,
+        "ci": [
+          -0.056003124999999994,
+          0.021015624999999916
+        ],
+        "win": 0.48375,
+        "raw": "scale-bplus-2026-12-07/eval/danlm-bplus-u4836-4000.json",
+        "checkpoint_sha256": "9e0b3d7de5bd5f78c0ae5fad7863ba7e2884dbc6edea0663d77351a16c479437"
+      },
+      {
+        "u": 5456,
+        "mean": 0.001125,
+        "ci": [
+          -0.03550312499999999,
+          0.03538124999999996
+        ],
+        "win": 0.488375,
+        "raw": "scale-bplus-2026-12-07/eval/danlm-bplus-u5456-4000.json",
+        "checkpoint_sha256": "d23578f307b0484d0757569b5f0da3f194aa57245f6119742f9f607ff69a0868"
+      },
+      {
+        "u": 5828,
+        "mean": 0.097125,
+        "ci": [
+          0.05936562500000001,
+          0.135128125
+        ],
+        "win": 0.49225,
+        "raw": "scale-bplus-2026-12-07/eval/danlm-bplus-u5828-4000.json",
+        "checkpoint_sha256": "5601b59863fda6c619cbeb286719726aa78e43b1580050846b21e8384da211ea"
+      },
+      {
+        "u": 6572,
+        "mean": 0.091125,
+        "ci": [
+          0.05462187500000001,
+          0.12675
+        ],
+        "win": 0.48575,
+        "raw": "scale-bplus-2026-12-07/eval/danlm-bplus-u6572-4000.json",
+        "checkpoint_sha256": "2b7ece200030ebdad4b64aa3834564e17f3e4f7cf07fec4659c8faf1f4980b08"
+      },
+      {
+        "u": 7192,
+        "mean": 0.137,
+        "ci": [
+          0.10124687500000001,
+          0.17375624999999995
+        ],
+        "win": 0.496875,
+        "raw": "scale-bplus-2026-12-07/eval/danlm-bplus-u7192-4000.json",
+        "checkpoint_sha256": "60bd7186dfa0ad644ef8aa94c0afe0365706ca528ea82143e55161cec1788020"
+      },
+      {
+        "u": 7688,
+        "mean": 0.11675,
+        "ci": [
+          0.08025,
+          0.153503125
+        ],
+        "win": 0.489875,
+        "raw": "docs/reports/data/tiers-2026-12-08/danlm-lemma-u7688-4000.json.gz",
+        "checkpoint_sha256": "cfe7bc744b485a5b60fff12af817a0880c3082c076765c776b69423298945a40"
+      },
+      {
+        "u": 8060,
+        "mean": 0.163625,
+        "ci": [
+          0.12786875,
+          0.201128125
+        ],
+        "win": 0.504125,
+        "raw": "scale-bplus-2026-12-07/eval/danlm-bplus-u8060-4000.json",
+        "checkpoint_sha256": "146a30323088e1d584ccbdb230de6380b8a50391217078d8de90187625babec4"
+      },
+      {
+        "u": 8928,
+        "mean": 0.2355,
+        "ci": [
+          0.19949687500000002,
+          0.271875
+        ],
+        "win": 0.517,
+        "raw": "scale-bplus-2026-12-07/eval/danlm-bplus-u8928-4000.json",
+        "checkpoint_sha256": "a585f9d7d4565ea5ef0944c53dd8e0180a4be71719fbaa1cd87ece230a991c36"
+      },
+      {
+        "u": 9672,
+        "mean": 0.2695,
+        "ci": [
+          0.23299375000000003,
+          0.305878125
+        ],
+        "win": 0.522625,
+        "raw": "scale-bplus-2026-12-07/eval/danlm-bplus-u9672-4000.json",
+        "checkpoint_sha256": "d04211e39752af5a0b461591701e16f20c201d8fe00ff24acd3d9d9ee75fee9b"
+      },
+      {
+        "u": 10664,
+        "mean": 0.314,
+        "ci": [
+          0.27561875,
+          0.3485
+        ],
+        "win": 0.527625,
+        "raw": "scale-bplus-2026-12-07/eval/danlm-bplus-u10664-4000.json",
+        "checkpoint_sha256": "6339bfb424c2323672630659fb29e7cc67fd285f06af04aaf8bbfc63e8c2ddd4"
+      },
+      {
+        "u": 11904,
+        "mean": 0.397375,
+        "ci": [
+          0.362365625,
+          0.433628125
+        ],
+        "win": 0.541375,
+        "raw": "scale-bplus-2026-12-07/eval/danlm-bplus-u11904-4000.json",
+        "checkpoint_sha256": "f30661b057e09f9c6582b59e42810162c37973b772f169c9f4fb502f6390bd2f"
+      }
+    ],
+    "theorem": [
+      {
+        "u": 1116,
+        "mean": -0.493875,
+        "ci": [
+          -0.53088125,
+          -0.456121875
+        ],
+        "win": 0.39525,
+        "raw": "scale-c-2026-12-07/eval/danlm-bplus-u1116-4000.json",
+        "checkpoint_sha256": "01babf18e2472caaa256354d887e5def59c90815de7c4cd271abff99b0d89d40"
+      },
+      {
+        "u": 1736,
+        "mean": -0.3185,
+        "ci": [
+          -0.356375,
+          -0.282371875
+        ],
+        "win": 0.430125,
+        "raw": "scale-c-2026-12-07/eval/danlm-bplus-u1736-4000.json",
+        "checkpoint_sha256": "6303e3209ceebecf9962b647894a9af1cfb6186bb6c5438b9cfe693447123c4a"
+      },
+      {
+        "u": 1984,
+        "mean": -0.317625,
+        "ci": [
+          -0.352128125,
+          -0.280871875
+        ],
+        "win": 0.43225,
+        "raw": "scale-c-2026-12-07-milestones/eval/danlm-bplus-u1984-4000.json",
+        "checkpoint_sha256": "7c840b110ff31e56595f97545ff317b2747f65443693c2c3dcd4c72302436e51"
+      },
+      {
+        "u": 2728,
+        "mean": -0.191875,
+        "ci": [
+          -0.23025,
+          -0.154625
+        ],
+        "win": 0.457125,
+        "raw": "scale-c-2026-12-07/eval/danlm-bplus-u2728-4000.json",
+        "checkpoint_sha256": "d2775ba74dadbe5e2a35f24cc4a8a9c890d546bcfcd95b590039e60e259adde0"
+      },
+      {
+        "u": 3224,
+        "mean": -0.11375,
+        "ci": [
+          -0.14850312499999999,
+          -0.0767312500000001
+        ],
+        "win": 0.455375,
+        "raw": "scale-c-2026-12-07/eval/danlm-bplus-u3224-4000.json",
+        "checkpoint_sha256": "712ee71dbc52f5c5a2aacdcc9989331815d29608dbf2f4fe465c4d7e9bc81124"
+      },
+      {
+        "u": 3844,
+        "mean": -0.078875,
+        "ci": [
+          -0.115375,
+          -0.041875
+        ],
+        "win": 0.458375,
+        "raw": "scale-c-2026-12-07/eval/danlm-bplus-u3844-4000.json",
+        "checkpoint_sha256": "d00eb546070cb682f90458b21150209dd6611dc4bc8b1d450254e59697103e36"
+      },
+      {
+        "u": 4340,
+        "mean": 0.018625,
+        "ci": [
+          -0.017,
+          0.054528124999999844
+        ],
+        "win": 0.481625,
+        "raw": "scale-c-2026-12-07/eval/danlm-bplus-u4340-4000.json",
+        "checkpoint_sha256": "a5707fb1f3a957c80a3b24dca2d23f3fe8e0890671fba623546e21c04423625d"
+      },
+      {
+        "u": 4588,
+        "mean": 0.041125,
+        "ci": [
+          0.004121875000000006,
+          0.07825312499999998
+        ],
+        "win": 0.485625,
+        "raw": "scale-c-2026-12-07-milestones/eval/danlm-bplus-u4588-4000.json",
+        "checkpoint_sha256": "71defe13249ad8a89d6067f945c85956c1037eff86cb5c8be44d13bfa9a05a56"
+      },
+      {
+        "u": 5332,
+        "mean": 0.00425,
+        "ci": [
+          -0.03339374999999997,
+          0.040625
+        ],
+        "win": 0.483625,
+        "raw": "scale-c-2026-12-07/eval/danlm-bplus-u5332-4000.json",
+        "checkpoint_sha256": "1ffde4a5341d3df02b0137151be59dc0bff6db5be3d9136e60c9314ea9ffbc20"
+      },
+      {
+        "u": 5828,
+        "mean": 0.00875,
+        "ci": [
+          -0.028,
+          0.04350624999999996
+        ],
+        "win": 0.4725,
+        "raw": "scale-c-2026-12-07/eval/danlm-bplus-u5828-4000.json",
+        "checkpoint_sha256": "2cb355b8340a32aca8e4e9c3e42dc98911768ff9c82b1292b78f220985432507"
+      },
+      {
+        "u": 6448,
+        "mean": 0.12025,
+        "ci": [
+          0.08411875000000002,
+          0.1565156249999999
+        ],
+        "win": 0.49775,
+        "raw": "scale-c-2026-12-07/eval/danlm-bplus-u6448-4000.json",
+        "checkpoint_sha256": "0e8fb80a91f49eb96d2bfe7ca0f28c1f1222b8ea1a96b53dec700a7daf0bc6ec"
+      },
+      {
+        "u": 6944,
+        "mean": 0.138125,
+        "ci": [
+          0.10211875000000001,
+          0.17363437499999995
+        ],
+        "win": 0.49675,
+        "raw": "scale-c-2026-12-07/eval/danlm-bplus-u6944-4000.json",
+        "checkpoint_sha256": "4a6c8632a774c3a6e27b712120158e57a9634152f59e0f3545cd636173d55166"
+      },
+      {
+        "u": 7688,
+        "mean": 0.129125,
+        "ci": [
+          0.09474687500000001,
+          0.165
+        ],
+        "win": 0.507125,
+        "raw": "scale-c-2026-12-07-milestones/eval/danlm-bplus-u7688-4000.json",
+        "checkpoint_sha256": "5593db64a11223fbaab1a415e961e943fb1f6ba165d3059dc23ac320c5ba86d2"
+      },
+      {
+        "u": 7812,
+        "mean": 0.096,
+        "ci": [
+          0.060875,
+          0.13238437499999994
+        ],
+        "win": 0.49775,
+        "raw": "scale-c-2026-12-07-milestones/eval/danlm-bplus-u7812-4000.json",
+        "checkpoint_sha256": "2d3f067561bb2479cec62fd45ca64efc4d1e06228176dd6a1827a82e4d5b528b"
+      },
+      {
+        "u": 8804,
+        "mean": 0.183125,
+        "ci": [
+          0.147121875,
+          0.220125
+        ],
+        "win": 0.5175,
+        "raw": "scale-c-2026-12-07/eval/danlm-bplus-u8804-4000.json",
+        "checkpoint_sha256": "2e7c93a4f2a36050d23896a6d44c62bf688207d14daa0a303018e0b9a7b6b9b6"
+      },
+      {
+        "u": 9920,
+        "mean": 0.270875,
+        "ci": [
+          0.235375,
+          0.30825937499999995
+        ],
+        "win": 0.516875,
+        "raw": "scale-c-2026-12-07/eval/danlm-bplus-u9920-4000.json",
+        "checkpoint_sha256": "8b8e6e06afa886aed204957b2d5a10910311e1d31e0ac1aed889acb26254fdfb"
+      },
+      {
+        "u": 10912,
+        "mean": 0.2115,
+        "ci": [
+          0.17625,
+          0.24676249999999994
+        ],
+        "win": 0.519125,
+        "raw": "scale-c-2026-12-07/eval/danlm-bplus-u10912-4000.json",
+        "checkpoint_sha256": "47e2649db8fb8ce1cc6552371cff58c8ac2153dfccaba0ba7b5a0583f8800abc"
+      },
+      {
+        "u": 12400,
+        "mean": 0.314875,
+        "ci": [
+          0.27986875,
+          0.349125
+        ],
+        "win": 0.524625,
+        "raw": "scale-c-2026-12-07/eval/danlm-bplus-u12400-4000.json",
+        "checkpoint_sha256": "0bf220358e18c78e1d4ac3c59b3688a3e989e1d4dab65c763e8cb8163c4424af"
+      }
+    ]
+  },
+  "paired": {
+    "theorem 4588 to 5332": [
+      -0.036875,
+      -0.085875,
+      0.010125
+    ],
+    "theorem 4588 to 5828": [
+      -0.032375,
+      -0.080375,
+      0.013
+    ],
+    "theorem 5828 to 6448": [
+      0.1115,
+      0.06462187500000001,
+      0.15900312499999997
+    ],
+    "theorem 6944 to 7812": [
+      -0.042125,
+      -0.087,
+      0.0036281249999999547
+    ],
+    "theorem 6944 to 7688": [
+      -0.009,
+      -0.05600312499999999,
+      0.037875
+    ],
+    "theorem 7688 to 7812": [
+      -0.033125,
+      -0.078625,
+      0.012128124999999955
+    ],
+    "theorem 7812 to 9920": [
+      0.174875,
+      0.13075,
+      0.21950312499999997
+    ],
+    "theorem 1984 to 9920": [
+      0.5885,
+      0.540746875,
+      0.63675
+    ],
+    "lemma 5828 to 6572": [
+      -0.006,
+      -0.05088124999999997,
+      0.039
+    ],
+    "lemma 7192 to 7688": [
+      -0.02025,
+      -0.066125,
+      0.026253124999999954
+    ],
+    "lemma 4588 to 5828": [
+      0.188375,
+      0.141625,
+      0.236125
+    ],
+    "lemma 1984 to 9672": [
+      0.59275,
+      0.54375,
+      0.642003125
+    ],
+    "theorem 4588 minus lemma 4588": [
+      0.132375,
+      0.08412187500000001,
+      0.180875
+    ],
+    "theorem 5828 minus lemma 5828": [
+      -0.088375,
+      -0.136128125,
+      -0.041625
+    ],
+    "theorem 7688 minus lemma 7688": [
+      0.012375,
+      -0.036,
+      0.06100624999999991
+    ],
+    "theorem 9920 minus lemma 9672": [
+      0.001375,
+      -0.04312812499999998,
+      0.046125
+    ],
+    "relative progress u4588 to u5828": [
+      -0.22075,
+      -0.28888125,
+      -0.1535
+    ],
+    "theorem 1984 minus lemma 1984": [
+      0.005625,
+      -0.04275312499999999,
+      0.054375
+    ],
+    "theorem 3844 minus lemma 3844": [
+      0.071125,
+      0.023746875000000014,
+      0.1198812499999999
+    ],
+    "theorem 5332 minus lemma 5456": [
+      0.003125,
+      -0.0445,
+      0.0505
+    ],
+    "theorem 6448 minus lemma 6572": [
+      0.029125,
+      -0.015625,
+      0.07487812499999995
+    ],
+    "theorem 6944 minus lemma 7192": [
+      0.001125,
+      -0.04475624999999997,
+      0.04725
+    ],
+    "theorem 7812 minus lemma 8060": [
+      -0.067625,
+      -0.112378125,
+      -0.021375
+    ],
+    "theorem 8804 minus lemma 8928": [
+      -0.052375,
+      -0.100125,
+      -0.005868750000000091
+    ],
+    "theorem 10912 minus lemma 10664": [
+      -0.1025,
+      -0.14775,
+      -0.05449687500000005
+    ],
+    "theorem 12400 minus lemma 11904": [
+      -0.0825,
+      -0.12625,
+      -0.039375
+    ],
+    "mean of all 13 pairs": [
+      -0.010548076923076924,
+      -0.024109615384615368,
+      0.0037899038461538244
+    ],
+    "mean of last 3 pairs (T avg u11077, L avg u10747)": [
+      -0.06120833333333333,
+      -0.086959375,
+      -0.03549687500000004
+    ],
+    "mean of last 5 pairs": [
+      -0.060725,
+      -0.08075062499999999,
+      -0.040047500000000034
+    ],
+    "mean of first 8 pairs (through u7688)": [
+      0.0208125,
+      0.003796875,
+      0.03858007812499997
+    ],
+    "theorem 9920 to 10912": [
+      -0.059375,
+      -0.10475312499999999,
+      -0.013125
+    ],
+    "theorem 10912 to 12400": [
+      0.103375,
+      0.055625,
+      0.14950312499999996
+    ],
+    "theorem 9920 to 12400": [
+      0.044,
+      -0.00175,
+      0.09
+    ],
+    "theorem 7688 to 12400": [
+      0.18575,
+      0.140746875,
+      0.23150312499999998
+    ],
+    "lemma 9672 to 10664": [
+      0.0445,
+      -0.001625,
+      0.0900062499999999
+    ],
+    "lemma 10664 to 11904": [
+      0.083375,
+      0.038625,
+      0.12775312499999997
+    ],
+    "lemma 7688 to 11904": [
+      0.280625,
+      0.23625,
+      0.325125
+    ],
+    "lemma 7688 to 10664": [
+      0.19725,
+      0.15075,
+      0.24237812499999997
+    ]
+  },
+  "eval_revision": "a6be7a5b058c1a7bdd1fcb59798c7fd61a3185bd",
+  "checked": "2026-12-09T19:11:05.848111+00:00",
+  "n_deals": 4000,
+  "bootstrap_draws": 5000,
+  "protocol": {
+    "opponent": "DanLM v1, greedy, no search",
+    "evaluation_seed": 2026111001,
+    "seats": "two swapped legs, scored together",
+    "bootstrap": "percentile, resample whole deals jointly, seed 0; unadjusted 95% for each comparison",
+    "paired_columns": [
+      "mean net levels per round",
+      "low95",
+      "high95"
+    ],
+    "decisions_per_update": 65536,
+    "source": "Public HF dataset sunflower9150/guanzero-velocity-slim at eval_revision, raw filenames as listed for each point. Local measurements listed separately."
+  },
+  "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+  "training_windows": {
+    "lemma": [
+      {
+        "after_u": 3844,
+        "through_u": 4588,
+        "updates": 744,
+        "approx_kl": {
+          "median": 0.012058,
+          "max": 0.127022
+        },
+        "clip_fraction": {
+          "median": 0.090955,
+          "max": 0.217797
+        },
+        "explained_variance": {
+          "median": 0.711706,
+          "max": 0.805357
+        }
+      },
+      {
+        "after_u": 4588,
+        "through_u": 5828,
+        "updates": 1240,
+        "approx_kl": {
+          "median": 0.011098,
+          "max": 0.12659
+        },
+        "clip_fraction": {
+          "median": 0.085055,
+          "max": 0.219391
+        },
+        "explained_variance": {
+          "median": 0.724918,
+          "max": 0.83002
+        }
+      },
+      {
+        "after_u": 5828,
+        "through_u": 6448,
+        "updates": 620,
+        "approx_kl": {
+          "median": 0.010959,
+          "max": 0.466116
+        },
+        "clip_fraction": {
+          "median": 0.082187,
+          "max": 0.21032
+        },
+        "explained_variance": {
+          "median": 0.735283,
+          "max": 0.812604
+        }
+      },
+      {
+        "after_u": 6448,
+        "through_u": 6944,
+        "updates": 496,
+        "approx_kl": {
+          "median": 0.011133,
+          "max": 0.08405
+        },
+        "clip_fraction": {
+          "median": 0.081648,
+          "max": 0.232346
+        },
+        "explained_variance": {
+          "median": 0.738555,
+          "max": 0.844844
+        }
+      },
+      {
+        "after_u": 6944,
+        "through_u": 7812,
+        "updates": 868,
+        "approx_kl": {
+          "median": 0.010081,
+          "max": 0.094763
+        },
+        "clip_fraction": {
+          "median": 0.078925,
+          "max": 0.193332
+        },
+        "explained_variance": {
+          "median": 0.746571,
+          "max": 0.847018
+        }
+      },
+      {
+        "after_u": 7812,
+        "through_u": 8804,
+        "updates": 992,
+        "approx_kl": {
+          "median": 0.010167,
+          "max": 0.083486
+        },
+        "clip_fraction": {
+          "median": 0.074685,
+          "max": 0.207323
+        },
+        "explained_variance": {
+          "median": 0.75158,
+          "max": 0.834787
+        }
+      }
+    ],
+    "theorem": [
+      {
+        "after_u": 3844,
+        "through_u": 4588,
+        "updates": 744,
+        "approx_kl": {
+          "median": 0.013039,
+          "max": 0.12394
+        },
+        "clip_fraction": {
+          "median": 0.094334,
+          "max": 0.258688
+        },
+        "explained_variance": {
+          "median": 0.710504,
+          "max": 0.818402
+        }
+      },
+      {
+        "after_u": 4588,
+        "through_u": 5828,
+        "updates": 1240,
+        "approx_kl": {
+          "median": 0.011802,
+          "max": 0.460549
+        },
+        "clip_fraction": {
+          "median": 0.087846,
+          "max": 0.293265
+        },
+        "explained_variance": {
+          "median": 0.722495,
+          "max": 0.833685
+        }
+      },
+      {
+        "after_u": 5828,
+        "through_u": 6448,
+        "updates": 620,
+        "approx_kl": {
+          "median": 0.011232,
+          "max": 0.090514
+        },
+        "clip_fraction": {
+          "median": 0.084758,
+          "max": 0.183749
+        },
+        "explained_variance": {
+          "median": 0.733972,
+          "max": 0.832743
+        }
+      },
+      {
+        "after_u": 6448,
+        "through_u": 6944,
+        "updates": 496,
+        "approx_kl": {
+          "median": 0.011615,
+          "max": 0.290871
+        },
+        "clip_fraction": {
+          "median": 0.083312,
+          "max": 0.194103
+        },
+        "explained_variance": {
+          "median": 0.738362,
+          "max": 0.826201
+        }
+      },
+      {
+        "after_u": 6944,
+        "through_u": 7812,
+        "updates": 868,
+        "approx_kl": {
+          "median": 0.011005,
+          "max": 0.072732
+        },
+        "clip_fraction": {
+          "median": 0.080286,
+          "max": 0.222095
+        },
+        "explained_variance": {
+          "median": 0.740492,
+          "max": 0.811904
+        }
+      },
+      {
+        "after_u": 7812,
+        "through_u": 8804,
+        "updates": 992,
+        "approx_kl": {
+          "median": 0.01101,
+          "max": 0.104122
+        },
+        "clip_fraction": {
+          "median": 0.078422,
+          "max": 0.218043
+        },
+        "explained_variance": {
+          "median": 0.75164,
+          "max": 0.852959
+        }
+      }
+    ]
+  },
+  "metrics_source": "Per-update metrics.jsonl from the two production training runs, local numeric excerpts in .work/lemma-theorem-curve-2026-12-09/{lemma,theorem}-metrics.jsonl.",
+  "update_2026-12-09_evening": {
+    "checked": "2026-12-10T01:43:39.106355+00:00",
+    "eval_revision": "8d584a04839a5bee789f8106ca97ea47829842d6",
+    "points_added": [
+      "lemma u11904",
+      "theorem u10912",
+      "theorem u12400"
+    ],
+    "note": "Same protocol and deals. Means over several pairs average the per-deal differences first, then resample whole deals.",
+    "lemma_archive_change": "population.archive_max_age_updates is 40000 through u10659 and 4000 from u10660 (read from the run metrics.jsonl on the cluster, Dec 9 20:50 Toronto); Theorem changed at u7692.",
+    "training_medians_u10000_to_u10664": {
+      "lemma": {
+        "belief_loss": 0.8278,
+        "lead_accuracy": 0.684,
+        "explained_variance": 0.7598,
+        "approx_kl": 0.01
+      },
+      "theorem": {
+        "belief_loss": 0.8313,
+        "lead_accuracy": 0.6842,
+        "explained_variance": 0.7588,
+        "approx_kl": 0.0104
+      }
+    }
+  }
+}
