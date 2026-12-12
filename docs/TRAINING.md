@@ -58,8 +58,9 @@ UBSAN_OPTIONS=halt_on_error=1 ./build-ubsan/cpp/fuzz/gd_fuzz --rounds 100000 --t
 
 What CI covers (`.github/workflows/ci.yml`): a Linux CPU build, C++ tests, oracle, pytest, fuzzing, documentation checks, the legacy DMC
 smoke, address and undefined sanitizers. **CUDA and Triton paths are never exercised by CI or on the Mac** (about 400 tests skip for that
-reason); they run only in the gate tests on the cluster node (section 5). **Never run long training on the Mac**; tests and runs of a few
-updates are fine.
+reason). The allocated GPU checks are described in section 5. Local tests and
+smoke runs of a few updates are fine. Long local training requires explicit
+authorization under [the project rules](../AGENTS.md#authorization-and-live-status).
 
 ## 2. Entry points
 
@@ -341,7 +342,8 @@ paged cache, round summaries, the router (Triton included) and fully merged snap
   and their [queue limits](reports/from-scratch-run-2026-11-27.md) are historical context.
   The December 12 launcher keeps the tested layout fixed.
 - Theorem uses an existing prepaid two-GPU CloudRift instance. The December 11–12 temporary
-  speed rentals were released. Further rentals require the owner's authorization.
+  speed rentals were released. Further rentals require [explicit authorization](../AGENTS.md#authorization-and-live-status).
+  Keep recovery within the approved resources, budget and end time.
 
 - Choosing hardware: measure the real workload with long histories, snapshots and the intended process count; parameter counts and GPU
   model names predict little. CPU speed decides collection speed (the same GPU with a faster CPU was 1.61 times faster overall). Compare
@@ -370,9 +372,11 @@ paged cache, round summaries, the router (Triton included) and fully merged snap
 
 ## 5. Package and launch
 
-Rules: one kit directory per run under `.work/`; a kit is never edited after launch except by adding a named copy; **never ssh in a
-retry loop** (the cluster bans IP addresses); get the owner's go-ahead before submitting. All steps reach the cluster through the kit's
-ssh wrapper `vssh.sh` (`ssh 'command'`, `put FILES REMOTE_DIR`, `get REMOTE LOCAL`), which reuses one connection.
+Use one kit directory per run under `.work/`. Leave the launched kit intact and
+make a named copy for changes. Submit or recover an authorized run within
+[its approved scope](../AGENTS.md#authorization-and-live-status). Reach the
+cluster through the kit's `vssh.sh` wrapper (`ssh 'command'`, `put FILES REMOTE_DIR`,
+`get REMOTE LOCAL`), which reuses one connection.
 
 | Kit file | Role |
 |---|---|
@@ -461,10 +465,14 @@ Evidence: [staging report](reports/velocity-nfs-staging-2026-10-25.md); full ear
 ## 6. Check a run
 
 ```sh
-bash .work/velocity-bplus-2026-12-07/poll.sh   # one ssh, read-only; never in a retry loop
+bash .work/velocity-bplus-2026-12-07/poll.sh   # one read-only SSH connection
 ```
 
 It prints the queue, log tail, first and last four metric rows, medians over the last 50 updates, memory and non-finite updates.
+For monitoring, space out read-only checks and never contact the cluster in a retry
+loop. If live status is unavailable, record the last verified time and
+evidence and continue work that can be done independently. Confirm the job's
+state before taking actions that depend on it, including manual resubmission.
 
 | Metric | Healthy for this recipe (November 27 run) |
 |---|---|
