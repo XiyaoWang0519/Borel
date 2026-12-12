@@ -78,7 +78,7 @@ def _clone_tensor_cpu(tensor: torch.Tensor | None) -> torch.Tensor | None:
 
 
 def freeze_decision_inputs(inputs: DecisionInputs) -> DecisionInputs:
-    """Clone probe inputs to CPU, trim streams, and clear mask/depth overrides."""
+    """Clone probe inputs to CPU, trim streams, and discard cached layouts."""
     max_prefix = int(inputs.prefix.max().item()) if inputs.decisions else 0
     s = inputs.streams
     streams = StreamBatch(
@@ -91,25 +91,29 @@ def freeze_decision_inputs(inputs: DecisionInputs) -> DecisionInputs:
         pos_round=(_clone_tensor_cpu(s.pos_round[:, : max_prefix + 1])
                    if s.pos_round is not None else None),
     )
+    return _map_probe_rows(inputs, streams, _clone_tensor_cpu)
+
+
+def _map_probe_rows(inputs: DecisionInputs, streams: StreamBatch, move) -> DecisionInputs:
     return DecisionInputs(
         streams=streams,
-        match_index=_clone_tensor_cpu(inputs.match_index),
-        prefix=_clone_tensor_cpu(inputs.prefix),
-        obs=_clone_tensor_cpu(inputs.obs),
-        seat=_clone_tensor_cpu(inputs.seat),
-        cand=_clone_tensor_cpu(inputs.cand),
-        offsets=_clone_tensor_cpu(inputs.offsets),
-        candidate_rows=_clone_tensor_cpu(inputs.candidate_rows),
+        match_index=move(inputs.match_index),
+        prefix=move(inputs.prefix),
+        obs=move(inputs.obs),
+        seat=move(inputs.seat),
+        cand=move(inputs.cand),
+        offsets=move(inputs.offsets),
+        candidate_rows=move(inputs.candidate_rows),
         one_decision_per_stream=bool(inputs.one_decision_per_stream),
         match_groups=None,
-        match_rank=_clone_tensor_cpu(inputs.match_rank),
+        match_rank=move(inputs.match_rank),
         match_slots=int(inputs.match_slots),
-        round_index=_clone_tensor_cpu(inputs.round_index),
+        round_index=move(inputs.round_index),
     )
 
 
 def decision_inputs_on_device(inputs: DecisionInputs, device) -> DecisionInputs:
-    """Move ``DecisionInputs`` onto ``device`` (non-blocking on CUDA) without mask overrides."""
+    """Move ``DecisionInputs`` onto ``device`` (non-blocking on CUDA) without cached match groups."""
     target = torch.device(device)
     non_blocking = target.type == "cuda"
 
@@ -127,21 +131,7 @@ def decision_inputs_on_device(inputs: DecisionInputs, device) -> DecisionInputs:
         pos_seat=move(s.pos_seat),
         pos_round=move(s.pos_round),
     )
-    return DecisionInputs(
-        streams=streams,
-        match_index=move(inputs.match_index),
-        prefix=move(inputs.prefix),
-        obs=move(inputs.obs),
-        seat=move(inputs.seat),
-        cand=move(inputs.cand),
-        offsets=move(inputs.offsets),
-        candidate_rows=move(inputs.candidate_rows),
-        one_decision_per_stream=bool(inputs.one_decision_per_stream),
-        match_groups=None,
-        match_rank=move(inputs.match_rank),
-        match_slots=int(inputs.match_slots),
-        round_index=move(inputs.round_index),
-    )
+    return _map_probe_rows(inputs, streams, move)
 
 
 def serialize_decision_inputs(inputs: DecisionInputs) -> dict[str, Any]:
@@ -378,6 +368,33 @@ def mean_behavior_tv(a: np.ndarray, b: np.ndarray, decisions: int) -> float:
     return float(0.5 * np.abs(a.astype(np.float64) - b.astype(np.float64)).sum() / decisions)
 
 
+def population_config_from_state(state: dict) -> dict:
+    return dict(
+        recent=state["recent"],
+        probability=state["probability"],
+        archive_every=state.get("archive_every", 0),
+        archive_size=state.get("archive_size", 16),
+        archive_share=state.get("archive_share", 0.5),
+        archive_filter=state.get("archive_filter", "thin"),
+        archive_min_tv=float(state.get("archive_min_tv", 0.05)),
+        archive_max_age_updates=int(state.get("archive_max_age_updates", 0)),
+    )
+
+
+def probe_matches(probe: DecisionInputs | None, meta: dict | None,
+                  rows: int | None, seed: int | None, wild_usage: str | None) -> bool:
+    if probe is None:
+        return False
+    meta = meta or {}
+    return (
+        (rows is None or int(probe.decisions) == int(rows))
+        and (seed is None or "seed" not in meta or int(meta["seed"]) == int(seed))
+        and (wild_usage is None or (
+            meta.get("action_set") == HOUSE_ACTION_SET
+            and ("wild_usage" not in meta or str(meta["wild_usage"]) == str(wild_usage))))
+    )
+
+
 class HistoryPopulation:
     def __init__(
         self,
@@ -596,11 +613,7 @@ class HistoryPopulation:
         rebound = {identity: self.fingerprint(identity, inputs) for identity in self.archive}
         self.behaviors = rebound
         self.behavior_decisions = decisions
-        self.behavior_probe = (
-            freeze_decision_inputs(frozen_probe)
-            if frozen_probe is not None
-            else freeze_decision_inputs(inputs)
-        )
+        self.behavior_probe = freeze_decision_inputs(frozen_probe if frozen_probe is not None else inputs)
         self.behavior_probe_meta = copy.deepcopy(meta) if meta is not None else None
 
     def fingerprint(self, identity: int, inputs: DecisionInputs) -> np.ndarray:
@@ -625,25 +638,8 @@ class HistoryPopulation:
     ) -> bool:
         if self.archive_filter == "thin":
             return False
-        if self.behavior_probe is None:
-            return True
-        if expected_wild_usage is not None and (self.behavior_probe_meta or {}).get("action_set") != HOUSE_ACTION_SET:
-            return True
-        if expected_decisions is not None and int(self.behavior_probe.decisions) != int(expected_decisions):
-            return True
-        if (
-            expected_seed is not None
-            and self.behavior_probe_meta is not None
-            and "seed" in self.behavior_probe_meta
-            and int(self.behavior_probe_meta["seed"]) != int(expected_seed)
-        ):
-            return True
-        if (
-            expected_wild_usage is not None
-            and self.behavior_probe_meta is not None
-            and "wild_usage" in self.behavior_probe_meta
-            and str(self.behavior_probe_meta["wild_usage"]) != str(expected_wild_usage)
-        ):
+        if not probe_matches(self.behavior_probe, self.behavior_probe_meta,
+                             expected_decisions, expected_seed, expected_wild_usage):
             return True
         if any(i not in self.behaviors for i in self.archive):
             return True
@@ -701,14 +697,7 @@ class HistoryPopulation:
     def state_dict(self) -> dict:
         return dict(
             lineage=self.lineage,
-            recent=self.recent,
-            probability=self.probability,
-            archive_every=self.archive_every,
-            archive_size=self.archive_size,
-            archive_share=self.archive_share,
-            archive_filter=self.archive_filter,
-            archive_min_tv=self.archive_min_tv,
-            archive_max_age_updates=self.archive_max_age_updates,
+            **self.config(),
             archive=list(self.archive),
             behavior_decisions=self.behavior_decisions,
             behaviors={i: v.copy() for i, v in self.behaviors.items()},
@@ -764,19 +753,7 @@ class HistoryPopulation:
             metadata[identity] = dict(meta)
         return models, metadata
 
-    def load_state_dict(self, state: dict) -> None:
-        saved = dict(
-            recent=state["recent"],
-            probability=state["probability"],
-            archive_every=state.get("archive_every", 0),
-            archive_size=state.get("archive_size", 16),
-            archive_share=state.get("archive_share", 0.5),
-            archive_filter=state.get("archive_filter", "thin"),
-            archive_min_tv=float(state.get("archive_min_tv", 0.05)),
-            archive_max_age_updates=int(state.get("archive_max_age_updates", 0)),
-        )
-        if state["lineage"] != self.lineage or saved != self.config():
-            raise ValueError("population lineage/config mismatch")
+    def _validated_snapshots(self, state: dict):
         models, metadata = self._load_snapshots(state)
         archive = [int(i) for i in state.get("archive", [])]
         if not set(archive) <= set(models):
@@ -784,21 +761,35 @@ class HistoryPopulation:
         next_id = state["next_id"]
         if next_id <= max(models, default=0):
             raise ValueError("population identity counter went backwards")
+        return models, metadata, archive, next_id
 
+    @staticmethod
+    def _load_probe(state: dict):
         raw_bd = state.get("behavior_decisions", 0)
-        bd = (
-            int(raw_bd)
-            if isinstance(raw_bd, (int, np.integer)) and not isinstance(raw_bd, bool)
-            else 0
-        )
-        behaviors = {
-            int(identity): np.asarray(vector, dtype=np.float32)
-            for identity, vector in state.get("behaviors", {}).items()
-        }
+        bd = int(raw_bd) if isinstance(raw_bd, (int, np.integer)) and not isinstance(raw_bd, bool) else 0
+        behaviors = {int(i): np.asarray(v, dtype=np.float32)
+                     for i, v in state.get("behaviors", {}).items()}
         raw_probe = state.get("behavior_probe")
         probe = deserialize_decision_inputs(raw_probe) if raw_probe is not None else None
-        raw_meta = state.get("behavior_probe_meta")
-        probe_meta = copy.deepcopy(raw_meta) if raw_meta is not None else None
+        return bd, behaviors, probe, state.get("behavior_probe_meta")
+
+    def _restore_counters(self, state: dict, next_id: int) -> None:
+        self.archive_rejects = int(state.get("archive_rejects", 0))
+        self.archive_replacements = int(state.get("archive_replacements", 0))
+        self.archive_age_evictions = int(state.get("archive_age_evictions", 0))
+        self.next_id = next_id
+        self.rng.bit_generator.state = state["rng"]
+        self.seat_matches = Counter(state["seat_matches"])
+        self.decisions = Counter(state["decisions"])
+
+    def load_state_dict(self, state: dict) -> None:
+        saved = population_config_from_state(state)
+        if state["lineage"] != self.lineage or saved != self.config():
+            raise ValueError("population lineage/config mismatch")
+        models, metadata, archive, next_id = self._validated_snapshots(state)
+
+        bd, behaviors, probe, raw_meta = self._load_probe(state)
+        probe_meta = copy.deepcopy(raw_meta)
 
         if self.archive_filter in ("strength_behavior", "nearest_pair") and (
             behaviors or probe is not None
@@ -814,13 +805,7 @@ class HistoryPopulation:
         self.behaviors = behaviors
         self.behavior_probe = probe
         self.behavior_probe_meta = probe_meta
-        self.archive_rejects = int(state.get("archive_rejects", 0))
-        self.archive_replacements = int(state.get("archive_replacements", 0))
-        self.archive_age_evictions = int(state.get("archive_age_evictions", 0))
-        self.next_id = next_id
-        self.rng.bit_generator.state = state["rng"]
-        self.seat_matches = Counter(state["seat_matches"])
-        self.decisions = Counter(state["decisions"])
+        self._restore_counters(state, next_id)
 
     def adopt_state_dict(
         self,
@@ -834,13 +819,7 @@ class HistoryPopulation:
         """Load a checkpoint population under ``self.config()``, adapting archive and probe."""
         if state["lineage"] != self.lineage:
             raise ValueError("population lineage mismatch")
-        models, metadata = self._load_snapshots(state)
-        raw_archive = [int(i) for i in state.get("archive", [])]
-        if not set(raw_archive) <= set(models):
-            raise ValueError("archived snapshot missing from the checkpoint")
-        next_id = state["next_id"]
-        if next_id <= max(models, default=0):
-            raise ValueError("population identity counter went backwards")
+        models, metadata, raw_archive, next_id = self._validated_snapshots(state)
 
         if self.archive_every == 0:
             adapted_archive: list[int] = []
@@ -865,41 +844,11 @@ class HistoryPopulation:
                 )
                 adapted_archive = [i for i in adapted_archive if i in keep_ids]
 
-        raw_probe = state.get("behavior_probe")
-        raw_meta = state.get("behavior_probe_meta")
-        raw_behaviors = {
-            int(identity): np.asarray(vector, dtype=np.float32)
-            for identity, vector in state.get("behaviors", {}).items()
-        }
-        raw_bd = state.get("behavior_decisions", 0)
-        bd = (
-            int(raw_bd)
-            if isinstance(raw_bd, (int, np.integer)) and not isinstance(raw_bd, bool)
-            else 0
-        )
-        probe = deserialize_decision_inputs(raw_probe) if raw_probe is not None else None
-        rows_ok = expected_probe_rows is None or (
-            probe is not None and int(probe.decisions) == int(expected_probe_rows)
-        )
-        seed_ok = (
-            expected_probe_seed is None
-            or raw_meta is None
-            or "seed" not in raw_meta
-            or int(raw_meta["seed"]) == int(expected_probe_seed)
-        )
-        wild_ok = (
-            expected_wild_usage is None
-            or raw_meta is None
-            or "wild_usage" not in raw_meta
-            or str(raw_meta["wild_usage"]) == str(expected_wild_usage)
-        )
+        bd, raw_behaviors, probe, raw_meta = self._load_probe(state)
         can_preserve = (
             self.archive_filter != "thin"
-            and probe is not None
-            and rows_ok
-            and seed_ok
-            and wild_ok
-            and (expected_wild_usage is None or (raw_meta or {}).get("action_set") == HOUSE_ACTION_SET)
+            and probe_matches(probe, raw_meta, expected_probe_rows,
+                              expected_probe_seed, expected_wild_usage)
             and all(i in raw_behaviors for i in adapted_archive)
             and (not adapted_archive or bd == int(probe.decisions))
         )
@@ -907,13 +856,7 @@ class HistoryPopulation:
         self.models = models
         self.metadata = metadata
         self.archive = adapted_archive
-        self.next_id = next_id
-        self.rng.bit_generator.state = state["rng"]
-        self.seat_matches = Counter(state["seat_matches"])
-        self.decisions = Counter(state["decisions"])
-        self.archive_rejects = int(state.get("archive_rejects", 0))
-        self.archive_replacements = int(state.get("archive_replacements", 0))
-        self.archive_age_evictions = int(state.get("archive_age_evictions", 0))
+        self._restore_counters(state, next_id)
         if can_preserve:
             self.behavior_probe = probe
             self.behavior_probe_meta = copy.deepcopy(raw_meta) if raw_meta is not None else None
