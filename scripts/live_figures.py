@@ -49,7 +49,7 @@ EVAL_FOLDERS = {"lemma": ["scale-bplus-2026-12-07/"],
 # Measured on the Mac before the cloud evaluation existed: (updates, mean, lo, hi).
 EVAL_EXTRA = {"lemma": [(4588, -0.091, -0.126, -0.053)], "theorem": []}
 DECISIONS_PER_UPDATE = 65536
-SXMIN_B, SY_LO, SY_HI = 0.05, -0.8, 0.4  # strength chart: x from 50M, smallest y range in levels
+SXMIN_B, SY_LO, SY_HI = 0.05, -0.8, 0.4  # strength chart: log x from 50M, smallest y range in levels
 KEYS = ["00_overview/decisions_billions", "03_card_reading/belief_loss",
         "03_card_reading/belief_gain_over_baseline", "03_card_reading/lead_accuracy",
         "03_card_reading/lead_over_baseline"]
@@ -60,7 +60,7 @@ T = {
         "title": "Lemma and Theorem, training now",
         "desc": "Live training of Borel 1 Lemma (43.3M parameters) and Borel 1 Theorem (92.2M) next to the "
                 "finished Borel 1 Sketch (6.9M): self-play decisions so far, net levels per round against the "
-                "strongest published Guandan agent by self-play decisions, on a linear scale.",
+                "strongest published Guandan agent by self-play decisions, on a log scale.",
         "decisions": "Self-play decisions",
         "strength": "Against the strongest published agent",
         "yaxis": "net levels per round, 4,000 deals, 95% interval",
@@ -75,7 +75,7 @@ T = {
     "zh": {
         "title": "Lemma 和 Theorem 正在训练",
         "desc": "Borel 1 Lemma（43.3M 参数）和 Borel 1 Theorem（92.2M）的实时训练情况，旁边是已完成的 Borel 1 Sketch"
-                "（6.9M）：已经下了多少步自我博弈；对公开最强掼蛋 AI 的每局净升级随训练量的变化（线性坐标）。",
+                "（6.9M）：已经下了多少步自我博弈；对公开最强掼蛋 AI 的每局净升级随训练量的变化（对数坐标）。",
         "decisions": "自我博弈步数",
         "strength": "对公开最强的掼蛋 AI",
         "yaxis": "每局净升级，4,000 副牌，95% 区间",
@@ -282,18 +282,23 @@ def _curve(pts: list[tuple[float, float]]) -> str:
 
 
 def _strength(b: list[str], evals: dict, t: dict, c: dict, col: dict, grey: str, done: dict) -> None:
-    """Net levels per round against DanLM on an expanding linear decision axis."""
+    """Net levels per round against DanLM on a log decision axis.
+
+    Strength tends to grow with the log of training, and evaluations come at each
+    10% more training, so a log axis spaces them evenly instead of bunching the
+    later ones. It runs from 50M to the first 1-2-5 value past the furthest point."""
     text = rf.text
     X0, X1, Y0, Y1 = 76, 744, 330, 548
     furthest = max(SKETCH_B, *(x / 1000 for x, _ in rf.SKETCH), *done.values(),
                    *(p[0] for pts in evals.values() for p in pts))
-    tick = 0.5 if furthest < 3 else 1.0 if furthest < 6 else 2.0
-    xmax = tick * math.ceil((furthest + 0.04) / tick)
+    ticks = [m * 10.0 ** e for e in range(-1, 3) for m in (1, 2, 5)]
+    xmax = next(v for v in ticks if v >= furthest * 1.05)
+    span = math.log(xmax / SXMIN_B)
     b.append(text(t["strength"], 32, 270, "head", c["ink"]))
     b.append(text(t["yaxis"], 32, 294, "axis", c["muted"]))
 
     def sx(x: float) -> float:
-        return X0 + x / xmax * (X1 - X0)
+        return X0 + math.log(max(x, SXMIN_B) / SXMIN_B) / span * (X1 - X0)
 
     # The y range grows to fit every point and interval, in whole grid steps; the grid
     # coarsens from 0.2 to 0.4 levels once the range is too tall for 0.2 to stay legible.
@@ -310,10 +315,9 @@ def _strength(b: list[str], evals: dict, t: dict, c: dict, col: dict, grey: str,
     for y in (g for g in grid if abs(g) > 1e-9):
         b.append(f'<rect x="{X0}" y="{sy(y):.1f}" width="{X1 - X0}" height="1" fill="{c["hairline"]}"/>')
         b.append(text(f"{y:+.1f}".replace("-", "−"), X0 - 10, sy(y) + 4, "tick", c["muted"], "end"))
-    for i in range(round(xmax / tick) + 1):
-        xv = i * tick
+    for xv in (v for v in ticks if SXMIN_B <= v <= xmax):
         b.append(f'<rect x="{sx(xv):.1f}" y="{Y0}" width="1" height="{Y1 - Y0}" fill="{c["hairline"]}" opacity=".6"/>')
-        b.append(text("0" if xv == 0 else _fmt_tick(xv), sx(xv), Y1 + 22, "tick", c["muted"], "middle"))
+        b.append(text(_fmt_tick(xv), sx(xv), Y1 + 22, "tick", c["muted"], "middle"))
     z = sy(0)
     b.append(f'<rect x="{X0}" y="{z - 0.75:.1f}" width="{X1 - X0}" height="1.5" fill="{c["ink"]}"/>')
     b.append(text("0", X0 - 10, z + 4, "tick", c["ink"], "end"))
