@@ -87,8 +87,9 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 |---|---|
 | `test_history_config.py`, `test_advantages.py` | Config and CLI, removed options, the stored configs of kept checkpoints; advantage estimation |
 | `test_learned_tribute_train.py` | Learned tribute/back-tribute training (`--tribute-policy learned`): simultaneous invisibility gate across caches, order-invariant simultaneous GAE gate, forced single-candidate skip, aux-head filtering, exchange metrics and resume contract |
-| `test_history_ppo.py`, `test_history_ddp.py`, `test_history_microbatch.py` | End-to-end update, resume, multi-rank, learner microbatch gradient accumulation |
-| `test_history_shared_reduce.py` | `--ddp-backend ipc` group planning; on CUDA, 4 ranks agree bitwise with each other and with the host sum |
+| `test_history_ppo.py`, `test_history_ddp.py`, `test_history_microbatch.py` | End-to-end update, resume, per-epoch global advantage statistics, whole-match and candidate limits, shuffling and balancing, microbatch gradient accumulation |
+| `test_history_snapshot_greedy.py`, `test_history_rank_encoder.py`, `test_history_round_summary.py` | Joint learner sampling and slot refresh across fused Adam steps, CUDA graph gradients across replays and eager fallback, prefill after a weight change, grouped projections across sparse slots, pages and round boundaries |
+| `test_history_shared_reduce.py` | GPU grouping and CUDA IPC gradients. Covers idle ranks, missing gradients, independent clipping and release of shared buffers |
 | `test_history_rollout.py`, `test_history_public_batch.py`, `test_history_batch_grouping.py` | Event store, prefixes, privacy, learner batches |
 | `test_history_population.py`, `test_history_population_filter.py` | Snapshot opponents, archive, behaviour probe |
 | `test_history_gradients.py` | Gradient clipping |
@@ -100,8 +101,9 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 | `test_history_inference.py`, `test_history_paged_cache.py` § | The batched and paged rollout KV caches |
 | `test_history_host_cache.py`, `test_history_host_rollout.py`, `test_history_preuploaded_lengths.py`, `test_history_transfers.py` | Host-side indexing and host/device copies |
 | `test_history_prefill.py`, `test_history_frozen_collection.py`, `test_history_trim.py` | Learner cache prefill, frozen-weight scopes, CUDA cache trim |
-| `test_history_snapshot_batch.py` §, `test_history_snapshot_layout.py`, `test_history_wide_projection.py`, `test_history_cached_sampling.py` | Merged opponent inference and sampling |
+| `test_history_snapshot_batch.py` §, `test_history_snapshot_layout.py`, `test_history_wide_projection.py`, `test_history_cached_sampling.py` | Merged opponent inference, joint learner sampling, grouped CUDA projections, uneven rank layouts and slot reuse |
 | `test_history_learner_attention.py`, `test_history_learner_layout.py`, `test_history_length_groups.py` | Learner attention batching |
+| `test_history_fused_adam.py` | CUDA Adam switches, preservation of moments and counters, extended actor resume |
 | `test_history_scorer_and_adam.py` | Factorized candidate scorer first layer, auxiliary zero-bridge cleanup, resumed Adam CPU steps |
 | `test_history_round_summary.py` | Route A round summaries (`--round-summary-tokens`): default off, causality, seat equivariance, reference vs batched/paged/merged caches and collector over 4+ rounds, page recycling, gradients, training and resume, rejected consumers, DanLM round-0 slab cache |
 | `test_history_snapshot_decoder_kv.py` | Snapshot seats' decoder K/V pages (`--rollout-snapshot-decoder-kv-cache`): cached against projected scoring for router and legacy scorers, pruning, invalidation, release, resume |

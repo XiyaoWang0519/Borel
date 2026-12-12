@@ -23,10 +23,10 @@ def check_slope(negative_slope: float) -> float:
     return slope
 
 
-def activation_module(negative_slope: float = 0.0) -> nn.Module:
+def activation_module(negative_slope: float = 0.0, *, inplace: bool = False) -> nn.Module:
     """``nn.ReLU`` for slope 0 (the module every earlier checkpoint was built with)."""
     slope = check_slope(negative_slope)
-    return nn.LeakyReLU(slope) if slope else nn.ReLU()
+    return nn.LeakyReLU(slope, inplace=inplace) if slope else nn.ReLU(inplace=inplace)
 
 
 def activate(x: Tensor, negative_slope: float = 0.0) -> Tensor:

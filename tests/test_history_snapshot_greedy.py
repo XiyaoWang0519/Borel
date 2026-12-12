@@ -145,6 +145,55 @@ def test_collector_greedy_wide_trunk_merged_matches_per_identity(device):
     assert_same_collection(*runs, float_atol=2e-5)
 
 
+@pytest.mark.parametrize("greedy", [False, True])
+@pytest.mark.parametrize("fused", [False, True])
+def test_merged_learner_draws_and_refreshes_its_slot(device, greedy, fused):
+    def update(chunk, policies, collector):
+        if chunk == 2:
+            return
+        collector.invalidate_learner_cache()
+        # A stale slot would still choose with the previous learner.
+        weight, bos = policies[0].fusion[-1].weight, policies[0].bos
+        if fused:
+            # Fused Adam can update the storage without bumping Tensor._version.
+            opt = torch.optim.Adam([weight, bos], lr=0.12, fused=True)
+            weight.grad = weight.detach().sign()
+            bos.grad = torch.ones_like(bos)
+            opt.step()
+        else:
+            with torch.no_grad():
+                weight.neg_()
+                bos.add_(0.25)
+
+    def collect(joint):
+        policies = _sharpen(_decoder_players((0, 1, 2, 3), device, decoder_layers=3,
+                                             query_slots=4, obs_mode="card_counter",
+                                             private_hidden=40))
+        return run_collector(device, True, steps=48, policies=policies, kv_cache=True,
+                             paged_cache=True, page_span=True, batch_snapshot_encoder=True,
+                             decoder_kv_cache=True, snapshot_decoder_kv_cache=True,
+                             snapshot_greedy=greedy, joint_learner=joint, between=update)
+
+    plain, _ = collect(False)
+    joint, stats = collect(True)
+    assert_same_collection(plain, joint, float_atol=3e-5)
+    assert joint.snapshot_heads.writes == plain.snapshot_heads.writes + 3
+    assert sum(x.policy_batches for x in stats) <= 48
+    assert 0 in joint.caches and joint.caches[0].entries
+    remaining = {i: len(c.entries) for i, c in joint.caches.items() if i}
+    assert sum(remaining.values()) > 0
+    joint.invalidate_learner_cache()
+    assert not joint.caches[0].entries
+    assert remaining == {i: len(c.entries) for i, c in joint.caches.items() if i}
+
+
+def test_joint_learner_needs_one_cache_layout():
+    assert not HistoryPPOConfig().rollout_joint_learner
+    with pytest.raises(ValueError, match="rollout_joint_learner"):
+        HistoryPPOConfig(rollout_joint_learner=True)
+    assert parse_resume_overrides(["rollout_joint_learner=true"]) == {"rollout_joint_learner": True}
+
+
 def test_cli_resume_and_manifest(tmp_path):
     parser = build_parser()
     assert config_from_args(parser.parse_args(["--output", "x", "--snapshot-greedy"])).snapshot_greedy

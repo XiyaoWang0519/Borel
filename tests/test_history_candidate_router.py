@@ -280,7 +280,25 @@ def test_triton_report_and_feedback_forward_backward_parity(counts, slots, heads
     (fb_tri * up_f).sum().backward()
     (fb_ref * up_f).sum().backward()
     torch.testing.assert_close(q_x.grad, q_x_ref.grad, atol=3e-5, rtol=3e-5)
-    torch.testing.assert_close(kv_b.grad, kv_b_ref.grad, atol=3e-5, rtol=3e-5)
+    if max(counts) < 1000:
+        torch.testing.assert_close(kv_b.grad, kv_b_ref.grad, atol=3e-5, rtol=3e-5)
+    else:
+        # One slot gradient here accumulates 5000 contributions. Both FP32
+        # reductions can miss a near-zero entry through cancellation, even
+        # against FP64. Check both against FP64, including each head's norm.
+        exact = kv_b.detach().double().requires_grad_()
+        fb = feedback_attention(q_x.detach().double(), exact[:, :, 0], exact[:, :, 1], rows)
+        expected, = torch.autograd.grad(fb, exact, up_f.double())
+        for actual in (kv_b.grad, kv_b_ref.grad):
+            for i, count in enumerate(counts):
+                grad, ref = actual[i].double(), expected[i]
+                if count < 1000:
+                    torch.testing.assert_close(grad, ref, atol=3e-5, rtol=3e-5)
+                else:
+                    torch.testing.assert_close(grad, ref, atol=6e-5, rtol=3e-5)
+                    error = torch.linalg.vector_norm(grad - ref, dim=(0, 3))
+                    scale = torch.linalg.vector_norm(ref, dim=(0, 3))
+                    assert (error < 4e-6 * scale).all()
 
 
 @pytest.mark.skipif(not router_triton_available(torch.device("cuda"), torch.float32, 8, 32),

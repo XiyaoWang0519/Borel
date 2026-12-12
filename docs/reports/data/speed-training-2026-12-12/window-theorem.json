@@ -1,0 +1,330 @@
+{
+ "identity": {
+  "before": {
+   "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+   "source": "f66077db6d87d8f9eaa98b57d52143d55e8ba3d75a50e0e413c516e416ca3175",
+   "changes": [],
+   "config": {
+    "width": 256,
+    "seed": 2026120702,
+    "tf32": true,
+    "checkpoint_updates": 124,
+    "snapshot_updates": 2,
+    "population_archive_size": 16,
+    "population_archive_max_age_updates": 4000,
+    "population_archive_every": 32,
+    "minibatch_matches": 8,
+    "num_envs": 128,
+    "steps_per_update": 64,
+    "microbatch_matches": 4,
+    "microbatch_candidates": null,
+    "balance_candidates": null,
+    "epochs": 2,
+    "fused_adam": null,
+    "rollout_trim_cuda_cache": null,
+    "rollout_joint_learner": null,
+    "rollout_prefill_learner_cache": false,
+    "rollout_grouped_router": null,
+    "learner_cuda_graphs": null,
+    "ddp_global_minibatch": true,
+    "response_coef": 0.1,
+    "aux_coef": 0.1,
+    "entropy": 0.03,
+    "lr": 0.00015,
+    "critic_lr": 0.0003,
+    "aux_heads": "next,belief,outcome,lead"
+   },
+   "init": "tf32",
+   "pinned": false,
+   "distributed": {
+    "ddp_backend": null,
+    "world_size": null,
+    "nccl_version": null,
+    "gpu_leaders": null,
+    "nccl_shm_use_cuda_memcpy": null
+   }
+  },
+  "after": {
+   "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+   "source": "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71",
+   "changes": [
+    26892
+   ],
+   "config": {
+    "width": 256,
+    "seed": 2026120702,
+    "tf32": true,
+    "checkpoint_updates": 124,
+    "snapshot_updates": 2,
+    "population_archive_size": 16,
+    "population_archive_max_age_updates": 4000,
+    "population_archive_every": 32,
+    "minibatch_matches": 8,
+    "num_envs": 128,
+    "steps_per_update": 64,
+    "microbatch_matches": 8,
+    "microbatch_candidates": 22000,
+    "balance_candidates": true,
+    "epochs": 2,
+    "fused_adam": true,
+    "rollout_trim_cuda_cache": false,
+    "rollout_joint_learner": true,
+    "rollout_prefill_learner_cache": true,
+    "rollout_grouped_router": true,
+    "learner_cuda_graphs": false,
+    "ddp_global_minibatch": true,
+    "response_coef": 0.1,
+    "aux_coef": 0.1,
+    "entropy": 0.03,
+    "lr": 0.00015,
+    "critic_lr": 0.0003,
+    "aux_heads": "next,belief,outcome,lead"
+   },
+   "init": "tf32",
+   "pinned": true,
+   "distributed": {
+    "ddp_backend": "ipc",
+    "world_size": 8,
+    "nccl_version": [
+     2,
+     28,
+     9
+    ],
+    "gpu_leaders": [
+     0,
+     1
+    ],
+    "nccl_shm_use_cuda_memcpy": null
+   }
+  },
+  "handoff": {
+   "cut_update": 26892,
+   "last_visible": 29231,
+   "elapsed_ceiling_s": 24609,
+   "visibility_delay_s": 7
+  }
+ },
+ "measurement": {
+  "matched": {
+   "before": {
+    "updates": [
+     24909,
+     26892
+    ],
+    "n": 1984,
+    "wall_s": 28376.790413,
+    "total": {
+     "decisions": 130023424,
+     "samples": 77452245,
+     "steps": 59454,
+     "matches": 149765,
+     "rounds": 1799022
+    },
+    "rate": {
+     "decisions": 4582.03419,
+     "samples": 2729.42232,
+     "steps": 2.09516,
+     "matches": 5.27773,
+     "rounds": 63.39766
+    },
+    "seconds_per_update": 14.302818,
+    "averages": {
+     "collect_s": 4.9936463,
+     "learn_s": 9.0192008,
+     "policy_loss": -0.0017733,
+     "entropy": 0.580391,
+     "kl": 0.0086443,
+     "value_loss": 0.7952891,
+     "prefix": 574.1950036
+    },
+    "max_retries": 0,
+    "max_reserved_mib_per_device": 77458.0,
+    "max_capacity_per_device": 136,
+    "rank0_swaps": 0,
+    "mean_archive": 16.0,
+    "decisions_per_day": 395887754
+   },
+   "after": {
+    "updates": [
+     26909,
+     28892
+    ],
+    "n": 1984,
+    "wall_s": 20470.260097,
+    "total": {
+     "decisions": 130023424,
+     "samples": 77467157,
+     "steps": 59326,
+     "matches": 149372,
+     "rounds": 1795120
+    },
+    "rate": {
+     "decisions": 6351.82081,
+     "samples": 3784.3758,
+     "steps": 2.89816,
+     "matches": 7.29703,
+     "rounds": 87.69405
+    },
+    "seconds_per_update": 10.317671,
+    "averages": {
+     "collect_s": 2.8694745,
+     "learn_s": 7.2669092,
+     "policy_loss": -0.003711,
+     "entropy": 0.5857739,
+     "kl": 0.0089975,
+     "value_loss": 0.7845456,
+     "prefix": 576.1172518
+    },
+    "max_retries": 0,
+    "max_reserved_mib_per_device": 86868.0,
+    "max_capacity_per_device": 144,
+    "rank0_swaps": 6472,
+    "mean_archive": 16.0,
+    "decisions_per_day": 548797318
+   },
+   "block": 31,
+   "draws": 10000,
+   "gain_pct": {
+    "decisions": [
+     38.62447,
+     37.87463,
+     39.35418
+    ],
+    "samples": [
+     38.65116,
+     37.85968,
+     39.44803
+    ],
+    "steps": [
+     38.32603,
+     37.47768,
+     39.15376
+    ],
+    "matches": [
+     38.26071,
+     36.99245,
+     39.50805
+    ],
+    "rounds": [
+     38.3238,
+     37.32162,
+     39.3317
+    ]
+   },
+   "saved_pct": [
+    27.86267,
+    27.47034,
+    28.2404
+   ],
+   "saved_hours_per_100M": [
+    1.68913,
+    1.66136,
+    1.71659
+   ],
+   "extra_decisions_per_day": [
+    152909563.28614,
+    150241531.95494,
+    155464553.25924
+   ]
+  },
+  "sensitivity": {
+   "8": [
+    38.62447,
+    37.84853,
+    39.39787
+   ],
+   "62": [
+    38.62447,
+    37.9293,
+    39.32672
+   ],
+   "124": [
+    38.62447,
+    38.05438,
+    39.17228
+   ]
+  },
+  "subwindows": [
+   [
+    38.34698,
+    34.92133,
+    41.30523
+   ],
+   [
+    37.76967,
+    34.82736,
+    40.58819
+   ],
+   [
+    40.11822,
+    37.07656,
+    43.01675
+   ],
+   [
+    38.72703,
+    35.60375,
+    41.80697
+   ],
+   [
+    39.40555,
+    36.42786,
+    42.197
+   ],
+   [
+    39.80009,
+    36.91703,
+    42.85992
+   ],
+   [
+    38.40405,
+    35.33231,
+    41.2937
+   ],
+   [
+    37.95657,
+    34.65697,
+    40.91601
+   ],
+   [
+    38.63623,
+    35.64565,
+    41.64829
+   ],
+   [
+    36.76151,
+    33.98744,
+    39.43017
+   ],
+   [
+    40.21941,
+    36.9297,
+    43.19155
+   ],
+   [
+    37.10698,
+    34.28858,
+    39.81156
+   ],
+   [
+    38.7774,
+    34.77246,
+    43.16564
+   ],
+   [
+    38.6346,
+    35.87678,
+    41.26439
+   ],
+   [
+    38.55234,
+    35.73787,
+    41.08958
+   ],
+   [
+    38.83212,
+    36.01459,
+    41.27154
+   ]
+  ]
+ }
+}

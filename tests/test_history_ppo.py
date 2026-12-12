@@ -285,7 +285,7 @@ def test_metrics_and_manifest_record_schema(tmp_path):
         collection_steps rollout_batch_snapshot_policies rollout_trim_cuda_cache cuda_trim
         cuda_trim_seconds snapshot_heads cuda_allocated_bytes cuda_reserved_bytes
         cuda_inactive_split_peak_bytes cuda_allocation_retries float32_precision
-        update_samples minibatches
+        update_samples minibatches microbatches
         policy_loss value_loss entropy approx_kl clip_fraction ratio_deviation actor_grad_norm
         encoder_grad_norm critic_grad_norm response_loss response_accuracy
         response_event_fraction aux_loss
@@ -294,6 +294,7 @@ def test_metrics_and_manifest_record_schema(tmp_path):
         lead_baseline mean_reward mean_abs_reward mean_return explained_variance
         learn_mean_prefix learn_max_prefix learn_phase_seconds
     """.split()
+    assert line["microbatches"] == line["minibatches"] > 0
     written = json.loads(trainer.metrics_path.read_text())
     assert list(written) == list(line)
     manifest = json.loads((tmp_path / "manifest.json").read_text())

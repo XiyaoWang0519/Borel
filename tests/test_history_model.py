@@ -704,3 +704,28 @@ def test_segment_log_softmax_matches_dense_log_softmax():
         expected = torch.log_softmax(scores[start:start + c], 0)
         assert torch.allclose(out[start:start + c], expected, atol=1e-5)
         start += c
+
+
+def test_segment_log_softmax_gradients_with_ties_and_missing_rows():
+    scores = torch.tensor([5., 4., 4., -50., 30., -20., 30.], requires_grad=True)
+    rows = torch.tensor([0, 2, 2, 2, 3, 3, 3])
+    weights = torch.arange(1., 8.)
+    actual = hm.segment_log_softmax(scores, rows, 5)
+    expected = torch.cat([x.log_softmax(0) for x in scores.split((1, 3, 3))])
+    torch.testing.assert_close(actual, expected)
+    actual_grad, = torch.autograd.grad(actual, scores, weights)
+    expected_grad, = torch.autograd.grad(expected, scores, weights)
+    torch.testing.assert_close(actual_grad, expected_grad)
+
+
+def test_segment_log_softmax_backward_many_legal_plays():
+    n = 512
+    logits = torch.linspace(-0.005, 0.005, n).requires_grad_()
+    rows = torch.full((n,), 1, dtype=torch.long)
+    actual = hm.segment_log_softmax(logits, rows, 3)
+    expected = logits.double().log_softmax(0)
+    actual_grad, = torch.autograd.grad(actual.mean(), logits)
+    expected_grad, = torch.autograd.grad(expected.mean(), logits)
+    torch.testing.assert_close(actual_grad, expected_grad, rtol=0, atol=2e-6)
+    # Adding the same bias to each play cannot change the distribution.
+    assert actual_grad.double().sum().abs() < 1e-8

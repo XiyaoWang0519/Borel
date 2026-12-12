@@ -338,17 +338,31 @@ THEOREM_RECORD = dict(
 RESUME_KEYS = {
     "aux_coef", "aux_heads", "aux_warmup_updates", "batch_snapshot_encoder",
     "batch_snapshot_policies", "candidate_router_triton", "checkpoint_updates",
-    "ddp_global_minibatch", "factor_scorer_input", "learner_chosen_response",
-    "learner_length_groups", "microbatch_matches", "minibatch_matches", "negative_slope",
+    "ddp_global_minibatch", "factor_scorer_input", "fused_adam", "learner_chosen_response",
+    "learner_cuda_graphs", "learner_length_groups", "microbatch_candidates", "balance_candidates",
+    "microbatch_matches", "minibatch_matches", "negative_slope",
     "num_envs", "num_threads", "population_archive_every", "population_archive_filter",
     "population_archive_max_age_updates", "population_archive_min_tv",
     "population_archive_share", "population_archive_size", "population_behavior_probe_rows",
     "population_behavior_probe_seed", "population_recent", "profile_collection",
     "profile_collection_warmup", "profile_learn", "rollout_compact_snapshot_kv",
-    "rollout_decoder_kv_cache", "rollout_page_span", "rollout_paged_cache",
+    "rollout_decoder_kv_cache", "rollout_grouped_router", "rollout_joint_learner",
+    "rollout_page_span", "rollout_paged_cache",
     "rollout_prefill_learner_cache", "rollout_snapshot_decoder_kv_cache",
     "rollout_trim_cuda_cache", "rollout_triton_paged_attention", "snapshot_greedy",
     "snapshot_probability", "snapshot_updates", "tf32", "torch_threads", "wild_usage"}
+
+
+def test_grouped_router_requires_explicit_tf32_and_merged_triton():
+    flags = dict(THEOREM_CONFIG, rollout_grouped_router=True)
+    assert HistoryPPOConfig(**flags).rollout_grouped_router
+    assert not HistoryPPOConfig(**THEOREM_CONFIG).rollout_grouped_router
+    for key in ("candidate_router_triton", "tf32"):
+        with pytest.raises(ValueError, match="rollout_grouped_router"):
+            HistoryPPOConfig(**{**flags, key: False})
+    with pytest.raises(ValueError, match="rollout_grouped_router"):
+        HistoryPPOConfig(candidate_router_rounds=1, candidate_router_triton=True, tf32=True,
+                         rollout_grouped_router=True)
 
 
 def test_live_recipe_parses_to_the_same_run_and_architecture():

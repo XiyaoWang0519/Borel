@@ -24,9 +24,10 @@ and every layer runs as one batched matrix multiply over the slots:
   with a different floating-point reduction order; it never materializes the
   ``[streams, T, 2 * width]`` key/value projection.
 
-Acceptance tier 2 (same distribution, float-order noise), frozen snapshot
-seats only. Snapshot rows are never stored for training; the learner's call
-is not touched. The public KV cache stays per identity.
+Acceptance tier 2 (same distribution, float-order noise). By default only
+frozen snapshots are merged. With joint_learner, a separate slot holds the
+current learner, refreshed after each weight update. Only learner rows enter
+training. The public KV cache stays per identity.
 
 Random stream: the per-identity path drew one ``torch.rand([n_g, K_g])`` per
 identity, in identity order, after the learner. The merged sampler draws the
@@ -54,6 +55,7 @@ from train.history_decoder import (
     REL_SEAT_BUCKETS,
     REL_STEP_BUCKETS,
     _compute_rel_buckets,
+    _bias_indices,
     _gather_attn_bias,
     infer_decision_rounds,
     mask_public_obs,
@@ -69,7 +71,8 @@ from train.history_candidate_router import (
     run_candidate_board_router_params,
     validate_router,
 )
-from train.history_model import HistoryActor, segment_log_softmax
+from train.history_transfers import upload_arrays
+from train.history_model import HistoryActor, _gumbel_argmax, segment_log_softmax
 from train.history_rank_encoder import (extract_cand_rank_weights, rank_encoder_values,
                                         rank_field_stacked, validate_rank_encoder)
 from train.history_round_summary import summarize_stacked
@@ -340,8 +343,17 @@ def _head_values(actor: HistoryActor) -> dict[str, Tensor]:
         **linear(a0, "a0"), **linear(a1, "a1"),
     }
     if cfg.candidate_router_rounds > 0:
-        values.update({f"cr.{name}": param
-                       for name, param in router_parameter_dict(actor.candidate_router).items()})
+        # Stack once per snapshot in the same fused projection layout as the
+        # live router. Only the transient cache changes, never the state dict.
+        router = router_parameter_dict(actor.candidate_router)
+        for t in range(cfg.candidate_router_rounds):
+            for target, parts in (("kv_proj_x", ("k_proj_x", "v_proj_x")),
+                                  ("qkv_proj_sa", ("q_proj_sa", "k_proj_sa", "v_proj_sa")),
+                                  ("kv_proj_b", ("k_proj_b", "v_proj_b"))):
+                for field in ("weight", "bias"):
+                    router[f"rounds.{t}.{target}.{field}"] = torch.cat(
+                        [router.pop(f"rounds.{t}.{name}.{field}") for name in parts])
+        values.update({f"cr.{name}": param for name, param in router.items()})
     else:
         u0, u1 = _mlp_linears(actor.fusion[0], 2, slope, cfg.hidden_norm)
         u2 = actor.fusion[1]
@@ -509,6 +521,7 @@ class SnapshotHeads:
         # population snapshots): a slot write copies their values over.
         self.device = torch.device(device) if device is not None else None
         self.tensors: dict[str, Tensor] | None = None
+        self.by_span: dict[int, dict[str, Tensor]] = {}
         self.eps: float | None = None
         self.config = None
         self.slots: dict[int, _Slot] = {}
@@ -527,11 +540,19 @@ class SnapshotHeads:
         would otherwise leave ``tensors`` half resized or a slot half written
         while ``slots`` still names live identities. Every identity is then
         rewritten from its source actor on its next ``slot`` call."""
+        self.by_span.clear()
         self.tensors = None
         self.slots.clear()
         self.capacity = SLOT_STEP
         self.config = None
         self.eps = None
+
+    def _index_spans(self, capacity: int) -> None:
+        # Layouts use the first S slots, including any gaps. Reuse views while
+        # the backing storage lives; in-place slot rewrites are visible in every span.
+        self.by_span = {s: {name: tensor[:s] for name, tensor in self.tensors.items()}
+                        for s in range(1, capacity)}
+        self.by_span[capacity] = self.tensors
 
     def _allocate(self, values: dict[str, Tensor], capacity: int) -> None:
         """(Re)size every stacked tensor to ``capacity`` slots, keeping the
@@ -539,6 +560,7 @@ class SnapshotHeads:
         dropped as soon as the new one holds its slots, so a resize never keeps
         two full stacked copies alive at once. A failure invalidates the cache."""
         device = self.device if self.device is not None else next(iter(values.values())).device
+        self.by_span.clear()  # release views before resizing one tensor at a time
         old = self.tensors if self.tensors is not None else {}
         self.tensors = {}
         try:
@@ -550,6 +572,7 @@ class SnapshotHeads:
                     tensor[:kept].copy_(previous[:kept])
                     del previous
                 self.tensors[name] = tensor
+            self._index_spans(capacity)
         except BaseException:
             old.clear()
             self._invalidate()
@@ -665,9 +688,11 @@ class SnapshotHeads:
         # SLOT_STEP growth keeps the capacity from flipping on every step.
         need = self._rounded(max((r.index for r in self.slots.values()), default=-1) + 1)
         if self.capacity - need >= SHRINK_SLACK:
+            self.by_span.clear()
             try:
                 for name in list(self.tensors):
                     self.tensors[name] = self.tensors[name][:need].clone()
+                self._index_spans(need)
             except BaseException:
                 self._invalidate()
                 raise
@@ -710,7 +735,6 @@ def merged_layout(groups, slots: list[int], prefix: np.ndarray, obs: np.ndarray,
     (round-summary actors, one entry per step row): the positions each decision
     reads of its compact context; the memory length follows it instead of the
     streams' public prefixes."""
-    from train.history_rollout import ragged_index
     rows = np.concatenate([g.rows for g in groups])
     n = len(rows)
     row_counts = counts[rows]
@@ -784,7 +808,7 @@ def merged_layout(groups, slots: list[int], prefix: np.ndarray, obs: np.ndarray,
         group_streams.append((stream_base, stream_base + len(group.keys)))
         stream_base += len(group.keys)
     local_cand = candidate_numbers - (np.cumsum(row_counts) - row_counts)[cand_row]
-    src = ragged_index(offsets[rows], row_counts)
+    src = offsets[rows][cand_row] + local_cand
     if context_prefix is not None:
         length = int(np.max(context_prefix[rows])) + 1
     else:
@@ -797,13 +821,15 @@ def merged_layout(groups, slots: list[int], prefix: np.ndarray, obs: np.ndarray,
                         stream_base, bool(np.array_equal(stream, row_numbers)), group_cands)
 
 
-def _linear(x: Tensor, tensors: dict[str, Tensor], name: str, slots: int) -> Tensor:
-    return torch.baddbmm(tensors[f"{name}_b"][:slots], x, tensors[f"{name}_w"][:slots])
+def _linear(x: Tensor, heads: SnapshotHeads, name: str, slots: int) -> Tensor:
+    tensors = heads.by_span[slots]
+    return torch.baddbmm(tensors[f"{name}_b"], x, tensors[f"{name}_w"])
 
 
-def _norm(x: Tensor, tensors: dict[str, Tensor], name: str, slots: int, eps: float) -> Tensor:
+def _norm(x: Tensor, heads: SnapshotHeads, name: str, slots: int, eps: float) -> Tensor:
+    tensors = heads.by_span[slots]
     normalized = F.layer_norm(x, (x.shape[-1],), eps=eps)
-    return torch.addcmul(tensors[f"{name}_b"][:slots], normalized, tensors[f"{name}_w"][:slots])
+    return torch.addcmul(tensors[f"{name}_b"], normalized, tensors[f"{name}_w"])
 
 
 def _pad(values: Tensor, index: Tensor, size: int) -> Tensor:
@@ -840,7 +866,7 @@ def merged_summarize(heads: SnapshotHeads, slots: Sequence[int], memory: Tensor,
     index = torch.as_tensor(index_host, device=device)
     pad = lambda x: _pad(x, index, S * M).view(S, M, *x.shape[1:])
     values = {name[len(SUMMARIZER_PREFIX):]: tensor
-              for name, tensor in heads.tensors.items() if name.startswith(SUMMARIZER_PREFIX)}
+              for name, tensor in heads.by_span[S].items() if name.startswith(SUMMARIZER_PREFIX)}
     out = summarize_stacked(values, pad(memory), pad(lengths), pad(pos_seat.long()),
                             pad(round_ids), heads=cfg.heads, tokens=cfg.round_summary_tokens,
                             layers=cfg.round_summary_layers, slope=cfg.negative_slope)
@@ -924,7 +950,7 @@ def _merged_decode_states(
     positions were encoded, instead of projecting every position of ``memory``
     again on every call. Same function; FP32 reduction-order noise only.
     """
-    tensors, cfg = heads.tensors, heads.config
+    tensors, cfg = heads.by_span[layout.slots], heads.config
     S, M = layout.slots, layout.rows_per_slot
     width, heads_n = cfg.width, cfg.heads
     depth = width // heads_n
@@ -976,12 +1002,12 @@ def _merged_decode_states(
     q_round_rows = tensors["d_qround"][row_pad // M, my_round]
     q_round_emb = _pad(q_round_rows, row_pad, S * M).view(S, M, width)
 
-    base = _norm(query + tensors["d_rb"][:S], tensors, "n1", S, heads.eps) + q_round_emb
+    base = _norm(query + tensors["d_rb"], heads, "n1", S, heads.eps) + q_round_emb
     k_slots = cfg.private_query_slots
     if k_slots == 1:
         z0 = base[:, :, None, :]
     else:
-        z0 = base[:, :, None, :] + tensors["d_slots"][:S, None, :, :]
+        z0 = base[:, :, None, :] + tensors["d_slots"].unsqueeze(1)
     z = z0.reshape(S, M * k_slots, width)
 
     allowed, seat_b, round_b, step_b = _compute_rel_buckets(
@@ -997,7 +1023,8 @@ def _merged_decode_states(
     seat_q = seat_b[:, None, :].expand(rows, k_slots, seq_len)
     round_q = round_b[:, None, :].expand(rows, k_slots, seq_len)
     step_q = step_b[:, None, :].expand(rows, k_slots, seq_len)
-    has_any = allowed_q.any(dim=-1, keepdim=True)
+    indices = _bias_indices(allowed_q, seat_q, round_q, step_q, heads_n)
+    has_any = allowed_q.any(dim=-1, keepdim=True).unsqueeze(1)
 
     if decoder_kv is not None:
         if (len(decoder_kv) != cfg.private_decoder_layers
@@ -1026,45 +1053,45 @@ def _merged_decode_states(
                                       tensors[f"d{idx}_kn_w"][stream_slots, None])
             v_streams = v_raw
         else:
-            kv = _linear(mem_pad, tensors, f"d{idx}_kv", S)
+            kv = _linear(mem_pad, heads, f"d{idx}_kv", S)
             k_raw, v_raw = kv.chunk(2, dim=-1)
-            k_normed = _norm(k_raw.reshape(S, ms * seq_len * heads_n, depth), tensors,
+            k_normed = _norm(k_raw.reshape(S, ms * seq_len * heads_n, depth), heads,
                              f"d{idx}_kn", S, heads.eps)
             k_streams = k_normed.view(S * ms, seq_len, heads_n, depth)[stream_pad]
             v_streams = v_raw.view(S * ms, seq_len, heads_n, depth)[stream_pad]
         k_own = (k_streams if layout.identity_streams else k_streams[stream_idx]).transpose(1, 2)
         v_own = (v_streams if layout.identity_streams else v_streams[stream_idx]).transpose(1, 2)
 
-        q_in = _norm(z, tensors, f"d{idx}_qln", S, heads.eps)
-        q_proj = _linear(q_in, tensors, f"d{idx}_q", S)
-        q_normed = _norm(q_proj.reshape(S, M * k_slots * heads_n, depth), tensors,
+        q_in = _norm(z, heads, f"d{idx}_qln", S, heads.eps)
+        q_proj = _linear(q_in, heads, f"d{idx}_q", S)
+        q_normed = _norm(q_proj.reshape(S, M * k_slots * heads_n, depth), heads,
                          f"d{idx}_qn", S, heads.eps)
         q_r = (q_normed.view(S * M, k_slots, heads_n, depth)[row_pad].transpose(1, 2))
-        rs = (_linear(q_in, tensors, f"d{idx}_rs", S)
+        rs = (_linear(q_in, heads, f"d{idx}_rs", S)
               .view(S * M, k_slots, heads_n, REL_SEAT_BUCKETS)[row_pad].permute(0, 2, 1, 3))
-        rr = (_linear(q_in, tensors, f"d{idx}_rr", S)
+        rr = (_linear(q_in, heads, f"d{idx}_rr", S)
               .view(S * M, k_slots, heads_n, max_rounds_p1)[row_pad].permute(0, 2, 1, 3))
-        rt = (_linear(q_in, tensors, f"d{idx}_rt", S)
+        rt = (_linear(q_in, heads, f"d{idx}_rt", S)
               .view(S * M, k_slots, heads_n, step_buckets(cfg))[row_pad].permute(0, 2, 1, 3))
 
-        attn_bias = _gather_attn_bias(rs, rr, rt, allowed_q, seat_q, round_q, step_q)
-        mask = torch.where(has_any[:, None], attn_bias, 0.0)
+        attn_bias = _gather_attn_bias(rs, rr, rt, indices)
+        mask = torch.where(has_any, attn_bias, 0.0)
         if q_r.dtype != mask.dtype:
             mask = mask.to(q_r.dtype)
         out = F.scaled_dot_product_attention(q_r, k_own, v_own, attn_mask=mask, dropout_p=0.0)
-        out = out * has_any[:, None].to(out.dtype)
+        out = out * has_any.to(out.dtype)
         out_rows = out.transpose(1, 2).reshape(rows, k_slots, width)
         attended = _pad(out_rows, row_pad, S * M).view(S, M * k_slots, width)
 
-        z = z + _linear(attended, tensors, f"d{idx}_o", S)
-        ffn_in = _norm(z, tensors, f"d{idx}_fln", S, heads.eps)
-        ffn_hidden = activate(_linear(ffn_in, tensors, f"d{idx}_f0", S), cfg.negative_slope)
-        z = z + _linear(ffn_hidden, tensors, f"d{idx}_f1", S)
+        z = z + _linear(attended, heads, f"d{idx}_o", S)
+        ffn_in = _norm(z, heads, f"d{idx}_fln", S, heads.eps)
+        ffn_hidden = activate(_linear(ffn_in, heads, f"d{idx}_f0", S), cfg.negative_slope)
+        z = z + _linear(ffn_hidden, heads, f"d{idx}_f1", S)
 
     if k_slots == 1:
         return z.view(S, M, width)
     delta = (z.view(S, M, k_slots, width) - z0).reshape(S, M, k_slots * width)
-    return base + _linear(delta, tensors, "d_sproj", S)
+    return base + _linear(delta, heads, "d_sproj", S)
 
 
 @dataclass(frozen=True)
@@ -1131,12 +1158,8 @@ def _plan_candidate_buckets(slots_seq: Sequence[int],
             src_np = np.concatenate([np.arange(lo, hi, dtype=np.int64) for lo, hi in slice_tuple])
             dst_np = np.concatenate([np.arange(idx * width, idx * width + (hi - lo), dtype=np.int64)
                                      for idx, (lo, hi) in enumerate(slice_tuple)])
-            buckets.append(_CandBucket(
-                slot_tuple, width, slice_tuple,
-                slot_tensor=torch.tensor(slot_tuple, dtype=torch.long, device=device),
-                src=torch.from_numpy(src_np).to(device),
-                dst=torch.from_numpy(dst_np).to(device),
-            ))
+            indices = upload_arrays((np.asarray(slot_tuple, np.int64), src_np, dst_np), device)
+            buckets.append(_CandBucket(slot_tuple, width, slice_tuple, *indices))
     return buckets
 
 
@@ -1159,7 +1182,7 @@ def _merged_candidate_router(
     use bounded-padding length buckets (1–3 ``baddbmm`` calls instead of one Python
     loop per identity).
     """
-    tensors, cfg = heads.tensors, heads.config
+    tensors, cfg = heads.by_span[layout.slots], heads.config
     S, M = layout.slots, layout.rows_per_slot
     rows = len(layout.rows)
     total_cands = actions.shape[0]
@@ -1185,30 +1208,30 @@ def _merged_candidate_router(
     buckets = _plan_candidate_buckets(slots_seq, layout.group_cands, actions.device)
     if not buckets:
         return state.new_empty(0)
-    cand_offsets = (torch.cat((cand_row.new_zeros(1),
-                               torch.bincount(cand_row, minlength=rows).cumsum(0)))
+    # Candidates are in row order. Avoid a CUDA sync for bincount's output size.
+    cand_offsets = (torch.searchsorted(cand_row, torch.arange(rows + 1, device=cand_row.device))
                     if use_triton else None)
 
     def board_linear(x_b: Tensor, name: str) -> Tensor:
-        w = tensors[f"cr.{name}.weight"][:S].transpose(-2, -1)
-        b = tensors[f"cr.{name}.bias"][:S, None, :]
+        w = tensors[f"cr.{name}.weight"].transpose(-2, -1)
+        b = tensors[f"cr.{name}.bias"].unsqueeze(1)
         return torch.baddbmm(b, x_b, w)
 
     def board_norm(x_b: Tensor, name: str) -> Tensor:
-        w = tensors[f"cr.{name}.weight"][:S]
-        b = tensors[f"cr.{name}.bias"][:S]
+        w = tensors[f"cr.{name}.weight"]
+        b = tensors[f"cr.{name}.bias"]
         dim = w.shape[-1]
         shape = (S, *([1] * (x_b.ndim - 2)), dim)
-        return F.layer_norm(x_b, (dim,), eps=eps) * w.view(shape) + b.view(shape)
+        return torch.addcmul(b.view(shape), F.layer_norm(x_b, (dim,), eps=eps), w.view(shape))
 
     def cand_norm(x_c: Tensor, name: str) -> Tensor:
-        w = tensors[f"cr.{name}.weight"][cand_slots]
-        b = tensors[f"cr.{name}.bias"][cand_slots]
+        w = tensors[f"cr.{name}.weight"].index_select(0, cand_slots)
+        b = tensors[f"cr.{name}.bias"].index_select(0, cand_slots)
         dim = w.shape[-1]
         if x_c.ndim == 3:
             w = w[:, None, :]
             b = b[:, None, :]
-        return F.layer_norm(x_c, (dim,), eps=eps) * w + b
+        return torch.addcmul(b, F.layer_norm(x_c, (dim,), eps=eps), w)
 
     def cand_linear(x_c: Tensor, name: str) -> Tensor:
         w_all = tensors[f"cr.{name}.weight"]
@@ -1229,44 +1252,11 @@ def _merged_candidate_router(
                 assert bk.slot_tensor is not None and bk.src is not None and bk.dst is not None
                 B = len(bk.slots)
                 buf = x_c.new_zeros((B * bk.width, in_dim))
-                buf[bk.dst] = x_c[bk.src]
+                buf.index_copy_(0, bk.dst, x_c.index_select(0, bk.src))
                 y = torch.baddbmm(b_all[bk.slot_tensor, None, :], buf.view(B, bk.width, in_dim),
                                   w_all[bk.slot_tensor].transpose(-2, -1))
-                out[bk.src] = y.reshape(B * bk.width, out_dim)[bk.dst]
+                out.index_copy_(0, bk.src, y.flatten(0, 1).index_select(0, bk.dst))
         return out
-
-    def cand_kv(x_c: Tensor, k_name: str, v_name: str) -> tuple[Tensor, Tensor]:
-        wk_all, bk_all = tensors[f"cr.{k_name}.weight"], tensors[f"cr.{k_name}.bias"]
-        wv_all, bv_all = tensors[f"cr.{v_name}.weight"], tensors[f"cr.{v_name}.bias"]
-        if len(buckets) == 1 and buckets[0].single:
-            slot = buckets[0].slots[0]
-            lo, hi = buckets[0].slices[0]
-            xs = x_c[lo:hi]
-            return (torch.addmm(bk_all[slot], xs, wk_all[slot].t()),
-                    torch.addmm(bv_all[slot], xs, wv_all[slot].t()))
-        out_k = x_c.new_empty((total_cands, D))
-        out_v = x_c.new_empty((total_cands, D))
-        in_dim = x_c.shape[-1]
-        for bk in buckets:
-            if bk.single:
-                slot = bk.slots[0]
-                lo, hi = bk.slices[0]
-                xs = x_c[lo:hi]
-                out_k[lo:hi] = torch.addmm(bk_all[slot], xs, wk_all[slot].t())
-                out_v[lo:hi] = torch.addmm(bv_all[slot], xs, wv_all[slot].t())
-            else:
-                assert bk.slot_tensor is not None and bk.src is not None and bk.dst is not None
-                B = len(bk.slots)
-                buf = x_c.new_zeros((B * bk.width, in_dim))
-                buf[bk.dst] = x_c[bk.src]
-                bx = buf.view(B, bk.width, in_dim)
-                yk = torch.baddbmm(bk_all[bk.slot_tensor, None, :], bx,
-                                   wk_all[bk.slot_tensor].transpose(-2, -1))
-                yv = torch.baddbmm(bv_all[bk.slot_tensor, None, :], bx,
-                                   wv_all[bk.slot_tensor].transpose(-2, -1))
-                out_k[bk.src] = yk.reshape(B * bk.width, D)[bk.dst]
-                out_v[bk.src] = yv.reshape(B * bk.width, D)[bk.dst]
-        return out_k, out_v
 
     def cand_mlp2(x_c: Tensor, first: str, second: str) -> Tensor:
         w0_all, b0_all = tensors[f"cr.{first}.weight"], tensors[f"cr.{first}.bias"]
@@ -1289,13 +1279,13 @@ def _merged_candidate_router(
                 assert bk.slot_tensor is not None and bk.src is not None and bk.dst is not None
                 B = len(bk.slots)
                 buf = x_c.new_zeros((B * bk.width, in_dim))
-                buf[bk.dst] = x_c[bk.src]
+                buf.index_copy_(0, bk.dst, x_c.index_select(0, bk.src))
                 h = activate(torch.baddbmm(b0_all[bk.slot_tensor, None, :],
                                            buf.view(B, bk.width, in_dim),
                                            w0_all[bk.slot_tensor].transpose(-2, -1)), slope)
                 y = torch.baddbmm(b1_all[bk.slot_tensor, None, :], h,
                                   w1_all[bk.slot_tensor].transpose(-2, -1))
-                out[bk.src] = y.reshape(B * bk.width, out_dim)[bk.dst]
+                out.index_copy_(0, bk.src, y.flatten(0, 1).index_select(0, bk.dst))
         return out
 
     # Prelude: action_tower (a0 -> a1) + cand_in_proj in one bucket pass, plus board_in_proj.
@@ -1322,13 +1312,13 @@ def _merged_candidate_router(
                 assert bk.slot_tensor is not None and bk.src is not None and bk.dst is not None
                 B = len(bk.slots)
                 buf = actions.new_zeros((B * bk.width, in_dim))
-                buf[bk.dst] = actions[bk.src]
+                buf.index_copy_(0, bk.dst, actions.index_select(0, bk.src))
                 h = activate(torch.baddbmm(a0_b[bk.slot_tensor], buf.view(B, bk.width, in_dim),
                                            a0_w[bk.slot_tensor]), slope)
                 h = activate(torch.baddbmm(a1_b[bk.slot_tensor], h, a1_w[bk.slot_tensor]), slope)
                 y = torch.baddbmm(ci_b[bk.slot_tensor, None, :], h,
                                   ci_w[bk.slot_tensor].transpose(-2, -1))
-                cand_proj[bk.src] = y.reshape(B * bk.width, D)[bk.dst]
+                cand_proj.index_copy_(0, bk.src, y.flatten(0, 1).index_select(0, bk.dst))
 
     board_0 = board_linear(state, "board_in_proj").view(S, M * B_slots, D)
     state_cand = board_linear(state, "state_to_cand").reshape(S * M, D)[row_pad][cand_row]
@@ -1347,7 +1337,7 @@ def _merged_candidate_router(
                              rp + "q_norm_b")
         q_b = q_b_pad.view(S * M, B_slots, H, d)[row_pad]
         x1 = cand_norm(x_in, rp + "ln_x1")
-        k_raw, v_raw = cand_kv(x1, rp + "k_proj_x", rp + "v_proj_x")
+        k_raw, v_raw = cand_linear(x1, rp + "kv_proj_x").chunk(2, -1)
         k_x = cand_norm(k_raw.view(total_cands, H, d), rp + "k_norm_x")
         v_x = v_raw.view(total_cands, H, d)
         agg_b_rows = report_attention(
@@ -1358,11 +1348,11 @@ def _merged_candidate_router(
 
         # Board self-attention and FFN (batched across all slots).
         bsa = board_norm(b_mid, rp + "ln_b_sa")
-        q_sa = board_norm(board_linear(bsa, rp + "q_proj_sa").view(S, M, B_slots, H, d),
-                          rp + "q_norm_sa").transpose(2, 3)
-        k_sa = board_norm(board_linear(bsa, rp + "k_proj_sa").view(S, M, B_slots, H, d),
-                          rp + "k_norm_sa").transpose(2, 3)
-        v_sa = board_linear(bsa, rp + "v_proj_sa").view(S, M, B_slots, H, d).transpose(2, 3)
+        q_sa, k_sa, v_sa = board_linear(bsa, rp + "qkv_proj_sa").view(
+            S, M, B_slots, 3, H, d).unbind(3)
+        q_sa = board_norm(q_sa, rp + "q_norm_sa").transpose(2, 3)
+        k_sa = board_norm(k_sa, rp + "k_norm_sa").transpose(2, 3)
+        v_sa = v_sa.transpose(2, 3)
         sa_scores = torch.matmul(q_sa.float(), k_sa.float().transpose(-2, -1)) * scale
         sa_attn = F.softmax(sa_scores, dim=-1)
         sa_out = torch.matmul(sa_attn, v_sa.float()).transpose(2, 3).reshape(
@@ -1370,16 +1360,16 @@ def _merged_candidate_router(
         b_mid = b_mid + board_linear(sa_out, rp + "out_proj_sa")
         b_h = activate(board_linear(board_norm(b_mid, rp + "ln_b2"), rp + "board_ffn.0"), slope)
         b_new = b_mid + board_linear(b_h, rp + "board_ffn.2")
-        b_next = b + tensors["cr.g_b"][:S, t].view(S, 1, D) * (b_new - b_in)
+        b_next = b + tensors["cr.g_b"].select(1, t).view(S, 1, D) * (b_new - b_in)
 
         # Step 2: board feedback to candidates (one unpadded call across all identities).
         x2 = cand_norm(x_in, rp + "ln_x2")
         q_x = cand_norm(cand_linear(x2, rp + "q_proj_x").view(total_cands, H, d), rp + "q_norm_x")
         b3 = board_norm(b_next, rp + "ln_b3")
-        k_b_pad = board_norm(board_linear(b3, rp + "k_proj_b").view(S, M * B_slots * H, d),
-                             rp + "k_norm_b")
-        k_b = k_b_pad.view(S * M, B_slots, H, d)[row_pad]
-        v_b = board_linear(b3, rp + "v_proj_b").view(S * M, B_slots, H, d)[row_pad]
+        k_b_pad, v_b_pad = board_linear(b3, rp + "kv_proj_b").view(
+            S, M * B_slots, 2, H, d).unbind(2)
+        k_b = board_norm(k_b_pad, rp + "k_norm_b").view(S * M, B_slots, H, d)[row_pad]
+        v_b = v_b_pad.view(S * M, B_slots, H, d)[row_pad]
         agg_x = feedback_attention(
             q_x, k_b, v_b, cand_row, offsets=cand_offsets, use_triton=use_triton,
         ).reshape(total_cands, D)
@@ -1400,11 +1390,11 @@ def _merged_rank_addon(heads: SnapshotHeads, layout: MergedLayout, fields: dict[
     ``rank_tokens [S, M, 15, width]`` are the padded decisions' rank tokens; each
     real candidate reads its own decision's (``row_pad[cand_row]``). The pass mask
     follows the LayerNorm, as in ``train.history_rank_encoder.candidate_rank_addon``."""
-    tensors = heads.tensors
+    tensors = heads.by_span[layout.slots]
     S, M = layout.slots, layout.rows_per_slot
     row_pad, cand_row = fields["row_pad"], fields["cand_row"]
-    projected = torch.baddbmm(tensors["rr.proj_b"][:S], rank_tokens.reshape(S, -1, rank_tokens.shape[-1]),
-                              tensors["rr.proj_w"][:S])
+    projected = torch.baddbmm(tensors["rr.proj_b"], rank_tokens.reshape(S, -1, rank_tokens.shape[-1]),
+                              tensors["rr.proj_w"])
     projected = projected.view(S * M, rank_tokens.shape[2], -1)
     top_idx, w, has_cards = extract_cand_rank_weights(fields["cand"])
     cand_pad_row = row_pad[cand_row]
@@ -1428,6 +1418,7 @@ def merged_log_probs(
     compact_kv: bool = False,
     factor_scorer_input: bool = False,
     candidate_router_triton: bool = False,
+    grouped_router: bool = False,
     return_logits: bool = False,
     decoder_kv=None,
 ) -> Tensor | tuple[Tensor, Tensor]:
@@ -1442,7 +1433,7 @@ def merged_log_probs(
     private decoder's cached per-layer key/value projections of that memory
     (``rollout_snapshot_decoder_kv_cache``; see ``_merged_decode_states``).
     """
-    tensors, cfg = heads.tensors, heads.config
+    tensors, cfg = heads.by_span[layout.slots], heads.config
     if decoder_kv is not None and not cfg.private_decoder_layers:
         raise ValueError("cached decoder K/V needs a private decoder")
     if cfg.candidate_router_rounds > 0 and factor_scorer_input:
@@ -1454,32 +1445,48 @@ def merged_log_probs(
     obs_in = mask_public_obs(fields["obs"], cfg.private_obs_mode)
     slope = cfg.negative_slope
     rank_tokens = None
+    rank_groups = None
+    if grouped_router:
+        if group_slots is None or not candidate_router_triton or not cfg.candidate_router_rounds:
+            raise ValueError("grouped_router requires group slots and Triton attention")
+        require_router_triton(memory.device, memory.dtype, cfg.candidate_router_slots,
+                              cfg.candidate_router_width // cfg.candidate_router_heads)
+        if torch.cuda.get_device_capability(memory.device)[0] < 8:
+            raise RuntimeError("TF32 grouped projections require NVIDIA Ampere or newer")
+        # Narrow rank projections pay off only with many padded rows. Decide
+        # from the current slot layout, independently of GPU model or age.
+        if cfg.private_rank_layers and rows and S * M >= 6 * rows:
+            rank_groups = fields["row_pad"] // M, group_slots, layout.group_rows
     if cfg.private_rank_layers > 0:
+        pad = fields["row_pad"]
         private, rank_tokens = rank_field_stacked(
-            tensors, _pad(obs_in, fields["row_pad"], S * M), S, M,
+            tensors, obs_in if rank_groups else _pad(obs_in, pad, S * M), S, M,
             layers=cfg.private_rank_layers, heads=cfg.private_rank_heads, slope=slope,
-            eps=heads.eps)
+            eps=heads.eps, groups=rank_groups)
+        if rank_groups:
+            private = _pad(private[:, 0], pad, S * M).view(S, M, -1)
+            rank_tokens = _pad(rank_tokens[:, 0], pad, S * M).view(S, M, *rank_tokens.shape[2:])
     else:
         private = _pad(obs_in, fields["row_pad"], S * M).view(S, M, -1)
         for index in range(cfg.private_layers if cfg.private_hidden else 2):
-            private = activate(_linear(private, tensors, f"p{index}", S), slope)
-    query = _linear(private, tensors, "pq", S) if cfg.private_hidden else private
-    query = query + tensors["seat"][:S].reshape(S * 4, width)[fields["seat_pad"]].view(S, M, width)
+            private = activate(_linear(private, heads, f"p{index}", S), slope)
+    query = _linear(private, heads, "pq", S) if cfg.private_hidden else private
+    query = query + tensors["seat"].reshape(S * 4, width)[fields["seat_pad"]].view(S, M, width)
     if cfg.private_decoder_layers > 0:
         base_state = _merged_decode_states(
             heads, layout, fields, memory, query, pos_seat, pos_round, group_slots, compact_kv,
             decoder_kv=decoder_kv,
         )
-        hidden = _linear(activate(_linear(base_state, tensors, "f0", S), slope), tensors, "f1", S)
-        state = _norm(base_state + hidden, tensors, "n2", S, heads.eps)
+        hidden = _linear(activate(_linear(base_state, heads, "f0", S), slope), heads, "f1", S)
+        state = _norm(base_state + hidden, heads, "n2", S, heads.eps)
         if cfg.private_hidden:
-            combined = _norm(torch.cat((private, state), dim=-1), tensors, "tn", S, heads.eps)
-            hidden = activate(_linear(combined, tensors, "t0", S), slope)
-            state = _norm(private + _linear(hidden, tensors, "t1", S), tensors, "sn", S, heads.eps)
+            combined = _norm(torch.cat((private, state), dim=-1), heads, "tn", S, heads.eps)
+            hidden = activate(_linear(combined, heads, "t0", S), slope)
+            state = _norm(private + _linear(hidden, heads, "t1", S), heads, "sn", S, heads.eps)
     else:
-        q = _linear(query, tensors, "q", S).view(S, M, heads_n, depth).transpose(1, 2)
+        q = _linear(query, heads, "q", S).view(S, M, heads_n, depth).transpose(1, 2)
         # Keys folded into the query: [S, heads, M, width], then one row per decision.
-        folded = torch.matmul(q, tensors["k_w"][:S]) * depth ** -0.5
+        folded = torch.matmul(q, tensors["k_w"]) * depth ** -0.5
         folded = folded.transpose(1, 2).reshape(S * M, heads_n, width)[fields["row_pad"]]
         own = memory if layout.identity_streams else memory[fields["stream"]]
         scores = torch.bmm(folded, own.transpose(1, 2))                  # [rows, heads, T]
@@ -1487,12 +1494,12 @@ def merged_log_probs(
         scores = scores.masked_fill(~allowed[:, None], float("-inf"))
         context = torch.bmm(torch.softmax(scores, dim=-1), own)           # [rows, heads, width]
         context = _pad(context, fields["row_pad"], S * M).view(S, M, heads_n, width).transpose(1, 2)
-        attended = torch.matmul(context, tensors["v_w"][:S])               # [S, heads, M, depth]
-        attended = attended.transpose(1, 2).reshape(S, M, width) + tensors["v_b"][:S]
-        attended = _linear(attended, tensors, "o", S)
-        state = _norm(query + attended, tensors, "n1", S, heads.eps)
-        hidden = _linear(activate(_linear(state, tensors, "f0", S), slope), tensors, "f1", S)
-        state = _norm(state + hidden, tensors, "n2", S, heads.eps)
+        attended = torch.matmul(context, tensors["v_w"])               # [S, heads, M, depth]
+        attended = attended.transpose(1, 2).reshape(S, M, width) + tensors["v_b"]
+        attended = _linear(attended, heads, "o", S)
+        state = _norm(query + attended, heads, "n1", S, heads.eps)
+        hidden = _linear(activate(_linear(state, heads, "f0", S), slope), heads, "f1", S)
+        state = _norm(state + hidden, heads, "n2", S, heads.eps)
     # Real candidate features, shared by both scorer paths.
     actions = fields["cand"].float()
     if cfg.candidate_afterstate:
@@ -1502,21 +1509,26 @@ def merged_log_probs(
     if cfg.candidate_router_rounds > 0:
         addon = (_merged_rank_addon(heads, layout, fields, rank_tokens)
                  if cfg.candidate_rank_readout else None)
-        logits = _merged_candidate_router(
-            heads, layout, fields, state, actions, group_slots,
-            use_triton=candidate_router_triton, cand_addon=addon,
-        )
+        if grouped_router:
+            from train.history_grouped_router import grouped_logits
+            logits = grouped_logits(tensors, cfg, heads.eps, layout, group_slots, fields,
+                                    state, actions, addon)
+        else:
+            logits = _merged_candidate_router(
+                heads, layout, fields, state, actions, group_slots,
+                use_triton=candidate_router_triton, cand_addon=addon,
+            )
         log_probs = segment_log_softmax(logits, fields["cand_row"], rows)
         return (log_probs, logits) if return_logits else log_probs
     # Legacy fusion scorer: [S, Cm, features].
     actions = _pad(actions, fields["cand_pad"], S * Cm).view(S, Cm, -1)
-    actions = activate(_linear(actions, tensors, "a0", S), slope)
-    actions = activate(_linear(actions, tensors, "a1", S), slope)
+    actions = activate(_linear(actions, heads, "a0", S), slope)
+    actions = activate(_linear(actions, heads, "a1", S), slope)
     state_width = cfg.state_width
     action_width = cfg.action_width
     if factor_scorer_input:
-        u0_w = tensors["u0_w"][:S]
-        dec_h = torch.baddbmm(tensors["u0_b"][:S], state, u0_w[:, :state_width])
+        u0_w = tensors["u0_w"]
+        dec_h = torch.baddbmm(tensors["u0_b"], state, u0_w[:, :state_width])
         if cfg.candidate_context:
             # Per decision, over its own candidates only (padding is never read).
             flat = actions.reshape(S * Cm, -1)[fields["cand_pad"]]
@@ -1528,11 +1540,11 @@ def merged_log_probs(
         )
         fused = dec_h_cand + torch.bmm(actions, u0_w[:, state_width:state_width + action_width])
         if cfg.hidden_norm:
-            fused = _norm(fused, tensors, "un0", S, heads.eps)
+            fused = _norm(fused, heads, "un0", S, heads.eps)
         fused = activate(fused, slope)
-        fused = _linear(fused, tensors, "u1", S)
+        fused = _linear(fused, heads, "u1", S)
         if cfg.hidden_norm:
-            fused = _norm(fused, tensors, "un1", S, heads.eps)
+            fused = _norm(fused, heads, "un1", S, heads.eps)
         fused = activate(fused, slope)
     else:
         states = state.reshape(S * M, state_width)[fields["cand_state_pad"]].view(S, Cm, state_width)
@@ -1545,11 +1557,11 @@ def merged_log_probs(
         else:
             fused = torch.cat((states, actions), dim=-1)
         for index in range(2):
-            fused = _linear(fused, tensors, f"u{index}", S)
+            fused = _linear(fused, heads, f"u{index}", S)
             if cfg.hidden_norm:
-                fused = _norm(fused, tensors, f"un{index}", S, heads.eps)
+                fused = _norm(fused, heads, f"un{index}", S, heads.eps)
             fused = activate(fused, slope)
-    logits = _linear(fused, tensors, "u2", S).reshape(S * Cm)[fields["cand_pad"]]
+    logits = _linear(fused, heads, "u2", S).reshape(S * Cm)[fields["cand_pad"]]
     log_probs = segment_log_softmax(logits, fields["cand_row"], rows)
     return (log_probs, logits) if return_logits else log_probs
 
@@ -1581,9 +1593,11 @@ def merged_sample(log_probs: Tensor, layout: MergedLayout, fields: dict[str, Ten
 
 @torch.no_grad()
 def merged_greedy(log_probs: Tensor, scores: Tensor, layout: MergedLayout,
-                  fields: dict[str, Tensor]) -> tuple[Tensor, Tensor]:
+                  fields: dict[str, Tensor], *, learner_width: int = 0,
+                  generator: torch.Generator | None = None) -> tuple[Tensor, Tensor]:
     """``HistoryActor.act(greedy=True)`` for the merged rows: each row's
-    highest-scored candidate and its log-probability. Nothing is drawn.
+    highest-scored candidate and its log-probability. When learner_width
+    is positive, sample the first group in its original, unpadded shape.
 
     ``scores`` is what the argmax reads, ``[sum_k]`` in merged order. Pass the
     logits for wide-trunk actors, as ``act`` does: the scores of a barely
@@ -1597,4 +1611,7 @@ def merged_greedy(log_probs: Tensor, scores: Tensor, layout: MergedLayout,
     table = torch.full((rows * K,), float("-inf"), device=log_probs.device,
                        dtype=log_probs.dtype)
     table = table.index_put_((cells,), log_probs).view(rows, K)
+    if learner_width:
+        _, n = layout.group_rows[0]
+        choice[:n] = _gumbel_argmax(table[:n, :learner_width], generator)
     return choice, table.gather(1, choice[:, None])[:, 0]

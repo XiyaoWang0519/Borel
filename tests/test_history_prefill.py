@@ -25,6 +25,7 @@ def test_pool_reset_returns_storage_and_restores_its_size_in_one_step():
     assert pool.grows == grows + 1
 
 
+@pytest.mark.usefixtures("exact_torch")
 @pytest.mark.parametrize("device", DEVICES)
 def test_collector_gives_the_learner_its_own_pool_and_returns_it(device):
 

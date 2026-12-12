@@ -55,10 +55,10 @@ def report_attention(q_b: Tensor, k_x: Tensor, v_x: Tensor, rows: Tensor, n: int
         from train.history_candidate_router_kernel import triton_report_attention
         return triton_report_attention(q_b, k_x, v_x, offsets)
     scale = d ** -0.5
-    scores_r = (k_x[:, None, :, :] * q_b[rows]).sum(-1) * scale
+    scores_r = (k_x.unsqueeze(1) * q_b[rows]).sum(-1) * scale
     attn_r = segment_softmax_nd(scores_r, rows, n)
     return k_x.new_zeros((n, slots, heads, d)).index_add(
-        0, rows, attn_r[..., None] * v_x[:, None, :, :])
+        0, rows, attn_r[..., None] * v_x.unsqueeze(1))
 
 
 def feedback_attention(q_x: Tensor, k_b: Tensor, v_b: Tensor, rows: Tensor, *,
@@ -72,7 +72,7 @@ def feedback_attention(q_x: Tensor, k_b: Tensor, v_b: Tensor, rows: Tensor, *,
         from train.history_candidate_router_kernel import triton_feedback_attention
         return triton_feedback_attention(q_x, k_b, v_b, offsets)
     scale = d ** -0.5
-    scores_f = (q_x[:, None, :, :] * k_b[rows]).sum(-1) * scale
+    scores_f = (q_x.unsqueeze(1) * k_b[rows]).sum(-1) * scale
     attn_f = F.softmax(scores_f, dim=1)
     return (attn_f[..., None] * v_b[rows]).sum(1)
 
@@ -170,38 +170,36 @@ def _round_forward(layer: _Layer, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tens
     # Candidates report to the board: softmax across ragged candidate sets.
     b1, x1 = layer("ln_b1", b_in), layer("ln_x1", x_in)
     q_b = layer("q_norm_b", layer("q_proj_b", b1).view(n, slots, heads, d))
-    kv_x = layer("kv_proj_x", x1).view(c, 2, heads, d)
-    k_x = layer("k_norm_x", kv_x[:, 0])
-    v_x = kv_x[:, 1]
+    k_x, v_x = layer("kv_proj_x", x1).view(c, 2, heads, d).unbind(1)
+    k_x = layer("k_norm_x", k_x)
     agg_b = report_attention(q_b, k_x, v_x, rows, n,
                              offsets=offsets, use_triton=use_triton).reshape(n, slots, width)
     b_mid = b_in + layer("out_proj_b", agg_b)
 
     # Unmasked board self-attention, using explicit FP32 attention math.
     bsa = layer("ln_b_sa", b_mid)
-    qkv_sa = layer("qkv_proj_sa", bsa).view(n, slots, 3, heads, d)
-    q_sa = layer("q_norm_sa", qkv_sa[:, :, 0]).transpose(1, 2)
-    k_sa = layer("k_norm_sa", qkv_sa[:, :, 1]).transpose(1, 2)
-    v_sa = qkv_sa[:, :, 2].transpose(1, 2)
+    q_sa, k_sa, v_sa = layer("qkv_proj_sa", bsa).view(n, slots, 3, heads, d).unbind(2)
+    q_sa = layer("q_norm_sa", q_sa).transpose(1, 2)
+    k_sa = layer("k_norm_sa", k_sa).transpose(1, 2)
+    v_sa = v_sa.transpose(1, 2)
     sa_scores = torch.matmul(q_sa.float(), k_sa.float().transpose(-2, -1)) * scale
     sa_attn = F.softmax(sa_scores, dim=-1)
     sa_out = torch.matmul(sa_attn, v_sa.float()).transpose(1, 2).reshape(
         n, slots, width).to(v_sa.dtype)
     b_mid = b_mid + layer("out_proj_sa", sa_out)
     b_new = b_mid + layer("board_ffn", layer("ln_b2", b_mid))
-    b_next = b + g_b.view(1, 1, width) * (b_new - b_in)
+    b_next = b + g_b.reshape(-1, 1, width) * (b_new - b_in)
 
     # Feedback must read the gated board, including on the final round.
     x2, b3 = layer("ln_x2", x_in), layer("ln_b3", b_next)
     q_x = layer("q_norm_x", layer("q_proj_x", x2).view(c, heads, d))
-    kv_b = layer("kv_proj_b", b3).view(n, slots, 2, heads, d)
-    k_b = layer("k_norm_b", kv_b[:, :, 0])
-    v_b = kv_b[:, :, 1]
+    k_b, v_b = layer("kv_proj_b", b3).view(n, slots, 2, heads, d).unbind(2)
+    k_b = layer("k_norm_b", k_b)
     agg_x = feedback_attention(q_x, k_b, v_b, rows,
                                offsets=offsets, use_triton=use_triton).reshape(c, width)
     x_mid = x_in + layer("out_proj_x", agg_x)
     x_new = x_mid + layer("cand_ffn", layer("ln_x3", x_mid))
-    x_next = x + g_x.view(1, width) * (x_new - x_in)
+    x_next = x + g_x.reshape(-1, width) * (x_new - x_in)
     return b_next, x_next
 
 
@@ -241,7 +239,7 @@ class CandidateBoardRound(nn.Module):
 
         self.ln_b2 = nn.LayerNorm(width)
         self.board_ffn = nn.Sequential(nn.Linear(width, width * 4),
-                                       activation_module(negative_slope),
+                                       activation_module(negative_slope, inplace=True),
                                        nn.Linear(width * 4, width))
 
         self.ln_x2 = nn.LayerNorm(width)
@@ -255,7 +253,7 @@ class CandidateBoardRound(nn.Module):
 
         self.ln_x3 = nn.LayerNorm(width)
         self.cand_ffn = nn.Sequential(nn.Linear(width, width * 4),
-                                      activation_module(negative_slope),
+                                      activation_module(negative_slope, inplace=True),
                                       nn.Linear(width * 4, width))
 
     def forward(self, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tensor,
@@ -281,7 +279,7 @@ def _router_forward(layer: _Layer, round_step: _Round, state: Tensor, actions: T
         require_router_triton(state.device, state.dtype, slots, width // heads)
     n, c = state.shape[0], actions.shape[0]
     board_0 = layer("board_in_proj", state).view(n, slots, width)
-    cand_0 = layer("cand_in_proj", actions) + layer("state_to_cand", state)[rows]
+    cand_0 = layer("cand_in_proj", actions) + layer("state_to_cand", state).index_select(0, rows)
     if cand_addon is not None:
         # Optional per-candidate input (the actor's candidate rank readout).
         cand_0 = cand_0 + cand_addon
@@ -343,7 +341,7 @@ class CandidateBoardRouter(nn.Module):
 
         self.coda_norm = nn.LayerNorm(width)
         self.score_head = nn.Sequential(nn.Linear(width, width),
-                                        activation_module(negative_slope),
+                                        activation_module(negative_slope, inplace=True),
                                         nn.Linear(width, 1))
         with torch.no_grad():
             self.score_head[-1].weight.mul_(0.01)
@@ -417,9 +415,10 @@ def validate_router(router: CandidateBoardRouter, *, state_width: int,
                 and mod.bias.shape == (dim,) and mod.eps == eps, "affine LayerNorm dimensions/eps")
 
     def mlp(mod: nn.Module, hidden: int, out_dim: int) -> None:
+        # Only the activation consumes the fresh Linear output, so either
+        # storage choice is equivalent to the stateless snapshot forward.
         require(type(mod) is nn.Sequential and len(mod) == 3
-                and module_slope(mod[1]) == negative_slope
-                and not mod[1].inplace, "MLP activation")
+                and module_slope(mod[1]) == negative_slope, "MLP activation")
         linear(mod[0], width, hidden)
         linear(mod[2], hidden, out_dim)
 

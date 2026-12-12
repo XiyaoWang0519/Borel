@@ -1,0 +1,278 @@
+{
+ "sources": {
+  "lemma_original": {
+   "revision": "cf3b254f3b1eb7154525e2ddbb7edfb5d7134958",
+   "files": 315,
+   "source": "2649e4a5c2b1657c078cad6324c043181d1fda5e36a88cb7e49f2cc9ff36f995",
+   "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6"
+  },
+  "theorem_original": {
+   "revision": "63dfff1ed5a029f7f5a88780d0eff25875448c8a",
+   "files": 315,
+   "source": "f66077db6d87d8f9eaa98b57d52143d55e8ba3d75a50e0e413c516e416ca3175",
+   "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6"
+  },
+  "baselineprod": {
+   "revision": "d51411e67053722f0491d37f8422b68817811907",
+   "files": 87,
+   "source": "28dec012c0b8439c0ca4d3d3e4e2cb94d9a597da54f41fd7ac0d13506003f0fd",
+   "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6"
+  },
+  "junipergate": {
+   "revision": "d51411e67053722f0491d37f8422b68817811907",
+   "files": 129,
+   "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+   "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6"
+  },
+  "base": {
+   "revision": "d51411e67053722f0491d37f8422b68817811907",
+   "files": 261,
+   "source": "5408ca1e141f34724507e816e0b46b5036367893b58691bccdeef710322330a1",
+   "engine": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594"
+  },
+  "juniper": {
+   "revision": "d51411e67053722f0491d37f8422b68817811907",
+   "files": 263,
+   "source": "7c6ef9b37c88ce79a3d6071c3b5fbbde4d91210ecdb2fa58081609f4220a1e6e",
+   "engine": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594"
+  },
+  "poppy": {
+   "revision": "d51411e67053722f0491d37f8422b68817811907",
+   "files": 263,
+   "source": "3255374f35c468b6abaf1bb7cea78b4e4cf9afb46821a7a54a2c34d4312b20f2",
+   "engine": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594"
+  },
+  "junipergatefuse": {
+   "revision": "d51411e67053722f0491d37f8422b68817811907",
+   "files": 130,
+   "source": "9c77ebebf72c00e3a0b9f28ef822b772b631080e4346e08d9905593f9e92b088",
+   "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6"
+  },
+  "poppyfuse": {
+   "revision": "d51411e67053722f0491d37f8422b68817811907",
+   "files": 264,
+   "source": "ecf177d9f2d1d9e1e6919d76ea142029cd1b33a066e1f111419e7eed6de94a6a",
+   "engine": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594"
+  },
+  "juniperfresh": {
+   "revision": "d51411e67053722f0491d37f8422b68817811907",
+   "files": 131,
+   "source": "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71",
+   "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6"
+  },
+  "poppyfresh": {
+   "revision": "d51411e67053722f0491d37f8422b68817811907",
+   "files": 264,
+   "source": "980b39277a14a81154b32e168a648d5542ae3639d2acb405b42bbf261e8431c5",
+   "engine": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594"
+  },
+  "working_tree": {
+   "revision": "d51411e67053722f0491d37f8422b68817811907",
+   "files": 266,
+   "source": "0da28f534e41f992277bcedc8a1f43a23991cdc92f9165eee111fe0f6b1246c9",
+   "engine": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594"
+  }
+ },
+ "file_checks": [
+  {
+   "control": "lemma_original",
+   "subset": "baselineprod",
+   "files_checked": 61,
+   "prefixes": [
+    "cpp/include/",
+    "cpp/src/",
+    "python/",
+    "train/",
+    "infra/"
+   ],
+   "omitted": [
+    "train/belief_model.py",
+    "train/belief_probe.py",
+    "train/buffer.py",
+    "train/checkpoint_average.py",
+    "train/dmc.py",
+    "train/history_cache.py",
+    "train/logs.py"
+   ],
+   "separate_changes": []
+  },
+  {
+   "control": "theorem_original",
+   "subset": "baselineprod",
+   "files_checked": 61,
+   "prefixes": [
+    "cpp/include/",
+    "cpp/src/",
+    "python/",
+    "train/",
+    "infra/"
+   ],
+   "omitted": [
+    "train/belief_model.py",
+    "train/belief_probe.py",
+    "train/buffer.py",
+    "train/checkpoint_average.py",
+    "train/dmc.py",
+    "train/history_cache.py",
+    "train/logs.py"
+   ],
+   "separate_changes": []
+  },
+  {
+   "control": "junipergate",
+   "subset": "junipergatefuse",
+   "files_checked": 21,
+   "prefixes": [
+    "cpp/include/",
+    "cpp/src/",
+    "python/"
+   ],
+   "omitted": [],
+   "separate_changes": []
+  },
+  {
+   "control": "poppyfuse",
+   "subset": "junipergatefuse",
+   "files_checked": 35,
+   "prefixes": [
+    "train/",
+    "infra/"
+   ],
+   "omitted": [
+    "train/checkpoint_average.py"
+   ],
+   "separate_changes": [
+    "train/history_grouped_router.py",
+    "train/history_ppo.py"
+   ]
+  },
+  {
+   "control": "junipergatefuse",
+   "subset": "juniperfresh",
+   "files_checked": 21,
+   "prefixes": [
+    "cpp/include/",
+    "cpp/src/",
+    "python/"
+   ],
+   "omitted": [],
+   "separate_changes": []
+  },
+  {
+   "control": "poppyfuse",
+   "subset": "poppyfresh",
+   "files_checked": 21,
+   "prefixes": [
+    "cpp/include/",
+    "cpp/src/",
+    "python/"
+   ],
+   "omitted": [],
+   "separate_changes": []
+  },
+  {
+   "control": "poppyfresh",
+   "subset": "juniperfresh",
+   "files_checked": 35,
+   "prefixes": [
+    "train/",
+    "infra/"
+   ],
+   "omitted": [
+    "train/checkpoint_average.py"
+   ],
+   "separate_changes": [
+    "train/history_grouped_router.py",
+    "train/history_ppo.py"
+   ]
+  },
+  {
+   "control": "baselineprod",
+   "subset": "junipergate",
+   "files_checked": 21,
+   "prefixes": [
+    "cpp/include/",
+    "cpp/src/",
+    "python/"
+   ],
+   "omitted": [],
+   "separate_changes": []
+  },
+  {
+   "control": "juniper",
+   "subset": "junipergate",
+   "files_checked": 37,
+   "prefixes": [
+    "train/",
+    "infra/"
+   ],
+   "omitted": [
+    "train/checkpoint_average.py"
+   ],
+   "separate_changes": []
+  },
+  {
+   "control": "working_tree",
+   "subset": "poppyfresh",
+   "files_checked": 37,
+   "prefixes": [
+    "train/",
+    "infra/"
+   ],
+   "omitted": [],
+   "separate_changes": [
+    "train/history_model.py"
+   ]
+  }
+ ],
+ "indexed_device_revision": {
+  "parent": "juniper",
+  "trial": "poppy",
+  "train_diff": [
+   "train/history_grouped_router.py",
+   "train/history_ppo.py"
+  ]
+ },
+ "optimizer_revision": {
+  "compatible": "junipergatefuse",
+  "mainline": "poppyfuse",
+  "train_diff": [
+   "train/history_config.py",
+   "train/history_ppo.py"
+  ],
+  "superseded": true
+ },
+ "refresh_revision": {
+  "compatible": "juniperfresh",
+  "mainline": "poppyfresh",
+  "train_diff": [
+   "train/history_rollout.py"
+  ],
+  "checkout_base": "poppyfresh",
+  "backup_used_for_clean_restart": {
+   "lemma": 21221,
+   "theorem": 26892
+  },
+  "invalid_fused_rollout": [
+   "ct10",
+   "ct11",
+   "cs3-1",
+   "cs4-1"
+  ],
+  "reason": "Stale learner weights in merged inference. Exclude these comparisons from decisions."
+ },
+ "standalone_patch": {
+  "source": "3753413fa1f352317d0c3b1c909698e80da7e795204c2d3ad24e5b47bb3c6a2f",
+  "adjusted_benchmark": "bench/history_arms.py",
+  "from_archive": "poppyfresh"
+ },
+ "arms": {
+  "b5": "baselineprod",
+  "c0": "baselineprod",
+  "b6": "junipergate",
+  "c1": "junipergate",
+  "b0": "base",
+  "b4": "base",
+  "b7": "poppy"
+ }
+}

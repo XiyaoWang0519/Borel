@@ -13,6 +13,7 @@ Implements the sequence-decoder architecture components:
 """
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Any, Callable, Iterator
 
 import numpy as np
@@ -176,6 +177,14 @@ def _project_independent(layer: nn.Linear, value: Tensor) -> Tensor:
     return torch.baddbmm(layer.bias[None, None], value, weights)
 
 
+@lru_cache(maxsize=None)
+def _step_buckets(device: torch.device) -> Tensor:
+    """Exact offsets below 32, then one bucket per doubling up to 1024."""
+    return torch.tensor([d + 1 if d < REL_STEP_EXACT else
+                         REL_STEP_EXACT + (d // REL_STEP_EXACT).bit_length()
+                         for d in range(1025)], dtype=torch.long, device=device)
+
+
 def _compute_rel_buckets(
     pos_seat: Tensor,
     pos_round: Tensor,
@@ -198,10 +207,8 @@ def _compute_rel_buckets(
     """
     seq_len = pos_seat.shape[-1]
     positions = torch.arange(seq_len, device=pos_seat.device, dtype=torch.long)
-    # Reshape positions to match leading dims up to [..., S]
-    pos_view = positions.view(*((1,) * (pos_seat.ndim - 1)), seq_len)
-    allowed = pos_view <= prefix
-    valid_event = (pos_view > 0) & allowed & (pos_seat > 0)
+    allowed = positions <= prefix
+    valid_event = (positions > 0) & allowed & (pos_seat > 0)
 
     seat_bucket = torch.where(valid_event, ((pos_seat - 1 - seat) % 4) + 1, 0)
     round_bucket = torch.where(
@@ -209,17 +216,8 @@ def _compute_rel_buckets(
         (my_round - (pos_round - 1)).clamp(0, max_rounds - 1) + 1,
         0,
     )
-    delta = (prefix - pos_view).clamp_min(0)
-    coarse = (
-        REL_STEP_EXACT
-        + (delta >= 32).long()
-        + (delta >= 64).long()
-        + (delta >= 128).long()
-        + (delta >= 256).long()
-        + (delta >= 512).long()
-        + (delta >= 1024).long()
-    )
-    raw_step = torch.where(delta < REL_STEP_EXACT, delta + 1, coarse)
+    table = _step_buckets(prefix.device)
+    raw_step = table[(prefix - positions).clamp(0, len(table) - 1)]
     step_bucket = torch.where(valid_event, raw_step, 0)
     if summary:
         is_summary = valid_event & (pos_round <= my_round)
@@ -227,41 +225,38 @@ def _compute_rel_buckets(
     return allowed, seat_bucket, round_bucket, step_bucket
 
 
-def _gather_attn_bias(
-    rel_seat: Tensor,
-    rel_round: Tensor,
-    rel_step: Tensor,
-    allowed: Tensor,
-    seat_bucket: Tensor,
-    round_bucket: Tensor,
-    step_bucket: Tensor,
-) -> Tensor:
-    """Gather query-conditioned relative biases into ``float32 [B, heads, Q_rows, S]``."""
-    heads = rel_seat.shape[1]
-    sb = seat_bucket[:, None, :, :].expand(-1, heads, -1, -1)
-    rb = round_bucket[:, None, :, :].expand(-1, heads, -1, -1)
-    tb = step_bucket[:, None, :, :].expand(-1, heads, -1, -1)
+def _bias_indices(allowed: Tensor, seat: Tensor, round_: Tensor, step: Tensor,
+                  heads: int) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    """The same visibility mask and gather indices serve every decoder layer."""
+    return (~allowed.unsqueeze(1), seat.unsqueeze(1).expand(-1, heads, -1, -1),
+            round_.unsqueeze(1).expand(-1, heads, -1, -1),
+            step.unsqueeze(1).expand(-1, heads, -1, -1))
+
+
+def _gather_attn_bias(rel_seat: Tensor, rel_round: Tensor, rel_step: Tensor,
+                      indices: tuple[Tensor, Tensor, Tensor, Tensor]) -> Tensor:
+    """Gather query-conditioned relative biases into float32 [B, heads, Q_rows, S]."""
+    blocked, sb, rb, tb = indices
     bias = (
         rel_seat.gather(-1, sb)
         + rel_round.gather(-1, rb)
         + rel_step.gather(-1, tb)
     ).to(torch.float32)
-    return bias.masked_fill(~allowed[:, None, :, :], float("-inf"))
+    return bias.masked_fill_(blocked, float("-inf"))
 
 
-def _scatter_slots(
-    tensor: Tensor,
-    batches: int,
-    slots: int,
-    match_index: Tensor,
-    rank: Tensor,
-) -> Tensor:
-    """Scatter ``[n, K, heads, feat]`` into ``[batches, heads, slots * K, feat]``."""
-    k_slots, heads, feat = tensor.shape[1], tensor.shape[2], tensor.shape[3]
-    padded = tensor.new_zeros(batches, slots, k_slots, heads, feat).index_put(
-        (match_index, rank), tensor
-    )
-    return padded.reshape(batches, slots * k_slots, heads, feat).transpose(1, 2)
+def _scatter_slots(values: tuple[Tensor, ...], batches: int, slots: int,
+                   index: Tensor) -> tuple[Tensor, ...]:
+    """Pack the query and its three biases into one scatter per decoder layer."""
+    _, queries, heads, _ = values[0].shape
+    packed = torch.cat(values, dim=-1)
+    width = packed.shape[-1]
+    padded = packed.new_zeros(batches * slots, queries, heads, width)
+    padded.index_copy_(0, index, packed)
+    fields = padded.view(batches, slots * queries, heads, width).transpose(1, 2)
+    q, rs, rr, rt = fields.split([v.shape[-1] for v in values], dim=-1)
+    # Bias widths need not align with SDPA's CUDA vector loads.
+    return q.contiguous(), rs, rr, rt
 
 
 class PrivateDecoderLayer(nn.Module):
@@ -308,16 +303,17 @@ class PrivateDecoderLayer(nn.Module):
         """Project ``z [n, K, width]`` into normalized queries and relative bias tables."""
         n, k_slots, _ = z.shape
         q_in = self.q_ln(z)
-        q = self.q_norm(project(self.q_proj, q_in).view(n, k_slots, self.heads, self.depth))
-        rel_seat = project(self.rel_seat_proj, q_in).view(
-            n, k_slots, self.heads, REL_SEAT_BUCKETS
-        )
-        rel_round = project(self.rel_round_proj, q_in).view(
-            n, k_slots, self.heads, self.max_rounds + 1
-        )
-        rel_step = project(self.rel_step_proj, q_in).view(
-            n, k_slots, self.heads, self.step_buckets
-        )
+        layers = self.q_proj, self.rel_seat_proj, self.rel_round_proj, self.rel_step_proj
+        if project is _wide_project:
+            combined = F.linear(q_in, torch.cat([layer.weight for layer in layers]),
+                                torch.cat([layer.bias for layer in layers]))
+            projections = combined.split([layer.out_features for layer in layers], dim=-1)
+        else:
+            projections = [project(layer, q_in) for layer in layers]
+        q, rel_seat, rel_round, rel_step = [
+            x.view(n, k_slots, self.heads, layer.out_features // self.heads)
+            for x, layer in zip(projections, layers)]
+        q = self.q_norm(q)
         return q, rel_seat, rel_round, rel_step
 
     def finish_layer(
@@ -516,6 +512,7 @@ class PrivateCrossDecoder(nn.Module):
         round_q = round_b[:, None, :].expand(n, k_slots, seq_len)
         step_q = step_b[:, None, :].expand(n, k_slots, seq_len)
 
+        indices = _bias_indices(allowed_q, seat_q, round_q, step_q, self.heads)
         for layer, (k, v) in self._layer_projections(encoded, cached_kv):
             q, r_seat, r_round, r_step = layer.project_queries(z, project)
             q_sdpa = q.transpose(1, 2)
@@ -523,10 +520,7 @@ class PrivateCrossDecoder(nn.Module):
                 r_seat.permute(0, 2, 1, 3),
                 r_round.permute(0, 2, 1, 3),
                 r_step.permute(0, 2, 1, 3),
-                allowed_q,
-                seat_q,
-                round_q,
-                step_q,
+                indices,
             )
             mask = attn_bias if q_sdpa.dtype == torch.float32 else attn_bias.to(q_sdpa.dtype)
             out = private_sdpa(q_sdpa, k, v, attn_mask=mask)
@@ -590,18 +584,16 @@ class PrivateCrossDecoder(nn.Module):
             batches, q_rows, seq_len
         )
 
+        indices = _bias_indices(allowed_q, seat_q, round_q, step_q, self.heads)
+        index = match_index * slots + rank
         for layer, (k, v) in self._layer_projections(encoded, cached_kv):
-            q, r_seat, r_round, r_step = layer.project_queries(z, _wide_project)
-            q_sdpa = _scatter_slots(q, batches, slots, match_index, rank)
-            rs = _scatter_slots(r_seat, batches, slots, match_index, rank)
-            rr = _scatter_slots(r_round, batches, slots, match_index, rank)
-            rt = _scatter_slots(r_step, batches, slots, match_index, rank)
-            attn_bias = _gather_attn_bias(rs, rr, rt, allowed_q, seat_q, round_q, step_q)
+            fields = layer.project_queries(z, _wide_project)
+            q_sdpa, rs, rr, rt = _scatter_slots(fields, batches, slots, index)
+            attn_bias = _gather_attn_bias(rs, rr, rt, indices)
             mask = attn_bias if q_sdpa.dtype == torch.float32 else attn_bias.to(q_sdpa.dtype)
             out = private_sdpa(q_sdpa, k, v, attn_mask=mask)
-            attended = out.transpose(1, 2).reshape(batches, slots, k_slots, self.width)[
-                match_index, rank
-            ]
+            padded = out.transpose(1, 2).reshape(batches * slots, k_slots, self.width)
+            attended = padded.index_select(0, index)
             z = layer.finish_layer(z, attended, _wide_project)
         return z
 
@@ -661,13 +653,14 @@ class PrivateCrossDecoder(nn.Module):
                 1, q_rows, seq_len
             )
 
+            indices = _bias_indices(allowed_q, seat_q, round_q, step_q, self.heads)
             for layer, (k_all, v_all) in layers_kv:
                 q, r_seat, r_round, r_step = layer.project_queries(zb, _wide_project)
                 q_sdpa = q.reshape(1, q_rows, self.heads, self.depth).transpose(1, 2)
                 rs = r_seat.reshape(1, q_rows, self.heads, REL_SEAT_BUCKETS).transpose(1, 2)
                 rr = r_round.reshape(1, q_rows, self.heads, self.max_rounds + 1).transpose(1, 2)
                 rt = r_step.reshape(1, q_rows, self.heads, layer.step_buckets).transpose(1, 2)
-                attn_bias = _gather_attn_bias(rs, rr, rt, allowed_q, seat_q, round_q, step_q)
+                attn_bias = _gather_attn_bias(rs, rr, rt, indices)
                 mask = attn_bias if q_sdpa.dtype == torch.float32 else attn_bias.to(q_sdpa.dtype)
                 out = private_sdpa(
                     q_sdpa,

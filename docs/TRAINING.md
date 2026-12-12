@@ -9,17 +9,17 @@ development machine. "(cluster only, not run here)" marks a command this rewrite
 
 ## 0. Today
 
-- Model family: **Borel** (`Borel 1 Sketch` = 6.9M Nov 30 `u36000`; `Borel 1 Lemma` = 43.3M `B+`; `Borel 1 Theorem` = 92.2M `C`).
-- Current cluster run (December 7, 2026): **Borel 1 Lemma** (`scale-bplus-2026-12-07`, codename "B+"), job 23881, started December 7 at 03:13 Toronto time from random
-  initialization: the Route A + 4-round router + unmasked + `--tf32` base, scaled to 43,264,420 parameters (actor 33,068,451, critic
-  10,195,969) with the 15-rank frontend and candidate rank readout. Fixed 2-GPU layout, `--microbatch-matches 4`. No update target;
-  it runs 24-hour slices until a `STOP` file. Source `cf3b254`, archive `gz-bplus-2649e4a5c2b1.tar.gz`; metrics also stream to W&B.
-- Kit: `.work/velocity-bplus-2026-12-07/`; launch record: [bplus-run](reports/bplus-run-2026-12-07.md), which also closes the
-  Route A run `routea-router4-2026-12-06` (job 23860, stopped at u2994). That run's kit is `.work/velocity-routea-2026-12-06/` and its
-  launch record [routea-run](reports/routea-run-2026-12-06.md), which closes the `router4-fresh-2026-12-05` run (stopped at u7123).
-- Strongest finished model: **Borel 1 Sketch** (`u36000` of `full-actions-greedy-fresh-2026-11-30`, [launch record](reports/greedy-fresh-run-2026-11-30.md),
-  [evaluation](reports/greedy-fresh-u33728-2026-12-05.md)).
-- Live state: [STATUS.md](STATUS.md) and section 6, not this page.
+- **Borel 1 Lemma** (43.3M parameters, `scale-bplus-2026-12-07`) runs on two L40S GPUs on Velocity.
+  Its 24-hour Slurm slices continue until a stop request or an error. The
+  [launch record](reports/bplus-run-2026-12-07.md) describes the starting configuration.
+- **Borel 1 Theorem** (92.2M parameters, `scale-c-2026-12-07`) runs on two RTX PRO 6000 Blackwell GPUs on
+  CloudRift. Its remaining prepaid credit sets the training horizon. See section 7 for the final backup and release.
+- Both runs resumed on December 12, 2026 with the same optimizer and rollout changes, engine `83392eeff526` and source
+  `3b83aea95caf`. See section 3 for the effective settings and [the speed topic](topics/speed.md) for measurements.
+  The release was built on each run's compatible engine. A current working-tree archive can have a different digest.
+- The completed **Borel 1 Sketch** (6.9M) reached `u36000` in `full-actions-greedy-fresh-2026-11-30`
+  ([launch](reports/greedy-fresh-run-2026-11-30.md), [evaluation](reports/greedy-fresh-u33728-2026-12-05.md)).
+- Use [STATUS.md](STATUS.md) for the latest dated observations. Check the scheduler and logs before intervening.
 
 ## 1. Environment and local checks
 
@@ -82,9 +82,11 @@ Module maps: [train/README.md](../train/README.md), [eval/README.md](../eval/REA
 
 ## 3. The live recipe
 
-No config file defines a run; its command line does. This is the first slice of the current run (job 23881), argument for argument
-as in the kit's `train-auto.sbatch` with its fixed 2-GPU layout filled in (cluster only, not run here). `$SEG` is the segment
-directory, `<run dir>/segments/lr-main`:
+### Original Lemma launch on December 7
+
+This command records the first slice of Lemma (job 23881). The launch kit is
+`.work/velocity-bplus-2026-12-07/`. Use the continuation settings below to read the December 12 configuration.
+`$SEG` denotes the segment directory `<run dir>/segments/lr-main`.
 
 ```sh
 "$PY" -m train.history_ddp --world-size 8 --spread-gpus --ddp-global-minibatch --device cuda \
@@ -112,21 +114,19 @@ directory, `<run dir>/segments/lr-main`:
   --rollout-snapshot-decoder-kv-cache --tf32 --ddp-backend ipc
 ```
 
-Unlike the earlier kits, this job does not call `scripts/velocity/dynamic_gpu.py`: the layout is fixed at 2 GPUs and 8 processes
-(`--microbatch-matches 4` keeps the peak near 32 GiB per card). Every later slice adds `--resume "$SEG/latest.pt" --allow-source-change`
-and `--resume-set` for `snapshot_greedy`, `rollout_snapshot_decoder_kv_cache`, `tf32`, `aux_heads` and the layout values; all of
-them repeat the first slice's settings. One setting differs from the first slice since December 9, 2026 (the owner's decision):
-`--resume-set population_archive_max_age_updates=4000` instead of 40000, on Lemma from the slice that follows job 23919 and on
-Theorem from u7692. With 40000 the archive had frozen on 15 snapshots from the first 2,700 updates
-([measurement](topics/history-use.md)). The job unsets `NVIDIA_TF32_OVERRIDE` (required by `--tf32`) and exports
+The launcher fixes the layout at two GPUs and eight processes. The original `--microbatch-matches 4`
+split eight matches into two passes. On December 9 the owner changed the archive age limit to
+`--resume-set population_archive_max_age_updates=4000` on Lemma after job 23919 and on Theorem
+from u7692. The previous limit of 40,000 had left 15 snapshots from the first 2,700 updates
+in the archive ([measurement](topics/history-use.md)). The job unsets `NVIDIA_TF32_OVERRIDE` and exports
 `OMP_NUM_THREADS=2`, `MKL_NUM_THREADS=2` and `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`.
 
-Compared with the Route A run (job 23860): the 15-rank frontend and candidate rank readout are on; private hidden 1024 instead of
+Relative to job 23860, the December 7 launch made these changes. the 15-rank frontend and candidate rank readout are on; private hidden 1024 instead of
 512, trunk 2048 instead of 1024, action width 256 instead of 128, router width 384 instead of 256, critic `1536 × 4` instead of
 `1024 × 3`; `--microbatch-matches 4`; seed 2026120701 instead of 2026120601. Compared with the November 30 run that produced u36000:
 `--private-obs-mode full` instead of `card_counter_tribute`; the candidate router replaces `--candidate-context` and
-`--factor-scorer-input`; round summaries, the rank frontend, the snapshot decoder cache, TF32 and `ipc` are new;
-`--rollout-prefill-learner-cache` is gone (Route A refuses it); no update target instead of 36,000.
+`--factor-scorer-input`. Round summaries, the rank frontend, the snapshot decoder cache, TF32 and `ipc` are new.
+The December 7 launch omitted learner prefill and used an open-ended update budget.
 
 | Group | In plain words | Evidence |
 |---|---|---|
@@ -135,20 +135,136 @@ Compared with the Route A run (job 23860): the 15-rank frontend and candidate ra
 | `--response-*` | Training-only prediction of the next opponent's response | [results](reports/history-response-results-2026-09-27.md) |
 | `--aux-*` | Training-only predictions: next event, hidden cards, round result; `lead` (who leads the next trick) on resume. `lead` has no separate strength evidence | [aux heads](reports/aux-heads-2026-10-02.md), [lead](reports/from-scratch-run-2026-11-27.md) |
 | `--private-decoder-*`, `--private-query-slots` | Three attention layers with four queries read the history for the acting seat | [decoder](reports/sequence-decoder-nearest-pair-2026-11-17.md) |
-| `--round-summary-*` | Route A: the current round as raw events, every finished round as 4 per-seat summaries (section below) | [plan](reports/route-a-round-summary-plan-2026-12-06.md), [launch](reports/routea-run-2026-12-06.md) |
+| `--round-summary-*` | The current round as raw events, every finished round as 4 per-seat summaries (section below) | [plan](reports/route-a-round-summary-plan-2026-12-06.md), [launch](reports/routea-run-2026-12-06.md) |
 | `--private-rank-*`, `--candidate-rank-readout` | The 15-rank frontend that reads the hand by rank, and each candidate's rank tokens fed to the router (section below) | [plan](reports/rank-field-frontend-plan-2026-12-06.md), [launch](reports/bplus-run-2026-12-07.md) |
 | `--private-obs-mode` | `full`: the actor sees the precomputed play summaries too (the November 30 run hid most of them with `card_counter_tribute`). The critic always sees everything | [unmasked comparison](reports/greedy-fresh-u33728-2026-12-05.md), [masking](reports/sequence-decoder-nearest-pair-2026-11-17.md) |
 | `--private-hidden` … `--critic-layers` | Wider decision network and critic | [plan and gate](reports/large-decision-trunk-plan-2026-11-18.md) |
 | `--negative-slope` … `--critic-seat-identity` | Dead-unit fix; the scorer sees the hand each play leaves; the critic knows which seats are old snapshots |
-| `--candidate-router-*`, `--learner-chosen-response` | The candidates exchange information with 8 shared "adviser" slots for 4 rounds (own weights per round, width 256) before scoring; Triton kernels for two attentions; the response head runs on the chosen play only | [plan](reports/loop-transformer-plan-2026-12-04.md), [speed](topics/speed.md) | [diagnosis](reports/plateau-diagnostics-2026-11-27.md), [run](reports/from-scratch-run-2026-11-27.md) |
+| `--candidate-router-*`, `--learner-chosen-response` | In Lemma the candidates exchange information with 8 shared slots for 4 rounds (separate weights per round, width 384). The two attentions use Triton. The response head runs on the chosen play only | [plan](reports/loop-transformer-plan-2026-12-04.md), [speed](topics/speed.md), [run](reports/bplus-run-2026-12-07.md) |
 | `--num-envs` … `--checkpoint-updates` | PPO settings and save interval | [run](reports/from-scratch-run-2026-11-27.md) |
 | `--snapshot-*`, `--population-*` | Other seats are often past versions of this same run: 4 recent ones plus an archive of 16 chosen to differ | [archive](reports/sequence-decoder-nearest-pair-2026-11-17.md) |
 | `--snapshot-greedy` | Past-version seats play their highest-scored candidate, as in evaluation, instead of sampling (sampling measured 0.33 to 0.37 levels weaker). Seats held by the current model still sample: their plays are the training data. On average 1.5 of a table's 4 seats are past versions | [launch record](reports/greedy-fresh-run-2026-11-30.md), [gap checks](reports/gap-diagnostics-2026-11-27.md) |
 | `--causal-sdpa` … `--ddp-backend ipc` | Speed only; the same function up to FP32 summation order, except `--tf32` (TF32 matrix products, checked on a trained checkpoint, section 4) | [topics/speed.md](topics/speed.md) |
 
-Parameters, from building the model with these flags: actor **14,092,131** (candidate router 8,662,017, round summarizer 532,704),
-critic **4,172,801**. Action set: every distinguishable legal play (`full_face_multisets_v2`,
+The Lemma configuration above has **33,068,451** actor parameters and **10,195,969** critic parameters.
+The action set contains every distinguishable legal play (`full_face_multisets_v2`,
 [details](topics/action-set-and-botzone.md)). The November 30 run's actor had 6,879,339 and its critic 1,562,113.
+
+### Continuation settings from December 12
+
+The launchers resume the existing full `latest.pt` with `--allow-source-change`. Both retain FP32 storage,
+the existing TF32 policy, two learning epochs, the same eight matches per optimizer step per worker, all legal
+actions and a save every 124 updates. Both keep the original eight-worker IPC backend with two NCCL leaders.
+Leave NCCL transport selection at its default. The following are arguments to the existing launchers.
+
+```bash
+export GUANZERO_PINNED_UPLOAD=1
+resume_speed=(
+  --resume-set population_archive_max_age_updates=4000
+  --resume-set microbatch_matches=8
+  --resume-set microbatch_candidates=22000
+  --resume-set balance_candidates=true
+  --resume-set rollout_joint_learner=true
+  --resume-set rollout_grouped_router=true
+  --resume-set rollout_prefill_learner_cache=true
+  --resume-set learner_cuda_graphs=false
+  --resume-set fused_adam=true
+)
+# Additional flag on the Theorem host only, with the normal eight-match limit.
+theorem_speed=("${resume_speed[@]}" --resume-set rollout_trim_cuda_cache=false)
+```
+
+The 96 GB Theorem host retains cached allocations between phases. Lemma keeps the
+existing cache trim on the 48 GB hosts. Do not carry a memory setting over to a new
+placement without checking the minimum free memory and allocation retries under load.
+
+The exact releases on the operator machine are in
+`.work/speed-2026-12-11/deploy/fresh/lemma/` and
+`.work/speed-2026-12-11/deploy/fresh/theorem/`. The remote release
+directory is `rollout-3b83aea95caf` under the existing run root. It retains the prior launcher in
+`backup/`. The original December 7 kit on the operator machine remains a historical copy.
+The active Velocity script selects `gz-speed-3b83aea95caf.tar.gz` on each slice. The CloudRift supervisor
+loads `speed-3b83aea95caf/` and checks the source and engine before starting the trainer.
+On December 12, the earlier fused build `9c77ebebf72c` did not always refresh the learner's inference
+weights. Its Lemma updates 21222–21417 and Theorem updates 26893–28019 are excluded. The clean restarts
+used u21221 and u26892. In the overlapping ranges check the source in the checkpoint's run identity
+against `3b83aea95caf` before evaluation or recovery. Update numbers and file names alone can coincide.
+The first runs and their logs remain separate under `backup/affected` in the new release directory.
+Use the W&B runs with the `-refresh` suffix for the valid continuation.
+
+For an emergency smaller pass, the two launchers accept `GZ_MICROBATCH_OVERRIDE=4` and disable match
+exchanges with that setting. Theorem also restores the per-phase cache trim. Check the cause of any out-of-memory error first. Never discard legal plays
+to meet the candidate target.
+
+### Optional training speed settings
+
+These options default to off. A checkpoint stores the chosen values. On a resume use
+`--resume-set` with the underscored key names as described below. Keep `--minibatch-matches`,
+`--ddp-global-minibatch`, the world size and the epoch count fixed when comparing them.
+
+* `--microbatch-matches` sets how many matches share one forward/backward pass. A value of 8
+  with 8 matches per minibatch normally makes one pass per optimizer step on each rank.
+  `--microbatch-candidates N` also splits before adding a whole match that would take the
+  chunk above N legal candidates. Zero disables that limit. A single larger match runs
+  intact, so the target cannot guarantee a memory ceiling. Check `microbatches` per rank,
+  peak memory and allocation retries once the archive fills. Changing chunk boundaries can
+  slightly change auxiliary-loss weighting because some heads average over events or cards.
+* `--fused-adam` combines the FP32 Adam operations for each network on CUDA. The default is
+  off. Use `--resume-set fused_adam=true` to enable it on an existing run, or `false` to
+  switch back. Both paths restore the saved moments and step counts. Rounding can differ.
+  The fused implementation keeps step counters on the GPU, the default keeps them on CPU.
+  Joint inference must explicitly drop the stacked learner weights after collection.
+  On a continuous run with learner decisions and joint inference on each worker,
+  `snapshot_heads.writes` should increase every update on every worker. A flat counter
+  requires investigation. Writes for newly loaded opponents count too, so use the
+  merged-versus-separate sampling regression in `tests/test_history_snapshot_greedy.py`
+  to check the actual learner outputs.
+* `--balance-candidates` requires a positive candidate target and room for a full
+  minibatch of matches. After shuffling, it exchanges whole matches between the heaviest
+  and lightest full minibatches when that reduces their difference and the receiver fits.
+  This can change which samples take an optimizer step together. The order of RNG draws,
+  sample coverage, last partial minibatch and step count are unchanged. Inspect
+  `candidate_swaps` in each rank's metrics. Disable this option to keep the original shuffle.
+* `--rollout-prefill-learner-cache` requires `--rollout-kv-cache`. It rebuilds public
+  histories for matches with a learner seat together at collection start. With round
+  summaries the cache stops at the last observed event. If the next decision starts
+  another round, the normal decision path advances the entry. This also works with the
+  joint learner and snapshot encoder.
+* `--rollout-joint-learner` batches the learner and historical policies in one inference
+  call. It requires `--batch-snapshot-encoder` and matching learner and snapshot decoder
+  cache settings. The learner still samples, the snapshot policy still follows its configured
+  rule and public caches stay separate by identity. FP32 rounding can change a sampled game.
+* `--rollout-grouped-router` scores every legal candidate with the weights of the
+  policy that owns the decision. It skips padding across policies and can also
+  skip heavily padded work in the rank encoder. With merged encoders and
+  `--rollout-triton-paged-attention`, it also groups projections of new public
+  events when streams have very different lengths or group sizes. Every live
+  position keeps its own history, causal attention and decoder K/V.
+  It needs `--batch-snapshot-policies`,
+  `--candidate-router-triton`, `--tf32` and an NVIDIA GPU with compute capability
+  8.0 or higher. The resume key is `rollout_grouped_router`. This setting is
+  independent of `rollout_joint_learner`.
+* `--learner-cuda-graphs` captures the forward and backward of the rank encoder, public
+  stream and round summarizer on CUDA. This requires the rank encoder, round summaries and
+  causal SDPA. The trainer uses the live parameters and falls back to eager execution for
+  larger shapes. `learner_graph_counts` records each path. Graph memory stays allocated
+  during collection. To reclaim that memory at the next CUDA resume use
+  `--resume-set learner_cuda_graphs=false`. A resume must keep the original sampler device type.
+  Each distributed worker captures on its assigned GPU. If another GPU already owns
+  the process-wide graph capture stream, a second trainer in that process warns
+  and uses eager learning.
+* Set `GUANZERO_PINNED_UPLOAD=1` before launching the process to stage packed CUDA uploads
+  in pinned host memory. This process setting is independent of the checkpoint. Confirm it
+  in the manifest under `inference.pinned_upload`.
+* With `--ddp-backend ipc`, one process per GPU participates in NCCL when the
+  job spans multiple GPUs. `manifest.json` records `distributed.gpu_leaders`,
+  `nccl_version` and the requested `nccl_shm_use_cuda_memcpy` setting for such
+  jobs. Check the actual route with NCCL's initialization logs. Leave the
+  transport at its library default unless a separate whole-update comparison on
+  that machine supports a change.
+
+See the [benchmark procedure](../bench/README.md#comparing-training-options) and
+[measured results](topics/speed.md) before applying the settings to a long run.
 
 ### What a resume may change
 
@@ -181,7 +297,7 @@ critic **4,172,801**. Action set: every distinguishable legal play (`full_face_m
   dynamics are the same (comments, formatting, a refactor the engine tests and oracle cross-checks pass on); a change to the
   rules or to what the actor observes needs a fresh run or the run's own packaged source. The token schema must still match.
 
-### Route A: round summaries (opt-in, fresh lineage only)
+### Round summaries (opt-in, fresh lineage only)
 
 `--round-summary-tokens 4 [--round-summary-layers 2]` with `--private-decoder-layers >= 1` makes the actor read the
 current round as raw events and every finished round as 4 per-seat summary vectors, instead of the whole match
@@ -189,8 +305,8 @@ current round as raw events and every finished round as 4 per-seat summary vecto
 architecture choice: `--resume-set` refuses it, a resume keeps the checkpoint's value, and the default 0 leaves the model, its
 config record and old checkpoints unchanged. It runs with `--rollout-kv-cache`, `--rollout-paged-cache`, `--rollout-page-span`,
 `--rollout-decoder-kv-cache`, `--rollout-snapshot-decoder-kv-cache`, `--batch-snapshot-policies`, `--batch-snapshot-encoder`,
-`--candidate-router-rounds`, `--aux-heads` and `--tf32`; it is refused with `--rollout-prefill-learner-cache`, and the Botzone NumPy player
-implements summaries (without search). Matches are limited to 254 rounds. The CUDA variants (including `--rollout-triton-paged-attention`) have tests
+`--candidate-router-rounds`, `--aux-heads`, `--rollout-prefill-learner-cache` and `--tf32`. The Botzone NumPy player
+implements summaries for decoder actors without search. Matches are limited to 254 rounds. The CUDA variants (including `--rollout-triton-paged-attention`) have tests
 that skip on a CPU host; run them on a GPU before a real launch. In the update log, `mean_prefix`/`max_prefix` still count the
 public events of the whole match before each learner decision; `mean_effective_prefix`/`max_effective_prefix` count what the
 private decoder actually reads (`4 · min(round, max_rounds)` summaries plus the current round's events); the latter two are `null` without
@@ -211,23 +327,22 @@ live (the CPU when fully merged), and the payload is dropped before the first up
 `--private-rank-layers L [--private-rank-width 192 --private-rank-heads 8]` with `--private-hidden > 0` replaces the private
 MLP with 16 x 16 attention over 15 rank drawers (2..A, two jokers) and one global drawer, built losslessly from the same
 observation; `--candidate-rank-readout` (with `--candidate-router-rounds`) adds each candidate's rank tokens to its router
-input ([plan](reports/rank-field-frontend-plan-2026-12-06.md), `train/history_rank_encoder.py`). Like Route A it is an
+input ([plan](reports/rank-field-frontend-plan-2026-12-06.md), `train/history_rank_encoder.py`). Like round summaries, it is an
 architecture choice: `--resume-set` refuses it and the defaults leave the model and old checkpoints unchanged. It runs with the
-paged cache, Route A, the router (Triton included) and fully merged snapshots; the Botzone NumPy player implements it; the private attention audit refuses it.
+paged cache, round summaries, the router (Triton included) and fully merged snapshots; the Botzone NumPy player implements it; the private attention audit refuses it.
 
 ## 4. Where we run
 
-- A university SLURM cluster ("Velocity") with one usable node of NVIDIA L40S cards (48 GB). Four cards exist; the scheduler gives out
-  **three**, and another user often holds one, so jobs normally use 2 GPUs but can dynamically adapt between **1, 2, or 3 GPUs** across
-  slices ([topics/speed.md](topics/speed.md)). A job may run at most 24 hours and a user's GPUs × remaining minutes is capped at 2,880, so
-  3 GPUs get at most **16 hours**, while 2 GPUs and 1 GPU get **24 hours** ([run record](reports/from-scratch-run-2026-11-27.md), section
-  7). `scripts/velocity/dynamic_gpu.py` picks 1/2/3-GPU layouts (`world_size=4/8/9`, keeping ~65,536 decisions/update and 63–64 global
-  minibatch matches, using `--microbatch-matches 8` on 1 GPU to stay safely under 48 GB), checks whether a running 1-GPU slice can safely
-  upgrade when idle GPUs/CPUs exist with no competing queued jobs, and can run from login-node cron (`adjust-queue`) to downgrade a stuck
-  pending job to currently free GPUs/CPUs. The job resubmits itself after each slice. CUDA MPS lets the processes on a card compute at the
-  same time instead of taking turns. Queue waits of a day have happened.
-- **Paid GPU rental is paused.** Renting anything (RunPod, Vast, Colab) needs the owner's explicit approval for that rental, whatever an
-  old report says.
+- Velocity, the university Slurm cluster, supplies two L40S GPUs (48 GB each) for Lemma.
+  The current launcher requests 32 CPUs, 160 GB of host RAM and a 24-hour slice. It checks
+  both GPUs and the MPS service, then starts eight processes. MPS lets several processes use
+  one card concurrently. After a normal deadline it queues another two-GPU slice.
+  Older runs used the 1/2/3-GPU layouts in `scripts/velocity/dynamic_gpu.py`. Those layouts
+  and their [queue limits](reports/from-scratch-run-2026-11-27.md) are historical context.
+  The December 12 launcher keeps the tested layout fixed.
+- Theorem uses an existing prepaid two-GPU CloudRift instance. The December 11–12 temporary
+  speed rentals were released. Further rentals require the owner's authorization.
+
 - Choosing hardware: measure the real workload with long histories, snapshots and the intended process count; parameter counts and GPU
   model names predict little. CPU speed decides collection speed (the same GPU with a faster CPU was 1.61 times faster overall). Compare
   alternating warm runs on one host. Precision policy (updated December 5, 2026): **TF32 is permitted** once implemented as an explicit
@@ -236,7 +351,9 @@ paged cache, Route A, the router (Triton included) and fully merged snapshots; t
   [speed-diag-router4-2026-12-05](reports/speed-diag-router4-2026-12-05.md).
 - `--tf32` (implemented December 6, 2026; default off, resume key `tf32`) sets `torch.backends.cuda.matmul.allow_tf32`,
   `torch.backends.cudnn.allow_tf32` and `torch.set_float32_matmul_precision("high")`; off sets them to IEEE (`"highest"`). The
-  Triton kernels keep `input_precision="ieee"` either way. The flag and `NVIDIA_TF32_OVERRIDE` must agree: `--tf32` with
+  Triton attention kernels keep `input_precision="ieee"` either way. The opt-in grouped
+  linear projections round both inputs to TF32 and accumulate in FP32.
+  The flag and `NVIDIA_TF32_OVERRIDE` must agree. Using `--tf32` with
   `NVIDIA_TF32_OVERRIDE=0`, or the flag off with the variable set to anything but `0`, refuses to start; a job that turns on
   `--tf32` must drop `NVIDIA_TF32_OVERRIDE=0` from its environment. Data-parallel ranks must all report the same precision.
   The effective precision is printed at start, stored as `float32_precision` in `manifest.json` and the checkpoint, and logged per
@@ -260,14 +377,14 @@ ssh wrapper `vssh.sh` (`ssh 'command'`, `put FILES REMOTE_DIR`, `get REMOTE LOCA
 | Kit file | Role |
 |---|---|
 | `train-auto.sbatch` | The job: staging, GPU health check, gate tests, launch, resume, resubmission |
-| `smoke.sbatch` | One GPU, four processes, 60 updates. Not in the current (B+) kit, which was checked on Modal instead. Its tail is the production tail: on a deadline stop it would submit `train-auto.sbatch` with target 60. Remove that block before reuse |
+| `smoke.sbatch` | One GPU, four processes, 60 updates. Not in the December 7 Lemma kit, which was checked on Modal instead. Its tail is the production tail: on a deadline stop it would submit `train-auto.sbatch` with target 60. Remove that block before reuse |
 | `mps-step.sh` | Starts and probes the job-private MPS daemon; any failure trains without MPS |
 | `poll.sh`, `vssh.sh`; `source.txt`, `SHA256SUMS`, `submit.txt` | Read-only look at the run, ssh wrapper; hashes and the scheduler's reply |
 
 1. **Commit.** Package committed code only.
 2. **Source archive with its receipt.** The trainer refuses a tree that has neither `.git` nor `source-identity.json`. No script in the
-   repository does this (`infra.history_artifacts.pack_source` leaves out docs and test fixtures). This was run here and reproduces the
-   current kit's `source_sha256` from its commit:
+   repository does this (`infra.history_artifacts.pack_source` leaves out docs and test fixtures). These steps reproduce a clean revision's
+   `source_sha256`. For the live December 12 runs use the matching compatibility archive in section 3.
 
    ```sh
    NAME=gz-my-run REV=$(git rev-parse HEAD) STAGE=$(mktemp -d)
@@ -360,13 +477,14 @@ It prints the queue, log tail, first and last four metric rows, medians over the
 | allocated memory | About 1.6 GiB per process early, 2.4 GiB later |
 
 Values: [run record](reports/from-scratch-run-2026-11-27.md), sections 7, 8 and 11, and the [launch
-record](reports/full-actions-run-2026-11-29.md). For the Route A recipe, the first reading (u1965, December 6) was 5.0 + 5.8 s
-per update, entropy 0.69, explained variance 0.65 and 3.7 GiB allocated per process ([launch record](reports/routea-run-2026-12-06.md)). For the current B+
+record](reports/full-actions-run-2026-11-29.md). For the December 6 recipe, the first reading (u1965, December 6) was 5.0 + 5.8 s
+per update, entropy 0.69, explained variance 0.65 and 3.7 GiB allocated per process ([launch record](reports/routea-run-2026-12-06.md)). For the original Lemma
 recipe, the median of u22–u71 (December 7) was 4.7 + 10.6 s per update (14.8 s), entropy 1.13, explained variance 0.62 and 3.1 GiB
-allocated per process, 0 retries ([launch record](reports/bplus-run-2026-12-07.md)). Traps: `global_decisions_per_sec` counts collection time only (about 21,900), while
-whole-update speed is 65,536 / (`global_collect_seconds` + `global_learn_seconds`), about 7,600 near u7300 in slice 2; the `seconds`
-median in `poll.sh` is always `None` because no such metric exists; after a recovery `metrics.jsonl` can hold an update twice, so keep the
-last row.
+allocated per process, 0 retries ([launch record](reports/bplus-run-2026-12-07.md)). For sustained speed, take the difference in `global_decisions` divided by the difference in
+`elapsed_seconds` between two rank-zero records from the same uninterrupted segment. Keep the last complete
+record per update. This includes periodic saves. The `global_decisions_per_sec` field times collection alone,
+and the slowest collection and learning times can come from different workers. Use a separate wall clock
+to include queuing and startup delays.
 
 - Sync: the `sync … rc=0` lines in the `.out` file are authoritative. `.gz-sync-status` is written on the node and reaches home only
   with a successful sync, so from the login node its **age** is the signal. `.gz-sync-failed` never leaves the node.
@@ -374,8 +492,8 @@ last row.
   checkpoint and queues the next slice at once (`afterany`, submitted from a node-local copy of the script), and only afterwards syncs,
   compares with home and copies to `archive/u<N>.pt`; before, it queued last and with `afterok`, so a stalled end-of-slice sync broke
   the chain. The next slice is queued only if this one stopped for the deadline and is below the target. A crash, a STOP, a TERM
-  (which is also how the sync watchdog stops a job) or a failed checkpoint check queues nothing. One exception inside a slice: if the trainer dies with MPS on, without a stop request or a non-finite error, the
-  job resumes once without MPS. In slice 1 that retry would also add the `lead` head, because it uses the resume arguments.
+  (which is also how the sync watchdog stops a job) or a failed checkpoint check queues nothing. The current two-GPU launcher
+  stops on an error and does not retry without MPS.
 - Stop: create an empty file `STOP` in `~/guanzero/runs/<run>/`. It is checked every 15 s, the trainer saves and exits, and later jobs
   exit at once while it exists. Remove it to resume.
 - Afterwards: record update, decisions, medians, job ids, checkpoint SHA-256 and Toronto times in the run's report, and the state in
@@ -386,7 +504,7 @@ last row.
 - **Automatic:** nothing to do; the successor seeds from home and resumes `latest.pt`.
 - **Manual** (cluster only, not run here): check that no job with that name is active and `STOP` is absent, then submit
   `train-auto.sbatch` as in section 5 with `--export=ALL,GZ_SEQ_MIN_UPDATE=<update you expect>`. The job refuses an older, non-finite or
-  missing-metrics checkpoint. **If `latest.pt` is missing it starts from random weights**, so confirm it exists at home first.
+  missing-metrics checkpoint. The December 12 launchers require a full `latest.pt` and refuse a fresh initialization. Older launchers can start from random weights if the file is missing.
 - **Different source:** add `--allow-source-change` to `RESUME_ARGS`; if an engine file differs but the game dynamics do not,
   `--allow-engine-change` instead (section 3).
 - **After a sync failure with the current kit** (job 23440 on): the normal script can be submitted. At resume it first checks the node
@@ -405,6 +523,29 @@ last row.
 - **Teardown:** before anything is deleted, check that the selected checkpoints, metrics, logs and population records are local and
   their SHA-256 match. Cluster home directories are wiped each term. Rented hosts additionally need provider confirmation that the
   resource is gone: stopping Python does not stop billing.
+
+### Theorem credit and recovery
+
+The existing CloudRift supervisor at `~/gz/kit/run-c.sh` reads the run's `deadline-epoch` on every check.
+The independent `credit.py watch` process refreshes it from the account balance after outstanding charges
+and the greater of the account rate and the current machine rate. It refreshes every five minutes and
+more often in the last hour. An unavailable reading leaves the previous stop time in force. A later
+top-up cannot extend the original allocation. Check `.credit-clock.json` and `logs/credit.log` in the run
+directory. The heartbeat's machine binding and armed state must match the existing rental.
+
+The guard normally requests a clean stop 25 minutes before projected depletion. It also respects
+the pre-existing external emergency stop. The supervisor saves, runs the final off-machine checkpoint
+upload and checks the slim and full upload receipts against the final update number. A missing receipt
+can trigger up to two more attempts within the reserve. The uploader exit code alone cannot establish
+success. The heartbeat releases the machine after its grace period. The credit guard also requests
+release three minutes before depletion if still armed. Check the final upload record and the provider's
+instance status when confirming shutdown. No top-up is part of this procedure.
+
+For a restart, inspect `HALT`, `STOP`, `EXITED`, the last complete update in every rank log and
+the latest full backup. Check the release time and available credit before a restart. The initial
+`--restore` procedure is one-time only. The installed supervisor resumes with no arguments under an
+exclusive lock. The original engine, optimizer state, population, source-change record and decision
+count must stay intact. A slim checkpoint cannot replace the full state.
 
 ## 8. Checkpoints
 

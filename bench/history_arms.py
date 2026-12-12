@@ -46,6 +46,9 @@ from train.history_ppo import TORCH_PROFILE_ENV, TORCH_PROFILE_UPDATES_ENV
 # layout, threads, cadence) are fixed when the trainer is built and must agree.
 SWITCHABLE = frozenset({"rollout_paged_cache", "rollout_page_span",
                         "batch_snapshot_encoder", "batch_snapshot_policies",
+                        "rollout_joint_learner", "rollout_grouped_router",
+                        "learner_cuda_graphs",
+                        "microbatch_matches", "microbatch_candidates", "balance_candidates",
                         "learner_length_groups", "learner_chosen_response",
                         "rollout_trim_cuda_cache", "rollout_prefill_learner_cache",
                         "rollout_triton_paged_attention", "rollout_decoder_kv_cache",
@@ -78,6 +81,9 @@ def switch(trainer, origin, settings: dict) -> None:
         from train.history_paged_attention import require_triton
         actor = trainer.actor
         require_triton(collector.device, actor.bos.dtype, actor.config.width // actor.config.heads)
+    old = trainer.config
+    recapture = (old.learner_cuda_graphs != config.learner_cuda_graphs or
+                 (config.learner_cuda_graphs and old.microbatch_matches != config.microbatch_matches))
     trainer.config = config
     for cache in collector.caches.values():
         cache.clear()
@@ -90,11 +96,18 @@ def switch(trainer, origin, settings: dict) -> None:
     collector.decoder_kv_cache = config.rollout_decoder_kv_cache
     collector.snapshot_decoder_kv_cache = config.rollout_snapshot_decoder_kv_cache
     collector.compact_snapshot_kv = config.rollout_compact_snapshot_kv
+    collector.batch_snapshot_policies = config.batch_snapshot_policies
     collector.batch_snapshot_encoder = config.batch_snapshot_encoder
+    collector.joint_learner = config.rollout_joint_learner
+    collector.grouped_router = config.rollout_grouped_router
     collector.prefill_learner_cache = config.rollout_prefill_learner_cache
+    if recapture:
+        trainer.learner_graphs = None
     if trainer.device.type == "cuda":
         torch.cuda.synchronize(trainer.device)
         torch.cuda.empty_cache()
+    if recapture:
+        trainer.learner_graphs = trainer.make_learner_graphs()
 
 
 def schedule(arms: list[str], warmup: int, blocks: int, block_updates: int) -> list[str]:
@@ -148,6 +161,11 @@ def measure(trainer, plan: list[str], arms: dict[str, dict], rank: int, log: Pat
                    collect_seconds=line.get("global_collect_seconds", line["collect_seconds"]),
                    learn_seconds=line.get("global_learn_seconds", line["learn_seconds"]),
                    decisions=line.get("global_step_decisions", line["step_decisions"]),
+                   samples=line.get("global_update_samples", line["update_samples"]),
+                   optimizer_steps=line["minibatches"],
+                   local_microbatches=line["microbatches"],
+                   local_candidate_swaps=line.get("candidate_swaps", 0),
+                   learner_graph_counts=line.get("learner_graph_counts", {}),
                    mean_prefix=line["mean_prefix"], entropy=line["entropy"],
                    approx_kl=line["approx_kl"],
                    peak_reserved_bytes=int(peak_reserved),
@@ -185,6 +203,10 @@ def summarize(rows: list[dict], warmup: int) -> dict:
             collect_median=statistics.median(pick("collect_seconds")),
             learn_median=statistics.median(pick("learn_seconds")),
             decisions_per_wall_second=sum(pick("decisions")) / sum(pick("wall_seconds")),
+            samples_per_wall_second=sum(pick("samples")) / sum(pick("wall_seconds")),
+            optimizer_steps_per_wall_second=sum(pick("optimizer_steps")) / sum(pick("wall_seconds")),
+            local_microbatches=sum(pick("local_microbatches")),
+            local_candidate_swaps=sum(pick("local_candidate_swaps")),
             mean_prefix=statistics.mean(pick("mean_prefix")),
             max_rank_allocation_retries=max(pick("max_rank_allocation_retries")),
             peak_reserved_bytes=max(pick("peak_reserved_bytes")),
@@ -214,14 +236,16 @@ def _rank(rank: int, world: int, port: int, args) -> None:
         output = rank_output(args.output, rank)
         trainer = HistoryDDPTrainer(HistoryPPOConfig(updates=10**9), output, device=args.device,
                                     rank=rank, world_size=world, resume=args.resume,
+                                    ddp_backend=args.ddp_backend,
                                     allow_source_change=True, resume_overrides=fixed)
         plan = schedule(list(arms), args.warmup, args.blocks, args.block_updates)
         log = Path(args.output) / "arms.jsonl" if rank == 0 else None
         rows = measure(trainer, plan, arms, rank, log)
+        trainer.close_reducer()
         if rank == 0:
             summary = dict(arms={k: {kk: str(vv) for kk, vv in v.items()} for k, v in arms.items()},
                            device=args.device, world_size=world, spread_gpus=args.spread_gpus,
-                           warmup=args.warmup,
+                           ddp_backend=args.ddp_backend, warmup=args.warmup,
                            blocks=args.blocks, block_updates=args.block_updates,
                            resume=str(args.resume), results=summarize(rows, args.warmup))
             (Path(args.output) / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
@@ -236,6 +260,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--resume", required=True, help="history_ppo checkpoint (read only)")
     parser.add_argument("--output", required=True, help="scratch directory; not the lineage")
     parser.add_argument("--device", default="cuda")
+    from train.history_ddp import DDP_BACKENDS
+    parser.add_argument("--ddp-backend", choices=DDP_BACKENDS, default="gloo")
     parser.add_argument("--world-size", type=int, default=1)
     parser.add_argument("--spread-gpus", action="store_true",
                         help="distribute ranks round-robin over the visible GPUs")

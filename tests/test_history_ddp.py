@@ -1,5 +1,6 @@
 """Data-parallel history PPO: one rank is the base trainer; ranks stay identical,
 average real-minibatch gradients, learn, and collect different trajectories."""
+import json
 import os
 import socket
 
@@ -55,6 +56,8 @@ def _worker(rank, world, port, root, queue):
     try:
         trainer = HistoryDDPTrainer(small_config(), os.path.join(root, f"rank-{rank}"),
                                     rank=rank, world_size=world)
+        manifest = json.loads((trainer.output / "manifest.json").read_text())
+        assert manifest["distributed"] == dict(rank=rank, world_size=world, ddp_backend="gloo")
         # Gradient averaging over ranks that had a real minibatch.
         params = trainer.parameters_all()
         for p in params:
@@ -119,6 +122,36 @@ def test_cuda_index_accepts_bare_cuda():
     from train.history_ddp import cuda_index
     assert cuda_index("cpu") is None and cuda_index("cuda") is None
     assert cuda_index("cuda:1") == 1
+
+
+def test_advantage_reduction_once_per_epoch(tmp_path, monkeypatch):
+    """An unequal final step, rank padding and an empty epoch keep their own moments."""
+    trainer = HistoryDDPTrainer(small_config(ddp_global_minibatch=True), tmp_path)
+    trainer.world_size = 2
+    trainer.buffer.advantage = np.array([3., -1., 5.], np.float32)
+    batches = [np.array([0, 1]), np.array([2])]
+    monkeypatch.setattr(trainer, "minibatches", lambda: iter(batches))
+    calls = []
+
+    def reduce(tensor, op=None):
+        calls.append(tuple(tensor.shape))
+        if op == dist.ReduceOp.MAX:
+            if int(tensor):
+                tensor.fill_(3)
+        else:
+            # Other rank has [1], [7, 9] and [11] in its three steps.
+            tensor += tensor.new_tensor([[1, 1, 1, 1], [2, 16, 130, 1], [1, 11, 121, 1]])
+
+    monkeypatch.setattr(dist, "all_reduce", reduce)
+    steps = list(trainer.epoch_batches(3))
+    assert len(steps) == 3
+    for (rows, totals), mean, scale in zip(steps, [1., 7., None], [4 / 3, 2 / 3, 1.]):
+        trainer.advantage_moments = None
+        assert trainer.global_minibatch(rows, totals) == scale
+        assert trainer.advantage_moments == (None if mean is None else (mean, 2.))
+    assert calls == [(1,), (3, 4)]
+    assert list(trainer.epoch_batches(0)) == []
+    assert calls[-1:] == [(1,)]
 
 
 @pytest.mark.parametrize("response_mode", ["auxiliary"])
@@ -261,3 +294,19 @@ def test_spread_gpus_assigns_ranks_round_robin_and_keeps_explicit_index():
     assert build_parser().parse_args(["--output", "x", "--ddp-backend", "ipc"]).ddp_backend == "ipc"
     with pytest.raises(SystemExit):
         build_parser().parse_args(["--output", "x", "--ddp-backend", "nccl"])
+
+def test_ipc_records_the_requested_transport_only_for_multiple_devices(monkeypatch):
+    from types import SimpleNamespace
+
+    trainer = HistoryDDPTrainer.__new__(HistoryDDPTrainer)
+    trainer.rank, trainer.world_size, trainer.ddp_backend = 0, 8, "ipc"
+    trainer.shared_reducer = SimpleNamespace(leaders=[0])
+    monkeypatch.setenv("NCCL_SHM_USE_CUDA_MEMCPY", "1")
+    assert "nccl_version" not in trainer.distributed_settings()
+    trainer.shared_reducer.leaders.append(1)
+    monkeypatch.setattr(torch.cuda.nccl, "version", lambda: (2, 28, 9))
+    record = trainer.distributed_settings()
+    assert record["gpu_leaders"] == [0, 1] and record["nccl_version"] == (2, 28, 9)
+    assert record["nccl_shm_use_cuda_memcpy"] == "1"
+    monkeypatch.delenv("NCCL_SHM_USE_CUDA_MEMCPY")
+    assert trainer.distributed_settings()["nccl_shm_use_cuda_memcpy"] is None

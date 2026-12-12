@@ -7,13 +7,14 @@ was about 37% of the learn phase (docs/topics/speed.md).
 
 ``SharedGpuReducer`` keeps the sum on the devices:
 
-1. every rank copies its flat gradient into a buffer it shares with the other
+1. every rank packs its gradients directly into a buffer it shares with the other
    ranks on the same GPU through CUDA IPC;
 2. the lowest rank on each GPU (its leader) adds the buffers of that GPU in
    rank order into an accumulator;
 3. the leaders all-reduce their accumulators over NCCL (one leader per GPU, so
    NCCL's one-device-per-rank rule holds);
-4. every rank copies the leader's accumulator of its own GPU.
+4. every rank divides the leader's sum back into its own buffer and uses
+   disjoint views of that buffer as its gradients.
 
 Every rank ends with the same bits: one leader computes each GPU's partial sum
 in a fixed order, NCCL hands every leader the same reduced values, and the
@@ -44,7 +45,8 @@ def plan_groups(devices: list[int]) -> tuple[dict[int, list[int]], list[int]]:
 
 def _ipc_buffer(numel: int, device: torch.device) -> torch.Tensor:
     """A zeroed FP32 buffer in an ordinary (non-expandable) allocator segment."""
-    settings = getattr(torch.cuda.memory, "_set_allocator_settings", None)
+    settings = (getattr(torch._C, "_accelerator_setAllocatorSettings", None)
+                or getattr(torch.cuda.memory, "_set_allocator_settings", None))
     if settings is not None:
         settings("expandable_segments:False")
     try:
@@ -90,17 +92,21 @@ class SharedGpuReducer:
         self.is_leader = self.rank == self.leader
         self.buffer = _ipc_buffer(self.numel, self.device)
         self.accumulator = _ipc_buffer(self.numel, self.device) if self.is_leader else None
+        # PyTorch initializes an IPC counter to one per export. The receiver
+        # decrements it once. A shared sum therefore needs one handle per peer.
         handles: list[Any] = [None] * self.world_size
-        dist.all_gather_object(handles, (
-            reduce_tensor(self.buffer),
-            reduce_tensor(self.accumulator) if self.accumulator is not None else None))
-        # Leaders read their device's buffers; the others read their leader's sum.
-        self.peers = ([_open(handles[r][0]) for r in self.local[1:]] if self.is_leader else [])
+        if self.is_leader:
+            outgoing = {r: reduce_tensor(self.accumulator) for r in self.local[1:]}
+        else:
+            outgoing = {self.leader: reduce_tensor(self.buffer)}
+        dist.all_gather_object(handles, outgoing)
+        self.peers = ([_open(handles[r][self.rank]) for r in self.local[1:]] if self.is_leader else [])
         self.leader_sum = (self.accumulator if self.is_leader
-                           else _open(handles[self.leader][1]))
+                           else _open(handles[self.leader][self.rank]))
         # new_group is collective over the default group: every rank calls it.
         self.leader_group = (dist.new_group(ranks=self.leaders, backend="nccl")
                              if len(self.leaders) > 1 else None)
+        self.grad_views: list[torch.Tensor] | None = None
         self._self_test()
 
     def reduce(self, flat: torch.Tensor) -> torch.Tensor:
@@ -108,6 +114,31 @@ class SharedGpuReducer:
         if flat.dtype != torch.float32 or flat.numel() != self.numel or flat.device != self.device:
             raise ValueError("flat must be an FP32 vector of the agreed size on this rank's device")
         self.buffer.copy_(flat)
+        return self._sum_buffers().clone()
+
+    def average_gradients(self, params: list[torch.nn.Parameter], real: bool) -> int:
+        """Average a fixed parameter list. Grad views expire at the next reduction."""
+        if self.grad_views is None:
+            parts = self.buffer[:-1].split([p.numel() for p in params])
+            self.grad_views = [v.view_as(p) for v, p in zip(parts, params)]
+        if real:
+            torch._foreach_copy_(self.grad_views, [
+                p.grad if p.grad is not None else torch.zeros_like(p) for p in params])
+            self.buffer[-1].fill_(1)
+        else:
+            self.buffer.zero_()
+        total = self._sum_buffers()
+        count = int(round(float(total[-1])))
+        if count:
+            # The second barrier releases our input buffer. Clipping the average
+            # here cannot change the leader's sum or any other rank's gradients.
+            torch.div(total[:-1], count, out=self.buffer[:-1])
+            for p, grad in zip(params, self.grad_views):
+                p.grad = grad
+        return count
+
+    def _sum_buffers(self) -> torch.Tensor:
+        """Borrow this device's sum until the next call's first barrier."""
         torch.cuda.synchronize(self.device)
         dist.barrier()
         if self.is_leader:
@@ -119,11 +150,19 @@ class SharedGpuReducer:
                 dist.all_reduce(self.accumulator, group=self.leader_group)
             torch.cuda.synchronize(self.device)
         dist.barrier()
-        result = self.leader_sum.clone()
-        # The leader overwrites its sum only after the next step's first barrier,
-        # which this rank reaches only once its copy has finished.
+        # Peers finish reading before entering the next first barrier (above).
+        return self.leader_sum
+
+    def close(self) -> None:
+        """On normal shutdown, drop borrowed CUDA handles before any owner exits."""
         torch.cuda.synchronize(self.device)
-        return result
+        self.peers.clear()
+        self.leader_sum = None
+        dist.barrier()
+        # All consumers have released their views. Drop the exported storage
+        # now, before the CUDA IPC registry is destroyed at process shutdown.
+        self.grad_views = self.buffer = self.accumulator = None
+        torch.cuda.ipc_collect()
 
     def _self_test(self) -> None:
         probe = torch.full((self.numel,), float(self.rank + 1), dtype=torch.float32,
@@ -133,6 +172,8 @@ class SharedGpuReducer:
         if not bool((total == want).all()):
             raise RuntimeError(f"shared GPU reducer self-test failed on rank {self.rank}: "
                                f"got {total[:4].tolist()}, want {want}")
+        # All ranks must finish reading the test sum before the leader clears it.
+        dist.barrier()
         self.buffer.zero_()
         if self.accumulator is not None:
             self.accumulator.zero_()

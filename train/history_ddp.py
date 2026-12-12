@@ -114,13 +114,24 @@ class HistoryDDPTrainer(HistoryTrainer):
             self.store.__init__()
             self.buffer.__init__()
             self.collector = self.make_collector()
-        self.write_manifest()
+        self.write_manifest(distributed=self.distributed_settings())
         self.population_event(dict(event="ddp", rank=self.rank, world_size=self.world_size,
                                    lineage=self.lineage, resumed=resume is not None,
                                    ddp_backend=self.ddp_backend))
         self.check_synchronized()
 
     # -- collectives --------------------------------------------------------------
+
+    def distributed_settings(self) -> dict[str, Any]:
+        """Record the process layout and requested NCCL setting, not a guessed transport."""
+        info = dict(rank=self.rank, world_size=self.world_size, ddp_backend=self.ddp_backend)
+        reducer = self.shared_reducer
+        if reducer is not None:
+            info["gpu_leaders"] = reducer.leaders
+            if len(reducer.leaders) > 1:
+                info["nccl_version"] = torch.cuda.nccl.version()
+                info["nccl_shm_use_cuda_memcpy"] = os.getenv("NCCL_SHM_USE_CUDA_MEMCPY")
+        return info
 
     def parameters_all(self) -> list[torch.nn.Parameter]:
         return [*self.actor.parameters(), *self.critic.parameters()]
@@ -140,12 +151,20 @@ class HistoryDDPTrainer(HistoryTrainer):
                                f"(this rank: {record})")
 
     def check_synchronized(self) -> None:
-        local = torch.stack([p.detach().double().sum() for p in self.parameters_all()]).cpu()
+        local = torch.stack([p.detach().sum(dtype=torch.float64) for p in self.parameters_all()]).cpu()
         high, low = local.clone(), local.clone()
         dist.all_reduce(high, op=dist.ReduceOp.MAX)
         dist.all_reduce(low, op=dist.ReduceOp.MIN)
         if not torch.equal(high, low):
             raise RuntimeError("data-parallel ranks diverged: parameter checksum mismatch")
+
+    def close_reducer(self) -> None:
+        """Release IPC-backed gradients together, after normal completion."""
+        if self.shared_reducer is not None:
+            for p in self.parameters_all():
+                p.grad = None
+            self.shared_reducer.close()
+            self.shared_reducer = None
 
     def reduce_gradients(self, real: bool) -> int:
         """Average the gradients of ranks that had a real minibatch; returns that count."""
@@ -153,30 +172,21 @@ class HistoryDDPTrainer(HistoryTrainer):
             return super().reduce_gradients(real)
         params = self.parameters_all()
         if self.ddp_backend == "ipc":
-            flat = torch.cat([(p.grad if (real and p.grad is not None) else torch.zeros_like(p)).reshape(-1)
-                              for p in params] + [torch.ones(1, dtype=params[0].dtype, device=params[0].device)
-                                                  * float(real)])
-            total = self.shared_reducer.reduce(flat)
-            count = int(round(float(total[-1])))
-            if count == 0:
-                return 0
-            # Same arithmetic as the host path: one division into a fresh tensor.
-            flat = total[:-1] / count
-        else:
-            flat = torch.cat([(p.grad if (real and p.grad is not None) else torch.zeros_like(p)).reshape(-1)
-                              for p in params] + [torch.ones(1, dtype=params[0].dtype, device=params[0].device)
-                                                  * float(real)])
-            # Reduced on a host copy: gloo on CUDA tensors is not relied upon, so
-            # several ranks can share one GPU.
-            host = flat.cpu()
-            dist.all_reduce(host)
-            count = int(round(float(host[-1])))
-            if count == 0:
-                return 0
-            # The division allocates a fresh tensor, so each gradient can be a view
-            # of its slice instead of a per-parameter copy; clip_grad_norm_ scales
-            # the views in place over disjoint slices.
-            flat = host[:-1].to(flat.device) / count
+            return self.shared_reducer.average_gradients(params, real)
+        flat = torch.cat([(p.grad if (real and p.grad is not None) else torch.zeros_like(p)).reshape(-1)
+                          for p in params] + [torch.ones(1, dtype=params[0].dtype, device=params[0].device)
+                                              * float(real)])
+        # Reduced on a host copy: gloo on CUDA tensors is not relied upon, so
+        # several ranks can share one GPU.
+        host = flat.cpu()
+        dist.all_reduce(host)
+        count = int(round(float(host[-1])))
+        if count == 0:
+            return 0
+        # The division allocates a fresh tensor, so each gradient can be a view
+        # of its slice instead of a per-parameter copy; clip_grad_norm_ scales
+        # the views in place over disjoint slices.
+        flat = host[:-1].to(flat.device) / count
         begin = 0
         for p in params:
             n = p.numel()
@@ -184,22 +194,33 @@ class HistoryDDPTrainer(HistoryTrainer):
             begin += n
         return count
 
-    def global_minibatch(self, rows: np.ndarray | None) -> float:
+    def _advantage_totals(self, batches: list[np.ndarray | None]) -> np.ndarray:
+        """Sum counts and first/second moments, keeping every optimizer step separate.
+
+        The buffer's advantages are fixed throughout learning. One CPU collective
+        can normalize all the minibatches in this epoch before the first backward.
+        """
+        totals = np.zeros((len(batches), 4), np.float64)
+        for i, rows in enumerate(batches):
+            if rows is not None:
+                advantage = self.buffer.advantage[rows].astype(np.float64)
+                totals[i] = len(advantage), advantage.sum(), np.square(advantage).sum(), 1.0
+        if len(batches):
+            dist.all_reduce(torch.from_numpy(totals))
+        return totals
+
+    def global_minibatch(self, rows: np.ndarray | None, total: np.ndarray | None = None) -> float:
         """With ``ddp_global_minibatch``, treat the union of this step's rank
         minibatches as one minibatch: set the advantage moments over all of its
         rows and return this rank's loss weight, so that the gradient average in
         ``reduce_gradients`` equals the gradient of the row mean over the union.
-        Otherwise each rank normalizes locally and has weight 1. Every rank must
-        call this at every step (``rows`` is None on a rank without a minibatch).
+        Otherwise each rank normalizes locally and has weight 1. All ranks
+        must agree on whether to pass precomputed global statistics.
         """
         if not self.config.ddp_global_minibatch:
             return 1.0
-        local = np.zeros(4, np.float64)
-        if rows is not None:
-            advantage = self.buffer.advantage[rows].astype(np.float64)
-            local[:] = (len(advantage), advantage.sum(), np.square(advantage).sum(), 1.0)
-        total = torch.from_numpy(local)
-        dist.all_reduce(total)
+        if total is None:
+            total = self._advantage_totals([rows])[0]
         n, first, second, ranks = (float(x) for x in total)
         if rows is None or n == 0:
             return 1.0
@@ -222,13 +243,18 @@ class HistoryDDPTrainer(HistoryTrainer):
         batches = list(self.minibatches()) if samples else []
         longest = torch.tensor([len(batches)], dtype=torch.long)
         dist.all_reduce(longest, op=dist.ReduceOp.MAX)
-        return [batches[i] if i < len(batches) else None for i in range(int(longest))]
+        batches.extend([None] * (int(longest) - len(batches)))
+        if not self.config.ddp_global_minibatch:
+            return ((rows, None) for rows in batches)
+        totals = self._advantage_totals(batches)
+        self.learn_mark("advantage_reduce")
+        return zip(batches, totals, strict=True)
 
-    def backward_minibatch(self, rows: np.ndarray | None) -> dict[str, torch.Tensor] | None:
+    def backward_minibatch(self, rows: np.ndarray | None, totals: np.ndarray | None = None
+                           ) -> dict[str, torch.Tensor] | None:
         if self.world_size == 1:
             return super().backward_minibatch(rows)
-        scale = self.global_minibatch(rows)
-        self.learn_mark("advantage_reduce")
+        scale = self.global_minibatch(rows, totals)
         if rows is None:
             return None
         try:
@@ -347,6 +373,7 @@ def _rank_main(rank: int, world: int, port: int, argv: list[str]) -> None:
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGINT, stop)
         history_ppo.run_profiled(trainer, rank)
+        trainer.close_reducer()
     finally:
         dist.destroy_process_group()
 

@@ -160,10 +160,9 @@ def test_ppo_config_validation_and_cli():
         HistoryPPOConfig(**base, round_summary_tokens=6)
     with pytest.raises(ValueError, match="private_decoder_layers"):
         HistoryPPOConfig(width=32, layers=1, heads=4, round_summary_tokens=4)
-    for flag in ("rollout_prefill_learner_cache",):
-        with pytest.raises(ValueError, match=flag):
-            HistoryPPOConfig(**base, round_summary_tokens=4, rollout_kv_cache=True,
-                             **{flag: True})
+    cfg = HistoryPPOConfig(**base, round_summary_tokens=4, rollout_kv_cache=True,
+                           rollout_prefill_learner_cache=True)
+    assert cfg.rollout_prefill_learner_cache
     args = build_parser().parse_args(["--output", "run"])
     assert (args.round_summary_tokens, args.round_summary_layers) == (0, 2)
     args = build_parser().parse_args(["--output", "run", "--round-summary-tokens", "4",
@@ -409,6 +408,59 @@ def test_caches_reproduce_the_reference_over_six_rounds(device, kinds):
     assert caches[kinds[0]].rebuilds == caches[kinds[1]].rebuilds
 
 
+@pytest.mark.parametrize("summaries", [0, 4])
+@torch.no_grad()
+def test_grouped_cuda_new_events_across_pages_and_rounds(summaries, monkeypatch):
+    """Compare all cached K/V and positions across holes, page growth and mixed prefix lengths."""
+    if not torch.cuda.is_available() or torch.cuda.get_device_capability()[0] < 8:
+        pytest.skip("needs NVIDIA Ampere or newer")
+    pytest.importorskip("triton")
+    from train import history_grouped_router as grouped
+    from tests.helpers import torch_mode
+
+    calls = []
+    projection = grouped._Projection
+
+    def watch(*args):
+        calls.append(args[0])
+        return projection(*args)
+
+    monkeypatch.setattr(grouped, "_Projection", watch)
+    with torch_mode(tf32=True):
+        cfg = policy_config(tokens=summaries, width=64, heads=4, max_rounds=8, negative_slope=.01)
+        actors = [fresh_player(cfg, i)[0].cuda().eval() for i in (4, 8)]
+        heads = SnapshotHeads(encoder=True, capacity=12)
+        for i in range(12):
+            heads.slot(i, actors[i % 2])
+        heads.retain({0, 11})
+        caches = []
+        for _ in range(2):
+            pool = KVPagePool.for_actor(actors[0], pages=2, page_tokens=16, decoder_layers=2)
+            caches.append([PagedHistoryCache(a, pool, chunk_size=17, page_span=True,
+                                             attention_backend="triton") for a in actors])
+        games = [round_events(6, salt=i) for i in range(6)]
+        streams = [PublicStream(i) for i in range(6)]
+        for step in range(6):
+            for i, (events, stream) in enumerate(zip(games, streams)):
+                for event in events[stream.prefix:step * 7 + i * 4]:
+                    stream.append_token(*event)
+            rounds = [g[min(s.prefix, len(g) - 1)][1] for s, g in zip(streams, games)]
+            outputs = []
+            for mode, (a, b) in enumerate(caches):
+                parts = [(a, [(i, i) for i in range(4)], streams[:4], 0),
+                         (b, [(4, 4), (5, 5)], streams[4:], 11)]
+                before = len(calls)
+                memory, seat, rd, kv = merged_encode(
+                    parts, heads, 64, return_pos=True, return_decoder_kv=True,
+                    rounds=rounds if summaries else None, grouped=bool(mode))
+                if not mode:
+                    assert len(calls) == before
+                outputs.append((memory, seat, rd, *kv[0], *kv[1]))
+            for expected, actual in zip(*outputs, strict=True):
+                torch.testing.assert_close(actual, expected, rtol=.004, atol=.004)
+        assert any(set(ids) == {0, 11} for ids in calls)
+
+
 @pytest.mark.parametrize("with_decoder_kv", [False, True])
 def test_merged_snapshot_encoding_matches_per_identity_caches(device, with_decoder_kv):
     actors = [route_a_actor(seed, device) for seed in (1, 2, 3)]
@@ -456,6 +508,33 @@ def test_merged_snapshot_encoding_matches_per_identity_caches(device, with_decod
     assert deviation < 2e-5
     for a in use:
         assert merged[a].encoded_tokens == separate[a].encoded_tokens
+
+
+@torch.no_grad()
+def test_cold_first_slot_rebuild_keeps_slot_and_cache_indices(device):
+    actors = [route_a_actor(seed, device) for seed in (1, 2)]
+    heads = SnapshotHeads(encoder=True)
+    pool = KVPagePool.for_actor(actors[0], page_tokens=8, pages=2, decoder_layers=2)
+    streams = [build_stream(round_events(3, i), i, 27) for i in range(10)]
+    parts = []
+    for a, (start, stop) in enumerate(((0, 8), (8, 10))):
+        cache = PagedHistoryCache(actors[a], pool, chunk_size=8)
+        keys = [(i, i) for i in range(start, stop)]
+        parts.append((cache, keys, streams[start:stop], heads.slot(a, actors[a])))
+
+    snapshots = parts[1][0]
+    for _ in range(2):
+        out = merged_encode(parts, heads, 13, return_pos=True, return_decoder_kv=True,
+                            rounds=[2] * len(streams))
+        for actor, (cache, keys, group, slot), start in zip(actors, parts, (0, 8)):
+            ref = PagedHistoryCache(actor, chunk_size=8)
+            meta, expected = ref.encode(keys, group, decision_rounds=[2] * len(keys))
+            rows = slice(start, start + len(group))
+            torch.testing.assert_close(out[0][rows], expected[:, :13], **TOLERANCE)
+            assert torch.equal(out[1][rows], meta.pos_seat[:, :13])
+            assert torch.equal(out[2][rows], meta.pos_round[:, :13])
+        parts[0][0].clear()
+    assert snapshots.encoded_tokens == 2 * (27 + 3)
 
 
 def test_old_round_pages_are_recycled():
@@ -608,6 +687,49 @@ def test_triton_paged_attention_arm_matches():
                            float_atol=2e-5)
 
 
+@pytest.mark.parametrize("joint", [False, True])
+def test_round_summary_learner_prefill_rebuilds_after_update(device, joint):
+    def run(prefill):
+        players = collector_players(device, heads=2)
+        cache = ARMS["merged-encoder-snapshot-decoder-kv"] if joint else ARMS["kv-cache"]
+        col = rollout.HistoryCollector(
+            make_env(4, 23), players[0], rollout.MatchEventStore(), rollout.SequenceRolloutBuffer(),
+            torch.Generator(device=device).manual_seed(31), device=device,
+            seat_policy=lambda env, match: [0 if env else 1, 2, 1, 3],
+            resolve_policy=players.__getitem__, record_choices=True, joint_learner=joint,
+            prefill_learner_cache=prefill, **cache)
+        with col.frozen_weights():
+            col.collect(192)
+        # The old cache must be invalidated even when prefill is the first
+        # operation on the new weights. Opponent-only seats need no learner.
+        with torch.no_grad():
+            players[0].bos.add_(.02)
+        with col.frozen_weights():
+            col.collect(24)
+        assert max(col.buffer.compact()["round"]) > 0
+        assert all(key[0] for key in col.caches[0].entries)
+        return col
+
+    assert_same_collection(run(False), run(True), float_atol=2e-5)
+
+
+def test_round_summary_prefill_stops_at_the_last_public_event():
+    actor = route_a_actor()
+    col = rollout.HistoryCollector(
+        make_env(2, 1), actor, rollout.MatchEventStore(), rollout.SequenceRolloutBuffer(),
+        torch.Generator(), kv_cache=True, paged_cache=True, prefill_learner_cache=True)
+    keys = [(0, 0), (1, 0)]
+    streams = [build_stream([]), build_stream(round_events(2))]
+    col.store.streams.update(zip(keys, streams))
+    col.assignments.update({k: np.zeros(4, np.int64) for k in keys})
+    col._prefill_learner(rollout.CollectStats())
+    cache = col.caches[0]
+    assert [cache.entries[k].round for k in keys] == [0, 1]
+    # The next decision can start a new round before that round emits any event.
+    cache.prefill(keys, streams, decision_rounds=[0, 2])
+    assert cache.entries[keys[1]].round == 2 and cache.entries[keys[1]].length == 1
+
+
 def test_candidate_router_collection_matches(device):
     reference = collect(device, "uncached", steps=160, router=True)
     plain = collect(device, "kv-cache", steps=160, router=True)
@@ -661,12 +783,6 @@ def test_unsupported_consumers_refuse_route_a():
     record = config_record(actor.config)
     with pytest.raises(ValueError, match="round summaries"):
         validate_architecture(record)
-    players = collector_players("cpu", ids=(0,))
-    for flag in ("prefill_learner_cache",):
-        with pytest.raises(ValueError, match="round summaries"):
-            rollout.HistoryCollector(make_env(2, 1), players[0], rollout.MatchEventStore(),
-                                     rollout.SequenceRolloutBuffer(), torch.Generator(),
-                                     kv_cache=True, **{flag: True})
 
 
 def test_danlm_round_zero_slab_cache_matches_the_batched_cache():

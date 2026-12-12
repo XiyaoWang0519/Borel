@@ -1,0 +1,184 @@
+{
+ "b6": {
+  "same_decisions": {
+   "updates": [
+    256,
+    256
+   ],
+   "rounds": {
+    "counts": [
+     304162,
+     292261
+    ],
+    "per_second": [
+     54.54433,
+     84.9323
+    ],
+    "throughput_change_pct": 55.71242,
+    "count_change_pct": -3.91272
+   },
+   "matches": {
+    "counts": [
+     27056,
+     26256
+    ],
+    "per_second": [
+     4.85186,
+     7.63011
+    ],
+    "throughput_change_pct": 57.26146,
+    "count_change_pct": -2.95683
+   }
+  },
+  "matched_wall": {
+   "updates": [
+    256,
+    406
+   ],
+   "rounds": {
+    "counts": [
+     304162,
+     448282
+    ],
+    "per_second": [
+     54.54433,
+     80.40575
+    ],
+    "throughput_change_pct": 47.41356,
+    "count_change_pct": 47.38264
+   },
+   "matches": {
+    "counts": [
+     27056,
+     40397
+    ],
+    "per_second": [
+     4.85186,
+     7.24578
+    ],
+    "throughput_change_pct": 49.34016,
+    "count_change_pct": 49.30884
+   }
+  },
+  "after_warmup": {
+   "window": [
+    33,
+    256
+   ],
+   "block": 8,
+   "rounds": {
+    "rates": [
+     55.29461,
+     86.63168
+    ],
+    "throughput_change_pct": [
+     56.67292,
+     53.07238,
+     60.28815
+    ]
+   },
+   "matches": {
+    "rates": [
+     4.99423,
+     7.88374
+    ],
+    "throughput_change_pct": [
+     57.85709,
+     53.68684,
+     61.96931
+    ]
+   }
+  }
+ },
+ "c1": {
+  "same_decisions": {
+   "updates": [
+    330,
+    330
+   ],
+   "rounds": {
+    "counts": [
+     367487,
+     348790
+    ],
+    "per_second": [
+     93.06927,
+     107.571
+    ],
+    "throughput_change_pct": 15.58166,
+    "count_change_pct": -5.0878
+   },
+   "matches": {
+    "counts": [
+     33139,
+     31083
+    ],
+    "per_second": [
+     8.39274,
+     9.58637
+    ],
+    "throughput_change_pct": 14.22217,
+    "count_change_pct": -6.20417
+   }
+  },
+  "matched_wall": {
+   "updates": [
+    330,
+    397
+   ],
+   "rounds": {
+    "counts": [
+     367487,
+     419724
+    ],
+    "per_second": [
+     93.06927,
+     106.20525
+    ],
+    "throughput_change_pct": 14.1142,
+    "count_change_pct": 14.21465
+   },
+   "matches": {
+    "counts": [
+     33139,
+     37481
+    ],
+    "per_second": [
+     8.39274,
+     9.48404
+    ],
+    "throughput_change_pct": 13.00291,
+    "count_change_pct": 13.10239
+   }
+  },
+  "after_warmup": {
+   "window": [
+    33,
+    330
+   ],
+   "block": 8,
+   "rounds": {
+    "rates": [
+     94.31817,
+     107.63942
+    ],
+    "throughput_change_pct": [
+     14.12374,
+     11.40121,
+     16.93513
+    ]
+   },
+   "matches": {
+    "rates": [
+     8.6032,
+     9.71607
+    ],
+    "throughput_change_pct": [
+     12.93562,
+     9.68301,
+     16.26753
+    ]
+   }
+  }
+ }
+}
