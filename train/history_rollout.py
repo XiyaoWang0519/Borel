@@ -896,6 +896,8 @@ class HistoryCollector:
         self.caches = {}
         self._frozen_stack: ExitStack | None = None
         self._frozen_caches: set = set()
+        # Whether this collection has compared a trusted learner slot with the live weights.
+        self._learner_slot_checked = False
         self.policy_decisions: dict[int, int] = {}
         self.assignments: dict[tuple[int, int], np.ndarray] = {}
         self._assignments_changed = False
@@ -944,6 +946,26 @@ class HistoryCollector:
                 self.caches[identity].prune(active[identity])
         if self.snapshot_heads is not None:
             self.snapshot_heads.retain(set(active) if self.joint_learner else set(active) - {LEARNER})
+
+    def _check_learner_slot(self, trusted) -> None:
+        """Refuse to play with a stacked learner copy that the weights have left behind.
+
+        ``trusted`` is the slot record before this collection's first lookup. A
+        rewritten slot is current by construction. One that was kept rests on a
+        parameter signature that fused Adam does not change, so compare its
+        contents once per collection: playing with the previous weights while
+        learning on the new ones is otherwise silent.
+        """
+        heads = self.snapshot_heads
+        if trusted is None or heads.slots.get(LEARNER) is not trusted:
+            return
+        stale = heads.stale(LEARNER, self.actor)
+        if stale:
+            heads.slots.pop(LEARNER, None)
+            raise RuntimeError(
+                f"the learner's stacked inference weights are stale ({len(stale)} tensors, "
+                f"first {stale[0]!r}): its parameters changed without "
+                "invalidate_learner_cache(), so its cached inference state is out of date")
 
     def snapshot_head_metrics(self) -> dict:
         return self.snapshot_heads.metrics() if self.snapshot_heads is not None else {}
@@ -1321,8 +1343,14 @@ class HistoryCollector:
                 self._frozen_caches.add(self.snapshot_heads)
             plan.merged_actors = [self.actor if g.identity == LEARNER else self.resolve_policy(g.identity)
                                   for g in plan.merged]
+            check = (self.joint_learner and not self._learner_slot_checked
+                     and any(g.identity == LEARNER for g in plan.merged))
+            trusted = self.snapshot_heads.slots.get(LEARNER) if check else None
             plan.slots = [self.snapshot_heads.slot(g.identity, actor)
                           for g, actor in zip(plan.merged, plan.merged_actors)]
+            if check:
+                self._learner_slot_checked = True
+                self._check_learner_slot(trusted)
             plan.layout = merged_layout(
                 plan.merged, plan.slots, r.prefix, r.obs, r.seat, r.cand,
                 r.offsets, r.counts, r.env_id, r.match_id,
@@ -1493,6 +1521,7 @@ class HistoryCollector:
         if version is not None:
             self.version = int(version)
         self.results.clear()
+        self._learner_slot_checked = False
         stats = CollectStats()
         if self.batch_snapshot_encoder and not self.paged_cache:
             raise ValueError("merged snapshot encoding requires the paged KV cache")

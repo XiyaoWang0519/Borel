@@ -677,6 +677,30 @@ class SnapshotHeads:
             self._interval[int(identity)] = weakref.ref(actor)
         return index
 
+    @torch.no_grad()
+    def stale(self, identity: int, actor: HistoryActor) -> list[str]:
+        """Names of the identity's stacked tensors that differ from ``actor`` now.
+
+        Compares contents, not signatures: an in-place update need not advance
+        ``Tensor._version`` (fused Adam), so a matching signature does not
+        prove that a trained actor's slot is current. Costs one pass over the
+        weights; meant for the rare slot that is trusted instead of rewritten.
+        """
+        record = self.slots.get(int(identity))
+        if record is None or self.tensors is None:
+            return []
+        values = _head_values(actor)
+        if self.encoder:
+            values.update(_encoder_values(actor))
+        differs = []
+        for name, value in values.items():
+            stored = self.tensors[name][record.index]
+            # Exact match, with NaN equal to NaN: diverged weights are not stale ones.
+            differs.append(~torch.isclose(stored, value.to(stored.device), rtol=0.0, atol=0.0,
+                                          equal_nan=True).all())
+        flags = torch.stack(differs).tolist() if differs else []
+        return [name for name, changed in zip(values, flags) if changed]
+
     def retain(self, identities) -> None:
         keep = {int(i) for i in identities}
         for identity in [i for i in self.slots if i not in keep]:

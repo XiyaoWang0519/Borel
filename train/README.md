@@ -80,6 +80,10 @@ the learner's history and its slot in `SnapshotHeads`. The next collection
 copies current weights. Keep that explicit invalidation when changing the
 optimizer. Fused Adam can update the underlying storage without advancing
 PyTorch's parameter version counter.
+As a backstop, the first learner lookup of each collection that keeps
+its slot instead of rewriting it compares the stacked copy with the live
+weights (`SnapshotHeads.stale`) and raises if they differ. In normal training
+the slot was just rewritten, so the comparison does not run.
 
 ### Legacy MLP
 

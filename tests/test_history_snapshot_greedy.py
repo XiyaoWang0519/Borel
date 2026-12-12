@@ -187,6 +187,47 @@ def test_merged_learner_draws_and_refreshes_its_slot(device, greedy, fused):
     assert remaining == {i: len(c.entries) for i, c in joint.caches.items() if i}
 
 
+@pytest.mark.parametrize("invalidate", [False, True])
+def test_joint_learner_refuses_a_stale_slot(device, invalidate):
+    """A fused Adam step leaves the parameter signature unchanged. Without
+    ``invalidate_learner_cache`` the next collection must stop, not play with
+    the previous weights."""
+    seen = {}
+
+    def update(chunk, policies, collector):
+        heads = seen["heads"] = collector.snapshot_heads
+        assert heads.stale(0, policies[0]) == []
+        if chunk:
+            return      # unchanged weights: the next collection keeps the slot and passes
+        if invalidate:
+            collector.invalidate_learner_cache()
+        weight = policies[0].fusion[-1].weight
+        signature = heads._signature(policies[0])
+        opt = torch.optim.Adam([weight], lr=0.12, fused=True)
+        weight.grad = weight.detach().sign()
+        opt.step()
+        assert heads._signature(policies[0]) == signature    # the blind spot this guards
+        assert bool(heads.stale(0, policies[0])) is not invalidate
+        seen["writes"] = heads.writes
+
+    def collect():
+        policies = _sharpen(_decoder_players((0, 1, 2, 3), device, decoder_layers=3,
+                                             query_slots=4, obs_mode="card_counter",
+                                             private_hidden=40))
+        return run_collector(device, True, steps=24, policies=policies, kv_cache=True,
+                             paged_cache=True, page_span=True, batch_snapshot_encoder=True,
+                             decoder_kv_cache=True, snapshot_decoder_kv_cache=True,
+                             joint_learner=True, between=update)
+
+    if invalidate:
+        collect()
+        assert seen["heads"].writes == seen["writes"] + 1
+    else:
+        with pytest.raises(RuntimeError, match="stacked inference weights are stale"):
+            collect()
+        assert 0 not in seen["heads"].slots     # the next lookup rewrites it
+
+
 def test_joint_learner_needs_one_cache_layout():
     assert not HistoryPPOConfig().rollout_joint_learner
     with pytest.raises(ValueError, match="rollout_joint_learner"):
