@@ -1,12 +1,13 @@
 # 项目现状
 
-训练状态更新于 2026 年 12 月 12 日（多伦多时间）。DanLM 表保留 12 月 8 日的统计。看不懂的词查 [GLOSSARY.md](GLOSSARY.md)。更早的逐日记录在 [archive/STATUS_HISTORY.md](archive/STATUS_HISTORY.md)。
+训练状态更新于 2026 年 12 月 12 日（多伦多时间）。DanLM 表保留 12 月 8 日的统计，Botzone 摘要更新至 12 月 11 日。看不懂的词查 [GLOSSARY.md](GLOSSARY.md)。更早的逐日记录在 [archive/STATUS_HISTORY.md](archive/STATUS_HISTORY.md)。
 
 <!-- 维护规则（给 AI 看）：每次更新都改写相应小节，不要在开头追加段落；“现在在跑什么”必须与事实一致（先查队列再写）；过期内容整段移到 archive/STATUS_HISTORY.md；数字都要有报告链接；存档号一定写明属于哪条训练线；全文保持在 140 行以内。 -->
 
 ## 一句话
 
 模型系列正式定名 **Borel**（按规模分三档：**Borel 1 Sketch** 688 万 / **Borel 1 Lemma** 4,326 万 / **Borel 1 Theorem** 9,216 万）。
+12 月 11 日，两份 Botzone 发布权重在本机打 2、无进贡，520 副换座。**Theorem u21700 对 Sketch u36000 胜率 57.40% [55.29%, 59.42%]**，每局净赢 0.422 级 [0.335, 0.508]。两者能接时的过牌率接近，Theorem 更常接单张，更少立即用炸弹压对手。[同牌比较与复盘](reports/theorem-sketch-2026-12-11.md)
 12 月 12 日，**Lemma 和 Theorem 已从各自的完整存档继续训练**。按正式任务每秒完成的决策数计算，Velocity 的 Lemma +46.7% [+45.7%, +47.7%]，CloudRift 的 Theorem +38.6% [+37.9%, +39.4%]。[两条线的测速与对打记录](reports/speed-training-2026-12-12.md)
 两条线沿用每局摘要、点数前端、全部合法出法和原来的计算精度。训练速度和对打成绩分开看。下表的 DanLM 成绩来自切换前。
 每局摘要那一轮（作业 23860）为换上 Borel 1 Lemma 于 12 月 7 日 02:59 平滑停在 u2994（1.96 亿决策，对 DanLM −0.553；同样 1.30 亿决策时 Borel 1 Lemma 比它多赢 0.233 级 [0.187, 0.280]）；更早的“军师”线停在 u7123（u6448 对 DanLM −0.266）。
