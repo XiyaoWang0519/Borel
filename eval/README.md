@@ -32,8 +32,10 @@ comparison, the first 4,000 for a quick curve point.
 ## Inference and result files
 
 `export_actor.py` verifies the exported policy before publishing without overwriting.
-Keep the `.actor.pt` suffix. `history_policy.py` uses the weights-only reader for
-these files. For trusted training files the adapter maps the checkpoint on CPU
+Keep the `.actor.pt` suffix. A relative symlink from an old evaluation path
+also works with `load_policy`. Code needing the critic or optimizer must
+use the original checkpoint. `history_policy.py` uses the weights-only reader for
+actor files. For trusted training files the adapter maps the checkpoint on CPU
 and builds only the actor. `checkpoint_id` identifies tensors for calibration.
 `policy_id` also binds the model config, token schema, tribute and sampling mode.
 Track the file digest separately. A matching ID does not authenticate a file.

@@ -36,6 +36,11 @@ def test_export_and_load_without_constructing_critic(checkpoint, tmp_path, monke
         model.load_history_checkpoint(output)
     a, b = load_history_policy(checkpoint), load_policy(str(output))
     assert a.policy_id == b.policy_id and a.checkpoint_id == b.checkpoint_id
+    alias = tmp_path / "old.slim.pt"
+    alias.symlink_to(output.name)
+    assert load_policy(str(alias)).policy_id == a.policy_id
+    with pytest.raises(ValueError, match="training checkpoint"):
+        model.load_history_checkpoint(alias)
     assert b.tribute_policy == "learned"
     assert a.actor.aux_head_names == b.actor.aux_head_names
     engine, state = gd.Engine(), gd.MatchState()

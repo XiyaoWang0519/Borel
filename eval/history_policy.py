@@ -33,9 +33,11 @@ def read_policy_payload(path: Path) -> dict[str, Any]:
     import torch
     from train.ckpt import load_checkpoint
 
-    if not path.name.endswith(".actor.pt"):
-        return load_checkpoint(path, "cpu")
-    payload = torch.load(path, map_location="cpu", mmap=True, weights_only=True)
+    # A local migration can keep the old evaluation path as a relative symlink.
+    target = path.resolve(strict=True) if path.is_symlink() else path
+    if not (path.name.endswith(".actor.pt") or target.name.endswith(".actor.pt")):
+        return load_checkpoint(target, "cpu")
+    payload = torch.load(target, map_location="cpu", mmap=True, weights_only=True)
     if payload.get("artifact") != ACTOR_FORMAT or payload.get("stage") != "history_ppo":
         raise ValueError("unsupported Borel actor format")
     return payload
