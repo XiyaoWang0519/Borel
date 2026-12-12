@@ -1,0 +1,515 @@
+{
+  "candidate": "Sketch.actor.pt",
+  "candidate_sha256": "7410a784a6408b52323189e16757b355bace0beb2f640965ec65d18c0cdfbc46",
+  "candidate_policy_id": "fa656e34a0cb300c8632dca614f7b5e229338314d3c4cd315a7386efd6ce4a1d",
+  "baseline": "u36000.slim.pt",
+  "baseline_sha256": "278eefbce8116d2b419654ba0bfd5f50c48538b48f4d7bc83b2e09bd98381eaa",
+  "baseline_policy_id": "fa656e34a0cb300c8632dca614f7b5e229338314d3c4cd315a7386efd6ce4a1d",
+  "engine_digest": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594",
+  "deals": 8,
+  "seed": 7,
+  "deal_set_sha256": "0d4353a4d9f72e79a16d16702d6469e0ddaf399253e4bf4dcdf0392fc28af825",
+  "excluded_deals": 0,
+  "duplicates": {
+    "deals": 8,
+    "rounds": 16,
+    "score_definition": "(A net level gain in leg 1 + A net level gain in leg 2) / 2",
+    "mean_net_levels_per_round": 0.0,
+    "bootstrap_95_ci": [
+      0.0,
+      0.0
+    ],
+    "mean_pair_difference": 0.0,
+    "banker_rate": 0.5,
+    "double_win_rate": 0.125,
+    "opponent_double_win_rate": 0.125,
+    "mean_finish_order_award_per_round": 0.875,
+    "pair_scores": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "results": [
+      {
+        "first": {
+          "order": [
+            3,
+            2,
+            0,
+            1
+          ],
+          "winning_team": 1,
+          "gain": 1,
+          "seat_return": [
+            -1,
+            1,
+            -1,
+            1
+          ],
+          "decisions": 78
+        },
+        "swapped": {
+          "order": [
+            3,
+            2,
+            0,
+            1
+          ],
+          "winning_team": 1,
+          "gain": 1,
+          "seat_return": [
+            -1,
+            1,
+            -1,
+            1
+          ],
+          "decisions": 78
+        }
+      },
+      {
+        "first": {
+          "order": [
+            1,
+            0,
+            2,
+            3
+          ],
+          "winning_team": 1,
+          "gain": 1,
+          "seat_return": [
+            -1,
+            1,
+            -1,
+            1
+          ],
+          "decisions": 76
+        },
+        "swapped": {
+          "order": [
+            1,
+            0,
+            2,
+            3
+          ],
+          "winning_team": 1,
+          "gain": 1,
+          "seat_return": [
+            -1,
+            1,
+            -1,
+            1
+          ],
+          "decisions": 76
+        }
+      },
+      {
+        "first": {
+          "order": [
+            3,
+            1,
+            2,
+            0
+          ],
+          "winning_team": 1,
+          "gain": 3,
+          "seat_return": [
+            -3,
+            3,
+            -3,
+            3
+          ],
+          "decisions": 64
+        },
+        "swapped": {
+          "order": [
+            3,
+            1,
+            2,
+            0
+          ],
+          "winning_team": 1,
+          "gain": 3,
+          "seat_return": [
+            -3,
+            3,
+            -3,
+            3
+          ],
+          "decisions": 64
+        }
+      },
+      {
+        "first": {
+          "order": [
+            0,
+            3,
+            2,
+            1
+          ],
+          "winning_team": 0,
+          "gain": 2,
+          "seat_return": [
+            2,
+            -2,
+            2,
+            -2
+          ],
+          "decisions": 85
+        },
+        "swapped": {
+          "order": [
+            0,
+            3,
+            2,
+            1
+          ],
+          "winning_team": 0,
+          "gain": 2,
+          "seat_return": [
+            2,
+            -2,
+            2,
+            -2
+          ],
+          "decisions": 85
+        }
+      },
+      {
+        "first": {
+          "order": [
+            0,
+            3,
+            2,
+            1
+          ],
+          "winning_team": 0,
+          "gain": 2,
+          "seat_return": [
+            2,
+            -2,
+            2,
+            -2
+          ],
+          "decisions": 73
+        },
+        "swapped": {
+          "order": [
+            0,
+            3,
+            2,
+            1
+          ],
+          "winning_team": 0,
+          "gain": 2,
+          "seat_return": [
+            2,
+            -2,
+            2,
+            -2
+          ],
+          "decisions": 73
+        }
+      },
+      {
+        "first": {
+          "order": [
+            3,
+            0,
+            2,
+            1
+          ],
+          "winning_team": 1,
+          "gain": 1,
+          "seat_return": [
+            -1,
+            1,
+            -1,
+            1
+          ],
+          "decisions": 59
+        },
+        "swapped": {
+          "order": [
+            3,
+            0,
+            2,
+            1
+          ],
+          "winning_team": 1,
+          "gain": 1,
+          "seat_return": [
+            -1,
+            1,
+            -1,
+            1
+          ],
+          "decisions": 59
+        }
+      },
+      {
+        "first": {
+          "order": [
+            0,
+            3,
+            1,
+            2
+          ],
+          "winning_team": 0,
+          "gain": 1,
+          "seat_return": [
+            1,
+            -1,
+            1,
+            -1
+          ],
+          "decisions": 83
+        },
+        "swapped": {
+          "order": [
+            0,
+            3,
+            1,
+            2
+          ],
+          "winning_team": 0,
+          "gain": 1,
+          "seat_return": [
+            1,
+            -1,
+            1,
+            -1
+          ],
+          "decisions": 83
+        }
+      },
+      {
+        "first": {
+          "order": [
+            0,
+            2,
+            3,
+            1
+          ],
+          "winning_team": 0,
+          "gain": 3,
+          "seat_return": [
+            3,
+            -3,
+            3,
+            -3
+          ],
+          "decisions": 64
+        },
+        "swapped": {
+          "order": [
+            0,
+            2,
+            3,
+            1
+          ],
+          "winning_team": 0,
+          "gain": 3,
+          "seat_return": [
+            3,
+            -3,
+            3,
+            -3
+          ],
+          "decisions": 64
+        }
+      }
+    ]
+  },
+  "mean_net_levels_per_round": 0.0,
+  "bootstrap_95_ci": [
+    0.0,
+    0.0
+  ],
+  "evaluator": {
+    "backend": "batched",
+    "device": "cpu",
+    "batch_size": 8,
+    "kv_cache": true,
+    "torch_threads": 1,
+    "source_sha256": "38122fa76f01b6793b43f86ef7ce6af6d8b5c2c44fa75bc4ed14ec58c9b01592"
+  },
+  "claim": "development yardstick against the previous lineage endpoint",
+  "full_matches": {
+    "pairs": [
+      {
+        "first": {
+          "matches": 1,
+          "wins": 0,
+          "rounds": 14,
+          "bankers": 7,
+          "double_wins": 3,
+          "opponent_doubles": 3,
+          "awarded": 13,
+          "net": -3,
+          "records": [
+            {
+              "seed": 7,
+              "agent_team": 0,
+              "winner": 1,
+              "agent_won": false,
+              "rounds": 14
+            }
+          ]
+        },
+        "swapped": {
+          "matches": 1,
+          "wins": 1,
+          "rounds": 14,
+          "bankers": 7,
+          "double_wins": 3,
+          "opponent_doubles": 3,
+          "awarded": 16,
+          "net": 3,
+          "records": [
+            {
+              "seed": 7,
+              "agent_team": 1,
+              "winner": 1,
+              "agent_won": true,
+              "rounds": 14
+            }
+          ]
+        },
+        "win_rate": 0.5
+      },
+      {
+        "first": {
+          "matches": 1,
+          "wins": 1,
+          "rounds": 11,
+          "bankers": 8,
+          "double_wins": 5,
+          "opponent_doubles": 1,
+          "awarded": 18,
+          "net": 11,
+          "records": [
+            {
+              "seed": 8,
+              "agent_team": 0,
+              "winner": 0,
+              "agent_won": true,
+              "rounds": 11
+            }
+          ]
+        },
+        "swapped": {
+          "matches": 1,
+          "wins": 0,
+          "rounds": 11,
+          "bankers": 3,
+          "double_wins": 1,
+          "opponent_doubles": 5,
+          "awarded": 6,
+          "net": -11,
+          "records": [
+            {
+              "seed": 8,
+              "agent_team": 1,
+              "winner": 0,
+              "agent_won": false,
+              "rounds": 11
+            }
+          ]
+        },
+        "win_rate": 0.5
+      },
+      {
+        "first": {
+          "matches": 1,
+          "wins": 0,
+          "rounds": 11,
+          "bankers": 2,
+          "double_wins": 1,
+          "opponent_doubles": 3,
+          "awarded": 5,
+          "net": -10,
+          "records": [
+            {
+              "seed": 9,
+              "agent_team": 0,
+              "winner": 1,
+              "agent_won": false,
+              "rounds": 11
+            }
+          ]
+        },
+        "swapped": {
+          "matches": 1,
+          "wins": 1,
+          "rounds": 11,
+          "bankers": 9,
+          "double_wins": 3,
+          "opponent_doubles": 1,
+          "awarded": 15,
+          "net": 10,
+          "records": [
+            {
+              "seed": 9,
+              "agent_team": 1,
+              "winner": 1,
+              "agent_won": true,
+              "rounds": 11
+            }
+          ]
+        },
+        "win_rate": 0.5
+      },
+      {
+        "first": {
+          "matches": 1,
+          "wins": 1,
+          "rounds": 11,
+          "bankers": 8,
+          "double_wins": 4,
+          "opponent_doubles": 1,
+          "awarded": 17,
+          "net": 10,
+          "records": [
+            {
+              "seed": 10,
+              "agent_team": 0,
+              "winner": 0,
+              "agent_won": true,
+              "rounds": 11
+            }
+          ]
+        },
+        "swapped": {
+          "matches": 1,
+          "wins": 0,
+          "rounds": 11,
+          "bankers": 3,
+          "double_wins": 1,
+          "opponent_doubles": 4,
+          "awarded": 6,
+          "net": -10,
+          "records": [
+            {
+              "seed": 10,
+              "agent_team": 1,
+              "winner": 0,
+              "agent_won": false,
+              "rounds": 11
+            }
+          ]
+        },
+        "win_rate": 0.5
+      }
+    ],
+    "win_rate": 0.5,
+    "bootstrap_95_ci": [
+      0.5,
+      0.5
+    ]
+  }
+}

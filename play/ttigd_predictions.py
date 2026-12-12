@@ -59,8 +59,25 @@ def complete_hidden_hands(hands):
     return result
 
 
-def hidden_card_estimates(logits, counts, left):
-    """Fit per-copy ownership weights to the visible face and seat totals."""
+def projected_hands(logits: np.ndarray, obs: np.ndarray) -> list[dict]:
+    """Only the acting seat's observation supplies constraints on the three hands."""
+    counts = obs[gd.OBS_UNSEEN:gd.OBS_UNSEEN+108].reshape(2, 54).sum(0)
+    left = obs[gd.OBS_CARDS_LEFT:gd.OBS_CARDS_LEFT+84].reshape(3, 28).argmax(1)
+    known = obs[gd.OBS_KNOWN_HOLDINGS:gd.OBS_KNOWN_HOLDINGS+162].reshape(3, 54).T.astype(int)
+    # With no exchanges, a known red joker came from anti-tribute. If only
+    # one other holder remains, every unseen red joker must be there.
+    if known[53].sum() == 1 and not obs[gd.OBS_TRIBUTE:gd.OBS_TRIBUTE+248].any():
+        known[53] *= int(counts[53])
+    return hidden_card_estimates(logits, counts, left, known)
+
+
+def hidden_card_estimates(logits, counts, left, known=None):
+    """Reserve publicly known copies before fitting and rounding the remaining hands."""
+    if known is not None:
+        counts = counts - known.sum(1)
+        left = left - known.sum(0)
+        if (counts < 0).any() or (left < 0).any():
+            raise ValueError("Known holdings exceed the unseen inventory")
     active = left > 0
     unseen = counts > 0
     expected = np.zeros((54, 3))
@@ -78,7 +95,14 @@ def hidden_card_estimates(logits, counts, left):
     hands = [{"cards_left": int(number),
              "expected": {gd.card_str(i): float(values[i]) for i in np.flatnonzero(values)}}
             for number, values in zip(left, expected.T)]
-    for hand, cards in zip(hands, complete_hidden_hands(hands)):
+    for seat, (hand, cards) in enumerate(zip(hands, complete_hidden_hands(hands))):
+        if known is not None:
+            for face in np.flatnonzero(known[:, seat]):
+                copies = int(known[face, seat])
+                card = gd.card_str(int(face))
+                cards.extend([card] * copies)
+                hand["cards_left"] += copies
+                hand["expected"][card] = hand["expected"].get(card, 0.) + copies
         hand["projected_cards"] = cards
     return hands
 
@@ -117,9 +141,6 @@ def decision_predictions(policy, inputs, chosen: int, first_finisher: int):
                                       next=probs[1:1+PLAY_ACTION_TYPES].tolist(),
                                       previous=probs[1+PLAY_ACTION_TYPES:].tolist())
     if "belief" in heads:
-        obs = inputs.obs[0]
-        counts = obs[gd.OBS_UNSEEN:gd.OBS_UNSEEN+108].reshape(2,54).sum(0)
-        left = obs[gd.OBS_CARDS_LEFT:gd.OBS_CARDS_LEFT+84].reshape(3,28).argmax(1)
-        info["hidden_cards"] = hidden_card_estimates(actor.belief_logits(feature)[0].cpu().numpy(),
-                                                     counts.cpu().numpy(), left.cpu().numpy())
+        info["hidden_cards"] = projected_hands(actor.belief_logits(feature)[0].cpu().numpy(),
+                                               inputs.obs[0].cpu().numpy())
     return logp, info

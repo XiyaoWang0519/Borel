@@ -141,3 +141,108 @@ def test_paired_lineage_reports_against_one_baseline(tmp_path):
     other = dict(y, baseline_sha256="0" * 64)
     with pytest.raises(ValueError, match="same deals"):
         paired.compare(paired.deal_scores(x), paired.deal_scores(other))
+
+
+def _three_deals():
+    from eval.danlm.arena import generate_deals
+    from eval.duplicate import deal_set_sha256
+
+    return arena_report({0: (2, -1, None, None), 1: (1, 3, None, None), 2: (-1, -1, None, None)},
+                        "A", danlm_weights_sha256="1" * 64, referee="gd (house rules)",
+                        deal_set_sha256=deal_set_sha256(generate_deals(3, 5, 0.5)),
+                        elapsed_seconds=1, policy_id="p", source_sha256="s", engine_digest="e")
+
+
+@pytest.mark.parametrize("change", ["missing", "duplicate", "score", "wins", "legs", "status", "nan", "id"])
+def test_all_duplicate_report_readers_reject_bad_rows(change):
+    from eval.danlm import pure_arena
+
+    bad = _three_deals()
+    rows = bad["per_deal"]
+    if change == "missing":
+        rows.pop()
+    elif change == "duplicate":
+        rows[1] = rows[0]
+    elif change == "score":
+        rows[0]["score"] = 0
+    elif change == "wins":
+        rows[0]["round_wins"] = 2
+    elif change == "legs":
+        rows[0]["legs"].pop()
+    elif change == "status":
+        rows[0].update(score=None, scored=False, round_wins=None)
+        rows[0]["legs"][0].update(status="unfinished", reward=None, round_win=None)
+    elif change == "nan":
+        rows[0]["score"] = float("nan")
+    else:
+        rows[0]["deal"] = -1
+    with pytest.raises(ValueError):
+        paired.deal_scores(bad)
+    with pytest.raises(ValueError):
+        pure_arena.merge([bad])
+    with pytest.raises(ValueError):
+        pure_arena.compare(_three_deals(), bad)
+
+
+def test_merge_checks_deal_set_total_and_order_and_recomputes_statistics():
+    from eval.danlm import pure_arena
+
+    a = _three_deals()
+    with pytest.raises(ValueError, match="deal set"):
+        pure_arena.merge([dict(a, deal_set_sha256="bad")])
+    with pytest.raises(ValueError, match="expected 4"):
+        pure_arena.merge([a], expected_deals=4)
+    b = dict(a, per_deal=a["per_deal"][::-1], levels_per_round=-9)
+    merged = pure_arena.merge([b], expected_deals=3)
+    assert merged["levels_per_round"] == a["levels_per_round"]
+    assert merged["per_deal"] == a["per_deal"]
+    assert pure_arena.compare(a, b)["legs_with_a_different_reward"] == 0
+
+
+@pytest.mark.parametrize("field", ["danlm_weights_sha256", "referee", "wild_usage",
+                                   "engine_digest", "deal_set_sha256"])
+def test_pairing_checks_protocol_and_opponent(field):
+    a = _three_deals()
+    with pytest.raises(ValueError, match="same deals"):
+        paired.compare(paired.deal_scores(a), paired.deal_scores(dict(a, **{field: "other"})))
+    with pytest.raises(ValueError, match="both deal set hashes"):
+        paired.compare(paired.deal_scores(a), paired.deal_scores(dict(a, deal_set_sha256=None)))
+
+
+def test_duplicate_raw_leg_and_replaced_input_fail(tmp_path):
+    from eval.inputs import EvaluationFile
+
+    a, b = leg(0, "a", 1), leg(0, "b", 1)
+    with pytest.raises(ValueError, match="two distinct legs"):
+        score_duplicate([a, b, a], 1, 10)
+    current, updated = tmp_path / "latest.pt", tmp_path / "new.pt"
+    current.write_bytes(b"old")
+    source = EvaluationFile(current)
+    updated.write_bytes(b"new")
+    updated.replace(current)
+    with pytest.raises(ValueError, match="changed during evaluation"):
+        source.digest()
+
+
+def test_merge_checks_policy_identity_even_for_the_same_weights():
+    from eval.danlm import pure_arena
+    from eval.danlm.arena import generate_deals
+    from eval.duplicate import deal_set_sha256
+
+    a = _three_deals()
+    b = dict(a, deal_offset=3, policy_id="other",
+             deal_set_sha256=deal_set_sha256(generate_deals(6, 5, 0.5)[3:]))
+    with pytest.raises(ValueError, match="policy_id"):
+        pure_arena.merge([a, b])
+
+
+def test_compare_uses_the_same_deals_for_both_means():
+    from eval.danlm import pure_arena
+
+    a = _three_deals()
+    b = arena_report({0: (2, -1, None, None), 1: (1, 3, "failed", None),
+                      2: (-1, -1, None, None)}, "B", deal_set_sha256=a["deal_set_sha256"])
+    summary = pure_arena.compare(a, b)
+    assert summary["deals_compared"] == 2
+    assert summary["a_levels_per_round"] == summary["b_levels_per_round"] == -0.25
+    assert summary["mean_difference_b_minus_a"] == 0

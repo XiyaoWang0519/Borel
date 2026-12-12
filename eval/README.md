@@ -15,7 +15,8 @@ through `scripts/eval_danlm.sh`, which refuses.
 | `python -m eval.danlm.arena duplicate` | The same protocol one decision at a time (CPU reference); accepts any policy spec |
 | `python -m eval.danlm.pure_arena duplicate` / `merge` / `compare` | The same deals against DanLM v1 on any platform: DanLM's weights run by our own code (`danlm/pure.py`), our engine as referee. `--deal-offset` and `merge` split the deals over machines; `compare` counts the legs that differ between two reports |
 | `python -m eval.danlm.style_arena run` / `stats` | The batched DanLM evaluation for steered copies of one checkpoint (`steering.py`: a fixed direction added to the decision state, no weight change), with every move logged; `stats` prints strength, the paired difference from the unsteered arm and style counts |
-| `python -m eval.lineage_eval` (`lineage_eval.py`) | Head to head: a checkpoint against an earlier one, both greedy, one engine |
+| `python -m eval.lineage_eval` (`lineage_eval.py`) | Two greedy Borel policies on duplicate rounds. Add `--match-pairs N` for two full matches per seed, swapping teams |
+| `python -m eval.export_actor TRAIN.pt OUT.actor.pt` | Export the Borel policy and its prediction heads from a trusted full or slim checkpoint |
 | `python -m eval.paired A.json B.json` (`paired.py`) | Deal-by-deal difference of two DanLM reports, or two lineage reports against the same baseline, over one deal set |
 | `python -m eval.history_frozen` (`history_frozen.py`) | A checkpoint against the frozen old MLPs listed in a `--freeze` JSON |
 
@@ -27,6 +28,26 @@ deals, `--seed 2026111001 --tribute-fraction 0.5`, greedy play; 20,000 deals for
 comparison, the first 4,000 for a quick curve point.
 [docs/TRAINING.md](../docs/TRAINING.md#9-evaluate) owns the exact command;
 `scripts/eval_danlm.sh` ([scripts/](../scripts/README.md)) runs it for one checkpoint.
+
+## Inference and result files
+
+`export_actor.py` verifies the exported policy before publishing without overwriting.
+Keep the `.actor.pt` suffix. A relative symlink from an old evaluation path
+also works with `load_policy`. Code needing the critic or optimizer must
+use the original checkpoint. `history_policy.py` uses the weights-only reader for
+actor files. For trusted training files the adapter maps the checkpoint on CPU
+and builds only the actor. `checkpoint_id` identifies tensors for calibration.
+`policy_id` also binds the model config, token schema, tribute and sampling mode.
+Track the file digest separately. A matching ID does not authenticate a file.
+
+`inputs.py` checks for replacement of model files during evaluation.
+`danlm/results.py` owns two-leg scores and validates the local deal indices.
+For a split run, pass `merge --expected-deals N` with the planned total so a
+missing last shard fails too. `pure_arena compare` may compare referees on the
+same deals. Use `eval.paired` for strength differences with one referee, opponent,
+engine, wild usage and deal hash. Its intervals cover duplicate rounds only.
+`duplicate.summarize_match_pairs` resamples whole match seeds, preserving
+both assignments. With just one seed it reports no interval.
 
 ## Policy specs (`eval.policies.load_policy`)
 

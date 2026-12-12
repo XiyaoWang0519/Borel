@@ -18,6 +18,13 @@ Rules and engine contracts: [RULES.md](RULES.md), [STATE_SPEC.md](STATE_SPEC.md)
 
 ## 1. Summary
 
+**Implementation note, December 11, 2026.** Borel inference now supports a
+separate policy artifact. Evaluation keeps the same two-leg evidence format
+across DanLM referees and can test full matches between Borel checkpoints.
+See [operating instructions](TRAINING.md#9-evaluate) and the
+[architecture review](reports/greenfield-audit-2026-12-11.md) for the
+implemented changes and the remaining design proposals.
+
 Train a history-aware Transformer policy from random initialization through
 self-play reinforcement learning. Existing MLP players are frozen evaluation
 baselines only. Compare a standard history Transformer with a looped decision

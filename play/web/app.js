@@ -31,14 +31,14 @@ const STR = {
     aiHead: "Borel 在你的位置会怎么出", aiSub: "点一行选中那些牌",
     pass: "不出", hint: "提示", play: "出牌", tribute: "进贡", back: "还贡",
     group: "理牌", sf: "同花顺", reset: "还原", clear: "取消选择",
-    noServer: "服务器无响应",
+    noServer: "服务器无响应", synced: "牌桌已更新，请按当前牌面重新选择",
     matchOver: "比赛结束", roundOver: "本局结束",
     thinking: (who) => `${who}思考中…`, waiting: (who) => `等待${who}…`,
     yourTurn: "轮到你出牌", yourLead: "轮到你出牌（你先出）",
-    pickTribute: "请选一张最大的牌进贡", pickBack: "请选一张 10 以下的非级牌还贡",
+    pickTribute: "请选择高亮的牌进贡", pickBack: "请选择高亮的牌还贡",
     roundStart: (r, lv, a, b) => `第 ${r} 局 · 打 ${lv}（我方 ${a} / 对方 ${b}）`,
     roundToast: (r, lv) => `第 ${r} 局 · 打 ${lv}`,
-    antiLog: "抗贡：本局不进贡", antiToast: "抗贡！本局不进贡",
+    antiLog: (who) => `抗贡 · 大王在${who}手中`,
     gives: (from, verb, card, to) => `${from} ${verb} ${card} 给 ${to}`,
     forcedPass: "要不起", passed: "不出",
     saidPass: (who, forced) => `${who}：${forced ? "要不起" : "不出"}`,
@@ -83,8 +83,8 @@ const STR = {
       <p><b>级牌</b>：本局打几，几就是级牌，大小排在 A 之上、小王之下。红桃级牌是<b>逢人配</b>，可以当除大小王外的任何牌。</p>
       <p><b>牌型</b>：单张、对子、三张、三带二、顺子（5 张）、三连对、钢板（两个连续三张）、炸弹（4 张及以上同点）、同花顺、天王炸（四个王）。</p>
       <p><b>大小</b>：天王炸 > 6 张以上炸弹 > 同花顺 > 5 张炸 > 4 张炸 > 其他牌型（同牌型比大小）。</p>
-      <p><b>升级</b>：头游和二游同队升 3 级，头游和三游升 2 级，头游和末游升 1 级。打过 A 赢得比赛。</p>
-      <p><b>进贡</b>：上一局末游向头游进贡最大的牌（红桃级牌除外），头游还一张 10 以下的牌；双下要两人都进贡。手握两个大王可以抗贡。</p>`,
+      <p><b>升级</b>：头游和二游同队升 3 级，头游和三游升 2 级，头游和末游升 1 级。轮到我方打 A 时，我方拿头游且队友不是末游，才算过 A。</p>
+      <p><b>进贡</b>：上一局末游向头游进贡最大的牌（红桃级牌除外），还贡选 2 至 10 的非级牌（含 10），没有就还最小的牌。双下时两人都进贡。进贡方合计有两个大王就抗贡。</p>`,
     gotIt: "知道了",
     newTitle: "开始新比赛？", newBody: "当前比赛进度会丢失。",
     restored: "已恢复上次的比赛",
@@ -105,14 +105,14 @@ const STR = {
     aiHead: "How Borel would play your hand", aiSub: "tap a row to select it",
     pass: "Pass", hint: "Hint", play: "Play", tribute: "Tribute", back: "Return",
     group: "Group", sf: "Str. flush", reset: "Reset", clear: "Deselect",
-    noServer: "No response from the server",
+    noServer: "No response from the server", synced: "Table updated. Choose again for this turn.",
     matchOver: "Match over", roundOver: "Round over",
     thinking: (who) => `${who} is thinking…`, waiting: (who) => `Waiting for ${who}…`,
     yourTurn: "Your turn", yourLead: "Your turn. You lead.",
-    pickTribute: "Pick your highest card to pay as tribute", pickBack: "Pick a card below 10 (not the level rank) to return",
+    pickTribute: "Choose a highlighted card to give", pickBack: "Choose a highlighted card to return",
     roundStart: (r, lv, a, b) => `Round ${r} · level ${lv} (us ${a} / them ${b})`,
     roundToast: (r, lv) => `Round ${r} · level ${lv}`,
-    antiLog: "Tribute resisted: none this round", antiToast: "Tribute resisted!",
+    antiLog: (who) => `Tribute resisted · big jokers held by ${who}`,
     gives: (from, verb, card, to) => `${from} ${verb} ${card} to ${to}`,
     forcedPass: "Can't beat", passed: "Pass",
     saidPass: (who, forced) => `${who}: ${forced ? "can't beat" : "pass"}`,
@@ -157,8 +157,8 @@ const STR = {
       <p><b>Level rank</b>: the rank your team is playing for ranks above A and below the jokers. The heart of that rank is <b>wild</b> and can stand for any card except a joker.</p>
       <p><b>Plays</b>: single, pair, trips, full house, straight (5 cards), tube (three consecutive pairs), plate (two consecutive trips), bomb (4+ of a rank), straight flush, joker bomb (all four jokers).</p>
       <p><b>Order</b>: joker bomb > bombs of 6+ > straight flush > 5-card bomb > 4-card bomb > everything else (same type only).</p>
-      <p><b>Levels</b>: if your team finishes 1st and 2nd you go up 3 levels, 1st and 3rd up 2, 1st and last up 1. Win a round at level A to win the match.</p>
-      <p><b>Tribute</b>: the last player out gives their highest card (not a wild) to the winner, who returns a card below 10. If both of a team finish last two, both pay. Holding both big jokers resists tribute.</p>`,
+      <p><b>Levels</b>: if your team finishes 1st and 2nd you go up 3 levels, 1st and 3rd up 2, 1st and last up 1. To win the match, your team must own the A round, finish first and avoid finishing last.</p>
+      <p><b>Tribute</b>: the last player out gives their highest card (not a wild) to the winner, who returns a non-level 2 through 10 or, if unavailable, a lowest card. If teammates finish last and next to last, both pay. No tribute is due if the payer or payers together hold both big jokers.</p>`,
     gotIt: "Got it",
     newTitle: "Start a new match?", newBody: "The current match will be lost.",
     restored: "Resumed your last match",
@@ -188,7 +188,8 @@ function trType(s) {
 const ERR_EN = {
   "你没有这些牌": "You don't hold those cards", "还没轮到你": "It's not your turn", "你必须出牌": "You have to play",
   "请选择一张牌": "Select exactly one card", "这张牌不能用来进贡/还贡": "That card can't be given",
-  "还贡只能还 10 以下的非级牌": "Return a card below 10 that is not the level rank",
+  "请从可还贡的牌中选择一张": "Choose an eligible card to return",
+  "牌桌已满，请稍后再试": "All tables are busy. Please try again shortly.",
   "这手牌不能这样出": "Those cards are not a legal play", "请选择有效的报法": "Pick one of the listed plays",
   "对局不存在（服务器可能重启过），请开新局": "Match not found (the server may have restarted); start a new one",
 };
@@ -230,7 +231,7 @@ const S = {
   nextUid: 1,
   busy: false,
   dealing: false,
-  hints: null, hintIdx: -1, hintKey: -1,
+  preferredType: null, hints: null, hintIdx: -1, hintKey: -1,
   sfIdx: -1,
   log: [],             // [{fn, args, cls}] rendered in the current language
   played: new Array(54).fill(0),   // cards played this round, every seat
@@ -301,8 +302,9 @@ async function api(path, body) {
     body: JSON.stringify(body || {}),
   });
   const data = await res.json().catch(() => ({ error: tr("noServer") }));
-  if (data.lost) {
-    storeDel("gz-game");
+  if (res.status === 409 && data.stale) return data;
+  if (data.lost && body.id === S.gameId) {
+    if (storeGet("gz-game") === body.id) storeDel("gz-game");
     S.gameId = null;
   }
   if (!res.ok || data.error) throw new Error(trErr(data.error) || `HTTP ${res.status}`);
@@ -396,6 +398,8 @@ function renderHand() {
       ce.style.zIndex = i + 1;
       ce.style.setProperty("--d", ci + i * 2);
       ce.dataset.uid = c.uid;
+      const choices = S.view?.pending?.choices;
+      if (choices) ce.classList.add(choices.includes(c.id) ? "eligible" : "ineligible");
       if (S.selected.has(c.uid)) ce.classList.add("sel");
       if (S.fresh.has(c.uid)) ce.classList.add("new");
       el.appendChild(ce);
@@ -432,7 +436,8 @@ function setZone(seat, entry, fresh) {
 function setCount(seat, n) {
   if (seat === HUMAN) return;
   const el = $("count-" + seat);
-  el.textContent = n;
+  el.textContent = n <= 10 ? n : "";
+  el.nextElementSibling.classList.toggle("hidden", n > 10);
   el.classList.toggle("low", n > 0 && n <= 10);
 }
 
@@ -536,8 +541,32 @@ function toast(text, ms = 1800) {
   toastTimer = setTimeout(() => t.classList.remove("show"), ms);
 }
 
+function exchangeMessage(ev) {
+  if (ev.kind === "anti_tribute") {
+    const holders = [...new Set(ev.holders)].map((s) => T().seats[s]);
+    return tr("antiLog", holders.join(LANG === "zh" ? "和" : " & "));
+  }
+  return tr("gives", T().seats[ev.from], tr(ev.kind === "tribute" ? "tribute" : "back"), cardName(ev.card), T().seats[ev.to]);
+}
+
+// Rebuild the same public log on refresh without replaying animations.
+function recordEvent(ev) {
+  if (ev.kind === "round_start") {
+    logLine(() => tr("roundStart", ev.round, ev.level, ev.levels[0], ev.levels[1]), "round-sep");
+  } else if (ev.kind === "play") {
+    const who = () => T().seats[ev.seat];
+    const cls = ev.seat === HUMAN ? "me" : "";
+    if (ev.pass) logLine(() => tr("saidPass", who(), ev.forced), cls);
+    else logLine(() => tr("saidPlay", who(), trType(ev.type), ev.cards.map(cardName).join(" ")), cls);
+    if (ev.out) logLine(() => tr("wentOut", who(), T().out[ev.out]));
+  } else if (["tribute", "back", "anti_tribute"].includes(ev.kind)) {
+    logLine(() => exchangeMessage(ev), ev.from === HUMAN || ev.to === HUMAN ? "me" : "");
+  }
+}
+
 async function playEvents(events) {
   for (const ev of events) {
+    recordEvent(ev);
     if (ev.kind === "round_start") {
       for (let s = 0; s < 4; s++) { setZone(s, null); setBadge(s, ""); }
       [1, 2, 3].forEach((s) => setCount(s, 27));
@@ -547,18 +576,14 @@ async function playEvents(events) {
       renderCounter();
       renderInsight();
       renderLevels({ ...S.view, ...ev });
-      logLine(() => tr("roundStart", ev.round, ev.level, ev.levels[0], ev.levels[1]), "round-sep");
       toast(tr("roundToast", ev.round, ev.level), 1400);
       await sleep(700);
     } else if (ev.kind === "anti_tribute") {
-      logLine(() => tr("antiLog"));
-      toast(tr("antiToast"), 1800);
+      toast(exchangeMessage(ev), 1800);
       await sleep(1200);
     } else if (ev.kind === "tribute" || ev.kind === "back") {
-      const msg = () => tr("gives", T().seats[ev.from], tr(ev.kind === "tribute" ? "tribute" : "back"), cardName(ev.card), T().seats[ev.to]);
-      logLine(msg, ev.from === HUMAN || ev.to === HUMAN ? "me" : "");
       $("center-msg").innerHTML = "";
-      $("center-msg").append(msg(), miniRow([ev.card]));
+      $("center-msg").append(exchangeMessage(ev), miniRow([ev.card]));
       await sleep(1300);
       $("center-msg").innerHTML = "";
     } else if (ev.kind === "play") {
@@ -572,15 +597,10 @@ async function playEvents(events) {
       }
       renderCounter();
       if (ev.seat !== HUMAN) renderGuess(ev.seat, ev.left);
-      const who = () => T().seats[ev.seat];
-      const cls = ev.seat === HUMAN ? "me" : "";
-      if (ev.pass) logLine(() => tr("saidPass", who(), ev.forced), cls);
-      else logLine(() => tr("saidPlay", who(), trType(ev.type), ev.cards.map(cardName).join(" ")), cls);
       if (ev.out) {
         setBadge(ev.seat, T().out[ev.out]);
         if (S.view && ev.out === 1) { S.view = { ...S.view, finished: [ev.seat] }; renderWin(); }
-        logLine(() => tr("wentOut", who(), T().out[ev.out]));
-        toast(tr("wentOut", who(), T().out[ev.out]), 1400);
+        toast(tr("wentOut", T().seats[ev.seat], T().out[ev.out]), 1400);
       }
       const next = (ev.seat + 1) % 4;
       setTurn(next === HUMAN ? -1 : next);
@@ -598,6 +618,9 @@ async function handle(data) {
   applyBrand(data);
   const events = data.events || [];
   S.eventCount = data.event_count;
+  S.hints = null;
+  S.preferredType = null;
+  S.reviewing = false;
   // Hand changes are the player's own; show them at once, then replay the table.
   S.view = data;
   syncHand(data.hand, data.round);
@@ -626,6 +649,10 @@ async function send(path, extra) {
   renderControls();
   try {
     const data = await api(path, { id: S.gameId, since: S.eventCount, ...extra });
+    if (data.stale) {
+      await resync(data);
+      return null;
+    }
     S.busy = false;
     return data;
   } catch (e) {
@@ -635,6 +662,26 @@ async function send(path, extra) {
     if (!S.gameId) showWelcome();
     return null;
   }
+}
+
+async function resync(data) {
+  S.selected.clear();
+  S.fresh.clear();
+  closeModal();
+  await handle(data);
+  toast(tr("synced"), 2600);
+}
+
+// A read may finish after a play or even after a new match with the same event count.
+async function decisionView(path) {
+  const id = S.gameId, since = S.eventCount;
+  const data = await api(path, { id, since });
+  if (id !== S.gameId || data.id !== id || since !== S.eventCount || S.busy) return null;
+  if (data.stale) {
+    await resync(data);
+    return null;
+  }
+  return data.event_count === since ? data : null;
 }
 
 // ---------- actions ----------
@@ -653,7 +700,6 @@ async function doPlay(reading) {
     chooseReading(data.choose);
     return;
   }
-  S.hints = null;
   S.fresh.clear();
   await handle(data);
 }
@@ -662,7 +708,6 @@ async function doPass() {
   const data = await send("/api/play", { cards: [] });
   if (!data) return;
   S.selected.clear();
-  S.hints = null;
   await handle(data);
 }
 
@@ -676,11 +721,10 @@ async function doTribute() {
 
 async function loadHints() {
   if (!S.hints || S.hintKey !== S.eventCount) {
-    const key = S.eventCount;
-    const data = await api("/api/hint", { id: S.gameId });
-    if (key !== S.eventCount) return [];
+    const data = await decisionView("/api/hint");
+    if (!data) return null;
     S.hints = data.hints;
-    S.hintKey = key;
+    S.hintKey = data.event_count;
     S.hintIdx = -1;
   }
   return S.hints;
@@ -689,11 +733,12 @@ async function loadHints() {
 async function doHint() {
   if (S.busy) return;
   let plays;
-  try { plays = (await loadHints()).filter((h) => !h.pass); } catch (e) { toast(e.message); return; }
+  try { plays = (await loadHints())?.filter((h) => !h.pass); } catch (e) { toast(e.message); return; }
+  if (!plays) return;
   if (!plays.length) { toast(tr("noBeat")); return; }
   S.hintIdx = (S.hintIdx + 1) % plays.length;
   const hint = plays[S.hintIdx];
-  selectIds(hint.cards);
+  selectIds(hint.cards, hint.type);
   toast(trType(hint.type) + (S.hintIdx === 0 ? tr("hintMore") : ""), 1600);
 }
 
@@ -746,12 +791,11 @@ async function refreshInsight() {
   document.body.classList.toggle("insight-on", S.showInsight);
   $("btn-ai").classList.toggle("on", S.showInsight);
   if (S.showInsight && myPlayTurn() && S.insightKey !== S.eventCount) {
-    const key = S.eventCount;
     try {
-      const data = await api("/api/insight", { id: S.gameId });
-      if (key !== S.eventCount) return;
+      const data = await decisionView("/api/insight");
+      if (!data || !S.showInsight || S.insightKey === data.event_count) return;
       S.insight = data.insight;
-      S.insightKey = key;
+      S.insightKey = data.event_count;
       S.since = { 1: [], 2: [], 3: [] };
       if (data.insight && data.insight.hands) S.snaps.push({ guess: data.insight.hands, after: { 1: [], 2: [], 3: [] } });
     } catch (e) { toast(e.message); }
@@ -877,7 +921,8 @@ function subjectPlay() {
   const ids = selectedIds().sort((a, b) => a - b);
   if (ids.length) {
     const key = ids.join(",");
-    const match = plays.find((p) => !p.pass && [...p.cards].sort((a, b) => a - b).join(",") === key);
+    const matches = plays.filter((p) => !p.pass && [...p.cards].sort((a, b) => a - b).join(",") === key);
+    const match = matches.find((p) => p.type === S.preferredType) || matches[0];
     return match ? { play: match, mine: true } : { play: null, mine: true };
   }
   return { play: plays[0], mine: false };
@@ -964,7 +1009,7 @@ function renderAIList() {
     if (h.cards.length) row.appendChild(miniRow(h.cards));
     row.onclick = () => {
       if (h.pass) { S.selected.clear(); renderHand(); toast(tr("borelPasses")); }
-      else selectIds(h.cards);
+      else selectIds(h.cards, h.type);
     };
     body.appendChild(row);
   });
@@ -984,7 +1029,8 @@ function renderInsight() {
   renderSubject();
 }
 
-function selectIds(ids) {
+function selectIds(ids, type) {
+  S.preferredType = type;
   S.selected.clear();
   const pool = [...S.hand];
   // Prefer cards already grouped together, so a hint picks from the player's arrangement.
@@ -1071,7 +1117,7 @@ function chooseReading(options) {
     list.className = "choice-list";
     for (const o of options) {
       const b = document.createElement("button");
-      b.textContent = trType(o.label);
+      b.textContent = (o.label === S.preferredType ? "✓ " : "") + trType(o.label);
       b.onclick = () => { closeModal(); doPlay(o.index); };
       list.appendChild(b);
     }
@@ -1141,9 +1187,11 @@ function showHelp() {
 }
 
 async function newGame() {
+  if (S.busy) return;
   closeModal();
   try {
     S.busy = true;
+    renderControls();
     const data = await api("/api/new", {});
     S.busy = false;
     S.gameId = data.id;
@@ -1154,6 +1202,8 @@ async function newGame() {
     await handle(data);
   } catch (e) {
     S.busy = false;
+    renderControls();
+    if (!S.gameId) showWelcome();
     toast(e.message, 3000);
   }
 }
@@ -1167,10 +1217,11 @@ function setupHandInput() {
     return el && el.closest ? el.closest(".card[data-uid]") : null;
   };
   const apply = (el) => {
-    if (!el) return;
+    if (!el || el.classList.contains("ineligible")) return;
     const uid = Number(el.dataset.uid);
     if (touched.has(uid)) return;
     touched.add(uid);
+    S.preferredType = null;
     if (mode) S.selected.add(uid); else S.selected.delete(uid);
     el.classList.toggle("sel", mode);
   };
@@ -1193,7 +1244,7 @@ function setupHandInput() {
   });
   hand.addEventListener("dblclick", (e) => {
     const el = e.target.closest(".card[data-uid]");
-    if (!el) return;
+    if (!el || S.view?.pending?.choices) return;
     const col = el.parentElement;
     col.querySelectorAll(".card").forEach((c) => S.selected.add(Number(c.dataset.uid)));
     renderHand();
@@ -1257,7 +1308,8 @@ async function boot() {
   if (saved) {
     try {
       S.gameId = saved;
-      const data = await api("/api/state", { id: saved, since: 1e9 });
+      const data = await api("/api/state", { id: saved });
+      data.events.slice(-600).forEach(recordEvent);
       applyBrand(data);
       S.eventCount = data.event_count;
       renderSnapshot(data);
@@ -1266,8 +1318,8 @@ async function boot() {
       toast(tr("restored"), 1500);
       return;
     } catch (e) {
-      storeDel("gz-game");
       S.gameId = null;
+      toast(e.message, 2600);
     }
   }
   showWelcome();

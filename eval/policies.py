@@ -266,12 +266,12 @@ def load_policy(spec: str, device: str = "cpu", margin: float = 0.0,
             raise ValueError("search policy requires a checkpoint path")
         return SearchPolicy(load_policy(checkpoint_path, device, margin, tribute_policy),
                             SearchConfig(**overrides))
-    from train.ckpt import load_checkpoint
+    from .history_policy import read_policy_payload
     from train.model import GuandanModel, ModelConfig
 
     spec, sample, temperature = _parse_checkpoint_spec(spec)
     path = Path(spec)
-    checkpoint = load_checkpoint(path, device=device)
+    checkpoint = read_policy_payload(path)
     stage = checkpoint.get("stage", "dmc")
     if stage == "history_ppo":
         # A history Transformer player (train.history_model). It needs every
