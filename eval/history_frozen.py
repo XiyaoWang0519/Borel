@@ -15,7 +15,7 @@ import torch
 from infra.history_artifacts import sha256, engine_digest, legacy_engine_digest, source_identity
 from eval.arena import play_matches
 from eval.batched import EvalConfig, play_duplicate_batch, play_match_slots_batch
-from eval.duplicate import (bootstrap_interval, evaluate_duplicates, summarize_duplicates)
+from eval.duplicate import evaluate_duplicates, summarize_duplicates, summarize_match_pairs
 from eval.policies import load_policy
 
 
@@ -76,12 +76,8 @@ def evaluate(freeze_path: Path, candidate_path: Path, output: Path, backend: str
             matches = [(play_matches(candidate, opponent, [0], seed=seed),
                         play_matches(candidate, opponent, [1], seed=seed - 1))
                        for seed in dev["match_seeds"]]
-        pairs = [dict(first=first, swapped=swapped, win_rate=(first["wins"] + swapped["wins"]) / 2)
-                 for first, swapped in matches]
-        wins = [p["win_rate"] for p in pairs]
         reports[spec["name"]] = dict(baseline_sha256=spec["sha256"], duplicates=duplicate,
-                                    full_matches=dict(pairs=pairs, win_rate=sum(wins) / len(wins),
-                                                      bootstrap_95_ci=list(bootstrap_interval(wins))))
+                                     full_matches=summarize_match_pairs(matches))
     # The scalar backend recomputes the full prefix at every decision; the batched
     # one encodes the streams through the KV cache.
     kv_cache = backend == "batched"

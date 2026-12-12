@@ -27,8 +27,20 @@ play/share.sh --public   # also a temporary https://*.trycloudflare.com link
 CHECKPOINT=.work/models/u33728.slim.pt play/share.sh
 ```
 
-`PORT` changes the port (default 18688). Games live in server memory: a
-refresh resumes the same match, a server restart loses it.
+`CHECKPOINT` also accepts an [exported Borel actor](../eval/README.md#inference-and-result-files).
+`PORT` changes the port (default 18688). Games live in server memory. Refresh
+rebuilds the log from public events. A restart loses all games. Creating a
+game removes tables idle for six hours and, at capacity (64), the least
+recently used idle table. Requests in progress protect their own table.
+
+Every `/api/play` and `/api/next` request must send the game `id` and the
+last observed `event_count` as `since`. On HTTP 409 adopt the returned view
+and let the player decide again. A pass is an explicit empty `cards` list.
+Apply hints and insights only to the matching game and event count.
+One lock serializes actions on a match, another protects shared model
+inference. Reading an unrelated table needs neither the first match's
+lock nor the model. The server keeps the deal seed and other seats'
+forced-pass flags private. Anti-tribute publicly reveals the red jokers.
 
 The server listens on all interfaces (`--host 0.0.0.0`) without a login, so
 anyone who can reach the port can open a game. `play/share.sh` does not pass a
@@ -71,8 +83,9 @@ model would believe sitting in the player's seat, read from the checkpoint's
 own prediction heads at each of the player's play decisions (`/api/insight`):
 
 - beside each other seat, a projected hand: the closest integer deal to the
-  model's expected card ownership that matches the public hand sizes
-  (`play.ttigd_predictions.hidden_card_estimates`). Green fills each visible card from
+  model's expected card ownership that matches the public hand sizes.
+  `play.ttigd_predictions.projected_hands` reserves known tribute, return and
+  anti-tribute cards before assigning the remaining copies. Green fills each visible card from
   the bottom in proportion to confidence. The line below gives the expected number right
   (the sum of the card confidences). Between the player's turns the cards a
   seat plays are removed from its projection. When the round ends and the
@@ -96,8 +109,9 @@ own prediction heads at each of the player's play decisions (`/api/insight`):
 The human and the model choose from the same full list of legal plays: different
 natural suits and lower or higher declarations of the same cards are separate
 choices. When the selected cards have several readings the player picks one; the
-picker and the AI panel name the triple of a full house and the window of a
-sequence. Forced passes are automatic.
+picker and the AI panel name the triple of a full house, the window of a
+sequence and the declared rank of a wild single or pair. Forced passes are
+automatic. Ordinary opponent badges show counts at ten cards or fewer.
 
 ## WeChat mini-game: visible round input
 

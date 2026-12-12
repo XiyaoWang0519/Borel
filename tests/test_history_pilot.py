@@ -29,7 +29,7 @@ def test_frozen_evaluator_hashes_and_full_match_seat_pairs(tmp_path, monkeypatch
     calls = []
     def matches(agent, opponent, indices, seed):
         calls.append((indices, seed))
-        return dict(wins=1, records=[dict(seed=seed + indices[0], team=indices[0] % 2)])
+        return dict(wins=1, records=[dict(seed=seed + indices[0], agent_team=indices[0] % 2)])
     monkeypatch.setattr(frozen, "play_matches", matches)
     report = frozen.evaluate(freeze, candidate, tmp_path / "report.json")
     assert calls == [([0], 91), ([1], 90), ([0], 92), ([1], 91)]

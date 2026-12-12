@@ -547,7 +547,7 @@ def test_frozen_evaluator_batched_backend_end_to_end_matches_scalar(checkpoint, 
                 "results"):
         assert key in duplicates
     matches = report["full_matches"]
-    assert len(matches["pairs"]) == 1 and len(matches["bootstrap_95_ci"]) == 2
+    assert len(matches["pairs"]) == 1 and matches["bootstrap_95_ci"] is None
     assert 0.0 <= matches["win_rate"] <= 1.0
 
     scalar = frozen.evaluate(freeze, checkpoint, tmp_path / "scalar.json")

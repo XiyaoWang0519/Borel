@@ -1,0 +1,24 @@
+{
+  "base": "d51411e67053722f0491d37f8422b68817811907",
+  "source_sha256": "38122fa76f01b6793b43f86ef7ce6af6d8b5c2c44fa75bc4ed14ec58c9b01592",
+  "engine_digest": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594",
+  "files": {
+    "play/server.py": "8715c3cafdfe58abd9fabff8eeb3097d1f3461a950c932340364f70d886fa10e",
+    "play/ttigd_predictions.py": "5f23f78768d60d7938b243ab6e6e4cec79bdd650b9c9206a7845235bc9f35e7b",
+    "play/web/app.js": "959c69de6390ed5515ef05786b8d4f773356317437d2c90920ce5af5d690d09b",
+    "play/web/index.html": "0e2b2d49a747614ca9380c4dd2b6ae22bc70f34cd8a10744c1633ab48a605f22",
+    "play/web/style.css": "4994610ded276c9a79d64e0551368ba49dbac415007c43b869b447fc2ef4d5d8",
+    "tests/play_client.cjs": "d138d7c8055dbb9f3e5a235a01b1f7b011e2fbe2ade8284666f4b8841e005a0d"
+  },
+  "model": "Sketch",
+  "policy_id": "fa656e34a0cb300c8632dca614f7b5e229338314d3c4cd315a7386efd6ce4a1d",
+  "rounds": 16,
+  "events": 1451,
+  "hints": 284,
+  "insights": 284,
+  "plays": 284,
+  "exchanges": 4,
+  "readings": 0,
+  "stale": 303,
+  "seed": 7
+}

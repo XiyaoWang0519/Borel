@@ -7,6 +7,8 @@ plus the acting seat's private observation and legal candidates.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 import random
 from typing import Any, Sequence
@@ -23,6 +25,32 @@ from .history_events import (HistoryStreamStore, PublicEvent, apply_and_observe,
 PLAY = int(gd.Phase.Play)
 TRIBUTE_POLICIES = ("heuristic", "learned")
 CARDS_LEFT_OFFSET = 4 + int(gd.ACT_DIM)   # train.public_history.public_token layout
+ACTOR_FORMAT = "borel.actor.v1"
+
+
+def read_policy_payload(path: Path) -> dict[str, Any]:
+    """Keep training state off the accelerator. Actor files contain only tensors and data."""
+    import torch
+    from train.ckpt import load_checkpoint
+
+    if not path.name.endswith(".actor.pt"):
+        return load_checkpoint(path, "cpu")
+    payload = torch.load(path, map_location="cpu", mmap=True, weights_only=True)
+    if payload.get("artifact") != ACTOR_FORMAT or payload.get("stage") != "history_ppo":
+        raise ValueError("unsupported Borel actor format")
+    return payload
+
+
+def policy_identity(actor: Any, digest: str, tribute: str, sample: bool) -> str:
+    """Weights alone miss non-parametric changes such as the activation slope."""
+    from train.history_model import config_record
+    from train.public_history import TOKEN_SCHEMA_VERSION
+
+    # Use the checkpoint convention so future default-off options do not invalidate v1.
+    record = dict(model=digest, config=config_record(actor.config), token_schema=TOKEN_SCHEMA_VERSION,
+                  tribute=tribute, sample=sample)
+    encoded = json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
 
 
 class HistoryPolicy:
@@ -206,12 +234,10 @@ def load_history_policy(path: str | Path, device: str = "cpu", margin: float = 0
     absent), ``"heuristic"`` forces the engine heuristic and ``"learned"``
     the actor, so one checkpoint can be compared with itself.
     """
-    from train.ckpt import load_checkpoint
-
     _validate_history_sampling(margin, temperature)
     validate_tribute_policy(tribute_policy)
     path = Path(path)
-    return load_history_policy_payload(path, load_checkpoint(path, device), device,
+    return load_history_policy_payload(path, read_policy_payload(path), device,
                                        margin, sample, temperature,
                                        tribute_policy=tribute_policy)
 
@@ -237,18 +263,24 @@ def load_history_policy_payload(path: str | Path, payload: dict[str, Any], devic
     """Adapt a loaded history checkpoint without opening its path again.
 
     ``tribute_policy`` is the override of ``load_history_policy``."""
-    from train.history_model import load_history_checkpoint_payload
+    from train.ckpt import validate_checkpoint_payload
+    from train.history_model import history_actor_from_payload
 
     from .policies import model_digest
 
     _validate_history_sampling(margin, temperature)
     validate_tribute_policy(tribute_policy)
     path = Path(path)
-    actor, _, payload = load_history_checkpoint_payload(payload, device)
+    if payload.get("artifact") != ACTOR_FORMAT:
+        validate_checkpoint_payload(payload)
+    actor = history_actor_from_payload(payload)
     digest = model_digest(payload["model"])
     trained = payload.get("config", {}).get("tribute_policy", "heuristic")
     if trained not in TRIBUTE_POLICIES:
         raise ValueError("unsupported checkpoint tribute policy marker")
+    if (payload.get("artifact") == ACTOR_FORMAT
+            and payload.get("policy_id") != policy_identity(actor, digest, trained, False)):
+        raise ValueError("actor policy identity mismatch")
     if tribute_policy is None:
         tribute_policy = trained
     name = f"{path.name}@{digest[:16]}/history"
@@ -260,6 +292,7 @@ def load_history_policy_payload(path: str | Path, payload: dict[str, Any], devic
     policy = HistoryPolicy(actor, name=name, device=device, sample=sample,
                            heuristic_tribute=tribute_policy == "heuristic")
     policy.checkpoint_id = digest
+    policy.policy_id = policy_identity(actor, digest, tribute_policy, sample)
     policy.checkpoint_tribute_policy = trained
     policy.training_seed = payload.get("seed")
     policy.stage = payload["stage"]

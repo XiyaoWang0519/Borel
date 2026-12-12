@@ -1,9 +1,11 @@
 """eval/lineage_eval.py: a checkpoint against itself scores exactly zero; output fields."""
 import json
 
+import pytest
 import torch
 
 from eval import lineage_eval
+from eval.duplicate import summarize_match_pairs
 from train.history_model import checkpoint_payload, fresh_player, save_history_checkpoint
 from tests.helpers import tiny_config
 
@@ -18,9 +20,27 @@ def test_identical_checkpoints_score_zero_and_report_fields(tmp_path):
     save_history_checkpoint(b, checkpoint_payload(actor, critic, lineage="t", seed=5))
     out = tmp_path / "out.json"
     assert lineage_eval.main(["--candidate", str(a), "--baseline", str(b), "--output", str(out),
-                              "--deals", "6", "--seed", "3", "--batch-size", "4", "--threads", "1"]) == 0
+                              "--deals", "6", "--seed", "3", "--batch-size", "4", "--threads", "1",
+                              "--match-pairs", "2"]) == 0
     report = json.loads(out.read_text())
     assert report["mean_net_levels_per_round"] == 0.0 and report["deals"] == 6
     assert report["candidate_sha256"] == report["baseline_sha256"]
     assert len(report["duplicates"]["pair_scores"]) == 6
     assert report["evaluator"]["backend"] == "batched" and report["evaluator"]["kv_cache"] is True
+    full = report["full_matches"]
+    assert full["win_rate"] == 0.5 and full["bootstrap_95_ci"] == [0.5, 0.5]
+    for seed, pair in enumerate(full["pairs"], 3):
+        a, b = (pair[leg]["records"][0] for leg in ("first", "swapped"))
+        assert a["seed"] == b["seed"] == seed
+        assert a["rounds"] == b["rounds"] and a["winner"] == b["winner"]
+        assert a["agent_won"] != b["agent_won"]
+
+
+def test_match_pairs_reject_repeated_seeds_and_wrong_assignments():
+    def leg(seed, team):
+        return dict(records=[dict(seed=seed, agent_team=team)], wins=team)
+
+    pair = (leg(1, 0), leg(1, 1))
+    for matches in ([pair, pair], [(leg(1, 0), leg(2, 1))], [(leg(1, 0), leg(1, 0))]):
+        with pytest.raises(ValueError, match="match seeds"):
+            summarize_match_pairs(matches)

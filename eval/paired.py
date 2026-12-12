@@ -21,6 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
+from eval.danlm.results import checked_rows
 from eval.duplicate import bootstrap_interval
 
 # A leg's net level gain is within [-3, 3], so a deal score is too and a
@@ -47,9 +48,12 @@ def deal_scores(report: dict) -> DealScores:
             raise ValueError("arena output has no per_deal records; rerun with the current "
                              "eval.danlm.arena")
         identity = {key: report.get(key) for key in
-                    ("danlm", "seed", "deals", "tribute_fraction", "deal_set_sha256")}
+                    ("danlm", "danlm_weights_sha256", "engine_digest", "seed", "deals",
+                     "tribute_fraction", "deal_set_sha256")}
+        identity.update(referee=report.get("referee", "DanLM"),
+                        wild_usage=report.get("wild_usage", "all"))
         scores, wins, excluded = {}, {}, {}
-        for row in report["per_deal"]:
+        for row in checked_rows(report):
             if row["scored"]:
                 scores[row["deal"]] = float(row["score"])
                 wins[row["deal"]] = int(row["round_wins"])
@@ -60,11 +64,17 @@ def deal_scores(report: dict) -> DealScores:
                           identity, int(report["deals"]), scores, wins, excluded)
     if "duplicates" in report and "baseline_sha256" in report:
         identity = {key: report.get(key) for key in
-                    ("baseline_sha256", "seed", "deals", "deal_set_sha256")}
+                    ("baseline_sha256", "baseline_policy_id", "engine_digest",
+                     "seed", "deals", "deal_set_sha256")}
         pairs = report["duplicates"]["pair_scores"]
         results = report["duplicates"]["results"]
         if len(pairs) != report["deals"] or len(results) != report["deals"]:
             raise ValueError("lineage_eval output does not hold one score per deal")
+        for value, result in zip(pairs, results):
+            first = result["first"]["seat_return"][0]
+            swapped = result["swapped"]["seat_return"][0]
+            if first not in range(-3, 4) or swapped not in range(-3, 4) or value != (first - swapped) / 2:
+                raise ValueError("lineage_eval score disagrees with its legs")
         # Team A sits at seats 0/2 in the first leg and 1/3 in the swapped one.
         wins = {i: int(r["first"]["winning_team"] == 0) + int(r["swapped"]["winning_team"] == 1)
                 for i, r in enumerate(results)}
@@ -91,10 +101,10 @@ def compare(a: DealScores, b: DealScores, seed: int = 0, samples: int = 5000) ->
     """A - B on the deals both scored, resampling whole deals."""
     if a.kind != b.kind:
         raise ValueError(f"cannot pair a {a.kind} report with a {b.kind} report")
+    if not a.identity.get("deal_set_sha256") or not b.identity.get("deal_set_sha256"):
+        raise ValueError("cannot verify the same deals without both deal set hashes")
     mismatched = {key: [a.identity.get(key), b.identity.get(key)] for key in a.identity
-                  if a.identity.get(key) != b.identity.get(key)
-                  and not (key == "deal_set_sha256" and None in (a.identity.get(key),
-                                                                  b.identity.get(key)))}
+                  if a.identity.get(key) != b.identity.get(key)}
     if mismatched:
         raise ValueError(f"the two runs are not on the same deals/opponent: {mismatched}")
     common = sorted(set(a.scores) & set(b.scores))
@@ -110,8 +120,7 @@ def compare(a: DealScores, b: DealScores, seed: int = 0, samples: int = 5000) ->
     bound = [(diff.sum() - 2 * DEAL_SCORE_BOUND * len(union)) / total,
              (diff.sum() + 2 * DEAL_SCORE_BOUND * len(union)) / total]
     return {"a": a.name, "b": b.name, "kind": a.kind, "identity": a.identity,
-            "deal_set_verified": None not in (a.identity.get("deal_set_sha256"),
-                                              b.identity.get("deal_set_sha256")),
+            "deal_set_verified": True,
             "deals": total, "common_deals": len(common), "seed": seed, "bootstrap_samples": samples,
             "a_levels_per_round": float(score_a.mean()), "b_levels_per_round": float(score_b.mean()),
             "difference": _interval(diff, seed, samples),

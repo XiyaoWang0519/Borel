@@ -101,7 +101,7 @@ jobs:
         run: |
           [[ "$MODEL" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "bad model name" >&2; exit 2; }
           mkdir -p result
-          python -m eval.danlm.pure_arena merge shards/shard-*.json \
+          python -m eval.danlm.pure_arena merge shards/shard-*.json --expected-deals "$DEALS" \
             --output "result/danlm-linux-${MODEL%.pt}-$DEALS.json"
       - name: Summary
         run: |
