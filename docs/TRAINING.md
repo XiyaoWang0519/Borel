@@ -418,6 +418,11 @@ last row.
 - **Slim copy** (about 0.1 GB): the same file without `population`, for evaluation. Run `"$PY" scripts/make_slim.py FULL.pt SLIM.pt`.
   It refuses to replace an existing file, checks that the policy identity is unchanged and writes a `.slim.json` record beside the
   copy. Keep the full file for resuming.
+- **Inference file** for Borel evaluation and the web table. From a trusted full or slim file, run
+  `"$PY" -m eval.export_actor CKPT.pt OUT.actor.pt`. Keep the suffix. The exporter reads the result back,
+  checks the policy ID and refuses to replace an existing file. This keeps prediction heads and the trained
+  tribute choice. It omits the critic, optimizer, population and RNG. Keep a slim copy for diagnostics that
+  use training state. A training resume requires the full file. Botzone still has its own NumPy export.
 - **Averaging** is evaluation-only; the trainer refuses to resume the result. Inputs must share lineage and architecture:
   `"$PY" -m train.checkpoint_average --output AVG.pt A.pt B.pt`.
 
@@ -465,8 +470,8 @@ export DANLM_ROOT="$PWD/.work/external/DanLM"
 `--output` is required, and an existing file is overwritten by these raw commands. Always pass `--seed`: the arenas' default seed is a
 different deal set. Neither raw command prints the engine warning. Runtimes: CPU with 12 workers, 4–6 minutes for 4,000 deals of the new
 recipe; for 20,000, 25 minutes (large) and 18 (old main). Batched was faster on the same 1,024 deals (92 s against 109 s large; 54 against
-91 old main; `--workers 4 --slots 128`), and gave the same score on every one of 20,000 deals of u234993. Use a slim copy: every worker
-loads the file.
+91 old main; `--workers 4 --slots 128`), and gave the same score on every one of 20,000 deals of u234993. Use an actor or slim file
+because every worker loads it. Use immutable input files. The evaluator rejects changes to their file metadata during a run.
 
 ### The same evaluation on GitHub
 
@@ -505,10 +510,14 @@ the standard report. It needs only `gd`, numpy, torch and the weight file (`DANL
 
 ```sh
 "$PY" -m eval.danlm.pure_arena duplicate --checkpoint CKPT.pt --deals 4000 --workers 4 --output OUT.json
-"$PY" -m eval.danlm.pure_arena merge shard-*.json --output OUT.json     # shards made with --deal-offset
+"$PY" -m eval.danlm.pure_arena merge shard-*.json --expected-deals 4000 --output OUT.json
 "$PY" -m eval.danlm.pure_arena compare LOCKSTEP.json OUT.json           # legs that differ between two reports
 gh workflow run danlm-eval-linux -f model=CKPT.slim.pt -f deals=4000 -f machines=4
 ```
+
+The merge checks each shard against its slice of the seed's ordered deals, including both legs and the
+reported score. Pass the planned total with `--expected-deals` to catch a missing final shard. All shards
+must agree on their inputs, engine, referee and source. Use `compare` to diagnose referee differences.
 
 The `danlm-eval-linux` workflow splits the deals over GitHub-hosted Linux runners (4 cores each) and merges the shards; every runner
 first replays recorded decisions of the compiled agent (`tests/test_danlm_pure.py`). Measured December 3, 2026
@@ -542,7 +551,15 @@ another rank, ours plays it at the level rank. `pure_verify.py` (the decision-fo
 `lineage_eval` plays two of our checkpoints in one engine (default seed 2026100301; identical files score 0). `eval.paired` subtracts
 two DanLM results, or two `lineage_eval` results against the same baseline, deal by deal. Deal count, seed and opponent must match: it
 refuses a 4,000-deal file against a 20,000-deal one (`compare-u7316.py` in `.work/from-scratch-2026-11-27/curve/` shows a checked prefix
-comparison). It does **not** compare `source_sha256` or `wild_usage`; check those fields yourself.
+comparison). Both reports need the same ordered deal hash. Paired comparisons check the referee, engine,
+wild usage and opponent identity where recorded. Two legacy reports may both lack metadata, so verify
+those fields and evaluation source separately. Rerun incompatible reports under the same protocol.
+
+For a full-match check, add `--match-pairs N` to `lineage_eval` (default 0). This adds two matches per
+seed from `seed` to `seed + N - 1`. Each starts at level 2 and carries public history through round
+boundaries. The teams exchange seats on the second play of each seed. `full_matches` stores raw results
+and a win-rate interval resampling whole pairs, omitted for one pair. `eval.paired` still compares only
+the independent-round results. Full matches alone do not isolate the contribution of history.
 
 ### Search
 

@@ -135,6 +135,11 @@ others, such as `wild_usage`, `snapshot_updates` or `snapshot_greedy`, change tr
   gains `sampler` and `sampler_device`, and `float32_precision` records the requested
   and effective FP32 matmul precision (`--tf32`, `history_transfers.float32_precision_record`).
 - An averaged checkpoint carries `averaged_from`.
+- `history_actor_from_payload` reconstructs the CPU actor from either a validated
+  training checkpoint or a Borel inference file. The latter has a separate
+  `borel.actor.v1` marker, no optimizer or critic, and cannot resume training.
+  Keep default-off fields out of `config_record` to preserve the exported policy
+  identity. See [export and verification](../eval/README.md#inference-and-result-files).
 - Contents are tensors, NumPy arrays and primitive values. No project class is pickled:
   classes are rebuilt by today's constructors, so parameter names, constructor defaults
   and the forward math are the compatibility surface.

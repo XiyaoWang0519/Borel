@@ -41,7 +41,7 @@ import gd
 import numpy as np
 
 from eval.history_policy import HistoryPolicy, apply_and_observe, load_history_policy
-from play.ttigd_predictions import hidden_card_estimates
+from play.ttigd_predictions import projected_hands
 
 HUMAN = 0
 PLAY = int(gd.Phase.Play)
@@ -95,6 +95,9 @@ def describe(action: gd.Action) -> str:
 
 def reading_label(action: gd.Action, level: int) -> str:
     """How a wild-card reading differs from another reading of the same cards."""
+    if action.type in ("Single", "Pair") and all(c == level * 4 + 1 for c in action.cards):
+        rank = next(r for r in range(13) if gd.power(r, level) == action.key)
+        return f"{describe(action)} {RANKS[rank]}"
     if action.type == "FullHouse":
         rank = next(r for r in range(13) if gd.power(r, level) == action.key)
         return f"三带二（三张 {RANKS[rank]}）"
@@ -113,7 +116,8 @@ class Game:
     def __init__(self, server: "PlayServer", seed: int) -> None:
         self.server = server
         self.id = secrets.token_urlsafe(9)
-        self.seed = seed
+        self.lock = threading.Lock()
+        self.active = 0
         self.rng = random.Random(seed)
         self.engine = server.new_engine()
         self.state = gd.MatchState()
@@ -128,7 +132,7 @@ class Game:
         self.played: Counter = Counter()      # cards played this round, all seats
         self.insight_cache: tuple[int, dict | None] | None = None
         self.last_result: dict | None = None
-        self.touched = time.time()
+        self.touched = time.monotonic()
         self.events.append({"kind": "round_start", "round": self.round_no, **self.level_info()})
         self.advance()
 
@@ -156,7 +160,6 @@ class Game:
                            "model_hint": not self.model.heuristic_tribute}
         return {
             "id": self.id,
-            "seed": self.seed,
             "round": self.round_no,
             "phase": phase,
             "to_move": int(st.to_move) if phase in (PLAY, TRIBUTE, BACK) else -1,
@@ -192,11 +195,13 @@ class Game:
             apply_and_observe(self.engine, st, action, [self.model], forced=forced)
             cards = play_order(action, level) if not action.is_pass else []
             event = {"kind": "play", "seat": seat, "pass": bool(action.is_pass),
-                     "forced": forced, "cards": cards, "new_trick": new_trick,
+                     "cards": cards, "new_trick": new_trick,
                      "type": None if action.is_pass else reading_label(action, level),
                      "left": len(st.hand(seat))}
-            self.trick[seat] = {"pass": bool(action.is_pass), "cards": cards,
-                                "type": event["type"]}
+            # An opponent cannot tell a voluntary pass from a forced pass.
+            if seat == HUMAN and forced:
+                event["forced"] = True
+            self.trick[seat] = event
             self.played.update(cards)
             if not action.is_pass and len(st.hand(seat)) == 0:
                 self.finished.append(seat)
@@ -264,7 +269,9 @@ class Game:
         self.last_result = None
         self.events.append({"kind": "round_start", "round": self.round_no, **self.level_info()})
         if int(st.phase) == PLAY and self.round_no > 1:
-            self.events.append({"kind": "anti_tribute"})
+            # Both jokers are shown at the start of an anti-tribute round (RULES 10).
+            holders = [seat for seat in range(4) for c in st.hand(seat) if c == 53]
+            self.events.append({"kind": "anti_tribute", "holders": holders})
         self.advance()
 
     # -- human input ------------------------------------------------------------
@@ -301,7 +308,7 @@ class Game:
                 raise ValueError("请选择一张牌")
             match = [a for a in self.engine.legal_actions(st) if int(a.cards[0]) == int(cards[0])]
             if not match:
-                raise ValueError("这张牌不能用来进贡/还贡" if phase == TRIBUTE else "还贡只能还 10 以下的非级牌")
+                raise ValueError("这张牌不能用来进贡/还贡" if phase == TRIBUTE else "请从可还贡的牌中选择一张")
             self.apply(match[0])
             self.advance()
             return {"ok": True}
@@ -326,7 +333,10 @@ class Game:
         if not self.waiting_for_human():
             return []
         phase = int(self.state.phase)
-        if phase != PLAY and self.model.heuristic_tribute:
+        if phase == PLAY:
+            return [{k: play[k] for k in ("cards", "pass", "type", "prob")}
+                    for play in self.insight()["plays"]]
+        if self.model.heuristic_tribute:
             return []
         st = self.state
         acts = self.engine.legal_actions(st)
@@ -339,13 +349,8 @@ class Game:
         prob = np.exp(logp - logp.max())
         prob /= prob.sum()
         order = np.argsort(-prob, kind="stable")
-        if phase != PLAY:
-            label = "进贡" if phase == TRIBUTE else "还贡"
-            return [{"cards": [int(acts[i].cards[0])], "pass": False, "type": label,
-                     "prob": float(prob[i])} for i in order]
-        return [{"cards": play_order(acts[i], st.level) if not acts[i].is_pass else [],
-                 "pass": bool(acts[i].is_pass),
-                 "type": "不出" if acts[i].is_pass else reading_label(acts[i], st.level),
+        label = "进贡" if phase == TRIBUTE else "还贡"
+        return [{"cards": [int(acts[i].cards[0])], "pass": False, "type": label,
                  "prob": float(prob[i])} for i in order]
 
     def insight(self) -> dict | None:
@@ -404,9 +409,7 @@ class Game:
             elif mapping:
                 out["win"] = 1 / (1 + math.exp(-mapping["intercept"] - mapping["slope"] * value))
         if beliefs is not None:
-            counts = obs[gd.OBS_UNSEEN:gd.OBS_UNSEEN + 108].reshape(2, 54).sum(0)
-            left = obs[gd.OBS_CARDS_LEFT:gd.OBS_CARDS_LEFT + 84].reshape(3, 28).argmax(1)
-            hands = hidden_card_estimates(beliefs, counts, left)
+            hands = projected_hands(beliefs, obs)
             out["hands"] = {}
             for rel, hand in enumerate(hands, start=1):
                 cards = []
@@ -446,7 +449,7 @@ class PlayServer:
         self.model_brand = model_brand(self.actor)
         self.win_mapping = win_mapping(getattr(policy, "checkpoint_id", None))
         self.lock = threading.Lock()        # model inference
-        self.games_lock = threading.Lock()  # game table and per-game moves
+        self.games_lock = threading.Lock()  # registry only, never inference or I/O
         self.games: dict[str, Game] = {}
 
     @staticmethod
@@ -456,24 +459,66 @@ class PlayServer:
         return engine
 
     def new_game(self) -> Game:
+        game = Game(self, secrets.randbelow(2**63))
         with self.games_lock:
-            now = time.time()
-            for gid in [g for g, v in self.games.items() if now - v.touched > GAME_TTL]:
-                del self.games[gid]
-            if len(self.games) >= MAX_GAMES:
-                oldest = min(self.games.values(), key=lambda g: g.touched)
-                del self.games[oldest.id]
-        game = Game(self, random.SystemRandom().randrange(1, 2**31))
-        with self.games_lock:
+            now = time.monotonic()
+            idle = [g for g in self.games.values() if not g.active]
+            expired = [g for g in idle if now - g.touched > GAME_TTL]
+            if not expired and len(self.games) >= MAX_GAMES:
+                if not idle:
+                    raise ValueError("牌桌已满，请稍后再试")
+                expired = [min(idle, key=lambda g: g.touched)]
+            for old in expired:
+                del self.games[old.id]
+            game.touched = now
             self.games[game.id] = game
         return game
 
-    def game(self, gid: str) -> Game:
-        game = self.games.get(gid)
-        if game is None:
-            raise KeyError(gid)
-        game.touched = time.time()
-        return game
+    def request(self, path: str, body: dict) -> tuple[dict, int]:
+        """Pin one game while waiting for its turn. Return a snapshot before socket I/O."""
+        brand = {"model": self.model_name, "model_brand": self.model_brand}
+        if path == "/api/new":
+            return {**self.new_game().view(), **brand}, 200
+        if path not in ("/api/state", "/api/play", "/api/next", "/api/hint", "/api/insight"):
+            return {"error": "Unknown endpoint"}, 404
+        with self.games_lock:
+            game = self.games.get(str(body.get("id", "")))
+            if game is None:
+                return {"error": "对局不存在（服务器可能重启过），请开新局", "lost": True}, 404
+            game.active += 1
+        try:
+            with game.lock:
+                return self._respond(game, path, body, brand)
+        finally:
+            with self.games_lock:
+                game.active -= 1
+                game.touched = time.monotonic()
+
+    @staticmethod
+    def _respond(game: Game, path: str, body: dict, brand: dict) -> tuple[dict, int]:
+        since = body.get("since")
+        if since is not None and (type(since) is not int or since < 0):
+            raise ValueError("Invalid event count")
+        current = len(game.events)
+        if since != current and (path in ("/api/play", "/api/next") or
+                                 (path != "/api/state" and since is not None)):
+            # A repeated pass can still be legal on the following turn.
+            return {**game.view(since or 0), **brand, "stale": True}, 409
+        if path in ("/api/hint", "/api/insight"):
+            out = {"hints": game.hints()} if path == "/api/hint" else {"insight": game.insight()}
+            return {**out, "id": game.id, "event_count": current}, 200
+        action = {}
+        if path == "/api/play":
+            cards, reading = body.get("cards"), body.get("reading")
+            if not isinstance(cards, list) or any(type(c) is not int for c in cards):
+                raise ValueError("Invalid cards")
+            if reading is not None and type(reading) is not int:
+                raise ValueError("请选择有效的报法")
+            action = game.human_play(cards, reading)
+        elif path == "/api/next":
+            game.next_round()
+            action = {"ok": True}
+        return {**action, **game.view(since or 0), **brand}, 200
 
 
 def make_handler(server: PlayServer):
@@ -519,38 +564,16 @@ def make_handler(server: PlayServer):
             path = urlparse(self.path).path
             try:
                 length = int(self.headers.get("Content-Length") or 0)
+                if length < 0 or length > 16384:
+                    self.close_connection = True
+                    raise ValueError("Invalid request size")
                 body = json.loads(self.rfile.read(length) or b"{}")
-                if path == "/api/new":
-                    game = server.new_game()
-                    self.send_json({**game.view(), "model": server.model_name, "model_brand": server.model_brand})
-                    return
-                game = server.game(str(body.get("id", "")))
-                since = int(body.get("since", 0))
-                with server.games_lock:
-                    if path == "/api/state":
-                        out: dict = {}
-                    elif path == "/api/play":
-                        cards = [int(c) for c in body.get("cards", [])]
-                        reading = body.get("reading")
-                        out = game.human_play(cards, None if reading is None else int(reading))
-                    elif path == "/api/next":
-                        game.next_round()
-                        out = {"ok": True}
-                    elif path == "/api/hint":
-                        self.send_json({"hints": game.hints()})
-                        return
-                    elif path == "/api/insight":
-                        self.send_json({"insight": game.insight(), "event_count": len(game.events)})
-                        return
-                    else:
-                        self.send_error(404)
-                        return
-                    self.send_json({**out, **game.view(since), "model": server.model_name,
-                                    "model_brand": server.model_brand})
-            except KeyError:
-                self.send_json({"error": "对局不存在（服务器可能重启过），请开新局", "lost": True}, 404)
+                if not isinstance(body, dict):
+                    raise ValueError("Expected a JSON object")
+                response, status = server.request(path, body)
             except ValueError as exc:
-                self.send_json({"error": str(exc)}, 400)
+                response, status = {"error": str(exc)}, 400
+            self.send_json(response, status)
 
     return Handler
 

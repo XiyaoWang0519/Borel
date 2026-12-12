@@ -1179,6 +1179,14 @@ def load_history_checkpoint_payload(payload: dict[str, Any], device: str | torch
                                     ) -> tuple[HistoryActor, HistoryCritic, dict[str, Any]]:
     """Reconstruct the same actor and critic from a loaded checkpoint."""
     validate_checkpoint_payload(payload)
+    actor = history_actor_from_payload(payload)
+    critic = HistoryCritic(actor.config)
+    critic.load_state_dict(payload["critic"])
+    return actor.to(device), critic.to(device), payload
+
+
+def history_actor_from_payload(payload: dict[str, Any]) -> HistoryActor:
+    """Build the CPU actor shared by the training and inference file formats."""
     if payload.get("stage") != STAGE:
         raise ValueError(f"not a history_ppo checkpoint: stage={payload.get('stage')!r}")
     if payload.get("init") != "random" or payload.get("teacher") is not None:
@@ -1186,13 +1194,12 @@ def load_history_checkpoint_payload(payload: dict[str, Any], device: str | torch
     if payload.get("token_schema") != TOKEN_SCHEMA_VERSION:
         raise ValueError("token schema mismatch")
     config = HistoryPolicyConfig.from_record(payload["model_config"])
-    actor, critic = HistoryActor(config), HistoryCritic(config)
+    actor = HistoryActor(config)
     actor.load_state_dict(payload["model"])
-    critic.load_state_dict(payload["critic"])
     if actor.obs_mask_prob is not None and float(actor.obs_mask_prob) != 1.0:
         raise ValueError("checkpoint saved during the removed observation-mask warmup "
                          "(obs_mask_prob < 1); load it with an older source tree")
-    return actor.to(device), critic.to(device), payload
+    return actor
 
 
 def with_negative_slope(actor: HistoryActor, critic: HistoryCritic, negative_slope: float

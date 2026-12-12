@@ -1,0 +1,96 @@
+"""Duplicate round evidence shared by both referees, shards and paired comparisons."""
+from __future__ import annotations
+
+import numpy as np
+
+from eval.duplicate import bootstrap_interval
+
+
+def checked_rows(report: dict) -> list[dict]:
+    """Require a complete local deal index. Cross-check scores with both recorded legs."""
+    rows, count = report["per_deal"], report["deals"]
+    if type(count) is not int or count < 1 or len(rows) != count:
+        raise ValueError("expected one row per deal")
+    ordered = sorted(rows, key=lambda row: row["deal"])
+    for i, row in enumerate(ordered):
+        if type(row["deal"]) is not int or row["deal"] != i:
+            raise ValueError("missing, duplicate or out-of-range deal index")
+        legs = row["legs"]
+        if len(legs) != 2:
+            raise ValueError(f"deal {i} needs two legs")
+        ok = all(leg["status"] == "ok" for leg in legs)
+        for leg in legs:
+            if leg["status"] == "ok":
+                if leg["reward"] not in range(-3, 4) or type(leg["round_win"]) is not bool:
+                    raise ValueError(f"invalid leg result for deal {i}")
+            elif leg["status"] != "mirror_failed" or leg["reward"] is not None or leg["round_win"] is not None:
+                raise ValueError(f"invalid failed leg for deal {i}")
+        score = sum(leg["reward"] for leg in legs) / 2 if ok else None
+        wins = sum(leg["round_win"] for leg in legs) if ok else None
+        if row["scored"] is not ok or row["score"] != score or row["round_wins"] != wins:
+            raise ValueError(f"deal {i} score disagrees with its legs")
+    return ordered
+
+
+def _leg_record(record: dict, team_seat: int) -> dict:
+    ok = record["status"] == "ok"
+    return {"status": record["status"],
+            "reward": record["rewards"][team_seat] if ok else None,
+            "round_win": record["finish_order"][0] % 2 == team_seat if ok else None,
+            "decisions": record["decisions"], "failure": record.get("failure"),
+            "divergences": dict(sorted(record["divergences"]["counts"].items()))}
+
+
+def score_duplicate(records: list[dict], deals: int, seed: int,
+                    bootstrap_samples: int = 2000) -> dict:
+    """Scores and per-deal records of ``deals`` duplicate deals from their leg records.
+
+    Leg ``a`` seats our team at 0/2 and leg ``b`` at 1/3. A deal is scored only
+    when both legs completed; an excluded deal keeps its legs and failures.
+    """
+    by_id = {r["id"]: r for r in records}
+    if deals < 1 or len(by_id) != len(records) or set(by_id) != {
+            f"deal-{i}/{leg}" for i in range(deals) for leg in ("a", "b")}:
+        raise ValueError("expected exactly two distinct legs per deal")
+    per_deal = []
+    for i in range(deals):
+        a, b = by_id[f"deal-{i}/a"], by_id[f"deal-{i}/b"]
+        legs = [_leg_record(a, 0), _leg_record(b, 1)]
+        ok = all(leg["status"] == "ok" for leg in legs)
+        score = (legs[0]["reward"] + legs[1]["reward"]) / 2 if ok else None
+        per_deal.append({"deal": i, "tribute": a["tribute"], "scored": ok, "score": score,
+                         "round_wins": sum(leg["round_win"] for leg in legs) if ok else None,
+                         "legs": legs})
+    return summarize(per_deal, seed, bootstrap_samples)
+
+
+def summarize(per_deal: list[dict], seed: int, bootstrap_samples: int) -> dict:
+    """One scoring path for newly played rounds and validated shard rows."""
+    deals = len(per_deal)
+    scored, wins = [], 0
+    per_deal_tribute: dict[str, list[float]] = {}
+    reasons: dict[str, int] = {}
+    for row in per_deal:
+        if not row["scored"]:
+            for leg in row["legs"]:
+                if leg["status"] != "ok":
+                    kind = (leg["failure"] or {}).get("kind", "unrecorded")
+                    reasons[kind] = reasons.get(kind, 0) + 1
+            continue
+        score = row["score"]
+        scored.append(score)
+        per_deal_tribute.setdefault(row["tribute"], []).append(score)
+        wins += row["round_wins"]
+    legs_scored = 2 * len(scored)
+    return {"scored_deals": len(scored),
+            "excluded_deals_mirror_failed": deals - len(scored),
+            "excluded_deal_ids": [d["deal"] for d in per_deal if not d["scored"]],
+            "failed_legs_by_kind": dict(sorted(reasons.items())),
+            "levels_per_round": float(np.mean(scored)) if scored else None,
+            "levels_per_round_ci95": list(bootstrap_interval(scored, seed, bootstrap_samples))
+            if len(scored) > 1 else None,
+            "round_win_rate": wins / legs_scored if legs_scored else None,
+            "round_legs": legs_scored,
+            "by_tribute": {k: {"deals": len(v), "levels_per_round": float(np.mean(v))}
+                           for k, v in per_deal_tribute.items()},
+            "per_deal": per_deal}

@@ -1,0 +1,541 @@
+{
+  "shard-0": {
+    "mode": "duplicate",
+    "checkpoint": "Sketch.actor.pt",
+    "checkpoint_name": "Sketch.actor.pt@b1920946cd9a6046/history",
+    "checkpoint_id": "b1920946cd9a6046f3d1bd0d96631f9eb2e657efa8fb54096851fcba2e71fa2b",
+    "policy_id": "fa656e34a0cb300c8632dca614f7b5e229338314d3c4cd315a7386efd6ce4a1d",
+    "engine_digest": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594",
+    "checkpoint_sha256": "7410a784a6408b52323189e16757b355bace0beb2f640965ec65d18c0cdfbc46",
+    "danlm_weights_sha256": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+    "danlm": "DanLM v1 weights run by eval.danlm.pure",
+    "referee": "gd (house rules)",
+    "deals": 2,
+    "seed": 2026111001,
+    "tribute_fraction": 0.5,
+    "deal_offset": 0,
+    "deal_set_sha256": "d7436072b0a02c5cbc6ad0793ff39bac5e5a516d17e21a2094d3566366a23e23",
+    "source_sha256": "38122fa76f01b6793b43f86ef7ce6af6d8b5c2c44fa75bc4ed14ec58c9b01592",
+    "elapsed_seconds": 1.4280260829837061,
+    "scored_deals": 2,
+    "excluded_deals_mirror_failed": 0,
+    "excluded_deal_ids": [],
+    "failed_legs_by_kind": {},
+    "levels_per_round": 0.25,
+    "levels_per_round_ci95": [
+      0.0,
+      0.5
+    ],
+    "round_win_rate": 0.5,
+    "round_legs": 4,
+    "by_tribute": {
+      "single": {
+        "deals": 1,
+        "levels_per_round": 0.5
+      },
+      "double": {
+        "deals": 1,
+        "levels_per_round": 0.0
+      }
+    },
+    "per_deal": [
+      {
+        "deal": 0,
+        "tribute": "single",
+        "scored": true,
+        "score": 0.5,
+        "round_wins": 1,
+        "legs": [
+          {
+            "status": "ok",
+            "reward": -2,
+            "round_win": false,
+            "decisions": 91,
+            "failure": null,
+            "divergences": {}
+          },
+          {
+            "status": "ok",
+            "reward": 3,
+            "round_win": true,
+            "decisions": 114,
+            "failure": null,
+            "divergences": {}
+          }
+        ]
+      },
+      {
+        "deal": 1,
+        "tribute": "double",
+        "scored": true,
+        "score": 0.0,
+        "round_wins": 1,
+        "legs": [
+          {
+            "status": "ok",
+            "reward": -3,
+            "round_win": false,
+            "decisions": 94,
+            "failure": null,
+            "divergences": {}
+          },
+          {
+            "status": "ok",
+            "reward": 3,
+            "round_win": true,
+            "decisions": 95,
+            "failure": null,
+            "divergences": {}
+          }
+        ]
+      }
+    ],
+    "decisions": 394,
+    "danlm_declared_wild_choices": 0,
+    "reading": "levels_per_round is our team's mean net level gain per round over both legs of each deal, scored by gd; round_win_rate is the fraction of legs whose first finisher is on our team. per_deal holds both legs of every deal, for eval.paired. danlm_declared_wild_choices counts DanLM picks of a lone wild card declared at another rank, which gd plays at the level rank.",
+    "evaluator": {
+      "backend": "eval.danlm.pure_arena",
+      "device": "cpu",
+      "workers": 1,
+      "torch_threads": 1
+    }
+  },
+  "shard-2": {
+    "mode": "duplicate",
+    "checkpoint": "Sketch.actor.pt",
+    "checkpoint_name": "Sketch.actor.pt@b1920946cd9a6046/history",
+    "checkpoint_id": "b1920946cd9a6046f3d1bd0d96631f9eb2e657efa8fb54096851fcba2e71fa2b",
+    "policy_id": "fa656e34a0cb300c8632dca614f7b5e229338314d3c4cd315a7386efd6ce4a1d",
+    "engine_digest": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594",
+    "checkpoint_sha256": "7410a784a6408b52323189e16757b355bace0beb2f640965ec65d18c0cdfbc46",
+    "danlm_weights_sha256": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+    "danlm": "DanLM v1 weights run by eval.danlm.pure",
+    "referee": "gd (house rules)",
+    "deals": 2,
+    "seed": 2026111001,
+    "tribute_fraction": 0.5,
+    "deal_offset": 2,
+    "deal_set_sha256": "f639ff628f9a7ee02ac51e98c1dde721dea60b113dcd5dea6f9edfcc911afbec",
+    "source_sha256": "38122fa76f01b6793b43f86ef7ce6af6d8b5c2c44fa75bc4ed14ec58c9b01592",
+    "elapsed_seconds": 1.2449267500196584,
+    "scored_deals": 2,
+    "excluded_deals_mirror_failed": 0,
+    "excluded_deal_ids": [],
+    "failed_legs_by_kind": {},
+    "levels_per_round": -1.0,
+    "levels_per_round_ci95": [
+      -2.5,
+      0.5
+    ],
+    "round_win_rate": 0.25,
+    "round_legs": 4,
+    "by_tribute": {
+      "none": {
+        "deals": 1,
+        "levels_per_round": 0.5
+      },
+      "single": {
+        "deals": 1,
+        "levels_per_round": -2.5
+      }
+    },
+    "per_deal": [
+      {
+        "deal": 0,
+        "tribute": "none",
+        "scored": true,
+        "score": 0.5,
+        "round_wins": 1,
+        "legs": [
+          {
+            "status": "ok",
+            "reward": 3,
+            "round_win": true,
+            "decisions": 128,
+            "failure": null,
+            "divergences": {}
+          },
+          {
+            "status": "ok",
+            "reward": -2,
+            "round_win": false,
+            "decisions": 109,
+            "failure": null,
+            "divergences": {}
+          }
+        ]
+      },
+      {
+        "deal": 1,
+        "tribute": "single",
+        "scored": true,
+        "score": -2.5,
+        "round_wins": 0,
+        "legs": [
+          {
+            "status": "ok",
+            "reward": -2,
+            "round_win": false,
+            "decisions": 72,
+            "failure": null,
+            "divergences": {}
+          },
+          {
+            "status": "ok",
+            "reward": -3,
+            "round_win": false,
+            "decisions": 56,
+            "failure": null,
+            "divergences": {}
+          }
+        ]
+      }
+    ],
+    "decisions": 365,
+    "danlm_declared_wild_choices": 0,
+    "reading": "levels_per_round is our team's mean net level gain per round over both legs of each deal, scored by gd; round_win_rate is the fraction of legs whose first finisher is on our team. per_deal holds both legs of every deal, for eval.paired. danlm_declared_wild_choices counts DanLM picks of a lone wild card declared at another rank, which gd plays at the level rank.",
+    "evaluator": {
+      "backend": "eval.danlm.pure_arena",
+      "device": "cpu",
+      "workers": 1,
+      "torch_threads": 1
+    },
+    "deal_set_note": "deals 2..3 of the seed's sequence; per_deal 'deal' indices are relative"
+  },
+  "merged": {
+    "mode": "duplicate",
+    "checkpoint": "Sketch.actor.pt",
+    "checkpoint_name": "Sketch.actor.pt@b1920946cd9a6046/history",
+    "checkpoint_id": "b1920946cd9a6046f3d1bd0d96631f9eb2e657efa8fb54096851fcba2e71fa2b",
+    "policy_id": "fa656e34a0cb300c8632dca614f7b5e229338314d3c4cd315a7386efd6ce4a1d",
+    "engine_digest": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594",
+    "checkpoint_sha256": "7410a784a6408b52323189e16757b355bace0beb2f640965ec65d18c0cdfbc46",
+    "danlm_weights_sha256": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+    "danlm": "DanLM v1 weights run by eval.danlm.pure",
+    "referee": "gd (house rules)",
+    "deals": 4,
+    "seed": 2026111001,
+    "tribute_fraction": 0.5,
+    "deal_offset": 0,
+    "deal_set_sha256": "7c3c221a0ef6f15203ceecfcaf7d228506a4783f9c560fefdd36c3d2caee5c01",
+    "source_sha256": "38122fa76f01b6793b43f86ef7ce6af6d8b5c2c44fa75bc4ed14ec58c9b01592",
+    "elapsed_seconds": 2.6729528330033645,
+    "scored_deals": 4,
+    "excluded_deals_mirror_failed": 0,
+    "excluded_deal_ids": [],
+    "failed_legs_by_kind": {},
+    "levels_per_round": -0.375,
+    "levels_per_round_ci95": [
+      -1.75,
+      0.5
+    ],
+    "round_win_rate": 0.375,
+    "round_legs": 8,
+    "by_tribute": {
+      "single": {
+        "deals": 2,
+        "levels_per_round": -1.0
+      },
+      "double": {
+        "deals": 1,
+        "levels_per_round": 0.0
+      },
+      "none": {
+        "deals": 1,
+        "levels_per_round": 0.5
+      }
+    },
+    "decisions": 759,
+    "danlm_declared_wild_choices": 0,
+    "reading": "levels_per_round is our team's mean net level gain per round over both legs of each deal, scored by gd; round_win_rate is the fraction of legs whose first finisher is on our team. per_deal holds both legs of every deal, for eval.paired. danlm_declared_wild_choices counts DanLM picks of a lone wild card declared at another rank, which gd plays at the level rank.",
+    "evaluator": {
+      "backend": "eval.danlm.pure_arena",
+      "device": "cpu",
+      "workers": 1,
+      "torch_threads": 1
+    },
+    "shards": [
+      {
+        "deal_offset": 0,
+        "deals": 2,
+        "elapsed_seconds": 1.4280260829837061
+      },
+      {
+        "deal_offset": 2,
+        "deals": 2,
+        "elapsed_seconds": 1.2449267500196584
+      }
+    ],
+    "per_deal": [
+      {
+        "deal": 0,
+        "tribute": "single",
+        "scored": true,
+        "score": 0.5,
+        "round_wins": 1,
+        "legs": [
+          {
+            "status": "ok",
+            "reward": -2,
+            "round_win": false,
+            "decisions": 91,
+            "failure": null,
+            "divergences": {}
+          },
+          {
+            "status": "ok",
+            "reward": 3,
+            "round_win": true,
+            "decisions": 114,
+            "failure": null,
+            "divergences": {}
+          }
+        ]
+      },
+      {
+        "deal": 1,
+        "tribute": "double",
+        "scored": true,
+        "score": 0.0,
+        "round_wins": 1,
+        "legs": [
+          {
+            "status": "ok",
+            "reward": -3,
+            "round_win": false,
+            "decisions": 94,
+            "failure": null,
+            "divergences": {}
+          },
+          {
+            "status": "ok",
+            "reward": 3,
+            "round_win": true,
+            "decisions": 95,
+            "failure": null,
+            "divergences": {}
+          }
+        ]
+      },
+      {
+        "deal": 2,
+        "tribute": "none",
+        "scored": true,
+        "score": 0.5,
+        "round_wins": 1,
+        "legs": [
+          {
+            "status": "ok",
+            "reward": 3,
+            "round_win": true,
+            "decisions": 128,
+            "failure": null,
+            "divergences": {}
+          },
+          {
+            "status": "ok",
+            "reward": -2,
+            "round_win": false,
+            "decisions": 109,
+            "failure": null,
+            "divergences": {}
+          }
+        ]
+      },
+      {
+        "deal": 3,
+        "tribute": "single",
+        "scored": true,
+        "score": -2.5,
+        "round_wins": 0,
+        "legs": [
+          {
+            "status": "ok",
+            "reward": -2,
+            "round_win": false,
+            "decisions": 72,
+            "failure": null,
+            "divergences": {}
+          },
+          {
+            "status": "ok",
+            "reward": -3,
+            "round_win": false,
+            "decisions": 56,
+            "failure": null,
+            "divergences": {}
+          }
+        ]
+      }
+    ]
+  },
+  "single": {
+    "mode": "duplicate",
+    "checkpoint": "Sketch.actor.pt",
+    "checkpoint_name": "Sketch.actor.pt@b1920946cd9a6046/history",
+    "checkpoint_id": "b1920946cd9a6046f3d1bd0d96631f9eb2e657efa8fb54096851fcba2e71fa2b",
+    "policy_id": "fa656e34a0cb300c8632dca614f7b5e229338314d3c4cd315a7386efd6ce4a1d",
+    "engine_digest": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594",
+    "checkpoint_sha256": "7410a784a6408b52323189e16757b355bace0beb2f640965ec65d18c0cdfbc46",
+    "danlm_weights_sha256": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+    "danlm": "DanLM v1 weights run by eval.danlm.pure",
+    "referee": "gd (house rules)",
+    "deals": 4,
+    "seed": 2026111001,
+    "tribute_fraction": 0.5,
+    "deal_offset": 0,
+    "deal_set_sha256": "7c3c221a0ef6f15203ceecfcaf7d228506a4783f9c560fefdd36c3d2caee5c01",
+    "source_sha256": "38122fa76f01b6793b43f86ef7ce6af6d8b5c2c44fa75bc4ed14ec58c9b01592",
+    "elapsed_seconds": 1.9946197500103153,
+    "scored_deals": 4,
+    "excluded_deals_mirror_failed": 0,
+    "excluded_deal_ids": [],
+    "failed_legs_by_kind": {},
+    "levels_per_round": -0.375,
+    "levels_per_round_ci95": [
+      -1.75,
+      0.5
+    ],
+    "round_win_rate": 0.375,
+    "round_legs": 8,
+    "by_tribute": {
+      "single": {
+        "deals": 2,
+        "levels_per_round": -1.0
+      },
+      "double": {
+        "deals": 1,
+        "levels_per_round": 0.0
+      },
+      "none": {
+        "deals": 1,
+        "levels_per_round": 0.5
+      }
+    },
+    "per_deal": [
+      {
+        "deal": 0,
+        "tribute": "single",
+        "scored": true,
+        "score": 0.5,
+        "round_wins": 1,
+        "legs": [
+          {
+            "status": "ok",
+            "reward": -2,
+            "round_win": false,
+            "decisions": 91,
+            "failure": null,
+            "divergences": {}
+          },
+          {
+            "status": "ok",
+            "reward": 3,
+            "round_win": true,
+            "decisions": 114,
+            "failure": null,
+            "divergences": {}
+          }
+        ]
+      },
+      {
+        "deal": 1,
+        "tribute": "double",
+        "scored": true,
+        "score": 0.0,
+        "round_wins": 1,
+        "legs": [
+          {
+            "status": "ok",
+            "reward": -3,
+            "round_win": false,
+            "decisions": 94,
+            "failure": null,
+            "divergences": {}
+          },
+          {
+            "status": "ok",
+            "reward": 3,
+            "round_win": true,
+            "decisions": 95,
+            "failure": null,
+            "divergences": {}
+          }
+        ]
+      },
+      {
+        "deal": 2,
+        "tribute": "none",
+        "scored": true,
+        "score": 0.5,
+        "round_wins": 1,
+        "legs": [
+          {
+            "status": "ok",
+            "reward": 3,
+            "round_win": true,
+            "decisions": 128,
+            "failure": null,
+            "divergences": {}
+          },
+          {
+            "status": "ok",
+            "reward": -2,
+            "round_win": false,
+            "decisions": 109,
+            "failure": null,
+            "divergences": {}
+          }
+        ]
+      },
+      {
+        "deal": 3,
+        "tribute": "single",
+        "scored": true,
+        "score": -2.5,
+        "round_wins": 0,
+        "legs": [
+          {
+            "status": "ok",
+            "reward": -2,
+            "round_win": false,
+            "decisions": 72,
+            "failure": null,
+            "divergences": {}
+          },
+          {
+            "status": "ok",
+            "reward": -3,
+            "round_win": false,
+            "decisions": 56,
+            "failure": null,
+            "divergences": {}
+          }
+        ]
+      }
+    ],
+    "decisions": 759,
+    "danlm_declared_wild_choices": 0,
+    "reading": "levels_per_round is our team's mean net level gain per round over both legs of each deal, scored by gd; round_win_rate is the fraction of legs whose first finisher is on our team. per_deal holds both legs of every deal, for eval.paired. danlm_declared_wild_choices counts DanLM picks of a lone wild card declared at another rank, which gd plays at the level rank.",
+    "evaluator": {
+      "backend": "eval.danlm.pure_arena",
+      "device": "cpu",
+      "workers": 1,
+      "torch_threads": 1
+    }
+  },
+  "compare": {
+    "deals_compared": 4,
+    "legs_compared": 8,
+    "legs_with_a_different_reward": 0,
+    "deals_with_a_different_score": 0,
+    "a_levels_per_round": -0.375,
+    "b_levels_per_round": -0.375,
+    "mean_difference_b_minus_a": 0.0,
+    "difference_ci95": [
+      0.0,
+      0.0
+    ],
+    "examples": []
+  }
+}

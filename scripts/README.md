@@ -13,6 +13,9 @@ Run from the repo root. `.sh` and `.py` files here are part of the
 | `eval_danlm.sh` | The standard DanLM evaluation of one checkpoint on the Mac GPU: greedy play, seed 2026111001, tribute fraction 0.5, 4,000 deals unless `--deals` says otherwise. Our tribute follows the checkpoint's own marker (the fixed rule for every model so far). Never replaces an existing output. Warns when the checkpoint's recorded engine differs from the one evaluating it, so every checkpoint from before the November 29, 2026 legal-play change warns: its score is not comparable with scores measured under its own rules | `scripts/eval_danlm.sh CHECKPOINT OUTPUT [--deals N]` (`DANLM_ROOT`: default `.work/external/DanLM`) |
 | `make_slim.py` | Copies a training checkpoint without the stored opponents (`population`), for evaluation. Refuses to replace a file, checks that the policy identity is unchanged, and writes a `.slim.json` record beside the copy. Keep the full file for resuming | `python scripts/make_slim.py FULL.pt SLIM.pt` |
 
+`eval_danlm.sh` also accepts a Borel `.actor.pt` exported by
+[`python -m eval.export_actor`](../eval/README.md#inference-and-result-files).
+
 `check.sh` and `eval_danlm.sh` take their interpreter from `PY` if set, then an active
 `VIRTUAL_ENV`, then `.venv` if one exists (this checkout has none), then
 `.work/external/danlm-venv`. A relative `PY` (and `DANLM_ROOT`) is resolved from the

@@ -799,8 +799,12 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
         raise ValueError("wild_usage must be 'all' or 'minimal'")
     from eval.danlm import arena
     from eval.duplicate import deal_set_sha256
-    from infra.history_artifacts import sha256, source_identity
+    from eval.inputs import danlm_inputs
+    from infra.history_artifacts import engine_digest, sha256, source_identity
 
+    if deals < 1 or deal_offset < 0:
+        raise ValueError("positive deal count and nonnegative offset required")
+    files = danlm_inputs(checkpoint, arena.danlm_root() / danlm_spec)
     deal_specs = arena.generate_deals(deal_offset + deals, seed, tribute_fraction)[deal_offset:]
     items = []
     for j, deal in enumerate(deal_specs):
@@ -833,14 +837,14 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
     if records_out is not None:
         records_out.extend(records)
     scores = arena.score_duplicate(records, len(deal_specs), seed, bootstrap_samples)
-    from eval.policies import checkpoint_path_from_spec, load_policy
+    from eval.policies import load_policy
 
     policy = load_policy(checkpoint)
-    path = checkpoint_path_from_spec(checkpoint)
     totals = {k: sum(s[k] for s in stats_list) for k in stats_list[0]}
     summary = {"mode": "duplicate", "checkpoint": checkpoint, "checkpoint_name": policy.name,
                "checkpoint_id": getattr(policy, "checkpoint_id", None),
-               "checkpoint_sha256": sha256(path) if path.is_file() else None,
+               "policy_id": policy.policy_id, "referee": "DanLM", "engine_digest": engine_digest(),
+               **{key: file.digest() for key, file in files.items()},
                "danlm": danlm_spec, "deals": deals, "seed": seed,
                "tribute_fraction": tribute_fraction,
                "wild_usage": wild_usage,

@@ -260,6 +260,8 @@ button.tool:hover { color: var(--text); background: var(--sunk); }
 .col.custom::after { content: ""; position: absolute; left: 0; right: 0; bottom: -7px; height: 1.5px; border-radius: 1px; background: var(--string); }
 .col .card { position: absolute; left: 0; cursor: pointer; transition: transform .16s ease-out; }
 .col .card:hover { transform: translateY(-3px); }
+.col .card.ineligible { opacity: .55; cursor: default; }
+.col .card.eligible { outline: 2px solid var(--string); outline-offset: -2px; }
 .col .card.sel { transform: translateY(-16px); }
 .col .card.sel { box-shadow: inset 0 0 0 1.5px var(--string); }
 .col .card.sel::after { content: ""; position: absolute; left: 20%; right: 20%; bottom: -7px; height: 2px; border-radius: 1px; background: var(--string); }

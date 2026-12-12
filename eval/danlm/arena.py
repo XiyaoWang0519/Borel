@@ -37,9 +37,11 @@ from eval.danlm.bridge import (BIG_JOKER, NormalizedPlay, PlayIndex, card_ours_t
                                card_theirs_to_ours, decode_play, hand_ours_to_theirs,  # noqa: F401 - compatibility export
                                level_ours_to_theirs, normalize_action)
 from eval.danlm.platform import danlm_root as _danlm_root_path, require_danlm_platform
-from eval.duplicate import bootstrap_interval, deal_set_sha256
+from eval.danlm.results import score_duplicate  # re-exported for arena callers
+from eval.duplicate import deal_set_sha256
 from eval.history_events import apply_and_observe, held_exchange_count, needs_history
-from infra.history_artifacts import sha256, source_identity
+from eval.inputs import danlm_inputs
+from infra.history_artifacts import engine_digest, source_identity
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DANLM_ROOT = ROOT / ".work/external/DanLM"
@@ -597,6 +599,7 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
                   wild_usage: str = "all", level: int | None = None) -> dict:
     if wild_usage not in ("all", "minimal"):
         raise ValueError("wild_usage must be 'all' or 'minimal'")
+    files = danlm_inputs(checkpoint, danlm_root() / danlm_spec if danlm_spec.endswith(".pt") else None)
     deal_specs = generate_deals(deals, seed, tribute_fraction)
     if level is not None:
         # Same hands and leaders as the random-level set; only the level is pinned.
@@ -619,16 +622,17 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
     elapsed = time.monotonic() - started
     scores = score_duplicate(records, len(deal_specs), seed, bootstrap_samples)
     if checkpoint.startswith("danlm:"):
-        name, checkpoint_id = checkpoint, None
+        name, checkpoint_id, policy = checkpoint, None, None
     else:
         from eval.policies import load_policy
 
         policy = load_policy(checkpoint)
         name, checkpoint_id = policy.name, getattr(policy, "checkpoint_id", None)
-    path = Path(checkpoint)
     summary = {"mode": "duplicate", "checkpoint": checkpoint, "checkpoint_name": name,
                "checkpoint_id": checkpoint_id,
-               "checkpoint_sha256": sha256(path) if path.is_file() else None,
+               "policy_id": getattr(policy, "policy_id", None),
+               "referee": "DanLM", "engine_digest": engine_digest(),
+               **{key: file.digest() for key, file in files.items()},
                "danlm": danlm_spec, "deals": deals, "seed": seed,
                "tribute_fraction": tribute_fraction, "level": level,
                "wild_usage": wild_usage,
@@ -642,58 +646,6 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
                           "single-round metric; per_deal holds both legs of every deal, "
                           "excluded ones included, for eval.paired"}
     return summary
-
-
-def _leg_record(record: dict, team_seat: int) -> dict:
-    ok = record["status"] == "ok"
-    return {"status": record["status"],
-            "reward": record["rewards"][team_seat] if ok else None,
-            "round_win": record["finish_order"][0] % 2 == team_seat if ok else None,
-            "decisions": record["decisions"], "failure": record.get("failure"),
-            "divergences": dict(sorted(record["divergences"]["counts"].items()))}
-
-
-def score_duplicate(records: list[dict], deals: int, seed: int,
-                    bootstrap_samples: int = 2000) -> dict:
-    """Scores and per-deal records of ``deals`` duplicate deals from their leg records.
-
-    Leg ``a`` seats our team at 0/2 and leg ``b`` at 1/3. A deal is scored only
-    when both legs completed; an excluded deal keeps its legs and failures.
-    """
-    by_id = {r["id"]: r for r in records}
-    per_deal, scored, wins = [], [], 0
-    per_deal_tribute: dict[str, list[float]] = {}
-    reasons: dict[str, int] = {}
-    for i in range(deals):
-        a, b = by_id[f"deal-{i}/a"], by_id[f"deal-{i}/b"]
-        legs = [_leg_record(a, 0), _leg_record(b, 1)]
-        ok = all(leg["status"] == "ok" for leg in legs)
-        score = (legs[0]["reward"] + legs[1]["reward"]) / 2 if ok else None
-        per_deal.append({"deal": i, "tribute": a["tribute"], "scored": ok, "score": score,
-                         "round_wins": sum(leg["round_win"] for leg in legs) if ok else None,
-                         "legs": legs})
-        if not ok:
-            for leg in legs:
-                if leg["status"] != "ok":
-                    kind = (leg["failure"] or {}).get("kind", "unrecorded")
-                    reasons[kind] = reasons.get(kind, 0) + 1
-            continue
-        scored.append(score)
-        per_deal_tribute.setdefault(a["tribute"], []).append(score)
-        wins += per_deal[-1]["round_wins"]
-    legs_scored = 2 * len(scored)
-    return {"scored_deals": len(scored),
-            "excluded_deals_mirror_failed": deals - len(scored),
-            "excluded_deal_ids": [d["deal"] for d in per_deal if not d["scored"]],
-            "failed_legs_by_kind": dict(sorted(reasons.items())),
-            "levels_per_round": float(np.mean(scored)) if scored else None,
-            "levels_per_round_ci95": list(bootstrap_interval(scored, seed, bootstrap_samples))
-            if len(scored) > 1 else None,
-            "round_win_rate": wins / legs_scored if legs_scored else None,
-            "round_legs": legs_scored,
-            "by_tribute": {k: {"deals": len(v), "levels_per_round": float(np.mean(v))}
-                           for k, v in per_deal_tribute.items()},
-            "per_deal": per_deal}
 
 
 def main(argv: list[str] | None = None) -> None:

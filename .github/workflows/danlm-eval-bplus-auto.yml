@@ -271,7 +271,7 @@ jobs:
       - name: Merge shards
         run: |
           mkdir -p result
-          python -m eval.danlm.pure_arena merge shards/shard-*.json \
+          python -m eval.danlm.pure_arena merge shards/shard-*.json --expected-deals "$DEALS" \
             --output "result/danlm-bplus-u${UPDATES}-${DEALS}.json"
       - name: Publish result to HF, W&B, and GitHub summary
         run: |
