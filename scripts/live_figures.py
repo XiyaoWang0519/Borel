@@ -28,7 +28,6 @@ import json
 import math
 import sys
 import tempfile
-import time
 from datetime import datetime
 from pathlib import Path
 
@@ -36,6 +35,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import readme_figures as rf  # noqa: E402
 
 RUNS = {"lemma": "scale-bplus-2026-12-07", "theorem": "scale-c-2026-12-07"}
+# Corrected production resumes moved W&B runs, not the Hugging Face
+# checkpoint directories used by due() and _fetch_evals().
+TELEMETRY_RUNS = {name: f"{folder}-refresh" for name, folder in RUNS.items()}
 PROJECT = "guanzero"
 SKETCH_B = 2.21  # Borel 1 Sketch's published checkpoint, billions of decisions
 TARGET_B = 5.0  # planned length of the Lemma and Theorem runs, billions of decisions
@@ -50,9 +52,7 @@ EVAL_FOLDERS = {"lemma": ["scale-bplus-2026-12-07/"],
 EVAL_EXTRA = {"lemma": [(4588, -0.091, -0.126, -0.053)], "theorem": []}
 DECISIONS_PER_UPDATE = 65536
 SXMIN_B, SY_LO, SY_HI = 0.05, -0.8, 0.4  # strength chart: log x from 50M, smallest y range in levels
-KEYS = ["00_overview/decisions_billions", "03_card_reading/belief_loss",
-        "03_card_reading/belief_gain_over_baseline", "03_card_reading/lead_accuracy",
-        "03_card_reading/lead_over_baseline"]
+DECISIONS_KEY = "00_overview/decisions_billions"
 CHARSET = "0123456789.,:%+−-×/ ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz亿月日时间更新于多伦多"
 
 T = {
@@ -93,25 +93,43 @@ T = {
 # ---------------------------------------------------------------- fetch
 
 
+def _telemetry_run(api, name: str):
+    project = f"{api.default_entity}/{PROJECT}"
+    run_id = TELEMETRY_RUNS[name]
+    try:
+        return api.run(f"{project}/{run_id}")
+    except Exception as exc:
+        # The resumed run may have a generated ID and the configured name
+        # only in displayName. Never fall back to the superseded training.
+        matches = iter(api.runs(project, filters={"displayName": run_id}))
+        run = next(matches, None)
+        if run is None or next(matches, None) is not None:
+            raise RuntimeError(f"Cannot identify the single W&B run named {run_id}") from exc
+        return run
+
+
 def fetch(out: Path) -> None:
     import wandb
     api = wandb.Api(timeout=60)
-    data = {"time": time.time(), "runs": {}}
-    for name, rid in RUNS.items():
-        run = api.run(f"{api.default_entity}/{PROJECT}/{rid}")
-        rows = run.history(samples=1500, keys=KEYS, pandas=False)
-        series = []
-        for r in sorted(rows, key=lambda r: r.get("_step", 0)):
-            loss = r.get(KEYS[1])
-            gain = r.get(KEYS[2])
-            lead = r.get(KEYS[3])
-            over = r.get(KEYS[4])
-            if None in (loss, gain, lead, over):
-                continue
-            # exp(-cross-entropy): the geometric-mean probability on the true holder.
-            series.append([round(r[KEYS[0]], 5), round(math.exp(-loss), 4),
-                           round(math.exp(-(loss + gain)), 4), round(lead, 4), round(lead - over, 4)])
-        data["runs"][name] = {"state": run.state, "series": series}
+    data = {"runs": {}}
+    timestamps = []
+    for name in TELEMETRY_RUNS:
+        run = _telemetry_run(api, name)
+        # Use the latest summary, rather than sampling rows that also have
+        # unrelated card-reading metrics. Fall back to decision-only history.
+        latest = run.summary
+        v, t = latest.get(DECISIONS_KEY), latest.get("_timestamp")
+        if v is None or t is None:
+            rows = run.history(samples=1500, keys=[DECISIONS_KEY], pandas=False)
+            valid = [r for r in rows if r.get(DECISIONS_KEY) is not None and r.get("_timestamp") is not None]
+            if not valid:
+                raise RuntimeError(f"No timestamped progress in W&B run {run.id}")
+            latest = max(valid, key=lambda r: (r["_timestamp"], r.get("_step", 0)))
+            v, t = latest[DECISIONS_KEY], latest["_timestamp"]
+        data["runs"][name] = {"state": run.state, "series": [[round(float(v), 5)]]}
+        timestamps.append(float(t))
+    # The figure covers both runs; do not label old telemetry with render time.
+    data["time"] = min(timestamps)
     data["evals"] = _fetch_evals(out)
     tmp = out.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
