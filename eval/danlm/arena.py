@@ -40,7 +40,7 @@ from eval.danlm.platform import danlm_root as _danlm_root_path, require_danlm_pl
 from eval.danlm.results import score_duplicate  # re-exported for arena callers
 from eval.duplicate import deal_set_sha256
 from eval.history_events import apply_and_observe, held_exchange_count, needs_history
-from eval.inputs import danlm_inputs
+from eval.inputs import EvaluationFile, danlm_inputs
 from infra.history_artifacts import engine_digest, source_identity
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -542,6 +542,16 @@ def _init_worker(checkpoint: str | None, danlm_spec: str, torch_threads: int) ->
     _WORKER["danlm"] = sets
 
 
+def round_record(item: dict, record: RoundRecord) -> dict:
+    return {"id": item["id"], "status": record.status, "seats": list(record.seats),
+            "finish_order": record.finish_order, "rewards": record.rewards,
+            "our_order": record.our_order, "our_returns": record.our_returns,
+            "decisions": record.decisions, "tribute": record.tribute,
+            "finish_snapshots": record.finish_snapshots, "failure": record.failure,
+            "divergences": {"counts": record.divergences.counts,
+                            "samples": record.divergences.samples}}
+
+
 def _run_rounds(job: dict) -> list[dict]:
     """Play the rounds of one job; returns JSON-ready records."""
     danlm, policy = _WORKER["danlm"], _WORKER["policy"]
@@ -553,13 +563,7 @@ def _run_rounds(job: dict) -> list[dict]:
         record = LockstepRound(deal, tuple(item["seats"]), policy, danlm, rng,
                                round_id=item["id"],
                                wild_usage=wild_usage).play()
-        out.append({"id": item["id"], "status": record.status, "seats": list(record.seats),
-                    "finish_order": record.finish_order, "rewards": record.rewards,
-                    "our_order": record.our_order, "our_returns": record.our_returns,
-                    "decisions": record.decisions, "tribute": record.tribute,
-                    "finish_snapshots": record.finish_snapshots, "failure": record.failure,
-                    "divergences": {"counts": record.divergences.counts,
-                                    "samples": record.divergences.samples}})
+        out.append(round_record(item, record))
     return out
 
 
@@ -594,13 +598,14 @@ def merge_divergences(records: list[dict]) -> dict:
 
 # -- modes -----------------------------------------------------------------
 
-def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, workers: int,
-                  tribute_fraction: float, bootstrap_samples: int = 2000, *,
-                  wild_usage: str = "all", level: int | None = None) -> dict:
+def duplicate_items(deals: int, seed: int, tribute_fraction: float, wild_usage: str,
+                    *, level: int | None = None, deal_offset: int = 0,
+                    team_a: str = "ours") -> tuple[list[gd.DealSpec], list[dict]]:
     if wild_usage not in ("all", "minimal"):
         raise ValueError("wild_usage must be 'all' or 'minimal'")
-    files = danlm_inputs(checkpoint, danlm_root() / danlm_spec if danlm_spec.endswith(".pt") else None)
-    deal_specs = generate_deals(deals, seed, tribute_fraction)
+    if deals < 1 or deal_offset < 0:
+        raise ValueError("positive deal count and nonnegative offset required")
+    deal_specs = generate_deals(deal_offset + deals, seed, tribute_fraction)[deal_offset:]
     if level is not None:
         # Same hands and leaders as the random-level set; only the level is pinned.
         if not 0 <= level <= 12:
@@ -609,32 +614,48 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
             deal.level = level
             deal.team_levels = [level, level]
     items = []
-    team_a = "danlm_a" if checkpoint.startswith("danlm:") else "ours"
     for i, deal in enumerate(deal_specs):
         payload = deal_to_json(deal)
-        items.append({"id": f"deal-{i}/a", "deal": payload, "seed": seed + i,
+        items.append({"id": f"deal-{i}/a", "deal": payload, "seed": seed + deal_offset + i,
                       "seats": [team_a, "danlm", team_a, "danlm"]})
-        items.append({"id": f"deal-{i}/b", "deal": payload, "seed": seed + i,
+        items.append({"id": f"deal-{i}/b", "deal": payload, "seed": seed + deal_offset + i,
                       "seats": ["danlm", team_a, "danlm", team_a]})
+    return deal_specs, items
+
+
+def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, workers: int,
+                  tribute_fraction: float, bootstrap_samples: int = 2000, *,
+                  wild_usage: str = "all", level: int | None = None) -> dict:
+    files = danlm_inputs(checkpoint, danlm_root() / danlm_spec if danlm_spec.endswith(".pt") else None)
+    deal_specs, items = duplicate_items(
+        deals, seed, tribute_fraction, wild_usage, level=level,
+        team_a="danlm_a" if checkpoint.startswith("danlm:") else "ours")
     started = time.monotonic()
     records = run_jobs(items, checkpoint=checkpoint, danlm_spec=danlm_spec, workers=workers,
                        wild_usage=wild_usage)
     elapsed = time.monotonic() - started
-    scores = score_duplicate(records, len(deal_specs), seed, bootstrap_samples)
-    if checkpoint.startswith("danlm:"):
-        name, checkpoint_id, policy = checkpoint, None, None
-    else:
-        from eval.policies import load_policy
+    return duplicate_report(checkpoint, danlm_spec, files, deal_specs, records, seed,
+                            tribute_fraction, wild_usage, elapsed, bootstrap_samples, level=level)
 
-        policy = load_policy(checkpoint)
-        name, checkpoint_id = policy.name, getattr(policy, "checkpoint_id", None)
-    summary = {"mode": "duplicate", "checkpoint": checkpoint, "checkpoint_name": name,
+
+def duplicate_report(checkpoint: str, danlm_spec: str, files: dict[str, EvaluationFile],
+                     deal_specs: list[gd.DealSpec], records: list[dict], seed: int,
+                     tribute_fraction: float, wild_usage: str, elapsed: float,
+                     bootstrap_samples: int, **extra) -> dict:
+    from eval.policies import load_policy
+
+    deals = len(deal_specs)
+    scores = score_duplicate(records, deals, seed, bootstrap_samples)
+    policy = None if checkpoint.startswith("danlm:") else load_policy(checkpoint)
+    name = checkpoint if policy is None else policy.name
+    checkpoint_id = getattr(policy, "checkpoint_id", None)
+    return {"mode": "duplicate", "checkpoint": checkpoint, "checkpoint_name": name,
                "checkpoint_id": checkpoint_id,
                "policy_id": getattr(policy, "policy_id", None),
                "referee": "DanLM", "engine_digest": engine_digest(),
                **{key: file.digest() for key, file in files.items()},
                "danlm": danlm_spec, "deals": deals, "seed": seed,
-               "tribute_fraction": tribute_fraction, "level": level,
+               "tribute_fraction": tribute_fraction, **extra,
                "wild_usage": wild_usage,
                "deal_set_sha256": deal_set_sha256(deal_specs),
                "source_sha256": source_identity()["source_sha256"],
@@ -645,39 +666,49 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
                           "the fraction of legs whose first finisher is on our team, DanLM's "
                           "single-round metric; per_deal holds both legs of every deal, "
                           "excluded ones included, for eval.paired"}
-    return summary
 
 
-def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description=__doc__,
+def duplicate_parser(description: str, *, batched: bool = False):
+    parser = argparse.ArgumentParser(description=description,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="mode", required=True)
     p = sub.add_parser("duplicate")
     p.add_argument("--danlm", default=DEFAULT_DANLM_CHECKPOINT,
-                   help="DanLM checkpoint relative to DANLM_ROOT, 'random' or 'bot:<name>'")
+                   help=None if batched else "DanLM checkpoint relative to DANLM_ROOT, 'random' or 'bot:<name>'")
     p.add_argument("--seed", type=int, default=20260928)
-    p.add_argument("--workers", type=int, default=1)
+    p.add_argument("--workers", type=int, default=4 if batched else 1)
     p.add_argument("--tribute-fraction", type=float, default=0.5)
     p.add_argument("--output", required=True)
     p.add_argument("--checkpoint", required=True,
-                   help="our load_policy spec for team A, or danlm:<spec> for a DanLM-side agent")
+                   help="a greedy history_ppo checkpoint" if batched else
+                   "our load_policy spec for team A, or danlm:<spec> for a DanLM-side agent")
     p.add_argument("--deals", type=int, default=400)
     p.add_argument("--wild-usage", choices=("all", "minimal"), default="all",
                    help="canonical wild-card enumeration for our seats")
+    return parser, p
+
+
+def write_report(report: dict, path: str, *, batched: bool = False) -> None:
+    report["danlm_root"] = str(danlm_root())
+    output = Path(path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, indent=2) + "\n")
+    excluded = ("divergences", "per_deal", "excluded_deal_ids") if batched else ("divergences", "per_deal")
+    print(json.dumps({k: v for k, v in report.items() if k not in excluded},
+                     indent=2))
+    print("divergence counts:", json.dumps(report["divergences"]["counts"], indent=2))
+    print("written", output)
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser, p = duplicate_parser(__doc__)
     p.add_argument("--level", type=int, default=None,
                    help="pin every deal to this rank index (0 = rank 2, the first level); "
                         "default: random")
     args = parser.parse_args(argv)
     report = run_duplicate(args.checkpoint, args.deals, args.seed, args.danlm, args.workers,
                            args.tribute_fraction, wild_usage=args.wild_usage, level=args.level)
-    report["danlm_root"] = str(danlm_root())
-    output = Path(args.output)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(report, indent=2) + "\n")
-    print(json.dumps({k: v for k, v in report.items() if k not in ("divergences", "per_deal")},
-                     indent=2))
-    print("divergence counts:", json.dumps(report["divergences"]["counts"], indent=2))
-    print("written", output)
+    write_report(report, args.output)
 
 
 if __name__ == "__main__":

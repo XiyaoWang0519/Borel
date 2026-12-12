@@ -5,7 +5,6 @@ DanLM's compiled package and checkpoint are present (the Python 3.12 venv with
 ``DANLM_ROOT``); they are skipped elsewhere.
 """
 from __future__ import annotations
-import importlib
 
 import os
 from pathlib import Path
@@ -144,16 +143,8 @@ def test_batched_arena_matches_scalar_arena(tmp_path: Path):
     assert batched["deal_set_sha256"] == scalar["deal_set_sha256"]
     assert batched["per_deal"] == scalar["per_deal"]
     assert batched["divergences"]["counts"] == scalar["divergences"]["counts"]
-    for key in ("levels_per_round", "round_win_rate", "scored_deals", "checkpoint_name"):
+    for key in ("levels_per_round", "round_win_rate", "scored_deals", "checkpoint_name",
+                "checkpoint_id", "policy_id", "checkpoint_sha256", "danlm_weights_sha256",
+                "referee", "engine_digest", "source_sha256"):
         assert batched[key] == scalar[key]
     assert batched["evaluator"]["danlm_calls"] > 0 and batched["evaluator"]["ours_calls"] > 0
-
-
-@pytest.mark.parametrize("module, args", [
-    pytest.param('eval.danlm.batched_arena', ['duplicate', '--checkpoint', 'unused'], id="eval.danlm.batched_arena-args2"),
-])
-def test_eval_requires_output(module, args, capsys):
-    with pytest.raises(SystemExit) as error:
-        importlib.import_module(module).main(args)
-    assert error.value.code == 2
-    assert "--output" in capsys.readouterr().err
