@@ -101,6 +101,7 @@ def _next_slices() -> dict[str, slice]:
 
 
 NEXT_SLICES = _next_slices()
+_NEXT_WIDTHS = [s.stop - s.start for s in NEXT_SLICES.values()]
 
 
 def next_token_loss(logits: Tensor, tokens: Tensor, valid: Tensor) -> dict[str, Tensor]:
@@ -116,6 +117,8 @@ def next_token_loss(logits: Tensor, tokens: Tensor, valid: Tensor) -> dict[str, 
     are over valid positions; an all-padding batch gives zeros.
     """
     logits = logits.reshape(-1, NEXT_LOGITS).float()
+    # One split lets autograd concatenate the field gradients in one pass.
+    parts = dict(zip(NEXT_SLICES, logits.split(_NEXT_WIDTHS, dim=-1)))
     tokens = tokens.reshape(-1, TOKEN_DIM)
     weight = valid.reshape(-1).to(logits.dtype)
     total = weight.sum().clamp_min(1.0)
@@ -127,7 +130,7 @@ def next_token_loss(logits: Tensor, tokens: Tensor, valid: Tensor) -> dict[str, 
     loss = logits.new_zeros(())
     for name, field in ONE_HOT_FIELDS:
         target = tokens[:, field].argmax(-1)
-        part = logits[:, NEXT_SLICES[name]]
+        part = parts[name]
         stats[f"next_{name}_loss"] = masked_mean(F.cross_entropy(part, target, reduction="none"))
         loss = loss + stats[f"next_{name}_loss"]
         if name in ("type", "seat"):
@@ -135,7 +138,7 @@ def next_token_loss(logits: Tensor, tokens: Tensor, valid: Tensor) -> dict[str, 
     cards_right = torch.ones_like(weight, dtype=torch.bool)
     for name, field in MULTI_HOT_FIELDS:
         target = tokens[:, field].to(logits.dtype)
-        part = logits[:, NEXT_SLICES[name]]
+        part = parts[name]
         stats[f"next_{name}_loss"] = masked_mean(
             F.binary_cross_entropy_with_logits(part, target, reduction="none").mean(-1))
         loss = loss + stats[f"next_{name}_loss"]
@@ -145,7 +148,7 @@ def next_token_loss(logits: Tensor, tokens: Tensor, valid: Tensor) -> dict[str, 
     bomb_target = torch.where(bomb.sum(-1) > 0, bomb.argmax(-1),
                               torch.full_like(bomb[:, 0], BOMB_CLASSES - 1, dtype=torch.long))
     stats["next_bomb_loss"] = masked_mean(
-        F.cross_entropy(logits[:, NEXT_SLICES["bomb"]], bomb_target, reduction="none"))
+        F.cross_entropy(parts["bomb"], bomb_target, reduction="none"))
     loss = loss + stats["next_bomb_loss"]
     stats["next_loss"] = loss / NEXT_FIELDS
     return stats
@@ -209,7 +212,9 @@ def lead_loss(logits: Tensor, targets: Tensor) -> dict[str, Tensor]:
         # loss still connected to the head, so every parameter gets a gradient.
         zero = logits.sum() * 0.0
         return {"lead_loss": zero, "lead_accuracy": zero.detach(), "lead_baseline": zero.detach()}
-    counts = torch.bincount(targets, minlength=logits.shape[-1]).to(logits.dtype)
+    # Use the known class count. CUDA bincount would sync to read the maximum.
+    classes = torch.arange(logits.shape[-1], device=targets.device)
+    counts = (targets[:, None] == classes).sum(0).to(logits.dtype)
     return {"lead_loss": F.cross_entropy(logits, targets),
             "lead_accuracy": (logits.argmax(-1) == targets).to(logits.dtype).mean(),
             "lead_baseline": counts.max() / counts.sum()}

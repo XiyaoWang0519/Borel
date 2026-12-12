@@ -51,6 +51,7 @@ from train.history_model import (HIDDEN_DIM, PLAY_PHASE, DecisionInputs, History
                                  StreamBatch)
 from train.public_history import PublicStream
 from train.history_decoder import POS_ROUND_LIMIT
+from train.history_round_summary import plan_rounds
 from train.history_snapshot_batch import LAYOUT_FIELDS
 from train.history_transfers import download_tensors as _download_tensors, upload_arrays
 
@@ -202,6 +203,32 @@ class Trajectory:
     reward: float = 0.0
 
 
+def balance_full_batches(order: np.ndarray, costs: np.ndarray, size: int, target: int) -> int:
+    """Reorder match IDs in place and return the number of whole-match swaps.
+
+    Leave the random short tail alone. Each accepted exchange strictly reduces
+    the two loads' gap. Limit work to one attempt per full batch on average.
+    """
+    n = len(order) // size
+    swaps = 0
+    batches = order[:n * size].reshape(n, size)
+    for _ in range(n):
+        loads = costs[batches].sum(axis=1)
+        heavy, light = loads.argmax(), loads.argmin()
+        gap = loads[heavy] - loads[light]
+        if loads[heavy] <= target or loads[light] >= target:
+            break
+        change = costs[batches[heavy]][:, None] - costs[batches[light]][None, :]
+        # The receiving batch must fit. Never turn one overload into two.
+        score = np.where(change <= target - loads[light], np.abs(gap - 2 * change), gap)
+        i, j = divmod(np.argmin(score), size)
+        if score[i, j] >= gap:
+            break
+        swaps += 1
+        batches[heavy, i], batches[light, j] = batches[light, j], batches[heavy, i]
+    return swaps
+
+
 class SequenceRolloutBuffer:
     """Learner rows grouped into ``(env, team, round)`` trajectories.
 
@@ -216,6 +243,7 @@ class SequenceRolloutBuffer:
         self.act_dim = int(act_dim)
         self.chunks: list[dict[str, np.ndarray]] = []
         self.n_rows = 0
+        self.candidate_swaps = 0
         self.trajectories: list[Trajectory] = []
         self.open: dict[tuple[int, int], int] = {}
         self.data: dict[str, np.ndarray] | None = None
@@ -434,25 +462,45 @@ class SequenceRolloutBuffer:
         remap[order] = np.arange(len(order))
         return [keys[i] for i in ids[order]], remap[inverse]
 
-    def minibatches(self, matches_per_batch: int, rng: np.random.Generator
-                    ) -> Iterator[np.ndarray]:
+    def minibatches(self, matches_per_batch: int, rng: np.random.Generator,
+                    balance_to: int = 0) -> Iterator[np.ndarray]:
         """Row index arrays, each covering ``matches_per_batch`` whole matches."""
         groups = self.match_groups()
         keys = list(groups)
         order = rng.permutation(len(keys))
+        if balance_to and len(keys) >= 2 * matches_per_batch:
+            counts = self.compact()["cand_count"]
+            costs = np.array([counts[groups[k]].sum() for k in keys], np.int64)
+            self.candidate_swaps += balance_full_batches(order, costs, matches_per_batch, balance_to)
         for begin in range(0, len(keys), max(1, int(matches_per_batch))):
             picked = [keys[i] for i in order[begin:begin + max(1, int(matches_per_batch))]]
             yield np.concatenate([groups[key] for key in picked])
 
-    def match_chunks(self, rows: np.ndarray, matches_per_chunk: int) -> list[np.ndarray]:
-        """Split ``rows`` into chunks of at most ``matches_per_chunk`` whole matches."""
-        if matches_per_chunk <= 0 or rows.size == 0:
+    def match_chunks(self, rows: np.ndarray, matches_per_chunk: int,
+                     candidates: int = 0) -> list[np.ndarray]:
+        """Pack whole matches in minibatch order, never cut a legal action list.
+
+        The candidate target bounds router activations except when a single
+        match already exceeds it. Both limits are optional.
+        """
+        if not len(rows) or (matches_per_chunk <= 0 and not candidates):
             return [rows]
         keys, index = self._group_rows(rows)
-        if len(keys) <= matches_per_chunk:
-            return [rows]
-        return [rows[(index >= start) & (index < start + matches_per_chunk)]
-                for start in range(0, len(keys), matches_per_chunk)]
+        limit = matches_per_chunk if matches_per_chunk > 0 else len(keys)
+        if not candidates:
+            if len(keys) <= limit:
+                return [rows]
+            return [rows[(index >= start) & (index < start + limit)]
+                    for start in range(0, len(keys), limit)]
+        counts = np.bincount(index, weights=self.compact()["cand_count"][rows])
+        chunks = []
+        start, total = 0, 0
+        for i, count in enumerate(counts):
+            if i > start and (i - start == limit or total + count > candidates):
+                chunks.append(rows[(index >= start) & (index < i)])
+                start, total = i, 0
+            total += count
+        return [*chunks, rows[index >= start]] if chunks else [rows]
 
     def next_iteration(self) -> set[tuple[int, int]]:
         """Discard completed trajectories, carry rows of rounds still in progress
@@ -505,12 +553,15 @@ class SequenceRolloutBuffer:
                        streams: dict[tuple[int, int], PublicStream] | None = None, *,
                        fields: Sequence[str] = TRAINING_FIELDS,
                        extra: dict[str, np.ndarray] | None = None,
-                       length_groups: int = 0, width: int = 0) -> "TrainingBatch":
+                       length_groups: int = 0, width: int = 0,
+                       round_summary: tuple[int, int] | None = None) -> "TrainingBatch":
         """``decision_inputs`` plus the rows' ``fields`` (stored row data, or
         ``advantage``/``returns`` from ``finalize``) and ``extra`` host arrays,
         all uploaded with one packed copy. ``length_groups > 0`` plans the
         learner's grouped encode (``DecisionInputs.match_groups``) for an actor
-        of ``width``; streams are then only uploaded as far as a row reads."""
+        of ``width``; streams are then only uploaded as far as a row reads.
+        A round-summary actor instead uses a per-round layout, specified by
+        ``round_summary=(tokens, max_rounds)``."""
         if length_groups > 0 and width < 1:
             raise ValueError("length groups need the actor width for their cost model")
         data = self.compact()
@@ -537,11 +588,12 @@ class SequenceRolloutBuffer:
         arrays = [stream.arrays() for stream in picked]
         plan = []
         if length_groups > 0 and len(rows):
-            from train.history_model import length_groups as plan_groups
             cited = np.zeros(len(unique), np.int64)
             np.maximum.at(cited, match_index, prefix)
             # Causal encoding: tokens past every row's prefix are never read.
             arrays = [tuple(a[:n] for a in arrs) for arrs, n in zip(arrays, cited.tolist())]
+        if length_groups > 0 and len(rows) and round_summary is None:
+            from train.history_model import length_groups as plan_groups
             local = np.zeros(len(unique), np.int64)
             for matches in plan_groups(cited, length_groups, width):
                 local[matches] = np.arange(len(matches))
@@ -549,10 +601,17 @@ class SequenceRolloutBuffer:
                 plan.append(((int(cited[matches].max()), int(per_match[matches].max())),
                              (matches.astype(np.int64), members, local[match_index[members]],
                               match_rank[members])))
+        rounds = data["round"][rows]
+        round_plan = None
+        if round_summary is not None:
+            tokens, max_rounds = round_summary
+            round_plan = plan_rounds(
+                [(r, len(r)) for _, r, _ in arrays], match_index, prefix, rounds,
+                summary_tokens=tokens, max_summary_rounds=max_rounds)
         host = (*StreamBatch.host_arrays(arrays), match_index, prefix,
                 data["obs"][rows], data["seat"][rows], data["cand"][src], offsets,
                 offsets[:-1] + data["chosen"][rows], *named.values(), match_rank,
-                data["round"][rows], *(array for _, group in plan for array in group))
+                rounds, *(array for _, group in plan for array in group))
         uploaded = upload_arrays(host, device)
         fields_end = 11 + len(named)
         base = fields_end + 2
@@ -560,7 +619,7 @@ class SequenceRolloutBuffer:
                                 prefix=uploaded[5], obs=uploaded[6], seat=uploaded[7],
                                 cand=uploaded[8], offsets=uploaded[9], match_rank=uploaded[fields_end],
                                 match_slots=int(per_match.max(initial=0)),
-                                round_index=uploaded[fields_end + 1])
+                                round_index=uploaded[fields_end + 1], round_plan=round_plan)
         if plan:
             from train.history_model import MatchGroup
             inputs.match_groups = [MatchGroup(*uploaded[base + 4 * g:base + 4 * g + 3], tokens,
@@ -710,7 +769,10 @@ class HistoryCollector:
     call and ``paged_cache``) also encodes those identities' public streams in
     one pass per step over stacked encoder weights
     (``train.history_paged_cache.merged_encode``), again tier 2 on snapshot
-    seats only. ``prefill_learner_cache`` (opt-in, with the KV cache) rebuilds
+    seats only by default. ``joint_learner`` optionally includes the learner
+    in that batch (also tier 2). It uses its own slot, KV entries and draws,
+    including when the snapshot seats play greedily.
+    ``prefill_learner_cache`` (opt-in, with the KV cache) rebuilds
     the learner's public cache for every current match at the start of
     ``collect`` in one batched pass per prefill chunk; without it each stream
     is rebuilt by the first step whose learner row reads it, in passes of its
@@ -730,6 +792,8 @@ class HistoryCollector:
                  batch_snapshot_policies: bool = False,
                  paged_cache: bool = False,
                  batch_snapshot_encoder: bool = False,
+                 joint_learner: bool = False,
+                 grouped_router: bool = False,
                  page_span: bool = False,
                  prefill_learner_cache: bool = False, triton_paged_attention: bool = False,
                  decoder_kv_cache: bool = False, compact_snapshot_kv: bool = False,
@@ -766,9 +830,6 @@ class HistoryCollector:
         # Per environment, summaries replace the same public prefix for every seat of a round.
         self._round_offset: dict[int, tuple[PublicStream, int, int, int]] = {}
         if self.round_summary:
-            if prefill_learner_cache:
-                raise ValueError("round summaries (round_summary_tokens > 0) do not support "
-                                 "learner cache prefill")
             if batch_snapshot_policies and not kv_cache:
                 raise ValueError("merged snapshot inference of a round-summary actor needs "
                                  "the rollout KV cache")
@@ -787,6 +848,13 @@ class HistoryCollector:
         self.kv_pool = None             # shared by the snapshot identities' paged caches
         self.learner_pool = None        # the learner's own pages, returned before each learn
         self.batch_snapshot_encoder = bool(batch_snapshot_encoder)
+        if joint_learner and not (batch_snapshot_encoder and batch_snapshot_policies and
+                                  kv_cache and decoder_kv_cache == snapshot_decoder_kv_cache):
+            raise ValueError("joint_learner needs merged, paged inference with matching decoder caches")
+        self.joint_learner = bool(joint_learner)
+        self.grouped_router = bool(grouped_router)
+        if grouped_router and not (batch_snapshot_policies and candidate_router_triton):
+            raise ValueError("grouped_router requires merged inference and Triton router attention")
         self.page_span = bool(page_span)
         self.triton_paged_attention = triton_paged_attention
         self.decoder_kv_cache = decoder_kv_cache
@@ -806,6 +874,9 @@ class HistoryCollector:
                 actor.config.candidate_router_slots,
                 actor.config.candidate_router_width // actor.config.candidate_router_heads,
             )
+        if self.grouped_router and (torch.cuda.get_device_capability(self.device)[0] < 8 or
+                                    not torch.backends.cuda.matmul.allow_tf32):
+            raise RuntimeError("grouped projections require TF32 on NVIDIA Ampere or newer")
         if triton_paged_attention:
             from train.history_paged_attention import require_triton
             if not paged_cache:
@@ -851,6 +922,10 @@ class HistoryCollector:
         return metrics
 
     def invalidate_learner_cache(self) -> None:
+        # Fused Adam can change parameters without advancing Tensor._version.
+        # Drop the stacked learner copy too, retaining all frozen opponents.
+        if self.joint_learner and self.snapshot_heads is not None:
+            self.snapshot_heads.slots.pop(LEARNER, None)
         # Release before PPO allocates activations; rebuild with updated weights.
         if LEARNER in self.caches:
             self.caches[LEARNER].clear()
@@ -868,7 +943,7 @@ class HistoryCollector:
             else:
                 self.caches[identity].prune(active[identity])
         if self.snapshot_heads is not None:
-            self.snapshot_heads.retain(set(active) - {LEARNER})
+            self.snapshot_heads.retain(set(active) if self.joint_learner else set(active) - {LEARNER})
 
     def snapshot_head_metrics(self) -> dict:
         return self.snapshot_heads.metrics() if self.snapshot_heads is not None else {}
@@ -882,7 +957,10 @@ class HistoryCollector:
             # Paged K/V storage uses Torch attention or the optional Triton backend.
             if self.paged_cache:
                 from train.history_paged_cache import KVPagePool, PagedHistoryCache
-                name = "learner_pool" if int(identity) == LEARNER else "kv_pool"
+                # Merged attention indexes one physical page pool. Entries
+                # and invalidation remain separate for every identity.
+                separate = int(identity) == LEARNER and not self.joint_learner
+                name = "learner_pool" if separate else "kv_pool"
                 if getattr(self, name) is None:
                     cached = (self.decoder_kv_cache if int(identity) == LEARNER
                               else self.snapshot_decoder_kv_cache)
@@ -930,8 +1008,12 @@ class HistoryCollector:
         keys = [key for key, seats in self.assignments.items()
                 if (seats == LEARNER).any() and key in self.store.streams]
         if keys:
-            self._cache(LEARNER, self.actor).prefill(keys, [self.store.streams[key]
-                                                             for key in keys])
+            streams = [self.store.streams[key] for key in keys]
+            # Only prefill through the last observed event. A decision starting
+            # a new round will advance the entry normally, even with no events.
+            rounds = ([int(s.rounds[s.prefix - 1]) if s.prefix else 0 for s in streams]
+                      if self.round_summary else None)
+            self._cache(LEARNER, self.actor).prefill(keys, streams, rounds)
         mark("learner_prefill", "learner")
 
     def transfer_metrics(self) -> dict:
@@ -1036,19 +1118,17 @@ class HistoryCollector:
             from train.history_paged_cache import merged_encode
             parts = [(self._cache(group.identity, actor), group.keys, group.streams, slot)
                      for group, actor, slot in zip(groups, actors, plan.slots)]
-            summary_rounds = ({"rounds": np.concatenate(
-                [round_index[group.rows] for group in groups]).tolist()}
-                if self.round_summary else {})
+            rounds = (np.concatenate([round_index[group.rows] for group in groups]).tolist()
+                      if self.round_summary else None)
+            encoded = merged_encode(parts, self.snapshot_heads, layout.length,
+                                    return_pos=need_pos, return_decoder_kv=cached_kv,
+                                    rounds=rounds, grouped=self.grouped_router)
             if cached_kv:
-                memory, pos_seat, pos_round, decoder_kv = merged_encode(
-                    parts, self.snapshot_heads, layout.length, return_pos=True,
-                    return_decoder_kv=True, **summary_rounds)
+                memory, pos_seat, pos_round, decoder_kv = encoded
             elif need_pos:
-                memory, pos_seat, pos_round = merged_encode(
-                    parts, self.snapshot_heads, layout.length, return_pos=True,
-                    **summary_rounds)
+                memory, pos_seat, pos_round = encoded
             else:
-                memory = merged_encode(parts, self.snapshot_heads, layout.length)
+                memory = encoded
             mark("public_cache_or_collation", "snapshot")
             groups = ()     # memory is complete
         if groups and need_pos:
@@ -1095,6 +1175,7 @@ class HistoryCollector:
                 compact_kv=self.compact_snapshot_kv, decoder_kv=decoder_kv,
                 factor_scorer_input=self.factor_scorer_input,
                 candidate_router_triton=self.candidate_router_triton,
+                grouped_router=self.grouped_router,
                 return_logits=self.snapshot_greedy,
             )
         else:
@@ -1103,6 +1184,7 @@ class HistoryCollector:
                 group_slots=plan.slots,
                 factor_scorer_input=self.factor_scorer_input,
                 candidate_router_triton=self.candidate_router_triton,
+                grouped_router=self.grouped_router,
                 return_logits=self.snapshot_greedy,
             )
         if self.snapshot_greedy:
@@ -1111,7 +1193,12 @@ class HistoryCollector:
             log_probs, logits = log_probs
             scores = logits if (self.snapshot_heads.config.private_hidden
                                 or self.snapshot_heads.config.candidate_router_rounds > 0) else log_probs
-            choice, chosen_logp = merged_greedy(log_probs, scores, layout, fields)
+            # Identities are nonnegative and the groups are sorted. Only
+            # the first group can be the learner, which always samples.
+            first = plan.merged[0]
+            width = first.max_candidates if first.identity == LEARNER else 0
+            choice, chosen_logp = merged_greedy(log_probs, scores, layout, fields,
+                                                learner_width=width, generator=self.generator)
         else:
             choice, chosen_logp = merged_sample(log_probs, layout, fields, self.generator)
         mark("actor_and_sampling", "snapshot")
@@ -1203,7 +1290,7 @@ class HistoryCollector:
                                  len(keys) == len(unique), int(r.counts[rows].max()))
             if self.round_summary and not group.one_decision_per_stream:
                 raise ValueError("round summaries need one decision per match in a vector step")
-            if self.batch_snapshot_policies and identity != LEARNER:
+            if self.batch_snapshot_policies and (identity != LEARNER or self.joint_learner):
                 plan.merged.append(group)
                 continue
             if group.one_decision_per_stream:
@@ -1232,7 +1319,8 @@ class HistoryCollector:
                 # Check each slot's weights once per frozen collection, not per step.
                 self._frozen_stack.enter_context(self.snapshot_heads.frozen_interval())
                 self._frozen_caches.add(self.snapshot_heads)
-            plan.merged_actors = [self.resolve_policy(g.identity) for g in plan.merged]
+            plan.merged_actors = [self.actor if g.identity == LEARNER else self.resolve_policy(g.identity)
+                                  for g in plan.merged]
             plan.slots = [self.snapshot_heads.slot(g.identity, actor)
                           for g, actor in zip(plan.merged, plan.merged_actors)]
             plan.layout = merged_layout(
@@ -1374,8 +1462,7 @@ class HistoryCollector:
                     self._infer_group(group, uploaded[8 * i:8 * (i + 1)], rows, stats, mark))
                    for i, group in enumerate(plan.groups)]
         if plan.layout is not None:
-            # After the learner, as the per-identity calls were: identical
-            # generator order. One merged actor call for every snapshot row.
+            # The learner draws first, whether separate or in the first merged group.
             base = 8 * len(plan.groups)
             fields = dict(zip(LAYOUT_FIELDS, uploaded[base:base + len(LAYOUT_FIELDS)]))
             if self.actor.config.private_decoder_layers > 0:

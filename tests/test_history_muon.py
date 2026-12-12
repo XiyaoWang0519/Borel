@@ -63,6 +63,8 @@ def test_config_and_disabled_checkpoint(tmp_path):
     assert HistoryPPOConfig.from_payload(cfg.record()) == cfg
     with pytest.raises(ValueError, match="muon_lr"):
         HistoryPPOConfig(muon_lr=-0.1)
+    with pytest.raises(ValueError, match="ordinary Adam"):
+        HistoryPPOConfig(muon_lr=0.002, fused_adam=True)
     with pytest.raises(ValueError):
         parse_resume_overrides(["muon-lr=0.01"])
     trainer = HistoryTrainer(cfg, tmp_path)

@@ -188,7 +188,7 @@ def _round_forward(layer: _Layer, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tens
         n, slots, width).to(v_sa.dtype)
     b_mid = b_mid + layer("out_proj_sa", sa_out)
     b_new = b_mid + layer("board_ffn", layer("ln_b2", b_mid))
-    b_next = b + g_b.view(1, 1, width) * (b_new - b_in)
+    b_next = b + g_b.reshape(-1, 1, width) * (b_new - b_in)
 
     # Feedback must read the gated board, including on the final round.
     x2, b3 = layer("ln_x2", x_in), layer("ln_b3", b_next)
@@ -199,7 +199,7 @@ def _round_forward(layer: _Layer, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tens
                                offsets=offsets, use_triton=use_triton).reshape(c, width)
     x_mid = x_in + layer("out_proj_x", agg_x)
     x_new = x_mid + layer("cand_ffn", layer("ln_x3", x_mid))
-    x_next = x + g_x.view(1, width) * (x_new - x_in)
+    x_next = x + g_x.reshape(-1, width) * (x_new - x_in)
     return b_next, x_next
 
 
@@ -239,7 +239,7 @@ class CandidateBoardRound(nn.Module):
 
         self.ln_b2 = nn.LayerNorm(width)
         self.board_ffn = nn.Sequential(nn.Linear(width, width * 4),
-                                       activation_module(negative_slope),
+                                       activation_module(negative_slope, inplace=True),
                                        nn.Linear(width * 4, width))
 
         self.ln_x2 = nn.LayerNorm(width)
@@ -253,7 +253,7 @@ class CandidateBoardRound(nn.Module):
 
         self.ln_x3 = nn.LayerNorm(width)
         self.cand_ffn = nn.Sequential(nn.Linear(width, width * 4),
-                                      activation_module(negative_slope),
+                                      activation_module(negative_slope, inplace=True),
                                       nn.Linear(width * 4, width))
 
     def forward(self, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tensor,
@@ -279,7 +279,7 @@ def _router_forward(layer: _Layer, round_step: _Round, state: Tensor, actions: T
         require_router_triton(state.device, state.dtype, slots, width // heads)
     n, c = state.shape[0], actions.shape[0]
     board_0 = layer("board_in_proj", state).view(n, slots, width)
-    cand_0 = layer("cand_in_proj", actions) + layer("state_to_cand", state)[rows]
+    cand_0 = layer("cand_in_proj", actions) + layer("state_to_cand", state).index_select(0, rows)
     if cand_addon is not None:
         # Optional per-candidate input (the actor's candidate rank readout).
         cand_0 = cand_0 + cand_addon
@@ -341,7 +341,7 @@ class CandidateBoardRouter(nn.Module):
 
         self.coda_norm = nn.LayerNorm(width)
         self.score_head = nn.Sequential(nn.Linear(width, width),
-                                        activation_module(negative_slope),
+                                        activation_module(negative_slope, inplace=True),
                                         nn.Linear(width, 1))
         with torch.no_grad():
             self.score_head[-1].weight.mul_(0.01)
@@ -415,9 +415,10 @@ def validate_router(router: CandidateBoardRouter, *, state_width: int,
                 and mod.bias.shape == (dim,) and mod.eps == eps, "affine LayerNorm dimensions/eps")
 
     def mlp(mod: nn.Module, hidden: int, out_dim: int) -> None:
+        # Only the activation consumes the fresh Linear output, so either
+        # storage choice is equivalent to the stateless snapshot forward.
         require(type(mod) is nn.Sequential and len(mod) == 3
-                and module_slope(mod[1]) == negative_slope
-                and not mod[1].inplace, "MLP activation")
+                and module_slope(mod[1]) == negative_slope, "MLP activation")
         linear(mod[0], width, hidden)
         linear(mod[2], hidden, out_dim)
 

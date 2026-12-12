@@ -1,0 +1,234 @@
+{
+ "identity": {
+  "before": {
+   "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+   "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+   "changes": [
+    248
+   ],
+   "config": {
+    "width": 128,
+    "seed": 2026120701,
+    "tf32": true,
+    "checkpoint_updates": 124,
+    "snapshot_updates": 2,
+    "population_archive_size": 16,
+    "population_archive_max_age_updates": 4000,
+    "population_archive_every": 32,
+    "minibatch_matches": 8,
+    "num_envs": 128,
+    "steps_per_update": 64,
+    "microbatch_matches": 8,
+    "microbatch_candidates": 22000,
+    "balance_candidates": false,
+    "epochs": 2,
+    "fused_adam": null,
+    "rollout_trim_cuda_cache": null,
+    "rollout_joint_learner": true,
+    "rollout_prefill_learner_cache": true,
+    "rollout_grouped_router": true,
+    "learner_cuda_graphs": false,
+    "ddp_global_minibatch": true,
+    "response_coef": 0.1,
+    "aux_coef": 0.1,
+    "entropy": 0.03,
+    "lr": 0.00015,
+    "critic_lr": 0.0003,
+    "aux_heads": "next,belief,outcome,lead"
+   },
+   "init": "tf32",
+   "pinned": true,
+   "distributed": {
+    "ddp_backend": "ipc",
+    "world_size": 8,
+    "nccl_version": [
+     2,
+     28,
+     9
+    ],
+    "gpu_leaders": [
+     0,
+     1
+    ],
+    "nccl_shm_use_cuda_memcpy": null
+   }
+  },
+  "after": {
+   "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+   "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+   "changes": [
+    248
+   ],
+   "config": {
+    "width": 128,
+    "seed": 2026120701,
+    "tf32": true,
+    "checkpoint_updates": 124,
+    "snapshot_updates": 2,
+    "population_archive_size": 16,
+    "population_archive_max_age_updates": 4000,
+    "population_archive_every": 32,
+    "minibatch_matches": 8,
+    "num_envs": 128,
+    "steps_per_update": 64,
+    "microbatch_matches": 8,
+    "microbatch_candidates": 22000,
+    "balance_candidates": true,
+    "epochs": 2,
+    "fused_adam": null,
+    "rollout_trim_cuda_cache": null,
+    "rollout_joint_learner": true,
+    "rollout_prefill_learner_cache": true,
+    "rollout_grouped_router": true,
+    "learner_cuda_graphs": false,
+    "ddp_global_minibatch": true,
+    "response_coef": 0.1,
+    "aux_coef": 0.1,
+    "entropy": 0.03,
+    "lr": 0.00015,
+    "critic_lr": 0.0003,
+    "aux_heads": "next,belief,outcome,lead"
+   },
+   "init": "tf32",
+   "pinned": true,
+   "distributed": {
+    "ddp_backend": "ipc",
+    "world_size": 8,
+    "nccl_version": [
+     2,
+     28,
+     9
+    ],
+    "gpu_leaders": [
+     0,
+     1
+    ],
+    "nccl_shm_use_cuda_memcpy": null
+   }
+  }
+ },
+ "measurement": {
+  "matched": {
+   "before": {
+    "updates": [
+     249,
+     372
+    ],
+    "n": 124,
+    "wall_s": 1743.09507,
+    "total": {
+     "decisions": 8126464,
+     "samples": 4786788,
+     "steps": 3938,
+     "matches": 10994,
+     "rounds": 127416
+    },
+    "rate": {
+     "decisions": 4662.0888,
+     "samples": 2746.14281,
+     "steps": 2.2592,
+     "matches": 6.30717,
+     "rounds": 73.09756
+    },
+    "seconds_per_update": 14.057218,
+    "averages": {
+     "collect_s": 4.085511,
+     "learn_s": 9.8117311,
+     "policy_loss": 0.0011945,
+     "entropy": 0.7874108,
+     "kl": 0.0191804,
+     "value_loss": 1.346519,
+     "prefix": 511.7116829
+    },
+    "max_retries": 0,
+    "max_reserved_mib_per_device": 32908.0,
+    "max_capacity_per_device": 96,
+    "rank0_swaps": 0,
+    "mean_archive": 9.226,
+    "decisions_per_day": 402804472
+   },
+   "after": {
+    "updates": [
+     249,
+     372
+    ],
+    "n": 124,
+    "wall_s": 1701.296928,
+    "total": {
+     "decisions": 8126464,
+     "samples": 4752910,
+     "steps": 4002,
+     "matches": 11525,
+     "rounds": 132395
+    },
+    "rate": {
+     "decisions": 4776.62886,
+     "samples": 2793.6981,
+     "steps": 2.35232,
+     "matches": 6.77424,
+     "rounds": 77.82004
+    },
+    "seconds_per_update": 13.720137,
+    "averages": {
+     "collect_s": 4.2363828,
+     "learn_s": 9.3623458,
+     "policy_loss": 0.0012631,
+     "entropy": 0.789364,
+     "kl": 0.0193226,
+     "value_loss": 1.3812714,
+     "prefix": 500.0187144
+    },
+    "max_retries": 0,
+    "max_reserved_mib_per_device": 32298.0,
+    "max_capacity_per_device": 96,
+    "rank0_swaps": 48,
+    "mean_archive": 9.226,
+    "decisions_per_day": 412700733
+   },
+   "block": 31,
+   "draws": 10000,
+   "gain_pct": {
+    "decisions": [
+     2.45684,
+     -0.09261,
+     5.26117
+    ],
+    "samples": [
+     1.73171,
+     -0.67831,
+     4.17934
+    ],
+    "steps": [
+     4.12196,
+     -0.3751,
+     8.95937
+    ],
+    "matches": [
+     7.40541,
+     -6.97093,
+     23.57181
+    ],
+    "rounds": [
+     6.46052,
+     -0.89998,
+     14.86385
+    ]
+   },
+   "saved_pct": [
+    2.39793,
+    -0.09269,
+    4.99821
+   ],
+   "saved_hours_per_100M": [
+    0.14287,
+    -0.00541,
+    0.30554
+   ],
+   "extra_decisions_per_day": [
+    9896261.05384,
+    -380685.82699,
+    20729949.34746
+   ]
+  }
+ }
+}

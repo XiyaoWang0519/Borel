@@ -242,22 +242,21 @@ def _gather_attn_bias(rel_seat: Tensor, rel_round: Tensor, rel_step: Tensor,
         + rel_round.gather(-1, rb)
         + rel_step.gather(-1, tb)
     ).to(torch.float32)
-    return bias.masked_fill(blocked, float("-inf"))
+    return bias.masked_fill_(blocked, float("-inf"))
 
 
-def _scatter_slots(
-    tensor: Tensor,
-    batches: int,
-    slots: int,
-    match_index: Tensor,
-    rank: Tensor,
-) -> Tensor:
-    """Scatter ``[n, K, heads, feat]`` into ``[batches, heads, slots * K, feat]``."""
-    k_slots, heads, feat = tensor.shape[1], tensor.shape[2], tensor.shape[3]
-    padded = tensor.new_zeros(batches, slots, k_slots, heads, feat).index_put(
-        (match_index, rank), tensor
-    )
-    return padded.reshape(batches, slots * k_slots, heads, feat).transpose(1, 2)
+def _scatter_slots(values: tuple[Tensor, ...], batches: int, slots: int,
+                   index: Tensor) -> tuple[Tensor, ...]:
+    """Pack the query and its three biases into one scatter per decoder layer."""
+    _, queries, heads, _ = values[0].shape
+    packed = torch.cat(values, dim=-1)
+    width = packed.shape[-1]
+    padded = packed.new_zeros(batches * slots, queries, heads, width)
+    padded.index_copy_(0, index, packed)
+    fields = padded.view(batches, slots * queries, heads, width).transpose(1, 2)
+    q, rs, rr, rt = fields.split([v.shape[-1] for v in values], dim=-1)
+    # Bias widths need not align with SDPA's CUDA vector loads.
+    return q.contiguous(), rs, rr, rt
 
 
 class PrivateDecoderLayer(nn.Module):
@@ -304,16 +303,17 @@ class PrivateDecoderLayer(nn.Module):
         """Project ``z [n, K, width]`` into normalized queries and relative bias tables."""
         n, k_slots, _ = z.shape
         q_in = self.q_ln(z)
-        q = self.q_norm(project(self.q_proj, q_in).view(n, k_slots, self.heads, self.depth))
-        rel_seat = project(self.rel_seat_proj, q_in).view(
-            n, k_slots, self.heads, REL_SEAT_BUCKETS
-        )
-        rel_round = project(self.rel_round_proj, q_in).view(
-            n, k_slots, self.heads, self.max_rounds + 1
-        )
-        rel_step = project(self.rel_step_proj, q_in).view(
-            n, k_slots, self.heads, self.step_buckets
-        )
+        layers = self.q_proj, self.rel_seat_proj, self.rel_round_proj, self.rel_step_proj
+        if project is _wide_project:
+            combined = F.linear(q_in, torch.cat([layer.weight for layer in layers]),
+                                torch.cat([layer.bias for layer in layers]))
+            projections = combined.split([layer.out_features for layer in layers], dim=-1)
+        else:
+            projections = [project(layer, q_in) for layer in layers]
+        q, rel_seat, rel_round, rel_step = [
+            x.view(n, k_slots, self.heads, layer.out_features // self.heads)
+            for x, layer in zip(projections, layers)]
+        q = self.q_norm(q)
         return q, rel_seat, rel_round, rel_step
 
     def finish_layer(
@@ -585,18 +585,15 @@ class PrivateCrossDecoder(nn.Module):
         )
 
         indices = _bias_indices(allowed_q, seat_q, round_q, step_q, self.heads)
+        index = match_index * slots + rank
         for layer, (k, v) in self._layer_projections(encoded, cached_kv):
-            q, r_seat, r_round, r_step = layer.project_queries(z, _wide_project)
-            q_sdpa = _scatter_slots(q, batches, slots, match_index, rank)
-            rs = _scatter_slots(r_seat, batches, slots, match_index, rank)
-            rr = _scatter_slots(r_round, batches, slots, match_index, rank)
-            rt = _scatter_slots(r_step, batches, slots, match_index, rank)
+            fields = layer.project_queries(z, _wide_project)
+            q_sdpa, rs, rr, rt = _scatter_slots(fields, batches, slots, index)
             attn_bias = _gather_attn_bias(rs, rr, rt, indices)
             mask = attn_bias if q_sdpa.dtype == torch.float32 else attn_bias.to(q_sdpa.dtype)
             out = private_sdpa(q_sdpa, k, v, attn_mask=mask)
-            attended = out.transpose(1, 2).reshape(batches, slots, k_slots, self.width)[
-                match_index, rank
-            ]
+            padded = out.transpose(1, 2).reshape(batches * slots, k_slots, self.width)
+            attended = padded.index_select(0, index)
             z = layer.finish_layer(z, attended, _wide_project)
         return z
 

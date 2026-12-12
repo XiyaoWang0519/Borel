@@ -18,6 +18,23 @@ def test_arms_may_differ_only_in_switchable_options():
         history_arms.check_arms({"a": {"num_envs": 4}, "b": {"num_envs": 8}})
 
 
+def test_switch_uses_requested_microbatches_and_merged_policies(tmp_path):
+    config = HistoryPPOConfig(width=32, layers=2, heads=4, num_envs=4, rollout_kv_cache=True,
+                              causal_sdpa=True, updates=1)
+    trainer = HistoryTrainer(config, tmp_path)
+    arm = dict(microbatch_matches=4, microbatch_candidates=500, balance_candidates=True,
+               batch_snapshot_policies=True,
+               rollout_paged_cache=True, batch_snapshot_encoder=True, rollout_joint_learner=True)
+    history_arms.check_arms({"base": {}, "new": arm})
+    history_arms.switch(trainer, config, arm)
+    assert trainer.collector.batch_snapshot_policies and trainer.collector.joint_learner
+    assert trainer.config.microbatch_matches == 4 and trainer.config.microbatch_candidates == 500
+    assert trainer.config.balance_candidates
+    history_arms.switch(trainer, config, {})
+    assert not trainer.collector.batch_snapshot_policies and not trainer.collector.joint_learner
+    assert trainer.config == config
+
+
 def test_switch_rebuilds_caches_in_place_and_measures(tmp_path):
     source = tmp_path / "source"
     config = HistoryPPOConfig(width=32, layers=2, heads=4, num_envs=4, steps_per_update=24,
@@ -37,6 +54,9 @@ def test_switch_rebuilds_caches_in_place_and_measures(tmp_path):
     assert rows[3]["cache"].get("pool_used_pages", 0) > 0 and "pool_used_pages" not in rows[-1]["cache"]
     summary = json.loads((output / "summary.json").read_text())
     assert set(summary["results"]) == {"base", "fast"}
+    assert summary["ddp_backend"] == "gloo"
+    assert summary["results"]["fast"]["optimizer_steps_per_wall_second"] > 0
+    assert summary["results"]["fast"]["samples_per_wall_second"] > 0
     assert summary["results"]["fast"]["settled_updates"] == 3   # ABBA: adjacent blocks merge
     with pytest.raises(SystemExit):     # never reuse a non-empty directory
         history_arms.main(["--resume", str(source / "latest.pt"), "--output", str(output),

@@ -1,0 +1,4130 @@
+{
+ "main_checkout": {
+  "passed": 1192,
+  "skipped": 248,
+  "deselected": 0,
+  "failed": 0,
+  "cpp": 85,
+  "oracle": 14,
+  "fuzz": 40000
+ },
+ "compatibility": {
+  "passed": 184,
+  "skipped": 91,
+  "deselected": 0,
+  "failed": 0
+ },
+ "gpu": {
+  "b-gate": {
+   "passed": 107,
+   "skipped": 0,
+   "deselected": 234,
+   "failed": 0
+  },
+  "bg15": {
+   "passed": 12,
+   "skipped": 0,
+   "deselected": 100,
+   "failed": 0
+  },
+  "c-gate": {
+   "passed": 107,
+   "skipped": 0,
+   "deselected": 234,
+   "failed": 0
+  }
+ },
+ "cuda_backward": {
+  "bd0": {
+   "torch-normal": {
+    "n": 8,
+    "peak_abs": 2.8371810913085938e-05,
+    "peak_relative_l2": 0.0012551556518471086,
+    "peak_bias": 6.198883056640625e-05
+   },
+   "triton-normal": {
+    "n": 8,
+    "peak_abs": 3.2782554626464844e-05,
+    "peak_relative_l2": 0.0009989655741590002,
+    "peak_bias": 7.086992263793945e-05
+   },
+   "torch-fixed": {
+    "n": 8,
+    "peak_abs": 0.0,
+    "peak_relative_l2": 0.0,
+    "peak_bias": 5.429983139038086e-05
+   },
+   "triton-fixed": {
+    "n": 8,
+    "peak_abs": 0.0,
+    "peak_relative_l2": 0.0,
+    "peak_bias": 5.429983139038086e-05
+   }
+  },
+  "bd1": {
+   "torch-normal": {
+    "n": 8,
+    "peak_abs": 0.00014340877532958984,
+    "peak_relative_l2": 0.00406315273272521,
+    "peak_bias": 0.0009160637855529785
+   },
+   "triton-normal": {
+    "n": 8,
+    "peak_abs": 0.00014340877532958984,
+    "peak_relative_l2": 0.00406315273272521,
+    "peak_bias": 0.0009160637855529785
+   },
+   "torch-fixed": {
+    "n": 8,
+    "peak_abs": 0.0,
+    "peak_relative_l2": 0.0,
+    "peak_bias": 9.59634780883789e-06
+   },
+   "triton-fixed": {
+    "n": 8,
+    "peak_abs": 0.0,
+    "peak_relative_l2": 0.0,
+    "peak_bias": 9.59634780883789e-06
+   }
+  },
+  "bd2": {
+   "torch-normal": {
+    "n": 8,
+    "peak_abs": 1.3642478734254837e-05,
+    "peak_relative_l2": 0.0005919277528253999,
+    "peak_bias": 0.0
+   },
+   "triton-normal": {
+    "n": 8,
+    "peak_abs": 1.3642478734254837e-05,
+    "peak_relative_l2": 0.0005919277528253999,
+    "peak_bias": 0.0
+   },
+   "torch-fixed": {
+    "n": 8,
+    "peak_abs": 0.0,
+    "peak_relative_l2": 0.0,
+    "peak_bias": 0.0
+   },
+   "triton-fixed": {
+    "n": 8,
+    "peak_abs": 0.0,
+    "peak_relative_l2": 0.0,
+    "peak_bias": 0.0
+   }
+  },
+  "bd3": {
+   "torch-normal": {
+    "n": 8,
+    "peak_abs": 0.0003997683525085449,
+    "peak_relative_l2": 0.011483269454039107,
+    "peak_bias": 0.00037282705307006836
+   },
+   "triton-normal": {
+    "n": 8,
+    "peak_abs": 0.0004627704620361328,
+    "peak_relative_l2": 0.013380828702937135,
+    "peak_bias": 0.0002499222755432129
+   },
+   "torch-fixed": {
+    "n": 8,
+    "peak_abs": 0.0,
+    "peak_relative_l2": 0.0,
+    "peak_bias": 4.088878631591797e-05
+   },
+   "triton-fixed": {
+    "n": 8,
+    "peak_abs": 0.0,
+    "peak_relative_l2": 0.0,
+    "peak_bias": 4.088878631591797e-05
+   }
+  },
+  "bd5": {
+   "torch-normal": {
+    "n": 8,
+    "peak_abs": 2.040620893239975e-05,
+    "peak_relative_l2": 0.0008846224935864472,
+    "peak_bias": 0.0
+   },
+   "triton-normal": {
+    "n": 8,
+    "peak_abs": 1.3628043234348297e-05,
+    "peak_relative_l2": 0.0006279119455952195,
+    "peak_bias": 0.0
+   },
+   "torch-fixed": {
+    "n": 8,
+    "peak_abs": 0.0,
+    "peak_relative_l2": 0.0,
+    "peak_bias": 0.0
+   },
+   "triton-fixed": {
+    "n": 8,
+    "peak_abs": 0.0,
+    "peak_relative_l2": 0.0,
+    "peak_bias": 0.0
+   }
+  }
+ },
+ "ipc": {
+  "b5": {
+   "span": [
+    1,
+    256
+   ],
+   "source": "28dec012c0b8439c0ca4d3d3e4e2cb94d9a597da54f41fd7ac0d13506003f0fd",
+   "seat_lookup_misses": 0,
+   "producer_warnings": 8,
+   "allocator_warnings": 16,
+   "peak_retries": 0
+  },
+  "b6": {
+   "span": [
+    1,
+    406
+   ],
+   "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+   "seat_lookup_misses": 0,
+   "producer_warnings": 0,
+   "allocator_warnings": 0,
+   "peak_retries": 0
+  },
+  "b7": {
+   "span": [
+    1,
+    55
+   ],
+   "source": "3255374f35c468b6abaf1bb7cea78b4e4cf9afb46821a7a54a2c34d4312b20f2",
+   "seat_lookup_misses": 0,
+   "producer_warnings": 0,
+   "allocator_warnings": 0,
+   "peak_retries": 0
+  },
+  "br1": {
+   "span": [
+    257,
+    259
+   ],
+   "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+   "seat_lookup_misses": 0,
+   "producer_warnings": 0,
+   "allocator_warnings": 0,
+   "peak_retries": 0
+  },
+  "br2": {
+   "span": [
+    260,
+    262
+   ],
+   "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+   "seat_lookup_misses": 0,
+   "producer_warnings": 0,
+   "allocator_warnings": 0,
+   "peak_retries": 0
+  },
+  "e0": {
+   "span": [
+    1,
+    248
+   ],
+   "source": "28dec012c0b8439c0ca4d3d3e4e2cb94d9a597da54f41fd7ac0d13506003f0fd",
+   "seat_lookup_misses": 0,
+   "producer_warnings": 8,
+   "allocator_warnings": 16,
+   "peak_retries": 0
+  },
+  "e1": {
+   "span": [
+    249,
+    496
+   ],
+   "source": "28dec012c0b8439c0ca4d3d3e4e2cb94d9a597da54f41fd7ac0d13506003f0fd",
+   "seat_lookup_misses": 0,
+   "producer_warnings": 8,
+   "allocator_warnings": 16,
+   "peak_retries": 0
+  },
+  "e2": {
+   "span": [
+    249,
+    646
+   ],
+   "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+   "seat_lookup_misses": 0,
+   "producer_warnings": 0,
+   "allocator_warnings": 0,
+   "peak_retries": 0
+  },
+  "e3": {
+   "span": [
+    249,
+    372
+   ],
+   "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+   "seat_lookup_misses": 0,
+   "producer_warnings": 0,
+   "allocator_warnings": 0,
+   "peak_retries": 0
+  },
+  "c0": {
+   "span": [
+    1,
+    330
+   ],
+   "source": "28dec012c0b8439c0ca4d3d3e4e2cb94d9a597da54f41fd7ac0d13506003f0fd",
+   "seat_lookup_misses": 0,
+   "producer_warnings": 8,
+   "allocator_warnings": 16,
+   "peak_retries": 0
+  },
+  "c1": {
+   "span": [
+    1,
+    397
+   ],
+   "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+   "seat_lookup_misses": 0,
+   "producer_warnings": 0,
+   "allocator_warnings": 0,
+   "peak_retries": 0
+  },
+  "cr1": {
+   "span": [
+    331,
+    333
+   ],
+   "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+   "seat_lookup_misses": 0,
+   "producer_warnings": 0,
+   "allocator_warnings": 0,
+   "peak_retries": 0
+  },
+  "cr2": {
+   "span": [
+    334,
+    336
+   ],
+   "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+   "seat_lookup_misses": 0,
+   "producer_warnings": 0,
+   "allocator_warnings": 0,
+   "peak_retries": 0
+  }
+ },
+ "frozen_cpu": {
+  "lemma": {
+   "model": "lemma",
+   "source_update": 16244,
+   "seed": 88564217,
+   "envs": 24,
+   "blocks": 12,
+   "steps": 768,
+   "device": "CPU FP32, no Triton or TF32, frozen learner plus one greedy copy",
+   "rng_aligned_steps": 768,
+   "state_aligned_steps": 768,
+   "overall": {
+    "decisions": 17872,
+    "legal": 886975,
+    "argmax": 0,
+    "changes": 0,
+    "max_choices": 4111,
+    "nontrivial": 17647,
+    "max_round": 11,
+    "tv_mean": 1.2680540152860597e-07,
+    "tv_max": 7.529964700686641e-06,
+    "max_logp_delta": 0.0001220703125
+   },
+   "learner": {
+    "decisions": 10355,
+    "legal": 523925,
+    "argmax": 0,
+    "changes": 0,
+    "max_choices": 4111,
+    "nontrivial": 10231,
+    "max_round": 11,
+    "tv_mean": 1.2967615249123935e-07,
+    "tv_max": 7.154808528599862e-06,
+    "max_logp_delta": 0.0001068115234375
+   },
+   "snapshot": {
+    "decisions": 7517,
+    "legal": 363050,
+    "argmax": 0,
+    "changes": 0,
+    "max_choices": 3041,
+    "nontrivial": 7416,
+    "max_round": 11,
+    "tv_mean": 1.2285081509544532e-07,
+    "tv_max": 7.529964700686641e-06,
+    "max_logp_delta": 0.0001220703125
+   },
+   "after_round": [
+    {
+     "decisions": 65,
+     "legal": 12473,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 2632,
+     "nontrivial": 65,
+     "max_round": 1,
+     "tv_mean": 2.33515398136875e-07,
+     "tv_max": 7.154808528599862e-06,
+     "max_logp_delta": 4.57763671875e-05
+    },
+    {
+     "decisions": 1369,
+     "legal": 73910,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 2356,
+     "nontrivial": 1364,
+     "max_round": 2,
+     "tv_mean": 1.0879903151244908e-07,
+     "tv_max": 1.9027382957139695e-06,
+     "max_logp_delta": 9.918212890625e-05
+    },
+    {
+     "decisions": 1492,
+     "legal": 78812,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 2642,
+     "nontrivial": 1470,
+     "max_round": 3,
+     "tv_mean": 1.3708012147880437e-07,
+     "tv_max": 7.529964700686641e-06,
+     "max_logp_delta": 6.103515625e-05
+    },
+    {
+     "decisions": 1476,
+     "legal": 72280,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 4111,
+     "nontrivial": 1453,
+     "max_round": 4,
+     "tv_mean": 1.2625631851578608e-07,
+     "tv_max": 1.8881202153223087e-06,
+     "max_logp_delta": 7.62939453125e-05
+    },
+    {
+     "decisions": 1491,
+     "legal": 61575,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 1609,
+     "nontrivial": 1472,
+     "max_round": 5,
+     "tv_mean": 1.301817619618623e-07,
+     "tv_max": 4.4835394764421e-06,
+     "max_logp_delta": 9.1552734375e-05
+    },
+    {
+     "decisions": 1483,
+     "legal": 73949,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 3041,
+     "nontrivial": 1466,
+     "max_round": 6,
+     "tv_mean": 1.2919391886548072e-07,
+     "tv_max": 2.558200731090043e-06,
+     "max_logp_delta": 7.62939453125e-05
+    },
+    {
+     "decisions": 1402,
+     "legal": 66425,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 1826,
+     "nontrivial": 1389,
+     "max_round": 7,
+     "tv_mean": 1.3098089483035395e-07,
+     "tv_max": 4.946091306218259e-06,
+     "max_logp_delta": 0.0001068115234375
+    },
+    {
+     "decisions": 1362,
+     "legal": 67486,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 2296,
+     "nontrivial": 1343,
+     "max_round": 7,
+     "tv_mean": 1.340986173541043e-07,
+     "tv_max": 1.8987351303739814e-06,
+     "max_logp_delta": 9.1552734375e-05
+    },
+    {
+     "decisions": 1469,
+     "legal": 74593,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 2697,
+     "nontrivial": 1456,
+     "max_round": 8,
+     "tv_mean": 1.3875384889775193e-07,
+     "tv_max": 3.5123313605726045e-06,
+     "max_logp_delta": 0.0001220703125
+    },
+    {
+     "decisions": 1337,
+     "legal": 61911,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 4080,
+     "nontrivial": 1320,
+     "max_round": 9,
+     "tv_mean": 1.2375032382047864e-07,
+     "tv_max": 2.44978170231871e-06,
+     "max_logp_delta": 7.62939453125e-05
+    },
+    {
+     "decisions": 1388,
+     "legal": 73845,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 2766,
+     "nontrivial": 1359,
+     "max_round": 10,
+     "tv_mean": 1.2985101317007065e-07,
+     "tv_max": 9.011791543294276e-07,
+     "max_logp_delta": 9.1552734375e-05
+    },
+    {
+     "decisions": 1427,
+     "legal": 65605,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 2750,
+     "nontrivial": 1411,
+     "max_round": 11,
+     "tv_mean": 1.265403482887942e-07,
+     "tv_max": 1.264791967855942e-06,
+     "max_logp_delta": 0.0001220703125
+    }
+   ]
+  },
+  "theorem": {
+   "model": "theorem",
+   "source_update": 21700,
+   "seed": 88564217,
+   "envs": 24,
+   "blocks": 12,
+   "steps": 768,
+   "device": "CPU FP32, no Triton or TF32, frozen learner plus one greedy copy",
+   "rng_aligned_steps": 768,
+   "state_aligned_steps": 768,
+   "overall": {
+    "decisions": 17865,
+    "legal": 914218,
+    "argmax": 0,
+    "changes": 0,
+    "max_choices": 3846,
+    "nontrivial": 17639,
+    "max_round": 11,
+    "tv_mean": 1.5021437308955012e-07,
+    "tv_max": 4.648104251457619e-06,
+    "max_logp_delta": 0.000244140625
+   },
+   "learner": {
+    "decisions": 10264,
+    "legal": 550814,
+    "argmax": 0,
+    "changes": 0,
+    "max_choices": 3846,
+    "nontrivial": 10132,
+    "max_round": 11,
+    "tv_mean": 1.4657828306701354e-07,
+    "tv_max": 4.648104251457619e-06,
+    "max_logp_delta": 0.000244140625
+   },
+   "snapshot": {
+    "decisions": 7601,
+    "legal": 363404,
+    "argmax": 0,
+    "changes": 0,
+    "max_choices": 2937,
+    "nontrivial": 7507,
+    "max_round": 11,
+    "tv_mean": 1.551243623003534e-07,
+    "tv_max": 3.1613103464844768e-06,
+    "max_logp_delta": 0.000152587890625
+   },
+   "after_round": [
+    {
+     "decisions": 34,
+     "legal": 6320,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 1696,
+     "nontrivial": 34,
+     "max_round": 1,
+     "tv_mean": 1.8278143248573645e-07,
+     "tv_max": 1.8208787092550304e-06,
+     "max_logp_delta": 1.52587890625e-05
+    },
+    {
+     "decisions": 1281,
+     "legal": 80126,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 3502,
+     "nontrivial": 1274,
+     "max_round": 2,
+     "tv_mean": 1.4640478155199561e-07,
+     "tv_max": 1.844755145641308e-06,
+     "max_logp_delta": 0.0001220703125
+    },
+    {
+     "decisions": 1484,
+     "legal": 78724,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 2409,
+     "nontrivial": 1465,
+     "max_round": 3,
+     "tv_mean": 1.5233609189394508e-07,
+     "tv_max": 3.476331940532545e-06,
+     "max_logp_delta": 0.0001068115234375
+    },
+    {
+     "decisions": 1485,
+     "legal": 73788,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 2083,
+     "nontrivial": 1469,
+     "max_round": 4,
+     "tv_mean": 1.468762708344529e-07,
+     "tv_max": 1.9006268733690425e-06,
+     "max_logp_delta": 0.00018310546875
+    },
+    {
+     "decisions": 1484,
+     "legal": 66982,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 2092,
+     "nontrivial": 1463,
+     "max_round": 4,
+     "tv_mean": 1.6422609494795489e-07,
+     "tv_max": 4.648104251457619e-06,
+     "max_logp_delta": 0.00018310546875
+    },
+    {
+     "decisions": 1476,
+     "legal": 77502,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 1876,
+     "nontrivial": 1457,
+     "max_round": 6,
+     "tv_mean": 1.6059547391228449e-07,
+     "tv_max": 2.3846871937939424e-06,
+     "max_logp_delta": 9.1552734375e-05
+    },
+    {
+     "decisions": 1404,
+     "legal": 71981,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 2385,
+     "nontrivial": 1382,
+     "max_round": 6,
+     "tv_mean": 1.5431784509795638e-07,
+     "tv_max": 1.780401869185402e-06,
+     "max_logp_delta": 0.000152587890625
+    },
+    {
+     "decisions": 1432,
+     "legal": 72200,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 2119,
+     "nontrivial": 1412,
+     "max_round": 7,
+     "tv_mean": 1.55600635838607e-07,
+     "tv_max": 2.796586030543338e-06,
+     "max_logp_delta": 0.000213623046875
+    },
+    {
+     "decisions": 1414,
+     "legal": 67704,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 1759,
+     "nontrivial": 1393,
+     "max_round": 8,
+     "tv_mean": 1.5919879388627107e-07,
+     "tv_max": 1.7872490789827555e-06,
+     "max_logp_delta": 9.1552734375e-05
+    },
+    {
+     "decisions": 1373,
+     "legal": 61526,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 2818,
+     "nontrivial": 1361,
+     "max_round": 9,
+     "tv_mean": 1.5402932736318216e-07,
+     "tv_max": 1.8730963991670896e-06,
+     "max_logp_delta": 0.0001220703125
+    },
+    {
+     "decisions": 1281,
+     "legal": 66985,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 3531,
+     "nontrivial": 1262,
+     "max_round": 10,
+     "tv_mean": 1.483420641432803e-07,
+     "tv_max": 3.1613103464844768e-06,
+     "max_logp_delta": 9.1552734375e-05
+    },
+    {
+     "decisions": 1451,
+     "legal": 73721,
+     "argmax": 0,
+     "changes": 0,
+     "max_choices": 3846,
+     "nontrivial": 1426,
+     "max_round": 11,
+     "tv_mean": 1.426039442844909e-07,
+     "tv_max": 1.8909335540731209e-06,
+     "max_logp_delta": 0.0001220703125
+    }
+   ]
+  }
+ },
+ "standalone": {
+  "base": "d51411e67053722f0491d37f8422b68817811907",
+  "patch_sha256": "83a8a812d755a21e47d6434b4cb6aeb14fed8e06f73561a55772157d67733634",
+  "files": 36,
+  "export_source": "3753413fa1f352317d0c3b1c909698e80da7e795204c2d3ad24e5b47bb3c6a2f",
+  "cpp": 85,
+  "oracle": 14,
+  "fuzz": 40000,
+  "reverse_patch": true,
+  "passed": 1167,
+  "skipped": 265,
+  "deselected": 0,
+  "failed": 0
+ },
+ "discarded_backward": {
+  "bg11": {
+   "passed": 66,
+   "failed": 1,
+   "failed_parameters": [
+    "fusion.1.bias"
+   ]
+  },
+  "bg13": {
+   "passed": 13,
+   "failed": 0,
+   "failed_parameters": []
+  },
+  "bg14": {
+   "passed": 3,
+   "failed": 2,
+   "failed_parameters": [
+    "fusion.1.weight",
+    "fusion.1.bias"
+   ]
+  }
+ },
+ "learner_variants": {
+  "ex1": [
+   {
+    "width": 384,
+    "rounds": 4,
+    "device": "cuda",
+    "case": "bag",
+    "logit_max": 1.862645149230957e-09,
+    "relative_gradient_error": 1.42258443247556e-07
+   },
+   {
+    "width": 384,
+    "rounds": 4,
+    "device": "cuda",
+    "case": "lerp",
+    "logit_max": 6.984919309616089e-10,
+    "relative_gradient_error": 1.474040800530929e-07
+   },
+   {
+    "width": 384,
+    "rounds": 4,
+    "device": "cuda",
+    "case": "baglerp",
+    "logit_max": 1.1641532182693481e-09,
+    "relative_gradient_error": 1.532993962882756e-07
+   },
+   {
+    "width": 512,
+    "rounds": 6,
+    "device": "cuda",
+    "case": "bag",
+    "logit_max": 1.0477378964424133e-09,
+    "relative_gradient_error": 5.162155503057875e-06
+   },
+   {
+    "width": 512,
+    "rounds": 6,
+    "device": "cuda",
+    "case": "lerp",
+    "logit_max": 1.6298145055770874e-09,
+    "relative_gradient_error": 1.728085123886558e-07
+   },
+   {
+    "width": 512,
+    "rounds": 6,
+    "device": "cuda",
+    "case": "baglerp",
+    "logit_max": 1.1641532182693481e-09,
+    "relative_gradient_error": 1.853970985621345e-07
+   }
+  ],
+  "cp1": [
+   {
+    "width": 384,
+    "rounds": 4,
+    "device": "cuda",
+    "case": "bag",
+    "logit_max": 9.313225746154785e-10,
+    "relative_gradient_error": 1.501941824244568e-07
+   },
+   {
+    "width": 384,
+    "rounds": 4,
+    "device": "cuda",
+    "case": "lerp",
+    "logit_max": 9.313225746154785e-10,
+    "relative_gradient_error": 1.4972725637107942e-07
+   },
+   {
+    "width": 384,
+    "rounds": 4,
+    "device": "cuda",
+    "case": "baglerp",
+    "logit_max": 1.1641532182693481e-09,
+    "relative_gradient_error": 1.6221079590650334e-07
+   },
+   {
+    "width": 512,
+    "rounds": 6,
+    "device": "cuda",
+    "case": "bag",
+    "logit_max": 1.280568540096283e-09,
+    "relative_gradient_error": 5.16318914378644e-06
+   },
+   {
+    "width": 512,
+    "rounds": 6,
+    "device": "cuda",
+    "case": "lerp",
+    "logit_max": 1.6298145055770874e-09,
+    "relative_gradient_error": 5.162872184882872e-06
+   },
+   {
+    "width": 512,
+    "rounds": 6,
+    "device": "cuda",
+    "case": "baglerp",
+    "logit_max": 1.1641532182693481e-09,
+    "relative_gradient_error": 2.1302733443917532e-07
+   }
+  ]
+ },
+ "switch": {
+  "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+  "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+  "options": {
+   "microbatch_matches": "8",
+   "microbatch_candidates": "22000",
+   "rollout_joint_learner": "true",
+   "rollout_grouped_router": "true",
+   "learner_cuda_graphs": "false",
+   "balance_candidates": "true",
+   "rollout_prefill_learner_cache": "true"
+  },
+  "sha256": "b944a8731aba75dd05e9711c6698c6dee61bf8f4112a9f081d0cdf84a9b4320b",
+  "old_configs": {
+   "Lemma": {
+    "only_config_changes": {
+     "rollout_prefill_learner_cache": [
+      false,
+      true
+     ],
+     "rollout_joint_learner": [
+      false,
+      true
+     ],
+     "rollout_grouped_router": [
+      false,
+      true
+     ],
+     "balance_candidates": [
+      false,
+      true
+     ],
+     "microbatch_candidates": [
+      0,
+      22000
+     ],
+     "microbatch_matches": [
+      4,
+      8
+     ]
+    },
+    "update": 16244,
+    "same_engine": true,
+    "same_policy": true,
+    "reduced_batch": {
+     "microbatch_matches": 4,
+     "balance_candidates": false
+    },
+    "method": "checkpoint metadata loaded on meta device, no training or model transfer"
+   },
+   "Theorem": {
+    "only_config_changes": {
+     "rollout_prefill_learner_cache": [
+      false,
+      true
+     ],
+     "rollout_joint_learner": [
+      false,
+      true
+     ],
+     "rollout_grouped_router": [
+      false,
+      true
+     ],
+     "balance_candidates": [
+      false,
+      true
+     ],
+     "microbatch_candidates": [
+      0,
+      22000
+     ],
+     "microbatch_matches": [
+      4,
+      8
+     ]
+    },
+    "update": 21700,
+    "same_engine": true,
+    "same_policy": true,
+    "reduced_batch": {
+     "microbatch_matches": 4,
+     "balance_candidates": false
+    },
+    "method": "checkpoint metadata loaded on meta device, no training or model transfer"
+   }
+  }
+ },
+ "offline_weights_and_adam": {
+  "Lemma": {
+   "update": 16244,
+   "rng_device": "cuda",
+   "actor_adam": {
+    "tensors": 591,
+    "numel": 33068451,
+    "min_step": 499710,
+    "max_step": 499710
+   },
+   "critic_adam": {
+    "tensors": 18,
+    "numel": 10195969,
+    "min_step": 499710,
+    "max_step": 499710
+   },
+   "has_population": true,
+   "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+   "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+   "snapshots": 30,
+   "archived": 16
+  },
+  "Theorem": {
+   "update": 21700,
+   "rng_device": "cuda",
+   "actor_adam": {
+    "tensors": 767,
+    "numel": 75422915,
+    "min_step": 664330,
+    "max_step": 664330
+   },
+   "critic_adam": {
+    "tensors": 18,
+    "numel": 16740353,
+    "min_step": 664330,
+    "max_step": 664330
+   },
+   "has_population": false,
+   "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+   "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed"
+  }
+ },
+ "offline_compilation": {
+  "version": "3.6.0",
+  "rows": [
+   {
+    "arch": 89,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 2048,
+     "N": 384,
+     "SWK": 1,
+     "SWN": 2048,
+     "SLOPE": -1.0,
+     "BM": 16,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 20480,
+    "target": ".target sm_89",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 58592,
+    "cubin_sha256": "d8e4f613f445af7133f0414c4767665b615e0839a059af78204dea8ae1e85e5f"
+   },
+   {
+    "arch": 89,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 384,
+     "N": 384,
+     "SWK": 1,
+     "SWN": 384,
+     "SLOPE": -1.0,
+     "BM": 32,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 24576,
+    "target": ".target sm_89",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 85216,
+    "cubin_sha256": "1f0bc1489a234a4dc374d870b12efc57729f757706e58f9985b5a0be08aacf1c"
+   },
+   {
+    "arch": 89,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 192,
+     "N": 576,
+     "SWK": 576,
+     "SWN": 1,
+     "SLOPE": -1.0,
+     "BM": 32,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 24576,
+    "target": ".target sm_89",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 75616,
+    "cubin_sha256": "6598de3fa46bf24e76039f88aef5f87ea9c38e34ad5e2f90bb17f295bbb875ca"
+   },
+   {
+    "arch": 89,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 256,
+     "N": 384,
+     "SWK": 1,
+     "SWN": 256,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_89",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 110944,
+    "cubin_sha256": "4039f88fa2c34e2a6a23f2b98779fd60b4e506016d07a10fc3084f64128755c1"
+   },
+   {
+    "arch": 89,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 384,
+     "N": 384,
+     "SWK": 1,
+     "SWN": 384,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_89",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 118496,
+    "cubin_sha256": "7b84e95990d869005ce790229bf6e067fa395183fa0c64465f4b3ba47d1b675e"
+   },
+   {
+    "arch": 89,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 384,
+     "N": 1536,
+     "SWK": 1,
+     "SWN": 384,
+     "SLOPE": 0.01,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_89",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 129376,
+    "cubin_sha256": "0086f045c8d886ec222464ca022c7b14d4efc5bf4de0393c2500be2b38b50238"
+   },
+   {
+    "arch": 89,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 1536,
+     "N": 384,
+     "SWK": 1,
+     "SWN": 1536,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_89",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 118496,
+    "cubin_sha256": "b92b33189cd4acba55d22a50adc4058b0009a3c087bb075095bacd8ca46fa15b"
+   },
+   {
+    "arch": 89,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 256,
+     "N": 256,
+     "SWK": 256,
+     "SWN": 1,
+     "SLOPE": 0.01,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_89",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 111840,
+    "cubin_sha256": "c6b6c3d3372025f51620a8ee13d1d13d423a75bb147036d2477e77fc73e6c01d"
+   },
+   {
+    "arch": 89,
+    "kind": "Lemma",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 384,
+     "PER_ROW": 1,
+     "GROUP": 1,
+     "STRIDE": 384,
+     "EPS": 1e-05,
+     "BM": 4,
+     "BD": 512
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 64,
+    "target": ".target sm_89",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 29104,
+    "cubin_sha256": "a770b0b259b36578287b2ffa65d3c2293e928a42e4ccc797c7ff15fb021475dc"
+   },
+   {
+    "arch": 89,
+    "kind": "Lemma",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 48,
+     "PER_ROW": 8,
+     "GROUP": 8,
+     "STRIDE": 384,
+     "EPS": 1e-05,
+     "BM": 32,
+     "BD": 64
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 256,
+    "target": ".target sm_89",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 73648,
+    "cubin_sha256": "e3dfaf23fe5823359b051034500d903acd2c601aedb489ab927129eaf97c4b1e"
+   },
+   {
+    "arch": 89,
+    "kind": "Lemma",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 192,
+     "PER_ROW": 16,
+     "GROUP": 16,
+     "STRIDE": 3072,
+     "EPS": 1e-05,
+     "BM": 8,
+     "BD": 256
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 128,
+    "target": ".target sm_89",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 46768,
+    "cubin_sha256": "962321e1ba2be511f38d97ebc0f344eb0c398e94aa60a522843e59b8677e05b0"
+   },
+   {
+    "arch": 89,
+    "kind": "Lemma",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 24,
+     "PER_ROW": 128,
+     "GROUP": 8,
+     "STRIDE": 576,
+     "EPS": 1e-05,
+     "BM": 64,
+     "BD": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 0,
+    "target": ".target sm_89",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 63856,
+    "cubin_sha256": "6899e4eec2258d744039aa67b50f12fdcb902fac575595b38722ce16551d4aa9"
+   },
+   {
+    "arch": 89,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 2048,
+     "N": 512,
+     "SWK": 1,
+     "SWN": 2048,
+     "SLOPE": -1.0,
+     "BM": 16,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 20480,
+    "target": ".target sm_89",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 58592,
+    "cubin_sha256": "b825c7fe159f1bdb3f1c4ce43a614c3ca2eb3ca60e8b392aad1ddf62435801ab"
+   },
+   {
+    "arch": 89,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 512,
+     "N": 512,
+     "SWK": 1,
+     "SWN": 512,
+     "SLOPE": -1.0,
+     "BM": 32,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 24576,
+    "target": ".target sm_89",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 85088,
+    "cubin_sha256": "2cd18310b5c10b92ede2fa71a7982ca9d94e523acc68c94be6285489a7502312"
+   },
+   {
+    "arch": 89,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 256,
+     "N": 768,
+     "SWK": 768,
+     "SWN": 1,
+     "SLOPE": -1.0,
+     "BM": 32,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 24576,
+    "target": ".target sm_89",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 78176,
+    "cubin_sha256": "e9682f19e8fd15d9131559b425cdf932a8769ea89266bb4889545b134245261d"
+   },
+   {
+    "arch": 89,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 384,
+     "N": 512,
+     "SWK": 1,
+     "SWN": 384,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_89",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 117216,
+    "cubin_sha256": "8e69b65a8bda68707a92f5209da635aeb1e69227d8e85e331c78c0b300b502eb"
+   },
+   {
+    "arch": 89,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 512,
+     "N": 512,
+     "SWK": 1,
+     "SWN": 512,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_89",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 109920,
+    "cubin_sha256": "838bdaf314e210e0645513eb7e207a98fe89c0f4d7eae8381a7591270733a150"
+   },
+   {
+    "arch": 89,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 512,
+     "N": 2048,
+     "SWK": 1,
+     "SWN": 512,
+     "SLOPE": 0.01,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_89",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 120544,
+    "cubin_sha256": "08bb2aaf917e58a02ec8ef389325128066f13dabe79ecb831c16a42359e5f9b0"
+   },
+   {
+    "arch": 89,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 2048,
+     "N": 512,
+     "SWK": 1,
+     "SWN": 2048,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_89",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 110048,
+    "cubin_sha256": "2a6209ad7c98e0247fd7eb32c4cc8daaa76a9864c4a23f2094d5138ee788f896"
+   },
+   {
+    "arch": 89,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 384,
+     "N": 384,
+     "SWK": 384,
+     "SWN": 1,
+     "SLOPE": 0.01,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_89",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 111072,
+    "cubin_sha256": "bf0c1701f32072ace5c24e436e6ee2bea3bdd63c8693bd69954a02523df698fe"
+   },
+   {
+    "arch": 89,
+    "kind": "Theorem",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 512,
+     "PER_ROW": 1,
+     "GROUP": 1,
+     "STRIDE": 512,
+     "EPS": 1e-05,
+     "BM": 4,
+     "BD": 512
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 64,
+    "target": ".target sm_89",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 30256,
+    "cubin_sha256": "1b639a61fad6c8da5ea0e71cd3649f771407bc81e077337a1471074d7419da25"
+   },
+   {
+    "arch": 89,
+    "kind": "Theorem",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 64,
+     "PER_ROW": 8,
+     "GROUP": 8,
+     "STRIDE": 512,
+     "EPS": 1e-05,
+     "BM": 32,
+     "BD": 64
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 256,
+    "target": ".target sm_89",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 72240,
+    "cubin_sha256": "7ffdee77e4b67b1ab8b0aa275971c979915707ed2de1782c574974b3087b635d"
+   },
+   {
+    "arch": 89,
+    "kind": "Theorem",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 256,
+     "PER_ROW": 16,
+     "GROUP": 16,
+     "STRIDE": 4096,
+     "EPS": 1e-05,
+     "BM": 8,
+     "BD": 256
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 128,
+    "target": ".target sm_89",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 46000,
+    "cubin_sha256": "233fb74b1e4f824c65fc4194c67a63213f09422753fe306e8c732e2251f86fcc"
+   },
+   {
+    "arch": 89,
+    "kind": "Theorem",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 32,
+     "PER_ROW": 128,
+     "GROUP": 8,
+     "STRIDE": 768,
+     "EPS": 1e-05,
+     "BM": 64,
+     "BD": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 0,
+    "target": ".target sm_89",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 62704,
+    "cubin_sha256": "8c92eecc09d711c89a2c3670bc072d0384870db598c034612c239db1c1227fab"
+   },
+   {
+    "arch": 120,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 2048,
+     "N": 384,
+     "SWK": 1,
+     "SWN": 2048,
+     "SLOPE": -1.0,
+     "BM": 16,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 20480,
+    "target": ".target sm_120a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 81736,
+    "cubin_sha256": "582d70b237d1b939adbe95a9e73f75f3b518e67263bb67d2e17189f4b55c332c"
+   },
+   {
+    "arch": 120,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 384,
+     "N": 384,
+     "SWK": 1,
+     "SWN": 384,
+     "SLOPE": -1.0,
+     "BM": 32,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 24576,
+    "target": ".target sm_120a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 109832,
+    "cubin_sha256": "4479485e7c86bf3ea4fdbe93e5095547fce869a4ccf71a81015e2f4c0c33c7ed"
+   },
+   {
+    "arch": 120,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 192,
+     "N": 576,
+     "SWK": 576,
+     "SWN": 1,
+     "SLOPE": -1.0,
+     "BM": 32,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 24576,
+    "target": ".target sm_120a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 100296,
+    "cubin_sha256": "5442b3c3579875236cf40dd8f99025e01c7921c5950ad3f73c54923f0beb5786"
+   },
+   {
+    "arch": 120,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 256,
+     "N": 384,
+     "SWK": 1,
+     "SWN": 256,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_120a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 139168,
+    "cubin_sha256": "ab7a8c6334c8639f9d879be38b69fc47b6fe67e3f7ed910f2fc70ce9a4bfc9de"
+   },
+   {
+    "arch": 120,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 384,
+     "N": 384,
+     "SWK": 1,
+     "SWN": 384,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_120a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 150168,
+    "cubin_sha256": "feae72ff5b61d55753355c3a2b2c29cf98e4159dcd928e531b4e7e66456c97d8"
+   },
+   {
+    "arch": 120,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 384,
+     "N": 1536,
+     "SWK": 1,
+     "SWN": 384,
+     "SLOPE": 0.01,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_120a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 162024,
+    "cubin_sha256": "44784f9a4847e0e6517ae1fc2e01822421307487c4d26c5baa0c73bd0a903f37"
+   },
+   {
+    "arch": 120,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 1536,
+     "N": 384,
+     "SWK": 1,
+     "SWN": 1536,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_120a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 150296,
+    "cubin_sha256": "5fa1341b89541d47b1b1f042d0b9563e34c23f7d86d7fe794aa969dc4b4bc076"
+   },
+   {
+    "arch": 120,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 256,
+     "N": 256,
+     "SWK": 256,
+     "SWN": 1,
+     "SLOPE": 0.01,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_120a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 143912,
+    "cubin_sha256": "656dd2a871794cd30af71cfc03845ed2ed61a63677ac427643d5322391821548"
+   },
+   {
+    "arch": 120,
+    "kind": "Lemma",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 384,
+     "PER_ROW": 1,
+     "GROUP": 1,
+     "STRIDE": 384,
+     "EPS": 1e-05,
+     "BM": 4,
+     "BD": 512
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 64,
+    "target": ".target sm_120a",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 37680,
+    "cubin_sha256": "007a6c01e3d5ed59b2a38ba91d59dc9459f5781ebd1d38bb123bbe659654a889"
+   },
+   {
+    "arch": 120,
+    "kind": "Lemma",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 48,
+     "PER_ROW": 8,
+     "GROUP": 8,
+     "STRIDE": 384,
+     "EPS": 1e-05,
+     "BM": 32,
+     "BD": 64
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 256,
+    "target": ".target sm_120a",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 91360,
+    "cubin_sha256": "8e4ac902f17a3bca559c251d9bb705098376b3b8c5615158b7f7200b41219f0f"
+   },
+   {
+    "arch": 120,
+    "kind": "Lemma",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 192,
+     "PER_ROW": 16,
+     "GROUP": 16,
+     "STRIDE": 3072,
+     "EPS": 1e-05,
+     "BM": 8,
+     "BD": 256
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 128,
+    "target": ".target sm_120a",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 58936,
+    "cubin_sha256": "aa9c62ea712f50dbd88f72b67a238485b5bd55d390cb91346fbfce232960a815"
+   },
+   {
+    "arch": 120,
+    "kind": "Lemma",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 24,
+     "PER_ROW": 128,
+     "GROUP": 8,
+     "STRIDE": 576,
+     "EPS": 1e-05,
+     "BM": 64,
+     "BD": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 0,
+    "target": ".target sm_120a",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 78560,
+    "cubin_sha256": "0d0ef8346bbebbb0d45dd3f6c0d28fcf110cf1e49d5e0f2780401dd6f780a3e4"
+   },
+   {
+    "arch": 120,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 2048,
+     "N": 512,
+     "SWK": 1,
+     "SWN": 2048,
+     "SLOPE": -1.0,
+     "BM": 16,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 20480,
+    "target": ".target sm_120a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 81640,
+    "cubin_sha256": "a7d596ba82e385d28ccfe689027eddb3cac3930c910aafdce9f11d503507f4cf"
+   },
+   {
+    "arch": 120,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 512,
+     "N": 512,
+     "SWK": 1,
+     "SWN": 512,
+     "SLOPE": -1.0,
+     "BM": 32,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 24576,
+    "target": ".target sm_120a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 109152,
+    "cubin_sha256": "20bd5082814332807c75d04eb2fcba113616d895fd052cbfec53a87986f3c536"
+   },
+   {
+    "arch": 120,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 256,
+     "N": 768,
+     "SWK": 768,
+     "SWN": 1,
+     "SLOPE": -1.0,
+     "BM": 32,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 24576,
+    "target": ".target sm_120a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 101416,
+    "cubin_sha256": "886028835d970261d69a234de629ae3950352ee1c2147fc2af75bee321018126"
+   },
+   {
+    "arch": 120,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 384,
+     "N": 512,
+     "SWK": 1,
+     "SWN": 384,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_120a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 149288,
+    "cubin_sha256": "09ba02fb4596be42ccd0fc3d4a781a679e8cd7269a20a83832421636d2251c9b"
+   },
+   {
+    "arch": 120,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 512,
+     "N": 512,
+     "SWK": 1,
+     "SWN": 512,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_120a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 138336,
+    "cubin_sha256": "ad9d922445e98518b5fe9f3e486a87b9db6192c5be5773fc26d916b571d694cd"
+   },
+   {
+    "arch": 120,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 512,
+     "N": 2048,
+     "SWK": 1,
+     "SWN": 512,
+     "SLOPE": 0.01,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_120a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 149480,
+    "cubin_sha256": "771154c59764e07650c9d563313d9d2c47539ac5d45587c66f07d10c25007014"
+   },
+   {
+    "arch": 120,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 2048,
+     "N": 512,
+     "SWK": 1,
+     "SWN": 2048,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_120a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 138464,
+    "cubin_sha256": "fdd9cf0e1f424c02e34b699444143efb50d78e1b0c110c2326bf94eb6fc73e20"
+   },
+   {
+    "arch": 120,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 384,
+     "N": 384,
+     "SWK": 384,
+     "SWN": 1,
+     "SLOPE": 0.01,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_120a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 143256,
+    "cubin_sha256": "adf74a6c74a05c0f33f0751bc35efd36b582b7e1062149f8578a5c3a25987b0f"
+   },
+   {
+    "arch": 120,
+    "kind": "Theorem",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 512,
+     "PER_ROW": 1,
+     "GROUP": 1,
+     "STRIDE": 512,
+     "EPS": 1e-05,
+     "BM": 4,
+     "BD": 512
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 64,
+    "target": ".target sm_120a",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 38840,
+    "cubin_sha256": "c58c1bc5e4ed6103f7e38ab1b2403616c89ba9b755305dd45e83e1576e9f1473"
+   },
+   {
+    "arch": 120,
+    "kind": "Theorem",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 64,
+     "PER_ROW": 8,
+     "GROUP": 8,
+     "STRIDE": 512,
+     "EPS": 1e-05,
+     "BM": 32,
+     "BD": 64
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 256,
+    "target": ".target sm_120a",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 88488,
+    "cubin_sha256": "bf4bd59f714800d8d7f1529bfe580d847a428e88e56d1f191852759fe626498b"
+   },
+   {
+    "arch": 120,
+    "kind": "Theorem",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 256,
+     "PER_ROW": 16,
+     "GROUP": 16,
+     "STRIDE": 4096,
+     "EPS": 1e-05,
+     "BM": 8,
+     "BD": 256
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 128,
+    "target": ".target sm_120a",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 58704,
+    "cubin_sha256": "8ed3b6bd8cf7eb02698539f8236e1eabf28e66d27b806ce7a21fe36306dc87cb"
+   },
+   {
+    "arch": 120,
+    "kind": "Theorem",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 32,
+     "PER_ROW": 128,
+     "GROUP": 8,
+     "STRIDE": 768,
+     "EPS": 1e-05,
+     "BM": 64,
+     "BD": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 0,
+    "target": ".target sm_120a",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 77072,
+    "cubin_sha256": "73291214f56e9951faa70f376120940d13347ea56c2d5e218de8ecdd6401e07a"
+   },
+   {
+    "arch": 80,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 2048,
+     "N": 384,
+     "SWK": 1,
+     "SWN": 2048,
+     "SLOPE": -1.0,
+     "BM": 16,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 20480,
+    "target": ".target sm_80",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 58592,
+    "cubin_sha256": "e6fff6d767d9cd6e34e76630f11b476d15de6c2971132d043fdd2e7a86d13f15"
+   },
+   {
+    "arch": 80,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 384,
+     "N": 384,
+     "SWK": 1,
+     "SWN": 384,
+     "SLOPE": -1.0,
+     "BM": 32,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 24576,
+    "target": ".target sm_80",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 85216,
+    "cubin_sha256": "77fc175a735d14be6127f2e1d18334151c2ea60f4c8aa4adddc4af277e8ecfc2"
+   },
+   {
+    "arch": 80,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 192,
+     "N": 576,
+     "SWK": 576,
+     "SWN": 1,
+     "SLOPE": -1.0,
+     "BM": 32,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 24576,
+    "target": ".target sm_80",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 75488,
+    "cubin_sha256": "fb32b8031edbf4d56c164bbbbdad1e0e43710d61028e2ab20f03196743031df5"
+   },
+   {
+    "arch": 80,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 256,
+     "N": 384,
+     "SWK": 1,
+     "SWN": 256,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_80",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 109920,
+    "cubin_sha256": "3c51f202837070231b50b3d8042ea133846411c3d1e61bb2b0b618a9803dda79"
+   },
+   {
+    "arch": 80,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 384,
+     "N": 384,
+     "SWK": 1,
+     "SWN": 384,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_80",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 118752,
+    "cubin_sha256": "b8189c04321f5df8c2c2b165e8b8adf4fbf8600e2bafe588c59f123fedcfc034"
+   },
+   {
+    "arch": 80,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 384,
+     "N": 1536,
+     "SWK": 1,
+     "SWN": 384,
+     "SLOPE": 0.01,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_80",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 129632,
+    "cubin_sha256": "9afb0451e4ff6f4c36e38ebe999173a51a121384ae7344ee4baaee79f3fa5313"
+   },
+   {
+    "arch": 80,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 1536,
+     "N": 384,
+     "SWK": 1,
+     "SWN": 1536,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_80",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 118880,
+    "cubin_sha256": "af5b1f57f997acf549782b593a7e89833bcd6e7f2a7d86ebfcac5f45c69dff5a"
+   },
+   {
+    "arch": 80,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 256,
+     "N": 256,
+     "SWK": 256,
+     "SWN": 1,
+     "SLOPE": 0.01,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_80",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 111456,
+    "cubin_sha256": "f84703f632ee86fa5a0c1917ac4917089bc24d44c378da65a01ae53af9d2fb7d"
+   },
+   {
+    "arch": 80,
+    "kind": "Lemma",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 384,
+     "PER_ROW": 1,
+     "GROUP": 1,
+     "STRIDE": 384,
+     "EPS": 1e-05,
+     "BM": 4,
+     "BD": 512
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 64,
+    "target": ".target sm_80",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 29360,
+    "cubin_sha256": "ac1c79a68acfe9ea2044575a32d3537d4261ef74ffb56e00c663a37888ec70f4"
+   },
+   {
+    "arch": 80,
+    "kind": "Lemma",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 48,
+     "PER_ROW": 8,
+     "GROUP": 8,
+     "STRIDE": 384,
+     "EPS": 1e-05,
+     "BM": 32,
+     "BD": 64
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 256,
+    "target": ".target sm_80",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 73008,
+    "cubin_sha256": "9ef5106e492383a2dbd43e7f6fb43ffde8db887ceda1b77025603fcdb720642c"
+   },
+   {
+    "arch": 80,
+    "kind": "Lemma",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 192,
+     "PER_ROW": 16,
+     "GROUP": 16,
+     "STRIDE": 3072,
+     "EPS": 1e-05,
+     "BM": 8,
+     "BD": 256
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 128,
+    "target": ".target sm_80",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 46768,
+    "cubin_sha256": "850e37f3b975005e348ce98b10eb70b00aa2e5f4454496f94838bfb456e34e85"
+   },
+   {
+    "arch": 80,
+    "kind": "Lemma",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 24,
+     "PER_ROW": 128,
+     "GROUP": 8,
+     "STRIDE": 576,
+     "EPS": 1e-05,
+     "BM": 64,
+     "BD": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 0,
+    "target": ".target sm_80",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 63600,
+    "cubin_sha256": "e6db194b30ad1f0db403d099215962a0b8f318cf9e6b120283e84bb5386ff811"
+   },
+   {
+    "arch": 80,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 2048,
+     "N": 512,
+     "SWK": 1,
+     "SWN": 2048,
+     "SLOPE": -1.0,
+     "BM": 16,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 20480,
+    "target": ".target sm_80",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 58592,
+    "cubin_sha256": "9777a0379ab3f0771b403c772043057cb8605df779a9a47cf348143b44949517"
+   },
+   {
+    "arch": 80,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 512,
+     "N": 512,
+     "SWK": 1,
+     "SWN": 512,
+     "SLOPE": -1.0,
+     "BM": 32,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 24576,
+    "target": ".target sm_80",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 85216,
+    "cubin_sha256": "7489a932528ea7bffb0d8042caf5d127b6d26adc2f6f9f020d518608ef0c1cfd"
+   },
+   {
+    "arch": 80,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 256,
+     "N": 768,
+     "SWK": 768,
+     "SWN": 1,
+     "SLOPE": -1.0,
+     "BM": 32,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 24576,
+    "target": ".target sm_80",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 78816,
+    "cubin_sha256": "7105e125889b5acfbd47b62762067c65107df1c0796f3974d6c33a6b673612a7"
+   },
+   {
+    "arch": 80,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 384,
+     "N": 512,
+     "SWK": 1,
+     "SWN": 384,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_80",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 118112,
+    "cubin_sha256": "564377af9c5d2764cc05c4cf93c3dd9b779f72caa5f5f6b8b5e57d7e64c41de9"
+   },
+   {
+    "arch": 80,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 512,
+     "N": 512,
+     "SWK": 1,
+     "SWN": 512,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_80",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 108768,
+    "cubin_sha256": "8ac9688bfa480a84abfac9d5ed75ae670ddcabf32493ffda7907ed367cfb266c"
+   },
+   {
+    "arch": 80,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 512,
+     "N": 2048,
+     "SWK": 1,
+     "SWN": 512,
+     "SLOPE": 0.01,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_80",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 119520,
+    "cubin_sha256": "eb872118fa6aa31340e997e999e26b97f05ae9c63ddbd51ff974309880dcbdff"
+   },
+   {
+    "arch": 80,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 2048,
+     "N": 512,
+     "SWK": 1,
+     "SWN": 2048,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_80",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 108768,
+    "cubin_sha256": "fe628c13b0f60c2366bf061fc2032e206cd2240036f2d876e3bbfb44cffa28c2"
+   },
+   {
+    "arch": 80,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 384,
+     "N": 384,
+     "SWK": 384,
+     "SWN": 1,
+     "SLOPE": 0.01,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 49152,
+    "target": ".target sm_80",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 110816,
+    "cubin_sha256": "c1e4a0ffe7014e9ddefebd3b93576df2002e6fd9b479e5c1f83af3f2f9989162"
+   },
+   {
+    "arch": 80,
+    "kind": "Theorem",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 512,
+     "PER_ROW": 1,
+     "GROUP": 1,
+     "STRIDE": 512,
+     "EPS": 1e-05,
+     "BM": 4,
+     "BD": 512
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 64,
+    "target": ".target sm_80",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 30256,
+    "cubin_sha256": "d7a817d3b82ba1f58002306bfc402d1ce166f59898259cb71359359cfc868adb"
+   },
+   {
+    "arch": 80,
+    "kind": "Theorem",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 64,
+     "PER_ROW": 8,
+     "GROUP": 8,
+     "STRIDE": 512,
+     "EPS": 1e-05,
+     "BM": 32,
+     "BD": 64
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 256,
+    "target": ".target sm_80",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 71728,
+    "cubin_sha256": "17318cf7a7af9ca83b3a3c15c85a3c58e2f158f8cee7333117add905bb07e1cb"
+   },
+   {
+    "arch": 80,
+    "kind": "Theorem",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 256,
+     "PER_ROW": 16,
+     "GROUP": 16,
+     "STRIDE": 4096,
+     "EPS": 1e-05,
+     "BM": 8,
+     "BD": 256
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 128,
+    "target": ".target sm_80",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 45488,
+    "cubin_sha256": "315dea0f5bd4416261e5a94027c525f401159efee7cdf46aa31a77899b3b3b5e"
+   },
+   {
+    "arch": 80,
+    "kind": "Theorem",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 32,
+     "PER_ROW": 128,
+     "GROUP": 8,
+     "STRIDE": 768,
+     "EPS": 1e-05,
+     "BM": 64,
+     "BD": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 0,
+    "target": ".target sm_80",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 62704,
+    "cubin_sha256": "cbb1d0623237764fd3079c852fec0c6b7f1e37c4f96f7377a3c03ed11e5b91d6"
+   },
+   {
+    "arch": 90,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 2048,
+     "N": 384,
+     "SWK": 1,
+     "SWN": 2048,
+     "SLOPE": -1.0,
+     "BM": 16,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 20480,
+    "target": ".target sm_90a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 59680,
+    "cubin_sha256": "fc2aa866fa917226ca1f976a7fd3b9bcf6f81ca3d23684dbf4f700029cb3b2d5"
+   },
+   {
+    "arch": 90,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 384,
+     "N": 384,
+     "SWK": 1,
+     "SWN": 384,
+     "SLOPE": -1.0,
+     "BM": 32,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 24576,
+    "target": ".target sm_90a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 86432,
+    "cubin_sha256": "a29352555752943874cfcff0cce85ef0b29f7eac7f40a79fe0524f4be2fe3bc8"
+   },
+   {
+    "arch": 90,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 192,
+     "N": 576,
+     "SWK": 576,
+     "SWN": 1,
+     "SLOPE": -1.0,
+     "BM": 32,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 24576,
+    "target": ".target sm_90a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 76704,
+    "cubin_sha256": "a866a8730e4fa1984eb1d0e92fa0e91ec6a49568539d11279e8c04bfeaa2d256"
+   },
+   {
+    "arch": 90,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 256,
+     "N": 384,
+     "SWK": 1,
+     "SWN": 256,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 65536,
+    "target": ".target sm_90a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 103200,
+    "cubin_sha256": "b2da5a763ebcf0ca0c1198c249f8c4c4f11f8faa4d76c7f50c940b1a3f39ec6a"
+   },
+   {
+    "arch": 90,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 384,
+     "N": 384,
+     "SWK": 1,
+     "SWN": 384,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 65536,
+    "target": ".target sm_90a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 109728,
+    "cubin_sha256": "9e05be813aa84e04386bf375654841895266fe57f660ba1ec685a9499e7006d4"
+   },
+   {
+    "arch": 90,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 384,
+     "N": 1536,
+     "SWK": 1,
+     "SWN": 384,
+     "SLOPE": 0.01,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 65536,
+    "target": ".target sm_90a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 120224,
+    "cubin_sha256": "0794203ca098dde4860df5c41f318c5833e422252938b28a4e41e8aa9cd5c583"
+   },
+   {
+    "arch": 90,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 1536,
+     "N": 384,
+     "SWK": 1,
+     "SWN": 1536,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 65536,
+    "target": ".target sm_90a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 109856,
+    "cubin_sha256": "14224edc6539c81b3dab867af24a1517905f1ef8d3c6ed7778819ff38539e786"
+   },
+   {
+    "arch": 90,
+    "kind": "Lemma",
+    "kernel": "_linear",
+    "constants": {
+     "K": 256,
+     "N": 256,
+     "SWK": 256,
+     "SWN": 1,
+     "SLOPE": 0.01,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 65536,
+    "target": ".target sm_90a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 101792,
+    "cubin_sha256": "13858fafa08062f0a540d641a66fad8c1eea4f829f6867e82871c60e253e3f5c"
+   },
+   {
+    "arch": 90,
+    "kind": "Lemma",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 384,
+     "PER_ROW": 1,
+     "GROUP": 1,
+     "STRIDE": 384,
+     "EPS": 1e-05,
+     "BM": 4,
+     "BD": 512
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 64,
+    "target": ".target sm_90a",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 30384,
+    "cubin_sha256": "07c0f21353ff220ad149fa3ac46ba484071b7c54cd1c6b88a66c4695dfb91847"
+   },
+   {
+    "arch": 90,
+    "kind": "Lemma",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 48,
+     "PER_ROW": 8,
+     "GROUP": 8,
+     "STRIDE": 384,
+     "EPS": 1e-05,
+     "BM": 32,
+     "BD": 64
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 256,
+    "target": ".target sm_90a",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 74672,
+    "cubin_sha256": "6130ff24a2934d0162be9035035f7e1e87b22463b90e5d28f02cf350fe049ce6"
+   },
+   {
+    "arch": 90,
+    "kind": "Lemma",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 192,
+     "PER_ROW": 16,
+     "GROUP": 16,
+     "STRIDE": 3072,
+     "EPS": 1e-05,
+     "BM": 8,
+     "BD": 256
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 128,
+    "target": ".target sm_90a",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 47280,
+    "cubin_sha256": "a240baf9c3e4d719043348acec3290efdd0229e60741c02d5f6674a5a4d55e81"
+   },
+   {
+    "arch": 90,
+    "kind": "Lemma",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 24,
+     "PER_ROW": 128,
+     "GROUP": 8,
+     "STRIDE": 576,
+     "EPS": 1e-05,
+     "BM": 64,
+     "BD": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 0,
+    "target": ".target sm_90a",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 65072,
+    "cubin_sha256": "d4ac90e4c700e8e10c833a05870515ffa42949b8911ca09e3f07d9afea6523ec"
+   },
+   {
+    "arch": 90,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 2048,
+     "N": 512,
+     "SWK": 1,
+     "SWN": 2048,
+     "SLOPE": -1.0,
+     "BM": 16,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 20480,
+    "target": ".target sm_90a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 59552,
+    "cubin_sha256": "a32216b4145afe5565f408002364d9bae8ad4f35c7666d3dc84ca011e0be50ba"
+   },
+   {
+    "arch": 90,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 512,
+     "N": 512,
+     "SWK": 1,
+     "SWN": 512,
+     "SLOPE": -1.0,
+     "BM": 32,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 24576,
+    "target": ".target sm_90a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 85920,
+    "cubin_sha256": "9847d2caf3d4c5afd1edddb1f4d9943891581d55cd20bc836ac7e50282084a2e"
+   },
+   {
+    "arch": 90,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 256,
+     "N": 768,
+     "SWK": 768,
+     "SWN": 1,
+     "SLOPE": -1.0,
+     "BM": 32,
+     "BN": 64,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 2,
+    "stages": 3,
+    "shared_bytes": 24576,
+    "target": ".target sm_90a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 79264,
+    "cubin_sha256": "48e3548e7314c5bc2967b5517b94bbc85c3bbcb6b00088ca764a928c3750f2cf"
+   },
+   {
+    "arch": 90,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 384,
+     "N": 512,
+     "SWK": 1,
+     "SWN": 384,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 65536,
+    "target": ".target sm_90a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 109472,
+    "cubin_sha256": "a19647c5394accf72dc17928353a7dd44f48e958aabfbc44fac657a9a7c64153"
+   },
+   {
+    "arch": 90,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 512,
+     "N": 512,
+     "SWK": 1,
+     "SWN": 512,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 65536,
+    "target": ".target sm_90a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 103200,
+    "cubin_sha256": "d19adf16930b394643ea732c9a1a4846a6b2f090f7a4b0f5f99c7f4edd6d1ed6"
+   },
+   {
+    "arch": 90,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 512,
+     "N": 2048,
+     "SWK": 1,
+     "SWN": 512,
+     "SLOPE": 0.01,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 65536,
+    "target": ".target sm_90a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 113568,
+    "cubin_sha256": "8f19848099284d90d8871815138a3a2435cc869ebea3979d4869a13f99efb47c"
+   },
+   {
+    "arch": 90,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 2048,
+     "N": 512,
+     "SWK": 1,
+     "SWN": 2048,
+     "SLOPE": -1.0,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 65536,
+    "target": ".target sm_90a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 103328,
+    "cubin_sha256": "1791f4fc1439a035f5d7807412ae1b9afad5f11eef1b336885b4e3358b5df7f7"
+   },
+   {
+    "arch": 90,
+    "kind": "Theorem",
+    "kernel": "_linear",
+    "constants": {
+     "K": 384,
+     "N": 384,
+     "SWK": 384,
+     "SWN": 1,
+     "SLOPE": 0.01,
+     "BM": 64,
+     "BN": 128,
+     "BK": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i32",
+     "*fp32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 65536,
+    "target": ".target sm_90a",
+    "tf32_round": true,
+    "tf32_mma": true,
+    "cubin_bytes": 102176,
+    "cubin_sha256": "0600ccee432dd4c1670a674977253590762c247ba3f1d6cf22c7a6267287be46"
+   },
+   {
+    "arch": 90,
+    "kind": "Theorem",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 512,
+     "PER_ROW": 1,
+     "GROUP": 1,
+     "STRIDE": 512,
+     "EPS": 1e-05,
+     "BM": 4,
+     "BD": 512
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 64,
+    "target": ".target sm_90a",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 31536,
+    "cubin_sha256": "99218a644f4e93b189079e576da71d3b77972c2bc50d4cc8814bb52b27b713d6"
+   },
+   {
+    "arch": 90,
+    "kind": "Theorem",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 64,
+     "PER_ROW": 8,
+     "GROUP": 8,
+     "STRIDE": 512,
+     "EPS": 1e-05,
+     "BM": 32,
+     "BD": 64
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 256,
+    "target": ".target sm_90a",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 73136,
+    "cubin_sha256": "8c966e7e657818015a89c4264e585e3c88679f41756d30afb37ede94ce890c89"
+   },
+   {
+    "arch": 90,
+    "kind": "Theorem",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 256,
+     "PER_ROW": 16,
+     "GROUP": 16,
+     "STRIDE": 4096,
+     "EPS": 1e-05,
+     "BM": 8,
+     "BD": 256
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 128,
+    "target": ".target sm_90a",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 46384,
+    "cubin_sha256": "7612f2fdc132f2a9013ed6967d7321657b6176ab1229b224bd32f24a1d187793"
+   },
+   {
+    "arch": 90,
+    "kind": "Theorem",
+    "kernel": "_affine_norm",
+    "constants": {
+     "D": 32,
+     "PER_ROW": 128,
+     "GROUP": 8,
+     "STRIDE": 768,
+     "EPS": 1e-05,
+     "BM": 64,
+     "BD": 32
+    },
+    "signature": [
+     "*fp32",
+     "*fp32",
+     "*fp32",
+     "*i64",
+     "*fp32",
+     "i32"
+    ],
+    "warps": 4,
+    "stages": 3,
+    "shared_bytes": 0,
+    "target": ".target sm_90a",
+    "tf32_round": false,
+    "tf32_mma": false,
+    "cubin_bytes": 63408,
+    "cubin_sha256": "61416cae4c9052330fecded4b81350e132578ee70c6a10cefddcd97f183d5ab8"
+   }
+  ]
+ },
+ "fused_adam": {
+  "source": "9c77ebebf72c00e3a0b9f28ef822b772b631080e4346e08d9905593f9e92b088",
+  "archive_sha256": "abfd075c4662c183cd3463a92b2e48a0bafaf244bd2fc42b38a793203c04c286",
+  "config_checks": {
+   "Lemma": {
+    "only_config_changes": {
+     "fused_adam": [
+      false,
+      true
+     ],
+     "rollout_prefill_learner_cache": [
+      false,
+      true
+     ],
+     "rollout_joint_learner": [
+      false,
+      true
+     ],
+     "rollout_grouped_router": [
+      false,
+      true
+     ],
+     "balance_candidates": [
+      false,
+      true
+     ],
+     "microbatch_candidates": [
+      0,
+      22000
+     ],
+     "microbatch_matches": [
+      4,
+      8
+     ]
+    },
+    "update": 16244,
+    "same_engine": true,
+    "same_policy": true,
+    "reduced_batch": {
+     "microbatch_matches": 4,
+     "balance_candidates": false
+    },
+    "method": "checkpoint metadata loaded on meta device, no training or model transfer"
+   },
+   "Theorem": {
+    "only_config_changes": {
+     "fused_adam": [
+      false,
+      true
+     ],
+     "rollout_prefill_learner_cache": [
+      false,
+      true
+     ],
+     "rollout_joint_learner": [
+      false,
+      true
+     ],
+     "rollout_grouped_router": [
+      false,
+      true
+     ],
+     "balance_candidates": [
+      false,
+      true
+     ],
+     "microbatch_candidates": [
+      0,
+      22000
+     ],
+     "microbatch_matches": [
+      4,
+      8
+     ]
+    },
+    "update": 21700,
+    "same_engine": true,
+    "same_policy": true,
+    "reduced_batch": {
+     "microbatch_matches": 4,
+     "balance_candidates": false
+    },
+    "method": "checkpoint metadata loaded on meta device, no training or model transfer"
+   }
+  },
+  "state_restore": {
+   "Lemma": {
+    "update": 16244,
+    "rng_device": "cuda",
+    "actor_adam": {
+     "tensors": 591,
+     "numel": 33068451,
+     "min_step": 499710,
+     "max_step": 499710
+    },
+    "critic_adam": {
+     "tensors": 18,
+     "numel": 10195969,
+     "min_step": 499710,
+     "max_step": 499710
+    },
+    "has_population": true,
+    "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+    "source": "9c77ebebf72c00e3a0b9f28ef822b772b631080e4346e08d9905593f9e92b088",
+    "snapshots": 30,
+    "archived": 16
+   },
+   "Theorem": {
+    "update": 21700,
+    "rng_device": "cuda",
+    "actor_adam": {
+     "tensors": 767,
+     "numel": 75422915,
+     "min_step": 664330,
+     "max_step": 664330
+    },
+    "critic_adam": {
+     "tensors": 18,
+     "numel": 16740353,
+     "min_step": 664330,
+     "max_step": 664330
+    },
+    "has_population": false,
+    "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+    "source": "9c77ebebf72c00e3a0b9f28ef822b772b631080e4346e08d9905593f9e92b088"
+   }
+  },
+  "switch_tests": {
+   "RTX PRO 6000": {
+    "passed": 3,
+    "skipped": 0,
+    "deselected": 0,
+    "failed": 0
+   },
+   "L40S": {
+    "passed": 3,
+    "skipped": 0,
+    "deselected": 0,
+    "failed": 0
+   }
+  },
+  "superseded": true
+ },
+ "refreshed": {
+  "kits": {
+   "Lemma": {
+    "source": "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71",
+    "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+    "sha256": "26010ff53c563fd87125f09d458e5b5f092bc7d9833f954653f075967eb5a361",
+    "options": {
+     "microbatch_matches": "8",
+     "microbatch_candidates": "22000",
+     "rollout_joint_learner": "true",
+     "rollout_grouped_router": "true",
+     "learner_cuda_graphs": "false",
+     "balance_candidates": "true",
+     "rollout_prefill_learner_cache": "true",
+     "fused_adam": "true"
+    },
+    "cut": 21221,
+    "installed_launcher_sha256": "3b9f7a84d0f00e2853189ea309a4f92b926a6b82d0ae67270490108beb8b37bf"
+   },
+   "Theorem": {
+    "source": "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71",
+    "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+    "sha256": "26010ff53c563fd87125f09d458e5b5f092bc7d9833f954653f075967eb5a361",
+    "options": {
+     "microbatch_matches": "8",
+     "microbatch_candidates": "22000",
+     "rollout_joint_learner": "true",
+     "rollout_grouped_router": "true",
+     "learner_cuda_graphs": "false",
+     "balance_candidates": "true",
+     "rollout_prefill_learner_cache": "true",
+     "fused_adam": "true",
+     "rollout_trim_cuda_cache": "false"
+    },
+    "cut": 26892,
+    "installed_launcher_sha256": "1dd26ea8f11b9f64d26198f504bafa4d2cc4fc0f1d5a2d3138f02d2f6b6dce58"
+   }
+  },
+  "local_load": {
+   "Lemma": {
+    "update": 16244,
+    "rng_device": "cuda",
+    "actor_adam": {
+     "tensors": 591,
+     "numel": 33068451,
+     "min_step": 499710,
+     "max_step": 499710
+    },
+    "critic_adam": {
+     "tensors": 18,
+     "numel": 10195969,
+     "min_step": 499710,
+     "max_step": 499710
+    },
+    "has_population": true,
+    "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+    "source": "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71",
+    "snapshots": 30,
+    "archived": 16
+   },
+   "Theorem": {
+    "update": 21700,
+    "rng_device": "cuda",
+    "actor_adam": {
+     "tensors": 767,
+     "numel": 75422915,
+     "min_step": 664330,
+     "max_step": 664330
+    },
+    "critic_adam": {
+     "tensors": 18,
+     "numel": 16740353,
+     "min_step": 664330,
+     "max_step": 664330
+    },
+    "has_population": false,
+    "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+    "source": "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71"
+   }
+  },
+  "joint_regression_before_cpu_failures": 2,
+  "joint_regression_after_cpu": {
+   "passed": 4,
+   "skipped": 4,
+   "deselected": 16,
+   "failed": 0
+  },
+  "joint_and_resume_after_rtx": {
+   "passed": 11,
+   "skipped": 0,
+   "deselected": 16,
+   "failed": 0
+  }
+ },
+ "repaired_backups": {
+  "lemma": {
+   "first_restored_full": 21328,
+   "archive": 16,
+   "checked_slim_and_full_sizes": true,
+   "checked_slim_and_full_lfs_hashes": true,
+   "checked_full_digest_in_slim_receipt": true,
+   "checked_optimizer_and_source": true
+  },
+  "theorem": {
+   "first_restored_full": 26908,
+   "archive": 16,
+   "checked_slim_and_full_sizes": true,
+   "checked_slim_and_full_lfs_hashes": true,
+   "checked_full_digest_in_slim_receipt": true,
+   "checked_optimizer_and_source": true,
+   "later_verified": {
+    "full_latest": 29016,
+    "keep_latest": 29016,
+    "latest": 29016
+   },
+   "verified_updates": {
+    "full_latest": [
+     26908,
+     29016
+    ],
+    "keep_latest": [
+     27528,
+     29016
+    ],
+    "latest": [
+     26908,
+     27528,
+     29016
+    ]
+   }
+  }
+ }
+}

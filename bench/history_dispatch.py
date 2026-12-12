@@ -7,7 +7,9 @@ Counts include views and backward, and exclude cache warmup and the optimizer.
 from __future__ import annotations
 
 from collections import Counter
+from contextlib import redirect_stdout
 import json
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -55,7 +57,8 @@ def recipe() -> HistoryPPOConfig:
 def measure(output: Path) -> dict:
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
-    trainer = HistoryTrainer(recipe(), output)
+    with redirect_stdout(sys.stderr):  # Keep the precision diagnostic out of the JSON result.
+        trainer = HistoryTrainer(recipe(), output)
     for _ in range(2):
         trainer.population.snapshot(0)
     collector = trainer.collector

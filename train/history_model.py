@@ -42,6 +42,7 @@ from train.ckpt import load_checkpoint, save_checkpoint, validate_checkpoint_pay
 from train.public_history import TOKEN_DIM, TOKEN_SCHEMA_VERSION, PublicStream, public_token  # noqa: F401 - compatibility export
 from train.model import mlp, select_actions
 from train.history_activation import activation_module, check_slope
+from train.history_learner_graphs import LearnerGraphs
 from train.history_candidates import (AFTERSTATE_DIM, SEAT_FEATURES, afterstate_features,
                                       candidate_context)
 from train.history_candidate_router import CandidateBoardRouter
@@ -52,7 +53,7 @@ from train.history_aux import (HIDDEN_SEATS, NEXT_LOGITS, NUM_CARDS, canonical_a
 from train.history_attention import private_sdpa
 from train.history_decoder import (PrivateCrossDecoder, extract_stream_pos,
                                    infer_decision_rounds, mask_public_obs)
-from train.history_round_summary import RoundSummarizer, decode_round_states
+from train.history_round_summary import RoundPlan, RoundSummarizer, decode_round_states
 from train.history_rank_encoder import RankFieldPrivateEncoder, candidate_rank_addon
 
 STAGE = "history_ppo"
@@ -330,6 +331,9 @@ class DecisionInputs:
     match_slots: int = 0
     # int64 [n], optional 0-based round index for each decision.
     round_index: Tensor | None = None
+    # Learner only: built from the same public stream and row indices before upload.
+    round_plan: RoundPlan | None = None
+    learner_graphs: LearnerGraphs | None = None
 
     @property
     def decisions(self) -> int:
@@ -362,10 +366,16 @@ def sinusoidal(length: int, width: int, device, dtype) -> Tensor:
 def segment_log_softmax(scores: Tensor, rows: Tensor, count: int) -> Tensor:
     """Log-softmax of ``scores`` within the segments named by ``rows``."""
     top = torch.full((count,), float("-inf"), device=scores.device, dtype=scores.dtype)
+    # Keep the shift in autograd. Its derivative cancels the residual from
+    # FP32 segment sums when several hundred legal plays share a row.
     top = top.scatter_reduce(0, rows, scores, reduce="amax")
-    shifted = (scores - top[rows]).exp()
+    centered = scores - top.index_select(0, rows)
+    shifted = centered.exp()
     total = torch.zeros(count, device=scores.device, dtype=scores.dtype).index_add_(0, rows, shifted)
-    return scores - top[rows] - total[rows].log()
+    # Take one log per decision. Its backward sums upstream weights before
+    # dividing, avoiding many atomic adds of the same small reciprocal.
+    # Nonempty segments include exp(0). Clamp only for unused row IDs.
+    return centered - total.clamp_min(0.5).log().index_select(0, rows)
 
 
 class HistoryActor(nn.Module):
@@ -679,7 +689,8 @@ class HistoryActor(nn.Module):
     def _encode_private(self, inputs: DecisionInputs, rank_out: list | None = None) -> Tensor:
         obs_float = mask_public_obs(inputs.obs, self.config.private_obs_mode)
         if self.rank_encoder is not None:
-            private, rank_tokens = self.rank_encoder(obs_float)
+            encode = inputs.learner_graphs.rank if inputs.learner_graphs else self.rank_encoder
+            private, rank_tokens = encode(obs_float)
             if rank_out is not None:
                 rank_out.append(rank_tokens)
             return private
@@ -1179,6 +1190,14 @@ def load_history_checkpoint_payload(payload: dict[str, Any], device: str | torch
                                     ) -> tuple[HistoryActor, HistoryCritic, dict[str, Any]]:
     """Reconstruct the same actor and critic from a loaded checkpoint."""
     validate_checkpoint_payload(payload)
+    actor = history_actor_from_payload(payload)
+    critic = HistoryCritic(actor.config)
+    critic.load_state_dict(payload["critic"])
+    return actor.to(device), critic.to(device), payload
+
+
+def history_actor_from_payload(payload: dict[str, Any]) -> HistoryActor:
+    """Build the CPU actor shared by the training and inference file formats."""
     if payload.get("stage") != STAGE:
         raise ValueError(f"not a history_ppo checkpoint: stage={payload.get('stage')!r}")
     if payload.get("init") != "random" or payload.get("teacher") is not None:
@@ -1186,13 +1205,12 @@ def load_history_checkpoint_payload(payload: dict[str, Any], device: str | torch
     if payload.get("token_schema") != TOKEN_SCHEMA_VERSION:
         raise ValueError("token schema mismatch")
     config = HistoryPolicyConfig.from_record(payload["model_config"])
-    actor, critic = HistoryActor(config), HistoryCritic(config)
+    actor = HistoryActor(config)
     actor.load_state_dict(payload["model"])
-    critic.load_state_dict(payload["critic"])
     if actor.obs_mask_prob is not None and float(actor.obs_mask_prob) != 1.0:
         raise ValueError("checkpoint saved during the removed observation-mask warmup "
                          "(obs_mask_prob < 1); load it with an older source tree")
-    return actor.to(device), critic.to(device), payload
+    return actor
 
 
 def with_negative_slope(actor: HistoryActor, critic: HistoryCritic, negative_slope: float

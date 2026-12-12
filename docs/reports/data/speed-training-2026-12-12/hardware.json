@@ -1,0 +1,56 @@
+{
+ "b": {
+  "label": "2 × L40S",
+  "provider": "CloudRift",
+  "cpu_model": "INTEL(R) XEON(R) PLATINUM 8558",
+  "visible_cpus": 22,
+  "software": "Torch 2.11.0+cu128 CUDA 12.8 NCCL (2, 28, 9)",
+  "gpu": "NVIDIA L40S, 46068 MiB, 580.159.03",
+  "can_access_peer": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ]
+ },
+ "c": {
+  "label": "2 × RTX PRO 6000",
+  "provider": "RunPod",
+  "cpu_model": "AMD EPYC 9575F 64-Core Processor",
+  "visible_cpus": 256,
+  "software": "Torch 2.11.0+cu128 CUDA 12.8 NCCL (2, 28, 9)",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 97887 MiB, 595.112.13",
+  "can_access_peer": [
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    0
+   ]
+  ]
+ },
+ "e": {
+  "label": "2 × L40S",
+  "provider": "CloudRift",
+  "cpu_model": "INTEL(R) XEON(R) PLATINUM 8558",
+  "visible_cpus": 22,
+  "software": "Torch 2.11.0+cu128 CUDA 12.8 NCCL (2, 28, 9)",
+  "gpu": "NVIDIA L40S, 46068 MiB, 580.159.03",
+  "can_access_peer": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ]
+ }
+}

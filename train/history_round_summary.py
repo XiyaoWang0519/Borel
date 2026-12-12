@@ -71,14 +71,6 @@ class RoundSummaryLayer(nn.Module):
                                  nn.Linear(4 * width, width))
 
 
-def _linear_values(layer: nn.Linear, name: str) -> dict[str, Tensor]:
-    return {f"{name}_w": layer.weight.t(), f"{name}_b": layer.bias[None]}
-
-
-def _norm_values(layer: nn.LayerNorm, name: str) -> dict[str, Tensor]:
-    return {f"{name}_w": layer.weight[None], f"{name}_b": layer.bias[None]}
-
-
 class RoundSummarizer(nn.Module):
     """``[B, T + 1, width]`` encoding of a finished round -> ``[B, K, width]`` summaries.
 
@@ -105,35 +97,51 @@ class RoundSummarizer(nn.Module):
         self.output_norm = nn.LayerNorm(width)
         self.summary_kind_bias = nn.Parameter(torch.zeros(width))
 
-    def values(self) -> dict[str, Tensor]:
-        """Every weight in the stacked layout (``linear``: ``[in, out]`` and ``[1, out]``,
-        norms ``[1, n]``, tables as they are); what ``SnapshotHeads`` stacks per identity."""
-        values: dict[str, Tensor] = {"slot_embed": self.slot_embed,
-                                     "round_embed": self.round_embed.weight,
-                                     "kind": self.summary_kind_bias[None],
-                                     **_norm_values(self.output_norm, "out_n")}
+    def values(self, *, live: bool = False) -> dict[str, Tensor]:
+        """Parameters for one snapshot slot, or the current trainable actor.
+
+        The live actor uses ordinary linear and LayerNorm parameters. Give
+        only the lookup tables a slot axis for the shared summary code.
+        """
+        def table(t: Tensor) -> Tensor:
+            return t.unsqueeze(0) if live else t
+
+        def weights(layer: nn.Linear | nn.LayerNorm, name: str) -> dict[str, Tensor]:
+            # Keep live parameters in the layout consumed directly by the
+            # native operations. Only snapshot GEMMs need a transpose.
+            w, b = layer.weight, layer.bias
+            if not live:
+                w = w.t() if isinstance(layer, nn.Linear) else w[None]
+                b = b[None]
+            return {f"{name}_w": w, f"{name}_b": b}
+
+        values: dict[str, Tensor] = {"slot_embed": table(self.slot_embed),
+                                     "round_embed": table(self.round_embed.weight),
+                                     "kind": table(self.summary_kind_bias[None]),
+                                     **weights(self.output_norm, "out_n")}
         for i, layer in enumerate(self.layers):
             values.update({
-                **_norm_values(layer.cross_q_ln, f"l{i}_cqln"),
-                **_norm_values(layer.cross_kv_ln, f"l{i}_ckvln"),
-                **_linear_values(layer.cross_q, f"l{i}_cq"),
-                **_linear_values(layer.cross_kv, f"l{i}_ckv"),
-                **_norm_values(layer.cross_qn, f"l{i}_cqn"),
-                **_norm_values(layer.cross_kn, f"l{i}_ckn"),
-                f"l{i}_crs": layer.cross_seat_bias, f"l{i}_crp": layer.cross_progress_bias,
-                **_linear_values(layer.cross_out, f"l{i}_co"),
-                **_norm_values(layer.self_ln, f"l{i}_sln"),
-                **_linear_values(layer.self_qkv, f"l{i}_sqkv"),
-                **_norm_values(layer.self_qn, f"l{i}_sqn"),
-                **_norm_values(layer.self_kn, f"l{i}_skn"),
-                f"l{i}_sseat": layer.self_seat_bias,
-                **_linear_values(layer.self_out, f"l{i}_so"),
-                **_norm_values(layer.ffn_ln, f"l{i}_fln"),
-                **_linear_values(layer.ffn[0], f"l{i}_f0"),
-                **_linear_values(layer.ffn[2], f"l{i}_f1"),
+                **weights(layer.cross_q_ln, f"l{i}_cqln"),
+                **weights(layer.cross_kv_ln, f"l{i}_ckvln"),
+                **weights(layer.cross_q, f"l{i}_cq"),
+                **weights(layer.cross_kv, f"l{i}_ckv"),
+                **weights(layer.cross_qn, f"l{i}_cqn"),
+                **weights(layer.cross_kn, f"l{i}_ckn"),
+                f"l{i}_crs": table(layer.cross_seat_bias),
+                f"l{i}_crp": table(layer.cross_progress_bias),
+                **weights(layer.cross_out, f"l{i}_co"),
+                **weights(layer.self_ln, f"l{i}_sln"),
+                **weights(layer.self_qkv, f"l{i}_sqkv"),
+                **weights(layer.self_qn, f"l{i}_sqn"),
+                **weights(layer.self_kn, f"l{i}_skn"),
+                f"l{i}_sseat": table(layer.self_seat_bias),
+                **weights(layer.self_out, f"l{i}_so"),
+                **weights(layer.ffn_ln, f"l{i}_fln"),
+                **weights(layer.ffn[0], f"l{i}_f0"),
+                **weights(layer.ffn[2], f"l{i}_f1"),
             })
             if layer.self_slot_bias is not None:
-                values[f"l{i}_sslot"] = layer.self_slot_bias
+                values[f"l{i}_sslot"] = table(layer.self_slot_bias)
         return values
 
     def parameter_tensors(self) -> tuple[Tensor, ...]:
@@ -143,7 +151,7 @@ class RoundSummarizer(nn.Module):
                 ) -> Tensor:
         """``encoded`` ``[B, T + 1, W]`` (position 0 is BOS), ``lengths`` ``[B]`` events,
         ``pos_seat`` ``[B, T + 1]`` (0 at BOS and padding, else seat + 1), ``round_ids`` ``[B]``."""
-        stacked = {name: value[None] for name, value in self.values().items()}
+        stacked = self.values(live=True)
         out = summarize_stacked(stacked, encoded[None], lengths[None], pos_seat[None],
                                 round_ids[None], heads=self.heads, tokens=self.tokens,
                                 layers=len(self.layers), slope=self.negative_slope)
@@ -151,16 +159,28 @@ class RoundSummarizer(nn.Module):
 
 
 def _lin(x: Tensor, values: dict[str, Tensor], name: str, slots: int) -> Tensor:
+    weight, bias = values[f"{name}_w"], values[f"{name}_b"]
+    if bias.ndim == 1:
+        return F.linear(x, weight, bias)
     flat = x.reshape(slots, -1, x.shape[-1])
-    out = torch.baddbmm(values[f"{name}_b"], flat, values[f"{name}_w"])
+    out = torch.baddbmm(bias, flat, weight)
     return out.view(*x.shape[:-1], out.shape[-1])
 
 
 def _ln(x: Tensor, values: dict[str, Tensor], name: str, slots: int) -> Tensor:
     width = x.shape[-1]
+    weight, bias = values[f"{name}_w"], values[f"{name}_b"]
+    if bias.ndim == 1:
+        return F.layer_norm(x, (width,), weight, bias, EPS)
     shape = (slots, *([1] * (x.ndim - 2)), width)
-    return torch.addcmul(values[f"{name}_b"].view(shape),
-                         F.layer_norm(x, (width,), eps=EPS), values[f"{name}_w"].view(shape))
+    return torch.addcmul(bias.view(shape), F.layer_norm(x, (width,), eps=EPS), weight.view(shape))
+
+
+def _bucket_bias(table: Tensor, buckets: Tensor) -> Tensor:
+    """[S, H, buckets] and [S, R, ...] to [S, R, H, ...]."""
+    s, h, _ = table.shape
+    indices = buckets.flatten(1).unsqueeze(1).expand(-1, h, -1)
+    return table.gather(2, indices).view(s, h, *buckets.shape[1:]).transpose(1, 2)
 
 
 def summarize_stacked(values: dict[str, Tensor], encoded: Tensor, lengths: Tensor,
@@ -201,10 +221,8 @@ def summarize_stacked(values: dict[str, Tensor], encoded: Tensor, lengths: Tenso
         kv = _lin(_ln(encoded, values, f"l{i}_ckvln", S), values, f"l{i}_ckv", S)
         k_raw, v_raw = kv.view(S, R, T1, 2, heads, D).unbind(3)
         k_raw = _ln(k_raw, values, f"l{i}_ckn", S)
-        bias = (values[f"l{i}_crs"][slot_index[:, None, None, None], :, seat_bucket]
-                .permute(0, 1, 4, 2, 3)
-                + values[f"l{i}_crp"][slot_index[:, None, None], :, progress]
-                .permute(0, 1, 3, 2)[:, :, :, None, :])                      # [S, R, H, K, T1]
+        bias = (_bucket_bias(values[f"l{i}_crs"], seat_bucket)
+                + _bucket_bias(values[f"l{i}_crp"], progress).unsqueeze(3))
         bias = bias.masked_fill(mask_visible, float("-inf")).reshape(S * R, heads, K, T1)
         out = private_sdpa(qp.reshape(S * R, K, heads, D).transpose(1, 2),
                            k_raw.reshape(S * R, T1, heads, D).transpose(1, 2),
@@ -434,12 +452,14 @@ def decode_round_states(actor: Any, query: Tensor, encoded: Tensor | None, input
     if streams.context_prefix is not None:
         raise ValueError("cache contexts must be passed as the encoded memory")
     config, device = actor.config, query.device
-    lengths_h = streams.lengths.cpu().numpy()
-    rounds_h = streams.rounds.cpu().numpy()
-    plan = plan_rounds(
-        [(rounds_h[m], int(lengths_h[m])) for m in range(len(lengths_h))],
-        inputs.match_index.cpu().numpy(), inputs.prefix.cpu().numpy(), rounds_in.cpu().numpy(),
-        summary_tokens=config.round_summary_tokens, max_summary_rounds=config.max_rounds)
+    plan = inputs.round_plan
+    if plan is None:
+        lengths_h = streams.lengths.cpu().numpy()
+        rounds_h = streams.rounds.cpu().numpy()
+        plan = plan_rounds(
+            [(rounds_h[m], int(lengths_h[m])) for m in range(len(lengths_h))],
+            inputs.match_index.cpu().numpy(), inputs.prefix.cpu().numpy(), rounds_in.cpu().numpy(),
+            summary_tokens=config.round_summary_tokens, max_summary_rounds=config.max_rounds)
     E, K, W = len(plan.entry_length), config.round_summary_tokens, config.width
     if E == 0:
         return torch.zeros_like(query)
@@ -464,7 +484,9 @@ def decode_round_states(actor: Any, query: Tensor, encoded: Tensor | None, input
         tokens = torch.zeros((E, Lmax, TOKEN_DIM), dtype=torch.uint8, device=device)
         phases = torch.full((E, Lmax), PLAY_PHASE, dtype=torch.long, device=device)
     event_round = round_d[:, None].expand(E, Lmax) * valid_d
-    encoded = actor.encode_stream(tokens, event_round, phases, length_d)         # [E, Lmax+1, W]
+    graphs = inputs.learner_graphs
+    encode = graphs.stream if graphs else actor.encode_stream
+    encoded = encode(tokens, event_round, phases, length_d)         # [E, Lmax+1, W]
     pos_seat = torch.zeros((E, stride), dtype=torch.long, device=device)
     pos_round = torch.zeros((E, stride), dtype=torch.long, device=device)
     if Lmax:
@@ -474,7 +496,8 @@ def decode_round_states(actor: Any, query: Tensor, encoded: Tensor | None, input
         collect.append((encoded, RoundNextTargets(
             tokens, valid_d & (torch.arange(Lmax, device=device)[None] < active_d[:, None]))))
     past_rounds = round_d[past_d]
-    summaries = (actor.round_summarizer(encoded[past_d], length_d[past_d], pos_seat[past_d],
+    summarize = graphs.summary if graphs else actor.round_summarizer
+    summaries = (summarize(encoded[past_d], length_d[past_d], pos_seat[past_d],
                                         past_rounds).reshape(-1, W) if len(plan.past)
                  else encoded.new_zeros(0, W))
     slot_seat, slot_round = summary_positions(past_rounds, K)

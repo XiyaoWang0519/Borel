@@ -143,6 +143,8 @@ def test_batched_arena_matches_scalar_arena(tmp_path: Path):
     assert batched["deal_set_sha256"] == scalar["deal_set_sha256"]
     assert batched["per_deal"] == scalar["per_deal"]
     assert batched["divergences"]["counts"] == scalar["divergences"]["counts"]
-    for key in ("levels_per_round", "round_win_rate", "scored_deals", "checkpoint_name"):
+    for key in ("levels_per_round", "round_win_rate", "scored_deals", "checkpoint_name",
+                "checkpoint_id", "policy_id", "checkpoint_sha256", "danlm_weights_sha256",
+                "referee", "engine_digest", "source_sha256"):
         assert batched[key] == scalar[key]
     assert batched["evaluator"]["danlm_calls"] > 0 and batched["evaluator"]["ours_calls"] > 0

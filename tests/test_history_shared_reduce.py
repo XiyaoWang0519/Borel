@@ -40,13 +40,42 @@ def _worker(rank, world, port, devices, numel, out):
             local = torch.randn(numel, generator=g)
             results.append(reducer.reduce(local.to(device)).cpu())
         out[rank] = torch.stack(results)
+        # The same storage now holds two gradients and the active-rank count.
+        params = [torch.nn.Parameter(torch.empty(250, 400, device=device)),
+                  torch.nn.Parameter(torch.empty(2, device=device))]
+        assert sum(p.numel() for p in params) + 1 == numel
+        for active in (world, world - 1, 0, 1, world):
+            # Use a non-contiguous gradient, one missing gradient and stale
+            # gradients on the inactive ranks (all of which must be ignored).
+            params[0].grad = torch.full((400, 250), float(rank + 1), device=device).t()
+            params[1].grad = None if rank else torch.tensor([6., -6.], device=device)
+            assert reducer.average_gradients(params, rank < active) == active
+            if not active:
+                continue
+            first, second = (p.grad for p in params)
+            assert (first == (active + 1) / 2).all()
+            assert torch.equal(second, torch.tensor([6., -6.], device=device) / active)
+            first.mul_(rank + 1)
+            torch.cuda.synchronize()
+            dist.barrier()
+            assert (first == (active + 1) / 2 * (rank + 1)).all()
+        del first, second
+        for p in params:
+            p.grad = None
+        reducer.close()
+        assert not reducer.peers and reducer.leader_sum is None
+        assert reducer.buffer is reducer.accumulator is reducer.grad_views is None
+
     finally:
         dist.destroy_process_group()
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
-def test_four_ranks_on_one_gpu_agree_bitwise_and_match_the_host_sum():
-    gpus = torch.cuda.device_count()
+@pytest.mark.parametrize("spread", [False, True])
+def test_four_ranks_on_one_gpu_agree_bitwise_and_match_the_host_sum(spread, capfd):
+    if spread and torch.cuda.device_count() < 2:
+        pytest.skip("needs multiple GPUs")
+    gpus = torch.cuda.device_count() if spread else 1
     world = 4
     devices = [r % gpus for r in range(world)]
     numel = 100_003
@@ -57,6 +86,7 @@ def test_four_ranks_on_one_gpu_agree_bitwise_and_match_the_host_sum():
     out = manager.dict()
     mp.start_processes(_worker, args=(world, port, devices, numel, out), nprocs=world,
                        start_method="spawn")
+    assert "Producer process has been terminated before all shared CUDA tensors released" not in capfd.readouterr().err
     first = out[0]
     for rank in range(1, world):
         assert torch.equal(out[rank], first), f"rank {rank} differs from rank 0"

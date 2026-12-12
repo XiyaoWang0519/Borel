@@ -87,9 +87,10 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 |---|---|
 | `test_history_config.py`, `test_advantages.py` | Config and CLI, removed options, the stored configs of kept checkpoints; advantage estimation |
 | `test_learned_tribute_train.py` | Learned tribute/back-tribute training (`--tribute-policy learned`): simultaneous invisibility gate across caches, order-invariant simultaneous GAE gate, forced single-candidate skip, aux-head filtering, exchange metrics and resume contract |
-| `test_history_ppo.py`, `test_history_ddp.py`, `test_history_microbatch.py` | End-to-end update, resume, multi-rank, learner microbatch gradient accumulation |
 | `test_history_muon.py` | Muon parameter partition, exact optimizer continuation, two-rank Gloo sync, critic calibration buckets |
-| `test_history_shared_reduce.py` | `--ddp-backend ipc` group planning; on CUDA, 4 ranks agree bitwise with each other and with the host sum |
+| `test_history_ppo.py`, `test_history_ddp.py`, `test_history_microbatch.py` | End-to-end update, resume, per-epoch global advantage statistics, whole-match and candidate limits, shuffling and balancing, microbatch gradient accumulation |
+| `test_history_snapshot_greedy.py`, `test_history_rank_encoder.py`, `test_history_round_summary.py` | Joint learner sampling and slot refresh across fused Adam steps, CUDA graph gradients across replays and eager fallback, prefill after a weight change, grouped projections across sparse slots, pages and round boundaries |
+| `test_history_shared_reduce.py` | GPU grouping and CUDA IPC gradients. Covers idle ranks, missing gradients, independent clipping and release of shared buffers |
 | `test_history_rollout.py`, `test_history_public_batch.py`, `test_history_batch_grouping.py` | Event store, prefixes, privacy, learner batches |
 | `test_history_population.py`, `test_history_population_filter.py` | Snapshot opponents, archive, behaviour probe |
 | `test_history_gradients.py` | Gradient clipping |
@@ -101,8 +102,9 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 | `test_history_inference.py`, `test_history_paged_cache.py` § | The batched and paged rollout KV caches |
 | `test_history_host_cache.py`, `test_history_host_rollout.py`, `test_history_preuploaded_lengths.py`, `test_history_transfers.py` | Host-side indexing and host/device copies |
 | `test_history_prefill.py`, `test_history_frozen_collection.py`, `test_history_trim.py` | Learner cache prefill, frozen-weight scopes, CUDA cache trim |
-| `test_history_snapshot_batch.py` §, `test_history_snapshot_layout.py`, `test_history_wide_projection.py`, `test_history_cached_sampling.py` | Merged opponent inference and sampling |
+| `test_history_snapshot_batch.py` §, `test_history_snapshot_layout.py`, `test_history_wide_projection.py`, `test_history_cached_sampling.py` | Merged opponent inference, joint learner sampling, grouped CUDA projections, uneven rank layouts and slot reuse |
 | `test_history_learner_attention.py`, `test_history_learner_layout.py`, `test_history_length_groups.py` | Learner attention batching |
+| `test_history_fused_adam.py` | CUDA Adam switches, preservation of moments and counters, extended actor resume |
 | `test_history_scorer_and_adam.py` | Factorized candidate scorer first layer, auxiliary zero-bridge cleanup, resumed Adam CPU steps |
 | `test_history_round_summary.py` | Route A round summaries (`--round-summary-tokens`): default off, causality, seat equivariance, reference vs batched/paged/merged caches and collector over 4+ rounds, page recycling, gradients, training and resume, rejected consumers, DanLM round-0 slab cache |
 | `test_history_snapshot_decoder_kv.py` | Snapshot seats' decoder K/V pages (`--rollout-snapshot-decoder-kv-cache`): cached against projected scoring for router and legacy scorers, pruning, invalidation, release, resume |
@@ -122,9 +124,11 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 |---|---|
 | `test_evaluation.py`, `test_batched_evaluation.py` | Duplicate scoring, probes, scalar against batched |
 | `test_history_eval.py`, `test_lineage_eval.py`, `test_paired.py`, `test_checkpoint_average.py` | History-aware evaluators, head to head, paired differences, averaging |
+| `test_actor_artifact.py` | Inference-only export, policy identity, prediction heads, lineage and invalid files |
 | `test_learned_tribute_eval.py` | Simultaneous exchange reveal in scalar/batched/DanLM/Botzone/play evaluators, `tribute_policy` override, same-checkpoint learned-vs-heuristic A/B and Botzone masking/export |
 | `test_history_pilot.py` ‡ | The frozen evaluator (`eval.history_frozen`): input hashes and seat pairs. Not a training pilot |
 | `test_search.py` | Search |
+| `test_q_offline.py` | Q-boosting estimator, four-seat chain signs, reruns that differ only through their draws, `eval.q_offline check` on a tiny actor |
 
 ### External opponents, Botzone and play
 
@@ -136,6 +140,7 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 | `test_v1t.py`, `test_ogd_adapter.py` | V1T player; OpenGuanDan adapter |
 | `test_botzone.py`, `test_botzone_engine.py`, `test_botzone_fallback.py` | Botzone protocol, NumPy parity, Python rules against `gd`, fallbacks |
 | `test_play_support.py` ‡ | Specific endgame and tribute readings at the training, web table and Botzone entry points |
+| `test_play_sessions.py`, `play_client.cjs` | Public views, wild declarations, simultaneous submissions, table locks, hand projections and late client responses (Node.js when available) |
 | `test_wechat.py` | `play.wechat` visible-table controller: a transcript built from what a table shows gives the same actor input as the real deal (play and tribute), displayed holdings, wild straight flushes, disambiguation by the next public play |
 
 ### Infrastructure

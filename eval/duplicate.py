@@ -195,6 +195,24 @@ def evaluate_duplicates(agent: Policy, opponent: Policy, deals: Iterable[gd.Deal
     return summarize_duplicates(scores, seed, bootstrap_samples)
 
 
+def summarize_match_pairs(matches: Iterable[tuple[dict, dict]], seed: int = 0) -> dict:
+    """One independent observation per match seed, including both team assignments."""
+    pairs, seen = [], set()
+    for first, swapped in matches:
+        (a,), (b,) = first["records"], swapped["records"]
+        if (a["seed"] != b["seed"] or a["seed"] in seen
+                or (a["agent_team"], b["agent_team"]) != (0, 1)):
+            raise ValueError("expected distinct match seeds, each played once per team")
+        seen.add(a["seed"])
+        wins = first["wins"] + swapped["wins"]
+        pairs.append(dict(first=first, swapped=swapped, win_rate=wins / 2))
+    if not pairs:
+        raise ValueError("expected at least one match pair")
+    rates = [p["win_rate"] for p in pairs]
+    return dict(pairs=pairs, win_rate=sum(rates) / len(rates),
+                bootstrap_95_ci=list(bootstrap_interval(rates, seed)) if len(rates) > 1 else None)
+
+
 def summarize_duplicates(scores: Sequence[DuplicateScore], seed: int = 0,
                          bootstrap_samples: int = 2000) -> dict:
     """Report for already played deals, in deal order; shared by parallel runners."""

@@ -242,6 +242,11 @@ class HistoryPPOConfig:
         0, "learner: encode each minibatch in up to N length groups, each stream only as "
            "far as its rows read; same loss, far less padding (FP32; not bitwise)",
         resume=True)
+    fused_adam: bool = _opt(
+        False, "use fused FP32 Adam on CUDA for both networks (not bitwise)", resume=True)
+    learner_cuda_graphs: bool = _opt(
+        False, "replay the rank encoder, public stream and round summary during PPO on CUDA "
+               "with bounded padding and eager fallback", resume=True)
     learner_chosen_response: bool = _opt(
         False, "learner, auxiliary response mode: run the response head on executed "
                "candidates only, the rows its loss reads; the policy still scores every "
@@ -276,7 +281,7 @@ class HistoryPPOConfig:
                "64-token pages, not powers of two (FP32; not bitwise)", resume=True)
     rollout_prefill_learner_cache: bool = _opt(
         False, "rebuild the learner's public KV cache for all current matches at the start "
-               "of each collection, all streams in one pass per prefill chunk (FP32; "
+               "of each collection, one pass per chunk and round wave (FP32; "
                "learner seats' reduction order differs)", resume=True)
     profile_collection: bool = _opt(
         False, "synchronized phase timings of collection (diagnostic only)", resume=True)
@@ -294,6 +299,12 @@ class HistoryPPOConfig:
         False, "with --batch-snapshot-policies and --rollout-paged-cache: encode all "
                "snapshot identities' public streams in one pass per step over stacked "
                "encoder weights (FP32; snapshot seats' reduction order differs)", resume=True)
+    rollout_joint_learner: bool = _opt(
+        False, "include learner rows in the merged snapshot inference call (FP32 order "
+               "may change, learner always samples)", resume=True)
+    rollout_grouped_router: bool = _opt(
+        False, "group merged router projections by identity and skip heavy padding in the "
+               "rank encoder and Triton paged cache (NVIDIA Ampere or newer, TF32)", resume=True)
     rollout_trim_cuda_cache: bool | None = _opt(
         None, "torch.cuda.empty_cache() after collect and after learn (allocator timing "
               "only; without it reserved memory only ratchets upward); auto follows "
@@ -302,7 +313,8 @@ class HistoryPPOConfig:
         False, "let CUDA FP32 matmuls (cuBLAS) and cuDNN use TF32 Tensor Cores (default: "
                "IEEE FP32, matmul precision 'highest'; train.history_transfers."
                "configure_float32_precision). Recorded in the checkpoint and manifest; "
-               "Triton kernels are unaffected; refused if NVIDIA_TF32_OVERRIDE disagrees. "
+               "Required by rollout_grouped_router. Other Triton kernels keep their "
+               "own precision. Refused if NVIDIA_TF32_OVERRIDE disagrees. "
                "Same weights, different rounding from the switch on", resume=True)
     # ---- learner ----
     lr: float = _opt(3e-4)
@@ -316,6 +328,13 @@ class HistoryPPOConfig:
     value_coef: float = _opt(1.0)
     epochs: int = _opt(2)
     minibatch_matches: int = _opt(4, resume=True)
+    balance_candidates: bool = _opt(
+        False, "swap whole matches between full, shuffled minibatches above the candidate "
+               "target. Changes step membership, preserving every sample and step count",
+        resume=True)
+    microbatch_candidates: int = _opt(
+        0, "target maximum number of legal candidates per learner microbatch. Keep whole "
+           "matches, even one above the target. 0 disables the target", resume=True)
     microbatch_matches: int = _opt(
         0, "split each minibatch into match microbatches of at most this size to bound "
            "learner memory while keeping the same global minibatch and optimizer step "
@@ -409,9 +428,6 @@ class HistoryPPOConfig:
             raise ValueError(f"wild_usage must be one of {_WILD_USAGES}")
         if self.tribute_policy not in TRIBUTE_POLICIES:
             raise ValueError(f"tribute_policy must be one of {TRIBUTE_POLICIES}")
-        if self.round_summary_tokens > 0 and self.rollout_prefill_learner_cache:
-            raise ValueError("round_summary_tokens > 0 does not support "
-                             "rollout_prefill_learner_cache")
         if self.rollout_paged_cache and not self.rollout_kv_cache:
             raise ValueError('rollout_paged_cache requires rollout_kv_cache')
         if self.rollout_triton_paged_attention and not self.rollout_paged_cache:
@@ -431,18 +447,37 @@ class HistoryPPOConfig:
                                                 and self.batch_snapshot_policies):
             raise ValueError('batch_snapshot_encoder requires rollout_paged_cache and merged '
                              'snapshot policies')
+        if self.rollout_grouped_router and not (
+                self.batch_snapshot_policies and self.candidate_router_triton and self.tf32):
+            raise ValueError("rollout_grouped_router needs batch_snapshot_policies, "
+                             "candidate_router_triton and tf32")
+        if self.rollout_joint_learner and not (self.batch_snapshot_encoder and
+                self.rollout_decoder_kv_cache == self.rollout_snapshot_decoder_kv_cache):
+            raise ValueError("rollout_joint_learner needs batch_snapshot_encoder "
+                             "and matching decoder KV cache settings")
         if self.rollout_wide_projection and not self.rollout_batched_attention:
             raise ValueError('rollout_wide_projection requires rollout_batched_attention')
+        if self.learner_cuda_graphs and not (
+                self.private_rank_layers and self.round_summary_tokens and self.causal_sdpa):
+            raise ValueError("learner_cuda_graphs needs a rank encoder, round summaries and causal_sdpa")
         if self.learner_length_groups < 0:
             raise ValueError("learner_length_groups must not be negative")
         if min(self.num_envs, self.steps_per_update, self.epochs, self.minibatch_matches,
                self.checkpoint_updates) <= 0:
             raise ValueError("environment, step, epoch, minibatch and checkpoint counts "
                              "must be positive")
+        if self.balance_candidates and (
+                self.microbatch_candidates <= 0 or 0 < self.microbatch_matches < self.minibatch_matches):
+            raise ValueError("balance_candidates needs a positive candidate target and "
+                             "room for a full minibatch of matches")
+        if self.microbatch_candidates < 0:
+            raise ValueError("microbatch_candidates must not be negative")
         if self.microbatch_matches < 0:
             raise ValueError("microbatch_matches must not be negative")
         if not 0 < self.gamma <= 1 or not 0 <= self.gae_lambda <= 1:
             raise ValueError("gamma must be in (0, 1] and gae_lambda in [0, 1]")
+        if self.muon_lr and self.fused_adam:
+            raise ValueError("muon_lr requires ordinary Adam for the remaining parameters")
         if self.muon_lr < 0:
             raise ValueError("muon_lr must be nonnegative")
         if self.lr <= 0 or self.clip <= 0 or self.entropy < 0:

@@ -33,6 +33,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import copy
 import gc
+from functools import partial
 import json
 import math
 import os
@@ -59,6 +60,7 @@ from train.history_model import (extend_actor, with_negative_slope, STAGE, TOKEN
                                  checkpoint_payload, config_record, count_parameters,
                                  fresh_player, load_history_checkpoint, save_history_checkpoint)
 from train.history_round_summary import RoundNextTargets
+from train.history_learner_graphs import LearnerGraphs
 from train.history_rollout import (EXCHANGE_PHASES, CollectStats, HistoryCollector, MatchEventStore,
                                    SequenceRolloutBuffer, _PhaseTimer)
 from train.history_population import (HOUSE_ACTION_SET, HistoryPopulation, behavior_fingerprint,
@@ -103,6 +105,24 @@ def _own_optimizer_state(optimizer: torch.optim.Optimizer) -> None:
                 state[key] = value.clone()
 
 
+def _restore_adam(optimizer: torch.optim.Adam, saved: dict[str, Any]) -> None:
+    """Resume the saved moments and counters with the requested Adam implementation."""
+    # load_state_dict restores group options too. Select the current setting
+    # before loading so that Adam places fused step counters with their parameters.
+    groups = [dict(g, fused=optimizer.defaults["fused"]) for g in saved["param_groups"]]
+    optimizer.load_state_dict(dict(saved, param_groups=groups))
+    _move_optimizer_steps_to_cpu(optimizer)
+    _own_optimizer_state(optimizer)
+
+
+def _restore_optimizer(optimizer: torch.optim.Optimizer, saved: dict[str, Any]) -> None:
+    if isinstance(optimizer, Muon):
+        optimizer.load_state_dict(saved)
+        _own_optimizer_state(optimizer)
+    else:
+        _restore_adam(optimizer, saved)
+
+
 def load_extended_optimizers(trainer: "HistoryTrainer", payload: dict[str, Any], *,
                              keep_lr: bool) -> None:
     """Optimizer moments of a checkpoint whose actor had fewer parameters: the extra
@@ -124,9 +144,7 @@ def load_extended_optimizers(trainer: "HistoryTrainer", payload: dict[str, Any],
                     raise ValueError("saved optimizer state does not line up with the extended "
                                      f"{name} (parameter {index}): new parameters must come last")
         lr = optimizer.param_groups[0]["lr"]
-        optimizer.load_state_dict(saved)
-        _move_optimizer_steps_to_cpu(optimizer)
-        _own_optimizer_state(optimizer)
+        _restore_optimizer(optimizer, saved)
         if keep_lr:
             optimizer.param_groups[0]["lr"] = lr
 
@@ -253,14 +271,19 @@ class HistoryTrainer:
                 self.actor.config.candidate_router_width // self.actor.config.candidate_router_heads,
             )
             self.actor.candidate_router_triton = True
+        self.learner_graphs = self.make_learner_graphs()
+        self.microbatches = 0
         self.critic = critic.to(self.device).train()
         critic_lr = config.critic_lr if config.critic_lr is not None else config.lr
+        if config.fused_adam and self.device.type != "cuda":
+            raise ValueError("fused_adam requires a CUDA training device")
+        fused = True if config.fused_adam else None
         actor_params = self.actor.parameters()
         if config.muon_lr:
             muon_params, actor_params = split_actor_parameters(self.actor)
             self.muon_optimizer = Muon(muon_params, config.muon_lr)
-        self.actor_optimizer = torch.optim.Adam(actor_params, lr=config.lr)
-        self.critic_optimizer = torch.optim.Adam(self.critic.parameters(), lr=critic_lr)
+        self.actor_optimizer = torch.optim.Adam(actor_params, lr=config.lr, fused=fused)
+        self.critic_optimizer = torch.optim.Adam(self.critic.parameters(), lr=critic_lr, fused=fused)
         self.optimizers = {"actor": self.actor_optimizer, "critic": self.critic_optimizer}
         if config.muon_lr:
             self.optimizers["muon"] = self.muon_optimizer
@@ -290,9 +313,7 @@ class HistoryTrainer:
                 load_extended_optimizers(self, payload, keep_lr=False)
             else:
                 for name, optimizer in self.optimizers.items():
-                    optimizer.load_state_dict(payload["optimizer"][name])
-                    _move_optimizer_steps_to_cpu(optimizer)
-                    _own_optimizer_state(optimizer)
+                    _restore_optimizer(optimizer, payload["optimizer"][name])
             self.progress.update(payload["progress"])
             if extended or (config.aux_heads and "aux_start_update" not in self.progress):
                 self.progress["aux_start_update"] = int(self.progress["updates"])
@@ -368,6 +389,24 @@ class HistoryTrainer:
                                          else "none; raw public histories restart with environments"))
         self.write_manifest()
 
+    def make_learner_graphs(self) -> LearnerGraphs | None:
+        """Prepare the optional replay blocks before the first backward pass."""
+        cfg = self.config
+        if not cfg.learner_cuda_graphs:
+            return None
+        if self.device.type != "cuda":
+            raise ValueError("learner_cuda_graphs requires a CUDA training device")
+        matches = min(cfg.microbatch_matches or cfg.minibatch_matches, cfg.minibatch_matches)
+        # Capture on the actor's device even for a single-process --device cuda:N.
+        # PyTorch may reuse its first capture stream across graph invocations.
+        with torch.cuda.device(self.device):
+            stream = getattr(torch.cuda.graph, "default_capture_stream", None)
+            if stream is not None and stream.device != self.actor.bos.device:
+                import warnings
+                warnings.warn("CUDA graph stream belongs to another GPU, using eager learning")
+                return None
+            return LearnerGraphs(self.actor, matches)
+
     def make_collector(self) -> HistoryCollector:
         """The rollout collector over this trainer's env, store and buffer."""
         config = self.config
@@ -384,6 +423,8 @@ class HistoryTrainer:
                                 batch_snapshot_policies=config.batch_snapshot_policies,
                                 paged_cache=config.rollout_paged_cache,
                                 batch_snapshot_encoder=config.batch_snapshot_encoder,
+                                joint_learner=config.rollout_joint_learner,
+                                grouped_router=config.rollout_grouped_router,
                                 page_span=config.rollout_page_span,
                                 triton_paged_attention=config.rollout_triton_paged_attention,
                                 decoder_kv_cache=config.rollout_decoder_kv_cache,
@@ -505,7 +546,7 @@ class HistoryTrainer:
 
     # -- manifest ---------------------------------------------------------------
 
-    def write_manifest(self) -> None:
+    def write_manifest(self, *, distributed: dict[str, Any] | None = None) -> None:
         manifest = {
             "stage": STAGE, "lineage": self.lineage, "init": "random", "teacher": None,
             "config": self.config.record(), "model_config": config_record(self.actor.config),
@@ -567,6 +608,8 @@ class HistoryTrainer:
                           "candidate_router_triton": self.actor.candidate_router_triton,
                           "rollout_paged_cache": self.collector.paged_cache,
                           "batch_snapshot_encoder": self.collector.batch_snapshot_encoder,
+                          "rollout_joint_learner": self.collector.joint_learner,
+                          "rollout_grouped_router": self.collector.grouped_router,
                           "rollout_page_span": self.collector.page_span,
                           "rollout_triton_paged_attention": self.collector.triton_paged_attention,
                           "rollout_decoder_kv_cache": self.collector.decoder_kv_cache,
@@ -592,6 +635,8 @@ class HistoryTrainer:
             "weight_transfer": "before each collection; included in collection timing",
             "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
         }
+        if distributed is not None:
+            manifest["distributed"] = distributed
         (self.output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
     # -- one iteration ----------------------------------------------------------
@@ -668,9 +713,12 @@ class HistoryTrainer:
         return log_probs[chosen], segment_entropy(log_probs, inputs.rows, inputs.decisions)
 
     def minibatches(self) -> Iterator[np.ndarray]:
-        return self.buffer.minibatches(self.config.minibatch_matches, self.rng)
+        cfg = self.config
+        return self.buffer.minibatches(cfg.minibatch_matches, self.rng,
+                                       cfg.microbatch_candidates if cfg.balance_candidates else 0)
 
-    def minibatch_loss(self, rows: np.ndarray) -> dict[str, torch.Tensor]:
+    def minibatch_loss(self, rows: np.ndarray, *, graphs: LearnerGraphs | None = None
+                       ) -> dict[str, torch.Tensor]:
         cfg = self.config
         predict = cfg.response_mode != "none"
         # The response and lead targets are defined for executed Play actions only:
@@ -701,11 +749,14 @@ class HistoryTrainer:
         if seats is not None:
             extra["critic_seats"] = seats
         # Actor inputs, stored row data and response targets: one packed upload.
+        summary = (cfg.round_summary_tokens, cfg.max_rounds) if cfg.round_summary_tokens else None
         batch = self.buffer.training_batch(rows, self.store, self.device, extra=extra or None,
                                            length_groups=cfg.learner_length_groups,
-                                           width=cfg.width)
+                                           width=cfg.width, round_summary=summary)
         self.learn_mark("batch_and_upload")
         inputs, chosen, row = batch.inputs, batch.chosen, batch.fields
+        inputs.learner_graphs = graphs
+        inputs.candidate_rows = inputs.rows  # shared by the router, log-softmax and entropy
         play_mask = row["play_row"].bool() if "play_row" in row else None
         response_stats = {}
         aux_stats = {}
@@ -760,7 +811,8 @@ class HistoryTrainer:
         clipped = torch.minimum(ratio * advantage,
                                 ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * advantage)
         surrogate = -clipped.mean()
-        policy_total = surrogate - cfg.entropy * entropy.mean()
+        mean_entropy = entropy.mean()
+        policy_total = surrogate - cfg.entropy * mean_entropy
         if response_stats:
             policy_total = policy_total + cfg.response_coef * response_stats["response_loss"]
         if aux_stats:
@@ -768,12 +820,14 @@ class HistoryTrainer:
         value_loss = F.mse_loss(self.critic(inputs.obs, row["hidden"], row.get("critic_seats")),
                                 returns)
         with torch.no_grad():
-            approx_kl = ((ratio - 1) - log_ratio).mean()
-            clip_fraction = ((ratio - 1).abs() > cfg.clip).float().mean()
-            ratio_deviation = (ratio - 1).abs().max()
+            delta = ratio - 1
+            approx_kl = (delta - log_ratio).mean()
+            deviation = delta.abs()
+            clip_fraction = (deviation > cfg.clip).float().mean()
+            ratio_deviation = deviation.max()
         self.learn_mark("forward")
         return {"policy_total": policy_total, "value_total": cfg.value_coef * value_loss,
-                "policy_loss": surrogate, "value_loss": value_loss, "entropy": entropy.mean(),
+                "policy_loss": surrogate, "value_loss": value_loss, "entropy": mean_entropy,
                 "approx_kl": approx_kl, "clip_fraction": clip_fraction,
                 "ratio_deviation": ratio_deviation, **response_stats, **aux_stats}
 
@@ -877,7 +931,7 @@ class HistoryTrainer:
         self.collector.invalidate_learner_cache()
         values = self.refresh_values()
         samples = self.buffer.finalize(values, cfg.gamma, cfg.gae_lambda)
-        stats: dict[str, Any] = {"update_samples": samples, "minibatches": 0}
+        stats: dict[str, Any] = {"update_samples": samples, "minibatches": 0, "microbatches": 0}
         stats.update({key: None for key in self.STAT_KEYS})
         stats.update({"mean_reward": None, "mean_abs_reward": None, "mean_return": None,
                       "explained_variance": None})
@@ -962,15 +1016,22 @@ class HistoryTrainer:
 
     # Hooks that data-parallel training overrides (train/history_ddp.py).
 
-    def epoch_batches(self, samples: int) -> Iterator[np.ndarray | None]:
-        """One epoch's minibatch rows; ``None`` is a step without local data."""
-        return self.minibatches()
+    def epoch_batches(self, samples: int) -> Iterator[tuple[np.ndarray | None, np.ndarray | None]]:
+        """Yield minibatch rows and optional global advantage statistics for this epoch."""
+        return ((rows, None) for rows in self.minibatches())
 
     def _accumulate_chunks(self, rows: np.ndarray, scale: float = 1.0) -> dict[str, torch.Tensor]:
         """Forward and backward over ``rows``, splitting into match microbatches when configured."""
-        chunks = self.buffer.match_chunks(rows, self.config.microbatch_matches)
+        # A replay reuses its output storage. Restrict it to the path where
+        # backward finishes before the next forward, including across chunks.
+        loss = self.minibatch_loss
+        if self.learner_graphs is not None:
+            loss = partial(loss, graphs=self.learner_graphs)
+        chunks = self.buffer.match_chunks(rows, self.config.microbatch_matches,
+                                          self.config.microbatch_candidates)
+        self.microbatches += len(chunks)
         if len(chunks) == 1:
-            terms = self.minibatch_loss(rows)
+            terms = loss(rows)
             if scale == 1.0:
                 terms["policy_total"].backward()
                 terms["value_total"].backward()
@@ -990,7 +1051,7 @@ class HistoryTrainer:
         try:
             for chunk in chunks:
                 weight = float(len(chunk)) / total_rows
-                terms = self.minibatch_loss(chunk)
+                terms = loss(chunk)
                 ((scale * weight) * terms["policy_total"]).backward()
                 ((scale * weight) * terms["value_total"]).backward()
                 self.learn_mark("backward")
@@ -1011,7 +1072,8 @@ class HistoryTrainer:
                 self.advantage_moments = None
         return combined
 
-    def backward_minibatch(self, rows: np.ndarray | None) -> dict[str, torch.Tensor] | None:
+    def backward_minibatch(self, rows: np.ndarray | None, totals: np.ndarray | None = None
+                           ) -> dict[str, torch.Tensor] | None:
         """Loss terms of ``rows`` with their gradients accumulated."""
         assert rows is not None
         return self._accumulate_chunks(rows, scale=1.0)
@@ -1029,6 +1091,8 @@ class HistoryTrainer:
         phases = CollectStats()
         mark = self.learn_mark = _PhaseTimer(phases, self.device, cfg.profile_learn)
         stats, samples = self.learn_summary()
+        self.microbatches = 0
+        self.buffer.candidate_swaps = 0
         stats["learn_phase_seconds"] = phases.phase_seconds
         mark("values_and_gae")
         if samples == 0 and not self.collective():
@@ -1044,11 +1108,11 @@ class HistoryTrainer:
         from train.history_gradients import ActorGradientClipper
         clip_actor = ActorGradientClipper(self.actor.parameters(), self.actor.stream.parameters())
         for _ in range(cfg.epochs):
-            for rows in self.epoch_batches(samples):
+            for rows, moments in self.epoch_batches(samples):
                 for optimizer in self.optimizers.values():
                     optimizer.zero_grad(set_to_none=True)
                 mark("minibatch_setup")
-                terms = self.backward_minibatch(rows)
+                terms = self.backward_minibatch(rows, moments)
                 reduced = self.reduce_gradients(terms is not None)
                 mark("gradient_reduce")
                 if reduced == 0:
@@ -1082,7 +1146,13 @@ class HistoryTrainer:
                 totals["critic_grad_norm"] += critic
                 count += 1
         # Every rank took the same optimizer steps; snapshot decisions use this count.
+        if self.learner_graphs is not None:
+            stats["learner_graph_counts"] = dict(self.learner_graphs.counts)
+            self.learner_graphs.counts.clear()
         stats["minibatches"] = steps
+        stats["microbatches"] = self.microbatches
+        if cfg.balance_candidates:
+            stats["candidate_swaps"] = self.buffer.candidate_swaps
         if self.collective():
             stats["local_minibatches"] = count
         if count:

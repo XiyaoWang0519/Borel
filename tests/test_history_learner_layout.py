@@ -199,3 +199,32 @@ def test_config_resume_and_manifest(tmp_path):
     stats = t.update()
     assert np.isfinite(stats["response_loss"])
     assert all(torch.isfinite(p).all() for p in t.actor.parameters())
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("groups", [0, 2])
+def test_round_plan_before_upload_matches_device_layout(tmp_path, device, groups):
+    t = trainer(tmp_path, device, private_decoder_layers=2, private_query_slots=4,
+                round_summary_tokens=4, round_summary_layers=2, max_rounds=4,
+                rollout_paged_cache=True, learner_length_groups=groups)
+    # Shuffling and trimming the rows changes both first-seen context order
+    # and the last public event any row of each match can cite.
+    rows = np.random.default_rng(138).permutation(t.buffer.samples)[::2]
+    results = []
+    with torch_mode(deterministic=True):
+        for summary in ((4, 4), None):
+            batch = t.buffer.training_batch(rows, t.store, device, length_groups=groups,
+                                            width=32, round_summary=summary)
+            inputs = batch.inputs
+            if summary:
+                assert inputs.match_groups is None
+                assert inputs.round_plan is not None and len(inputs.round_plan.past)
+            else:
+                assert inputs.round_plan is None
+            t.actor.zero_grad()
+            probs = t.actor.candidate_log_probs(inputs)
+            probs[batch.chosen].sum().backward()
+            grads = {k: p.grad.clone() for k, p in t.actor.named_parameters()
+                     if p.grad is not None}
+            results.append((probs.detach(), grads))
+    torch.testing.assert_close(*results, rtol=0, atol=0)

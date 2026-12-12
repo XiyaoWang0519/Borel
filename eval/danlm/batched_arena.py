@@ -785,8 +785,10 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
     The standard evaluation passes none of them.
     """
     from eval.danlm import arena
+    from eval.inputs import danlm_inputs
     from infra.history_artifacts import sha256
 
+    files = danlm_inputs(checkpoint, arena.danlm_root() / danlm_spec)
     deal_specs, items = arena.duplicate_items(
         deals, seed, tribute_fraction, wild_usage, deal_offset=deal_offset)
     started = time.monotonic()
@@ -811,15 +813,10 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, danlm_spec: str, worke
     elapsed = time.monotonic() - started
     if records_out is not None:
         records_out.extend(records)
-    scores = arena.score_duplicate(records, len(deal_specs), seed, bootstrap_samples)
-    from eval.policies import checkpoint_path_from_spec, load_policy
-
-    policy = load_policy(checkpoint)
-    path = checkpoint_path_from_spec(checkpoint)
     totals = {k: sum(s[k] for s in stats_list) for k in stats_list[0]}
     summary = arena.duplicate_report(
-        checkpoint, policy.name, getattr(policy, "checkpoint_id", None), path, danlm_spec,
-        deals, seed, tribute_fraction, wild_usage, deal_specs, elapsed, scores, records)
+        checkpoint, danlm_spec, files, deal_specs, records, seed,
+        tribute_fraction, wild_usage, elapsed, bootstrap_samples)
     summary["evaluator"] = {"backend": "eval.danlm.batched_arena", "device": device,
                              "workers": workers, "slots_per_worker": slots,
                              "tie_tolerance_danlm": tie_danlm, "tie_tolerance_ours": tie_ours,

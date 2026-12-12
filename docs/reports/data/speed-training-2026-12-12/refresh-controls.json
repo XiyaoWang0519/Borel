@@ -1,0 +1,155 @@
+{
+ "b6": {
+  "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+  "n": 406,
+  "start": 1,
+  "end": 406,
+  "no_write_per_worker": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "withdrawn": false
+ },
+ "c1": {
+  "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+  "n": 397,
+  "start": 1,
+  "end": 397,
+  "no_write_per_worker": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "withdrawn": false
+ },
+ "e2": {
+  "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+  "n": 398,
+  "start": 249,
+  "end": 646,
+  "no_write_per_worker": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "withdrawn": false
+ },
+ "e3": {
+  "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+  "n": 124,
+  "start": 249,
+  "end": 372,
+  "no_write_per_worker": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "withdrawn": false
+ },
+ "ct3": {
+  "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+  "n": 26,
+  "start": 331,
+  "end": 356,
+  "no_write_per_worker": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "withdrawn": false
+ },
+ "ct7": {
+  "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+  "n": 26,
+  "start": 331,
+  "end": 356,
+  "no_write_per_worker": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "withdrawn": false
+ },
+ "ct9": {
+  "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+  "n": 26,
+  "start": 331,
+  "end": 356,
+  "no_write_per_worker": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "withdrawn": false
+ },
+ "ct10": {
+  "source": "9c77ebebf72c00e3a0b9f28ef822b772b631080e4346e08d9905593f9e92b088",
+  "n": 26,
+  "start": 331,
+  "end": 356,
+  "no_write_per_worker": [
+   14,
+   13,
+   14,
+   13,
+   13,
+   12,
+   14,
+   14
+  ],
+  "withdrawn": true
+ },
+ "ct11": {
+  "source": "9c77ebebf72c00e3a0b9f28ef822b772b631080e4346e08d9905593f9e92b088",
+  "n": 26,
+  "start": 331,
+  "end": 356,
+  "no_write_per_worker": [
+   13,
+   13,
+   13,
+   14,
+   12,
+   13,
+   13,
+   14
+  ],
+  "withdrawn": true
+ }
+}

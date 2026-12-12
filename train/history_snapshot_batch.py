@@ -24,9 +24,10 @@ and every layer runs as one batched matrix multiply over the slots:
   with a different floating-point reduction order; it never materializes the
   ``[streams, T, 2 * width]`` key/value projection.
 
-Acceptance tier 2 (same distribution, float-order noise), frozen snapshot
-seats only. Snapshot rows are never stored for training; the learner's call
-is not touched. The public KV cache stays per identity.
+Acceptance tier 2 (same distribution, float-order noise). By default only
+frozen snapshots are merged. With joint_learner, a separate slot holds the
+current learner, refreshed after each weight update. Only learner rows enter
+training. The public KV cache stays per identity.
 
 Random stream: the per-identity path drew one ``torch.rand([n_g, K_g])`` per
 identity, in identity order, after the learner. The merged sampler draws the
@@ -70,7 +71,8 @@ from train.history_candidate_router import (
     run_candidate_board_router_params,
     validate_router,
 )
-from train.history_model import HistoryActor, segment_log_softmax
+from train.history_transfers import upload_arrays
+from train.history_model import HistoryActor, _gumbel_argmax, segment_log_softmax
 from train.history_rank_encoder import (extract_cand_rank_weights, rank_encoder_values,
                                         rank_field_stacked, validate_rank_encoder)
 from train.history_round_summary import summarize_stacked
@@ -341,8 +343,17 @@ def _head_values(actor: HistoryActor) -> dict[str, Tensor]:
         **linear(a0, "a0"), **linear(a1, "a1"),
     }
     if cfg.candidate_router_rounds > 0:
-        values.update({f"cr.{name}": param
-                       for name, param in router_parameter_dict(actor.candidate_router).items()})
+        # Stack once per snapshot in the same fused projection layout as the
+        # live router. Only the transient cache changes, never the state dict.
+        router = router_parameter_dict(actor.candidate_router)
+        for t in range(cfg.candidate_router_rounds):
+            for target, parts in (("kv_proj_x", ("k_proj_x", "v_proj_x")),
+                                  ("qkv_proj_sa", ("q_proj_sa", "k_proj_sa", "v_proj_sa")),
+                                  ("kv_proj_b", ("k_proj_b", "v_proj_b"))):
+                for field in ("weight", "bias"):
+                    router[f"rounds.{t}.{target}.{field}"] = torch.cat(
+                        [router.pop(f"rounds.{t}.{name}.{field}") for name in parts])
+        values.update({f"cr.{name}": param for name, param in router.items()})
     else:
         u0, u1 = _mlp_linears(actor.fusion[0], 2, slope, cfg.hidden_norm)
         u2 = actor.fusion[1]
@@ -1147,12 +1158,8 @@ def _plan_candidate_buckets(slots_seq: Sequence[int],
             src_np = np.concatenate([np.arange(lo, hi, dtype=np.int64) for lo, hi in slice_tuple])
             dst_np = np.concatenate([np.arange(idx * width, idx * width + (hi - lo), dtype=np.int64)
                                      for idx, (lo, hi) in enumerate(slice_tuple)])
-            buckets.append(_CandBucket(
-                slot_tuple, width, slice_tuple,
-                slot_tensor=torch.tensor(slot_tuple, dtype=torch.long, device=device),
-                src=torch.from_numpy(src_np).to(device),
-                dst=torch.from_numpy(dst_np).to(device),
-            ))
+            indices = upload_arrays((np.asarray(slot_tuple, np.int64), src_np, dst_np), device)
+            buckets.append(_CandBucket(slot_tuple, width, slice_tuple, *indices))
     return buckets
 
 
@@ -1201,8 +1208,8 @@ def _merged_candidate_router(
     buckets = _plan_candidate_buckets(slots_seq, layout.group_cands, actions.device)
     if not buckets:
         return state.new_empty(0)
-    cand_offsets = (torch.cat((cand_row.new_zeros(1),
-                               torch.bincount(cand_row, minlength=rows).cumsum(0)))
+    # Candidates are in row order. Avoid a CUDA sync for bincount's output size.
+    cand_offsets = (torch.searchsorted(cand_row, torch.arange(rows + 1, device=cand_row.device))
                     if use_triton else None)
 
     def board_linear(x_b: Tensor, name: str) -> Tensor:
@@ -1215,16 +1222,16 @@ def _merged_candidate_router(
         b = tensors[f"cr.{name}.bias"]
         dim = w.shape[-1]
         shape = (S, *([1] * (x_b.ndim - 2)), dim)
-        return F.layer_norm(x_b, (dim,), eps=eps) * w.view(shape) + b.view(shape)
+        return torch.addcmul(b.view(shape), F.layer_norm(x_b, (dim,), eps=eps), w.view(shape))
 
     def cand_norm(x_c: Tensor, name: str) -> Tensor:
-        w = tensors[f"cr.{name}.weight"][cand_slots]
-        b = tensors[f"cr.{name}.bias"][cand_slots]
+        w = tensors[f"cr.{name}.weight"].index_select(0, cand_slots)
+        b = tensors[f"cr.{name}.bias"].index_select(0, cand_slots)
         dim = w.shape[-1]
         if x_c.ndim == 3:
             w = w[:, None, :]
             b = b[:, None, :]
-        return F.layer_norm(x_c, (dim,), eps=eps) * w + b
+        return torch.addcmul(b, F.layer_norm(x_c, (dim,), eps=eps), w)
 
     def cand_linear(x_c: Tensor, name: str) -> Tensor:
         w_all = tensors[f"cr.{name}.weight"]
@@ -1245,44 +1252,11 @@ def _merged_candidate_router(
                 assert bk.slot_tensor is not None and bk.src is not None and bk.dst is not None
                 B = len(bk.slots)
                 buf = x_c.new_zeros((B * bk.width, in_dim))
-                buf[bk.dst] = x_c[bk.src]
+                buf.index_copy_(0, bk.dst, x_c.index_select(0, bk.src))
                 y = torch.baddbmm(b_all[bk.slot_tensor, None, :], buf.view(B, bk.width, in_dim),
                                   w_all[bk.slot_tensor].transpose(-2, -1))
-                out[bk.src] = y.reshape(B * bk.width, out_dim)[bk.dst]
+                out.index_copy_(0, bk.src, y.flatten(0, 1).index_select(0, bk.dst))
         return out
-
-    def cand_kv(x_c: Tensor, k_name: str, v_name: str) -> tuple[Tensor, Tensor]:
-        wk_all, bk_all = tensors[f"cr.{k_name}.weight"], tensors[f"cr.{k_name}.bias"]
-        wv_all, bv_all = tensors[f"cr.{v_name}.weight"], tensors[f"cr.{v_name}.bias"]
-        if len(buckets) == 1 and buckets[0].single:
-            slot = buckets[0].slots[0]
-            lo, hi = buckets[0].slices[0]
-            xs = x_c[lo:hi]
-            return (torch.addmm(bk_all[slot], xs, wk_all[slot].t()),
-                    torch.addmm(bv_all[slot], xs, wv_all[slot].t()))
-        out_k = x_c.new_empty((total_cands, D))
-        out_v = x_c.new_empty((total_cands, D))
-        in_dim = x_c.shape[-1]
-        for bk in buckets:
-            if bk.single:
-                slot = bk.slots[0]
-                lo, hi = bk.slices[0]
-                xs = x_c[lo:hi]
-                out_k[lo:hi] = torch.addmm(bk_all[slot], xs, wk_all[slot].t())
-                out_v[lo:hi] = torch.addmm(bv_all[slot], xs, wv_all[slot].t())
-            else:
-                assert bk.slot_tensor is not None and bk.src is not None and bk.dst is not None
-                B = len(bk.slots)
-                buf = x_c.new_zeros((B * bk.width, in_dim))
-                buf[bk.dst] = x_c[bk.src]
-                bx = buf.view(B, bk.width, in_dim)
-                yk = torch.baddbmm(bk_all[bk.slot_tensor, None, :], bx,
-                                   wk_all[bk.slot_tensor].transpose(-2, -1))
-                yv = torch.baddbmm(bv_all[bk.slot_tensor, None, :], bx,
-                                   wv_all[bk.slot_tensor].transpose(-2, -1))
-                out_k[bk.src] = yk.reshape(B * bk.width, D)[bk.dst]
-                out_v[bk.src] = yv.reshape(B * bk.width, D)[bk.dst]
-        return out_k, out_v
 
     def cand_mlp2(x_c: Tensor, first: str, second: str) -> Tensor:
         w0_all, b0_all = tensors[f"cr.{first}.weight"], tensors[f"cr.{first}.bias"]
@@ -1305,13 +1279,13 @@ def _merged_candidate_router(
                 assert bk.slot_tensor is not None and bk.src is not None and bk.dst is not None
                 B = len(bk.slots)
                 buf = x_c.new_zeros((B * bk.width, in_dim))
-                buf[bk.dst] = x_c[bk.src]
+                buf.index_copy_(0, bk.dst, x_c.index_select(0, bk.src))
                 h = activate(torch.baddbmm(b0_all[bk.slot_tensor, None, :],
                                            buf.view(B, bk.width, in_dim),
                                            w0_all[bk.slot_tensor].transpose(-2, -1)), slope)
                 y = torch.baddbmm(b1_all[bk.slot_tensor, None, :], h,
                                   w1_all[bk.slot_tensor].transpose(-2, -1))
-                out[bk.src] = y.reshape(B * bk.width, out_dim)[bk.dst]
+                out.index_copy_(0, bk.src, y.flatten(0, 1).index_select(0, bk.dst))
         return out
 
     # Prelude: action_tower (a0 -> a1) + cand_in_proj in one bucket pass, plus board_in_proj.
@@ -1338,13 +1312,13 @@ def _merged_candidate_router(
                 assert bk.slot_tensor is not None and bk.src is not None and bk.dst is not None
                 B = len(bk.slots)
                 buf = actions.new_zeros((B * bk.width, in_dim))
-                buf[bk.dst] = actions[bk.src]
+                buf.index_copy_(0, bk.dst, actions.index_select(0, bk.src))
                 h = activate(torch.baddbmm(a0_b[bk.slot_tensor], buf.view(B, bk.width, in_dim),
                                            a0_w[bk.slot_tensor]), slope)
                 h = activate(torch.baddbmm(a1_b[bk.slot_tensor], h, a1_w[bk.slot_tensor]), slope)
                 y = torch.baddbmm(ci_b[bk.slot_tensor, None, :], h,
                                   ci_w[bk.slot_tensor].transpose(-2, -1))
-                cand_proj[bk.src] = y.reshape(B * bk.width, D)[bk.dst]
+                cand_proj.index_copy_(0, bk.src, y.flatten(0, 1).index_select(0, bk.dst))
 
     board_0 = board_linear(state, "board_in_proj").view(S, M * B_slots, D)
     state_cand = board_linear(state, "state_to_cand").reshape(S * M, D)[row_pad][cand_row]
@@ -1363,7 +1337,7 @@ def _merged_candidate_router(
                              rp + "q_norm_b")
         q_b = q_b_pad.view(S * M, B_slots, H, d)[row_pad]
         x1 = cand_norm(x_in, rp + "ln_x1")
-        k_raw, v_raw = cand_kv(x1, rp + "k_proj_x", rp + "v_proj_x")
+        k_raw, v_raw = cand_linear(x1, rp + "kv_proj_x").chunk(2, -1)
         k_x = cand_norm(k_raw.view(total_cands, H, d), rp + "k_norm_x")
         v_x = v_raw.view(total_cands, H, d)
         agg_b_rows = report_attention(
@@ -1374,11 +1348,11 @@ def _merged_candidate_router(
 
         # Board self-attention and FFN (batched across all slots).
         bsa = board_norm(b_mid, rp + "ln_b_sa")
-        q_sa = board_norm(board_linear(bsa, rp + "q_proj_sa").view(S, M, B_slots, H, d),
-                          rp + "q_norm_sa").transpose(2, 3)
-        k_sa = board_norm(board_linear(bsa, rp + "k_proj_sa").view(S, M, B_slots, H, d),
-                          rp + "k_norm_sa").transpose(2, 3)
-        v_sa = board_linear(bsa, rp + "v_proj_sa").view(S, M, B_slots, H, d).transpose(2, 3)
+        q_sa, k_sa, v_sa = board_linear(bsa, rp + "qkv_proj_sa").view(
+            S, M, B_slots, 3, H, d).unbind(3)
+        q_sa = board_norm(q_sa, rp + "q_norm_sa").transpose(2, 3)
+        k_sa = board_norm(k_sa, rp + "k_norm_sa").transpose(2, 3)
+        v_sa = v_sa.transpose(2, 3)
         sa_scores = torch.matmul(q_sa.float(), k_sa.float().transpose(-2, -1)) * scale
         sa_attn = F.softmax(sa_scores, dim=-1)
         sa_out = torch.matmul(sa_attn, v_sa.float()).transpose(2, 3).reshape(
@@ -1392,10 +1366,10 @@ def _merged_candidate_router(
         x2 = cand_norm(x_in, rp + "ln_x2")
         q_x = cand_norm(cand_linear(x2, rp + "q_proj_x").view(total_cands, H, d), rp + "q_norm_x")
         b3 = board_norm(b_next, rp + "ln_b3")
-        k_b_pad = board_norm(board_linear(b3, rp + "k_proj_b").view(S, M * B_slots * H, d),
-                             rp + "k_norm_b")
-        k_b = k_b_pad.view(S * M, B_slots, H, d)[row_pad]
-        v_b = board_linear(b3, rp + "v_proj_b").view(S * M, B_slots, H, d)[row_pad]
+        k_b_pad, v_b_pad = board_linear(b3, rp + "kv_proj_b").view(
+            S, M * B_slots, 2, H, d).unbind(2)
+        k_b = board_norm(k_b_pad, rp + "k_norm_b").view(S * M, B_slots, H, d)[row_pad]
+        v_b = v_b_pad.view(S * M, B_slots, H, d)[row_pad]
         agg_x = feedback_attention(
             q_x, k_b, v_b, cand_row, offsets=cand_offsets, use_triton=use_triton,
         ).reshape(total_cands, D)
@@ -1444,6 +1418,7 @@ def merged_log_probs(
     compact_kv: bool = False,
     factor_scorer_input: bool = False,
     candidate_router_triton: bool = False,
+    grouped_router: bool = False,
     return_logits: bool = False,
     decoder_kv=None,
 ) -> Tensor | tuple[Tensor, Tensor]:
@@ -1470,11 +1445,27 @@ def merged_log_probs(
     obs_in = mask_public_obs(fields["obs"], cfg.private_obs_mode)
     slope = cfg.negative_slope
     rank_tokens = None
+    rank_groups = None
+    if grouped_router:
+        if group_slots is None or not candidate_router_triton or not cfg.candidate_router_rounds:
+            raise ValueError("grouped_router requires group slots and Triton attention")
+        require_router_triton(memory.device, memory.dtype, cfg.candidate_router_slots,
+                              cfg.candidate_router_width // cfg.candidate_router_heads)
+        if torch.cuda.get_device_capability(memory.device)[0] < 8:
+            raise RuntimeError("TF32 grouped projections require NVIDIA Ampere or newer")
+        # Narrow rank projections pay off only with many padded rows. Decide
+        # from the current slot layout, independently of GPU model or age.
+        if cfg.private_rank_layers and rows and S * M >= 6 * rows:
+            rank_groups = fields["row_pad"] // M, group_slots, layout.group_rows
     if cfg.private_rank_layers > 0:
+        pad = fields["row_pad"]
         private, rank_tokens = rank_field_stacked(
-            tensors, _pad(obs_in, fields["row_pad"], S * M), S, M,
+            tensors, obs_in if rank_groups else _pad(obs_in, pad, S * M), S, M,
             layers=cfg.private_rank_layers, heads=cfg.private_rank_heads, slope=slope,
-            eps=heads.eps)
+            eps=heads.eps, groups=rank_groups)
+        if rank_groups:
+            private = _pad(private[:, 0], pad, S * M).view(S, M, -1)
+            rank_tokens = _pad(rank_tokens[:, 0], pad, S * M).view(S, M, *rank_tokens.shape[2:])
     else:
         private = _pad(obs_in, fields["row_pad"], S * M).view(S, M, -1)
         for index in range(cfg.private_layers if cfg.private_hidden else 2):
@@ -1518,10 +1509,15 @@ def merged_log_probs(
     if cfg.candidate_router_rounds > 0:
         addon = (_merged_rank_addon(heads, layout, fields, rank_tokens)
                  if cfg.candidate_rank_readout else None)
-        logits = _merged_candidate_router(
-            heads, layout, fields, state, actions, group_slots,
-            use_triton=candidate_router_triton, cand_addon=addon,
-        )
+        if grouped_router:
+            from train.history_grouped_router import grouped_logits
+            logits = grouped_logits(tensors, cfg, heads.eps, layout, group_slots, fields,
+                                    state, actions, addon)
+        else:
+            logits = _merged_candidate_router(
+                heads, layout, fields, state, actions, group_slots,
+                use_triton=candidate_router_triton, cand_addon=addon,
+            )
         log_probs = segment_log_softmax(logits, fields["cand_row"], rows)
         return (log_probs, logits) if return_logits else log_probs
     # Legacy fusion scorer: [S, Cm, features].
@@ -1597,9 +1593,11 @@ def merged_sample(log_probs: Tensor, layout: MergedLayout, fields: dict[str, Ten
 
 @torch.no_grad()
 def merged_greedy(log_probs: Tensor, scores: Tensor, layout: MergedLayout,
-                  fields: dict[str, Tensor]) -> tuple[Tensor, Tensor]:
+                  fields: dict[str, Tensor], *, learner_width: int = 0,
+                  generator: torch.Generator | None = None) -> tuple[Tensor, Tensor]:
     """``HistoryActor.act(greedy=True)`` for the merged rows: each row's
-    highest-scored candidate and its log-probability. Nothing is drawn.
+    highest-scored candidate and its log-probability. When learner_width
+    is positive, sample the first group in its original, unpadded shape.
 
     ``scores`` is what the argmax reads, ``[sum_k]`` in merged order. Pass the
     logits for wide-trunk actors, as ``act`` does: the scores of a barely
@@ -1613,4 +1611,7 @@ def merged_greedy(log_probs: Tensor, scores: Tensor, layout: MergedLayout,
     table = torch.full((rows * K,), float("-inf"), device=log_probs.device,
                        dtype=log_probs.dtype)
     table = table.index_put_((cells,), log_probs).view(rows, K)
+    if learner_width:
+        _, n = layout.group_rows[0]
+        choice[:n] = _gumbel_argmax(table[:n, :learner_width], generator)
     return choice, table.gather(1, choice[:, None])[:, 0]

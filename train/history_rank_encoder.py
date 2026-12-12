@@ -47,8 +47,8 @@ stacked weights (``rk.*`` tensors), for merged snapshot inference.
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from functools import lru_cache
-from typing import Callable
 
 import numpy as np
 import torch
@@ -177,7 +177,7 @@ class RankFieldLayer(nn.Module):
         self.k_norm = nn.LayerNorm(self.depth)
         self.attn_out = nn.Linear(width, width)
         self.ln2 = nn.LayerNorm(width)
-        self.ffn = nn.Sequential(nn.Linear(width, 4 * width), activation_module(negative_slope),
+        self.ffn = nn.Sequential(nn.Linear(width, 4 * width), activation_module(negative_slope, inplace=True),
                                  nn.Linear(4 * width, width))
         self.B_seq = nn.Parameter(torch.zeros(heads, TOKENS, TOKENS))
         self.B_power_rel = nn.Parameter(torch.zeros(heads, POWER_REL_BUCKETS))
@@ -185,7 +185,9 @@ class RankFieldLayer(nn.Module):
     def bias(self, bucket: Tensor) -> Tensor:
         """``[n, heads, 16, 16]`` for per-row buckets ``[n, 16, 16]``, from the live
         parameters (gradients reach both tables)."""
-        return self.B_seq[None] + self.B_power_rel[:, bucket].transpose(0, 1)
+        # A single index_select avoids a broadcasted multi-index scatter in backward.
+        power = self.B_power_rel.index_select(1, bucket.flatten())
+        return self.B_seq[None] + power.view(self.heads, *bucket.shape).transpose(0, 1)
 
     def forward(self, x: Tensor, bucket: Tensor) -> Tensor:
         n, heads, depth = len(x), self.heads, self.depth
@@ -276,7 +278,9 @@ def candidate_rank_addon(rank_proj: Tensor, rows: Tensor, cand: Tensor,
     decisions, ``rows [C]`` each candidate's decision. The ``has_cards`` mask comes
     after the LayerNorm, so a pass adds exactly zero whatever the norm's bias."""
     top_idx, w, has_cards = extract_cand_rank_weights(cand)
-    context = (rank_proj[rows[:, None], top_idx] * w[..., None]).sum(dim=1)
+    index = rows[:, None] * rank_proj.shape[1] + top_idx
+    selected = rank_proj.flatten(0, 1).index_select(0, index.flatten())
+    context = (selected.view(*index.shape, rank_proj.shape[2]) * w[..., None]).sum(dim=1)
     return gate * norm(context) * has_cards
 
 
@@ -358,21 +362,40 @@ def rank_encoder_values(encoder: RankFieldPrivateEncoder) -> dict[str, Tensor]:
 
 
 def rank_field_stacked(tensors: dict[str, Tensor], obs: Tensor, slots: int, rows: int, *,
-                       layers: int, heads: int, slope: float, eps: float
+                       layers: int, heads: int, slope: float, eps: float,
+                       groups: tuple[Tensor, Sequence[int], list[tuple[int, int]]] | None = None
                        ) -> tuple[Tensor, Tensor]:
-    """``RankFieldPrivateEncoder`` over stacked per-identity weights.
+    """Rank-field encoding over stacked per-identity weights.
 
-    ``obs [slots * rows, 1849]`` holds ``rows`` (padded) decisions per slot, slot
-    ``s`` first; returns ``(private [slots, rows, state_width],
-    rank_tokens [slots, rows, 15, width])``. Padded rows are computed and never
-    read back."""
-    S, M = slots, rows
-    n = S * M
-    lin = lambda x, name: torch.baddbmm(tensors[f"rk.{name}_b"][:S], x, tensors[f"rk.{name}_w"][:S])
+    By default each slot owns a padded block of rows. With groups each real
+    decision has its own leading index and one row. Both paths use the same
+    attention, power order, relative bias, and final readout.
+    """
+    n = len(obs)
+    if groups is None:
+        S, M = slots, rows
+        slot = torch.arange(S, device=obs.device).repeat_interleave(M)
 
-    def norm(x: Tensor, name: str) -> Tensor:
-        return torch.addcmul(tensors[f"rk.{name}_b"][:S],
-                             F.layer_norm(x, (x.shape[-1],), eps=eps), tensors[f"rk.{name}_w"][:S])
+        def lin(x: Tensor, name: str) -> Tensor:
+            return torch.baddbmm(tensors[f"rk.{name}_b"][:S], x, tensors[f"rk.{name}_w"][:S])
+
+        def norm(x: Tensor, name: str) -> Tensor:
+            return torch.addcmul(tensors[f"rk.{name}_b"][:S],
+                                 F.layer_norm(x, (x.shape[-1],), eps=eps), tensors[f"rk.{name}_w"][:S])
+    else:
+        from train.history_grouped_router import _Projection, _norm
+
+        S, M = n, 1
+        slot, owners, bounds = groups
+        plans = {r: _Projection(owners, bounds, obs.device, 16 if r == 1 else 32, repeat=r)
+                 for r in (1, RANKS, TOKENS)}
+
+        def lin(x: Tensor, name: str) -> Tensor:
+            weight = tensors[f"rk.{name}_w"].transpose(1, 2)
+            return plans[x.shape[1]](x, weight, tensors[f"rk.{name}_b"][:, 0])
+
+        def norm(x: Tensor, name: str) -> Tensor:
+            return _norm(x.contiguous(), tensors[f"rk.{name}_w"], tensors[f"rk.{name}_b"], slot, eps)
 
     nat, bj, rj, glob, level = rank_features(obs)
     width = tensors["rk.seq_emb"].shape[-1]
@@ -381,11 +404,10 @@ def rank_field_stacked(tensors: dict[str, Tensor], obs: Tensor, slots: int, rows
                    lin(bj.view(S, M, -1), "bj").view(n, 1, width),
                    lin(rj.view(S, M, -1), "rj").view(n, 1, width),
                    lin(glob.view(S, M, -1), "glob").view(n, 1, width)), dim=1)
-    slot = torch.arange(S, device=obs.device).repeat_interleave(M)
-    power_id = tables(obs.device)[2][level]                               # [n, 15]
-    ranks = (tensors["rk.seq_emb"][:S, None].expand(S, M, RANK_SLOTS, width).reshape(n, RANK_SLOTS, width)
+    power_id = tables(obs.device)[2][level]
+    ranks = (tensors["rk.seq_emb"].index_select(0, slot)
              + tensors["rk.power_emb"][slot[:, None], power_id])
-    glob_pos = tensors["rk.global_emb"][:S].expand(S, M, width).reshape(n, 1, width)
+    glob_pos = tensors["rk.global_emb"].index_select(0, slot)
     x = x + torch.cat((ranks, glob_pos), dim=1)
     for index in range(layers):
         h = norm(x.view(S, M * TOKENS, width), f"{index}_ln1")

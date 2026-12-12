@@ -4,8 +4,8 @@ Acceptance tier 2 for frozen snapshot seats: the merged call over stacked head
 weights computes the same per-candidate log-probabilities as each identity's
 own ``candidate_log_probs`` up to FP32 reduction order, and draws the same
 uniforms from the same generator in the same order. With the flag off the
-collector is untouched (bitwise). Learner rows are never evaluated by the
-merged path.
+collector is untouched (bitwise). Joint inference also covers the learner when explicitly
+enabled. Its sampling rule is unchanged.
 """
 from dataclasses import asdict
 import math
@@ -740,15 +740,145 @@ def test_plan_candidate_buckets_matches_real_skew_distribution():
     assert buckets[-1].single and buckets[-1].width == 432
 
 
+def _require_grouped_cuda():
+    from train.history_candidate_router import router_triton_available
+    if (not torch.cuda.is_available() or torch.cuda.get_device_capability()[0] < 8 or
+            not router_triton_available(torch.device("cuda"), torch.float32, 4, 8)):
+        pytest.skip("needs TF32 and CUDA Triton")
+
+
+@pytest.mark.parametrize("block,k,n", [(16, 201, 97), (32, 128, 384), (64, 512, 511)])
+def test_grouped_router_cuda_rounding_and_boundaries(block, k, n):
+    _require_grouped_cuda()
+    from train.history_grouped_router import _Projection
+
+    def rounded(x):
+        # TF32 keeps 10 fraction bits, with ties away from zero.
+        return ((x.contiguous().view(torch.int32) + 4096) & -8192).view(torch.float32)
+
+    torch.manual_seed(412)
+    bounds = [(0, 1), (1, 1), (1, 83), (83, 84)]
+    slots = [1, 0, 4, 2]
+    projection = _Projection(slots, bounds, torch.device("cuda"), block)
+    x = torch.randn(84, k, device="cuda")
+    b = torch.randn(5, n, device="cuda")
+    w = torch.randn(5, n, k, device="cuda") / k ** 0.5
+    for weights in (w, w.transpose(1, 2).contiguous().transpose(1, 2)):
+        expected = torch.cat([
+            torch.nn.functional.linear(rounded(x[i:j]), rounded(weights[slot]), b[slot])
+            for slot, (i, j) in zip(slots, bounds)])
+        torch.testing.assert_close(projection(x, weights, b, 0.01),
+                                   torch.nn.functional.leaky_relu(expected, 0.01),
+                                   atol=5e-6, rtol=2e-5)
+
+
+@pytest.mark.parametrize("shape,parts", [((15, 384), 1), ((15, 8, 48), 2), ((15, 8, 8, 64), 3)])
+def test_grouped_router_cuda_layer_norm_unbound_heads(shape, parts):
+    _require_grouped_cuda()
+    from train.history_grouped_router import _norm
+    torch.manual_seed(23)
+    shape = (*shape[:-2], parts, *shape[-2:]) if parts > 1 else (parts, *shape)
+    x = torch.randn(shape, device="cuda").unbind(-3)[-1]
+    d = x.shape[-1]
+    w = torch.randn(4, d, device="cuda")
+    b = torch.randn_like(w)
+    slots = torch.randint(4, (len(x),), device="cuda")
+    result = _norm(x, w, b, slots, 1e-5)
+    expected = torch.stack([torch.nn.functional.layer_norm(v, (d,), w[i], b[i])
+                            for v, i in zip(x, slots.tolist())])
+    torch.testing.assert_close(result, expected, atol=3e-6, rtol=1e-5)
+
+
+@pytest.mark.parametrize("width", [192, 256])
+@torch.no_grad()
+def test_grouped_router_cuda_sparse_rank_slots(width, monkeypatch):
+    _require_grouped_cuda()
+    from tests.test_history_rank_encoder import rank_actor
+    import train.history_snapshot_batch as snapshot
+
+    players = {k: rank_actor(10 + k, max_rounds=8, private_rank_width=width,
+                             private_rank_heads=8).eval().to("cuda") for k in (1, 2, 3, 11)}
+    heads = SnapshotHeads(capacity=12)
+    # A sparse span, with the busiest identity at its upper end.
+    for i in range(1, 12):
+        heads.slot(i, players.get(i, players[1]))
+    heads.retain({1, 2, 3, 11})
+    calls = []
+    stacked = snapshot.rank_field_stacked
+
+    def track(*args, **kwargs):
+        calls.append(kwargs.get("groups") is not None)
+        return stacked(*args, **kwargs)
+
+    monkeypatch.setattr(snapshot, "rank_field_stacked", track)
+    for busy, packed in ((3, False), (11, True)):
+        step = _DecoderStep([(1, 1, 1), (2, 2, 2), (busy, 37, 4)], seed=46)
+        kwargs = dict(candidate_router_triton=True)
+        _, _, _, expected = _merged_decoder(step, players, "cuda", heads, **kwargs)
+        _, layout, fields, lp = _merged_decoder(
+            step, players, "cuda", heads, grouped_router=True, **kwargs)
+        assert calls[-2:] == [False, packed]
+        delta = (lp.exp() - expected.exp()).abs()
+        tv = delta.new_zeros(len(layout.rows)).index_add_(0, fields["cand_row"], delta) / 2
+        assert tv.max() < 0.003
+        torch.testing.assert_close(lp, expected, atol=0.01, rtol=0.002)
+
+
+def test_grouped_router_cuda_real_candidates_and_slot_reuse():
+    _require_grouped_cuda()
+    policies = _router_players((1, 2, 3, 4), "cuda")
+    heads = SnapshotHeads(capacity=2)
+    for identity in (3, 4, 2, 1):
+        heads.slot(identity, policies[identity])
+    heads.retain({1, 3})
+    step = _DecoderStep([(1, 3, 1), (2, 1, 1), (3, 2, 1)], seed=53)
+    step.counts = np.array([200, 1, 12, 1, 21, 5], np.int64)
+    step.offsets = np.concatenate(([0], np.cumsum(step.counts)))
+    step.cand = np.random.default_rng(54).integers(
+        0, 2, size=(int(step.offsets[-1]), ACT_DIM), dtype=np.uint8)
+    kwargs = dict(return_logits=True, candidate_router_triton=True)
+    for _ in range(2):
+        _, layout, fields, expected = _merged_decoder(step, policies, "cuda", heads, **kwargs)
+        _, _, _, result = _merged_decoder(step, policies, "cuda", heads, grouped_router=True, **kwargs)
+        for y, ref in zip(result, expected):
+            assert y.shape == (len(step.cand),)
+            torch.testing.assert_close(y, ref, atol=0.01, rtol=0.002)
+        diff = (result[0].exp() - expected[0].exp()).abs()
+        tv = diff.new_zeros(len(layout.rows)).index_add_(0, fields["cand_row"], diff) / 2
+        assert tv.max() < 0.003
+        with torch.no_grad():
+            policies[2].candidate_router.score_head[-1].bias.add_(1.0)
+
+
 def test_merged_router_head_invalidation_and_single_group(device):
     policies = _router_players((1,), device, decoder=False)
     actor = policies[1]
     heads = SnapshotHeads()
     slot = heads.slot(1, actor)
     params = dict(actor.candidate_router.named_parameters())
-    assert {k[3:] for k in heads.tensors if k.startswith("cr.")} == set(params)
-    changes = ["g_b", "score_head.2.weight",
-               "rounds.0.q_proj_b.weight"]
+    def check_cache():
+        # Expand the three transiently fused projections and check each
+        # individual weight against the named parameters of the original actor.
+        split = {"kv_proj_x": ["k_proj_x", "v_proj_x"],
+                 "qkv_proj_sa": ["q_proj_sa", "k_proj_sa", "v_proj_sa"],
+                 "kv_proj_b": ["k_proj_b", "v_proj_b"]}
+        cached = {}
+        for key, value in heads.tensors.items():
+            if not key.startswith("cr."):
+                continue
+            name, tensor = key[3:], value[slot]
+            for projection, names in split.items():
+                if projection in name:
+                    cached.update((name.replace(projection, part), piece)
+                                  for part, piece in zip(names, tensor.chunk(len(names))))
+                    break
+            else:
+                cached[name] = tensor
+        torch.testing.assert_close(cached, params, rtol=0, atol=0)
+
+    check_cache()
+    changes = ["g_b", "score_head.2.weight", "rounds.0.q_proj_b.weight",
+               "rounds.0.v_proj_x.weight", "rounds.0.k_proj_sa.bias", "rounds.0.k_proj_b.weight"]
     for name in changes:
         before = head_signature(actor)
         writes = heads.writes
@@ -757,7 +887,7 @@ def test_merged_router_head_invalidation_and_single_group(device):
         assert head_signature(actor) != before
         assert heads.slot(1, actor) == slot
         assert heads.writes == writes + 1
-        assert torch.equal(heads.tensors[f"cr.{name}"][slot], params[name])
+        check_cache()
         heads.slot(1, actor)
         assert heads.writes == writes + 1
     # Also cover the old non-decoder row-side path and single identity layout.
@@ -1090,3 +1220,23 @@ def _check_rollout_speed_flags(tmp_path, device, **trunk):
     assert all(getattr(restored.config, key) for key in flags)
     assert restored.collector.learner_pool is None
     assert restored.update()["actor_grad_norm"] > 0
+
+
+@pytest.mark.skipif(torch.cuda.device_count() < 2, reason="needs a second CUDA device")
+def test_grouped_router_cuda_noncurrent_device():
+    from train.history_grouped_router import _Projection, _norm
+
+    current = torch.cuda.current_device()
+    device = torch.device("cuda", 1 - current if current in (0, 1) else 0)
+    if torch.cuda.get_device_capability(device)[0] < 8:
+        pytest.skip("TF32 requires Ampere or newer")
+    x = torch.arange(96, dtype=torch.float32, device=device).view(3, 32)
+    w = torch.eye(32, device=device)[None]
+    b = torch.ones(1, 32, device=device)
+    projection = _Projection([0], [(0, 3)], device, 16)
+    y = projection(x, w, b)
+    torch.testing.assert_close(y, x + 1)
+    owner = torch.zeros(3, dtype=torch.long, device=device)
+    z = _norm(y, b, b, owner, 1e-5)
+    torch.testing.assert_close(z, torch.nn.functional.layer_norm(y, (32,)) + 1)
+    assert torch.cuda.current_device() == current

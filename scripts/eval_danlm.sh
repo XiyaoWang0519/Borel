@@ -51,12 +51,12 @@ fi
 # is then not comparable with numbers measured on the engine it trained with.
 "$PY" - "$checkpoint" <<'PYEOF'
 import sys
+from pathlib import Path
 
-import torch
-
+from eval.history_policy import read_policy_payload
 from infra.history_artifacts import engine_compatible
 
-payload = torch.load(sys.argv[1], map_location="cpu", weights_only=False)
+payload = read_policy_payload(Path(sys.argv[1]))
 identity = payload.get("run_identity") if isinstance(payload, dict) else None
 if not identity or not engine_compatible(identity):
     print("WARNING: this checkpoint was trained on a different version of the rules engine "

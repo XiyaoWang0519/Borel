@@ -1,0 +1,270 @@
+{
+ "identity": {
+  "before": {
+   "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+   "source": "28dec012c0b8439c0ca4d3d3e4e2cb94d9a597da54f41fd7ac0d13506003f0fd",
+   "changes": [],
+   "config": {
+    "width": 128,
+    "seed": 2026120701,
+    "tf32": true,
+    "checkpoint_updates": 124,
+    "snapshot_updates": 2,
+    "population_archive_size": 16,
+    "population_archive_max_age_updates": 4000,
+    "population_archive_every": 32,
+    "minibatch_matches": 8,
+    "num_envs": 128,
+    "steps_per_update": 64,
+    "microbatch_matches": 4,
+    "microbatch_candidates": null,
+    "balance_candidates": null,
+    "epochs": 2,
+    "fused_adam": null,
+    "rollout_trim_cuda_cache": null,
+    "rollout_joint_learner": null,
+    "rollout_prefill_learner_cache": false,
+    "rollout_grouped_router": null,
+    "learner_cuda_graphs": null,
+    "ddp_global_minibatch": true,
+    "response_coef": 0.1,
+    "aux_coef": 0.1,
+    "entropy": 0.03,
+    "lr": 0.00015,
+    "critic_lr": 0.0003,
+    "aux_heads": "next,belief,outcome,lead"
+   },
+   "init": "tf32",
+   "pinned": false,
+   "distributed": {
+    "ddp_backend": null,
+    "world_size": null,
+    "nccl_version": null,
+    "gpu_leaders": null,
+    "nccl_shm_use_cuda_memcpy": null
+   }
+  },
+  "after": {
+   "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+   "source": "cbdaf97505a624ed8166c305c6d16b4082ba8b4591e49ddc9a7cf8b730b7c8ed",
+   "changes": [
+    248
+   ],
+   "config": {
+    "width": 128,
+    "seed": 2026120701,
+    "tf32": true,
+    "checkpoint_updates": 124,
+    "snapshot_updates": 2,
+    "population_archive_size": 16,
+    "population_archive_max_age_updates": 4000,
+    "population_archive_every": 32,
+    "minibatch_matches": 8,
+    "num_envs": 128,
+    "steps_per_update": 64,
+    "microbatch_matches": 8,
+    "microbatch_candidates": 22000,
+    "balance_candidates": true,
+    "epochs": 2,
+    "fused_adam": null,
+    "rollout_trim_cuda_cache": null,
+    "rollout_joint_learner": true,
+    "rollout_prefill_learner_cache": true,
+    "rollout_grouped_router": true,
+    "learner_cuda_graphs": false,
+    "ddp_global_minibatch": true,
+    "response_coef": 0.1,
+    "aux_coef": 0.1,
+    "entropy": 0.03,
+    "lr": 0.00015,
+    "critic_lr": 0.0003,
+    "aux_heads": "next,belief,outcome,lead"
+   },
+   "init": "tf32",
+   "pinned": true,
+   "distributed": {
+    "ddp_backend": "ipc",
+    "world_size": 8,
+    "nccl_version": [
+     2,
+     28,
+     9
+    ],
+    "gpu_leaders": [
+     0,
+     1
+    ],
+    "nccl_shm_use_cuda_memcpy": null
+   }
+  }
+ },
+ "measurement": {
+  "matched": {
+   "before": {
+    "updates": [
+     249,
+     496
+    ],
+    "n": 248,
+    "wall_s": 5456.69271,
+    "total": {
+     "decisions": 16252928,
+     "samples": 9498001,
+     "steps": 7968,
+     "matches": 23442,
+     "rounds": 261324
+    },
+    "rate": {
+     "decisions": 2978.53093,
+     "samples": 1740.61497,
+     "steps": 1.46023,
+     "matches": 4.29601,
+     "rounds": 47.89055
+    },
+    "seconds_per_update": 22.002793,
+    "averages": {
+     "collect_s": 6.6549464,
+     "learn_s": 15.3953596,
+     "policy_loss": 0.0007877,
+     "entropy": 0.8106556,
+     "kl": 0.0198097,
+     "value_loss": 1.3308923,
+     "prefix": 505.1703314
+    },
+    "max_retries": 0,
+    "max_reserved_mib_per_device": 31110.0,
+    "max_capacity_per_device": 112,
+    "rank0_swaps": 0,
+    "mean_archive": 11.161,
+    "decisions_per_day": 257345072
+   },
+   "after": {
+    "updates": [
+     249,
+     496
+    ],
+    "n": 248,
+    "wall_s": 3393.35932,
+    "total": {
+     "decisions": 16252928,
+     "samples": 9528216,
+     "steps": 7992,
+     "matches": 23204,
+     "rounds": 262734
+    },
+    "rate": {
+     "decisions": 4789.62776,
+     "samples": 2807.9007,
+     "steps": 2.35519,
+     "matches": 6.83806,
+     "rounds": 77.42593
+    },
+    "seconds_per_update": 13.6829,
+    "averages": {
+     "collect_s": 4.2036428,
+     "learn_s": 9.2399425,
+     "policy_loss": 0.0010521,
+     "entropy": 0.7909894,
+     "kl": 0.0197852,
+     "value_loss": 1.348237,
+     "prefix": 505.4030544
+    },
+    "max_retries": 0,
+    "max_reserved_mib_per_device": 34188.0,
+    "max_capacity_per_device": 116,
+    "rank0_swaps": 80,
+    "mean_archive": 11.161,
+    "decisions_per_day": 413823838
+   },
+   "block": 31,
+   "draws": 10000,
+   "gain_pct": {
+    "decisions": [
+     60.80504,
+     55.83727,
+     66.05932
+    ],
+    "samples": [
+     61.31659,
+     56.05717,
+     66.78424
+    ],
+    "steps": [
+     61.28939,
+     56.67568,
+     66.16731
+    ],
+    "matches": [
+     59.17243,
+     48.55668,
+     69.74555
+    ],
+    "rounds": [
+     61.67268,
+     57.03501,
+     66.37263
+    ]
+   },
+   "saved_pct": [
+    37.81289,
+    35.8305,
+    39.78055
+   ],
+   "saved_hours_per_100M": [
+    3.52643,
+    3.27516,
+    3.80309
+   ],
+   "extra_decisions_per_day": [
+    156478766.30636,
+    145984175.60318,
+    166364464.72747
+   ]
+  },
+  "same_clock": {
+   "updates": [
+    249,
+    646
+   ],
+   "n": 398,
+   "wall_s": 5461.939561,
+   "total": {
+    "decisions": 26083328,
+    "samples": 15227040,
+    "steps": 12912,
+    "matches": 37942,
+    "rounds": 427305
+   },
+   "rate": {
+    "decisions": 4775.46991,
+    "samples": 2787.84484,
+    "steps": 2.364,
+    "matches": 6.94662,
+    "rounds": 78.2332
+   },
+   "seconds_per_update": 13.723466,
+   "averages": {
+    "collect_s": 4.2228844,
+    "learn_s": 9.2044227,
+    "policy_loss": 0.0018426,
+    "entropy": 0.7885385,
+    "kl": 0.020329,
+    "value_loss": 1.3612331,
+    "prefix": 508.1733678
+   },
+   "max_retries": 0,
+   "max_reserved_mib_per_device": 36046.0,
+   "max_capacity_per_device": 128,
+   "rank0_swaps": 105,
+   "mean_archive": 12.947,
+   "decisions_per_day": 412600600
+  },
+  "same_clock_gain_pct": {
+   "decisions": 60.4839,
+   "samples": 60.3184,
+   "steps": 62.0482,
+   "matches": 61.8548,
+   "rounds": 63.5154
+  }
+ }
+}

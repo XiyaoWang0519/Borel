@@ -607,6 +607,59 @@ def e2e_config(**overrides) -> HistoryPPOConfig:
                                   population_behavior_probe_rows=16) | overrides))
 
 
+def test_learner_graphs_are_opt_in(tmp_path):
+    assert not e2e_config().learner_cuda_graphs
+    assert "learner_cuda_graphs" in RESUME_OVERRIDES
+    with pytest.raises(ValueError, match="learner_cuda_graphs"):
+        e2e_config(learner_cuda_graphs=True, causal_sdpa=False)
+    with pytest.raises(ValueError, match="CUDA training device"):
+        HistoryTrainer(e2e_config(learner_cuda_graphs=True, causal_sdpa=True),
+                       tmp_path, device="cpu")
+
+
+def test_learner_graphs_two_chunks_live_update_and_fallback(tmp_path, device, monkeypatch):
+    """On CPU, exercise the padded math. On CUDA, capture and replay actual graphs."""
+    from train.history_learner_graphs import LearnerGraphs
+
+    cuda = torch.device(device).type == "cuda"
+    config = e2e_config(tf32=False, learner_batched_attention=True, causal_sdpa=True,
+                        steps_per_update=352, microbatch_matches=1, learner_cuda_graphs=cuda)
+    t = HistoryTrainer(config, tmp_path, device=device)
+    t.collect()
+    t.learn_summary()
+    groups = list(t.buffer.match_groups().values())
+    rows = np.concatenate([g[-12:] for g in groups[:2]])
+    assert len(t.buffer.match_chunks(rows, 1)) == 2
+    if cuda:
+        graphs = t.learner_graphs
+    else:
+        monkeypatch.setattr("train.history_learner_graphs._capture", lambda block, args: block.fn)
+        graphs = LearnerGraphs(t.actor, 1)
+
+    def step(cache):
+        t.learner_graphs = cache
+        t.actor_optimizer.zero_grad(set_to_none=True)
+        t.critic_optimizer.zero_grad(set_to_none=True)
+        terms = t.backward_minibatch(rows)
+        grads = torch.cat([p.grad.detach().flatten() for p in t.actor.parameters()
+                           if p.grad is not None])
+        assert torch.isfinite(grads).all()
+        return terms["policy_loss"], grads
+
+    for _ in range(2):
+        expected = step(None)
+        actual = step(graphs)
+        torch.testing.assert_close(actual, expected, rtol=3e-4, atol=3e-5)
+        t.actor_optimizer.step()
+    for part in ("rank", "stream", "summary"):
+        assert graphs.counts[part] >= 2
+    # The graph must not impose a length limit or truncate a longer example.
+    graphs.positions = graphs.decisions = 1
+    torch.testing.assert_close(step(graphs), step(None), rtol=3e-4, atol=3e-5)
+    for part in ("rank", "stream", "summary"):
+        assert graphs.counts[part + "_eager"] >= 1
+
+
 def test_trainer_trains_saves_slims_and_resumes(tmp_path, device, monkeypatch):
     import sys
     from pathlib import Path
@@ -660,3 +713,20 @@ def test_trainer_trains_saves_slims_and_resumes(tmp_path, device, monkeypatch):
     line = resumed.update()
     assert np.isfinite(line["actor_grad_norm"]) and line["snapshot_heads"]["slots"]
     assert comparable(line)
+
+
+@pytest.mark.skipif(torch.cuda.device_count() < 2, reason="needs a second CUDA device")
+def test_learner_graphs_cuda_noncurrent_device(tmp_path, monkeypatch):
+    initial = torch.cuda.current_device()
+    other = torch.device("cuda", 0 if initial else 1)
+    with torch.cuda.device(other):
+        # The actor uses the original device, despite a different ambient device.
+        test_learner_graphs_two_chunks_live_update_and_fallback(
+            tmp_path, f"cuda:{initial}", monkeypatch)
+        assert torch.cuda.current_device() == other.index
+        # Reusing the default capture stream across GPUs would replay on the wrong GPU.
+        config = e2e_config(learner_cuda_graphs=True, causal_sdpa=True)
+        with pytest.warns(UserWarning, match="another GPU"):
+            trainer = HistoryTrainer(config, tmp_path / "other", device=other)
+        assert trainer.learner_graphs is None
+    assert torch.cuda.current_device() == initial

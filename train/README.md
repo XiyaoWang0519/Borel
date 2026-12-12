@@ -22,7 +22,7 @@ players, kept so old checkpoints load and CI runs.
 |---|---|---|
 | `__init__.py` | - | Package marker |
 | `history_ddp.py` | prod | `python -m train.history_ddp`: one trainer per rank, gradients averaged over ranks |
-| `history_shared_reduce.py` | opt-in | `--ddp-backend ipc`: gradient sum on the GPUs while several ranks share a card (CUDA IPC within a card, NCCL between cards) |
+| `history_shared_reduce.py` | opt-in | `--ddp-backend ipc` packs gradients into per-rank CUDA buffers. Leaders sum locally in rank order and use NCCL between cards. Each peer owns one IPC handle per shared allocation. Release borrowed tensors before the owners exit |
 | `history_ppo.py` | prod | `HistoryTrainer`: PPO update, checkpoint, resume; also a one-process CLI |
 | `history_config.py` | prod | `HistoryPPOConfig` (one declaration per option, from which the CLI flags, `RESUME_OVERRIDES` and `policy_config` are generated), validation |
 | `checkpoint_average.py` | diag | Mean of N checkpoints of one lineage, for evaluation only (cannot be resumed) |
@@ -51,6 +51,8 @@ players, kept so old checkpoints load and CI runs.
 | `history_rollout.py` | prod | `MatchEventStore`, `SequenceRolloutBuffer` (learner batches), `HistoryCollector` |
 | `history_population.py` | prod | Past snapshots of this lineage used as partners and opponents; archive and its behaviour probe |
 | `advantages.py` | prod | NumPy advantage estimation |
+| `q_boost.py` | diag | Q-boosting advantages and critic targets (Fan and Farina 2026), used only by `eval/q_offline.py` |
+| `q_critic.py` | diag | Candidate-scoring Q critic warm-started from the V critic, for `eval/q_offline.py` |
 | `history_gradients.py` | prod | Gradient clipping that reuses the norms for logged metrics |
 | `muon.py` | opt-in | FP32 momentum and Newton–Schulz update for actor hidden weight matrices |
 
@@ -65,8 +67,20 @@ floating-point summation order). Background: [docs/topics/speed.md](../docs/topi
 | `history_paged_cache.py` | prod | **"cache" 3**, the same computation stored in pages of one shared pool (`--rollout-paged-cache`). With `--rollout-decoder-kv-cache` (learner) or `--rollout-snapshot-decoder-kv-cache` (snapshot seats, opt-in) the pages also hold each private-decoder layer's projected key/value, written once per token instead of re-projected at every decision |
 | `history_paged_attention.py` | prod | Backend choice for attention read straight from the pages (`--rollout-triton-paged-attention`) |
 | `history_paged_attention_kernel.py` | prod | The Triton kernel behind it (CUDA only) |
+| `history_learner_graphs.py` | opt-in | CUDA graph replay for the learner's rank encoder, causal public stream and round summarizer. Larger inputs run the original modules. Each backward completes before the next replay |
+| `history_grouped_router.py` | opt-in | `--rollout-grouped-router` runs the candidate router on real rows with separate projection weights per policy. The rank encoder and merged Triton paged cache reuse these kernels on real decisions and new public events when padding is heavy. Requires CUDA, Triton and explicit TF32 |
 | `history_snapshot_batch.py` | prod | One merged actor call over the stacked weights of all snapshot opponents (`--batch-snapshot-policies`). With `--batch-snapshot-encoder` too, the stacked copy (`SnapshotHeads`, grown 4 slots at a time) is the only one on the GPU: the trainer keeps population snapshots on the CPU (`HistoryPopulation(snapshot_device="cpu")`) |
 | `history_transfers.py` | prod | Packs mixed-dtype arrays into one host/GPU copy |
+
+`--rollout-joint-learner` puts the learner in a separate slot of that same
+forward pass. Every identity has its own public history. They share page
+storage, and clearing the learner's entries leaves all snapshot pages intact.
+The learner samples even when the snapshots are greedy. Only learner rows
+reach PPO. At the end of collection, `invalidate_learner_cache` clears both
+the learner's history and its slot in `SnapshotHeads`. The next collection
+copies current weights. Keep that explicit invalidation when changing the
+optimizer. Fused Adam can update the underlying storage without advancing
+PyTorch's parameter version counter.
 
 ### Legacy MLP
 
@@ -131,7 +145,8 @@ Training-only options do not enter the stored model architecture.
 attention matrices; embeddings, final prediction projections, gates, biases,
 norms, and the critic keep ordinary Adam. `--lr` still controls the remaining
 actor parameters. The Muon optimizer and its momentum are saved separately
-under `optimizer.muon`; the option is fixed for a lineage.
+under `optimizer.muon`. The option is fixed for a lineage. This experiment
+does not support combining Muon with `--fused-adam`.
 `--critic-calibration` (default off) logs the pre-update critic's errors against
 the GAE value target on completed Play rows in own-hand-size buckets (20–27,
 10–19, 4–9, 1–3). `critic_calibration` contains the sample count, MSE and
@@ -149,7 +164,16 @@ Disabled new options are omitted from the saved run config (`record()`).
   `run_identity`, `resume_count`, `source_changes`, `config_changes`; the RNG record
   gains `sampler` and `sampler_device`, and `float32_precision` records the requested
   and effective FP32 matmul precision (`--tf32`, `history_transfers.float32_precision_record`).
+- `--fused-adam` is a CUDA-only optimizer setting. The default uses ordinary Adam.
+  `_restore_adam` takes the implementation from the requested config before loading the
+  saved parameter groups, so the step counters follow the implementation when switching.
+  This applies to both optimizers and to an extended actor.
 - An averaged checkpoint carries `averaged_from`.
+- `history_actor_from_payload` reconstructs the CPU actor from either a validated
+  training checkpoint or a Borel inference file. The latter has a separate
+  `borel.actor.v1` marker, no optimizer or critic, and cannot resume training.
+  Keep default-off fields out of `config_record` to preserve the exported policy
+  identity. See [export and verification](../eval/README.md#inference-and-result-files).
 - Contents are tensors, NumPy arrays and primitive values. No project class is pickled:
   classes are rebuilt by today's constructors, so parameter names, constructor defaults
   and the forward math are the compatibility surface.
@@ -200,9 +224,11 @@ Steps, in order:
    | Implementation | What to do |
    |---|---|
    | `history_snapshot_batch.py` | Reimplements the decision path over stacked weights. Update `merged_log_probs`, the stacked parameter lists and `validate_actor` |
+   | `history_grouped_router.py` | Keep the grouped projection layout and the choice of row or candidate identity in sync with the router. Check slot reuse, gaps, unequal candidate counts, logits, rank features and new event projections against the padded path |
+   | `history_learner_graphs.py` | If the rank encoder, public stream or round summarizer changes, check the live parameter list, static input shapes, padding and gradient accumulation across replay and eager chunks |
    | `history_inference.py`, `history_paged_cache.py` (`_append`, `_merged_append`), `SlabHistoryCache` in `eval/danlm/batched_arena.py` | Only if the public stream **encoder** changes: each has its own incremental append |
    | `history_paged_attention.py`, `history_paged_attention_kernel.py` | Only if the encoder's **attention** itself changes: they recompute it straight from the cache pages (FP32, head depths in `DEPTHS`). `require_triton` refuses what they do not support |
-   | Route A, `round_summary_tokens > 0` (all of the above) | Implemented in the reference forward, `BatchedHistoryCache`, `PagedHistoryCache` (page span, decoder K/V pages), the merged snapshot encoder and its decoder K/V, the collector and the learner; the DanLM `SlabHistoryCache` serves round 0 only. Rejected by the forked search cache, the NumPy Botzone actor and learner cache prefill |
+   | Round summaries, `round_summary_tokens > 0` (all of the above) | Implemented in the reference forward, `BatchedHistoryCache`, `PagedHistoryCache` (page span, decoder K/V pages), learner prefill, the merged snapshot encoder and its decoder K/V, the collector and the learner. The DanLM `SlabHistoryCache` serves round 0 only. The NumPy player requires a decoder actor. The forked search cache rejects round summaries |
    | Rank field frontend, `private_rank_layers > 0` | The reference model and the merged snapshot head (`rk.*` / `rr.*` stacked tensors, each layer's two attention bias tables pre-assembled per round level when a slot is written; `rank_field_stacked`). The caches only encode the public stream, so they are unchanged. Rejected by the NumPy Botzone actor and its export |
    | `eval/botzone/numpy_actor.py` | Pure NumPy copy for Botzone. Reject in `validate_architecture` (called at export and at load) what it does not implement; if it does implement it, check `POLICY_PREFIXES` in `eval/botzone/export.py`. It implements the current decoder architecture (Dec 4, 2026); `tests/test_botzone.py` checks it against torch |
 
@@ -265,10 +291,13 @@ Rules every caller must follow:
   `rs_*` tensors); `merged_summarize` and the per-identity decoder K/V projection of the summary rows
   reuse the same stacked code (`summarize_stacked`).
 
-Boundaries: not in `RESUME_OVERRIDES` (a fresh-lineage choice), omitted from `config_record` at 0
-(old checkpoints load unchanged, same-seed weights and outputs bit for bit), and rejected by
-the forked search cache, the NumPy Botzone actor
-and learner cache prefill. The DanLM arena serves a route A actor in round 0 only
+Learner prefill batches public streams before the first decision of a collection. It uses the
+last visible event's round (zero for an empty stream). The decision still supplies its own
+round so the first play after a boundary gets the preceding round's summary.
+
+Round summaries are fixed at initialization. A value of 0 omits them from `config_record`
+and preserves old checkpoints. The forked search cache rejects summaries. The NumPy
+Botzone player supports them on decoder actors, and the DanLM arena serves round 0 only
 (a DanLM game is one round). Acceptance is `tests/test_history_round_summary.py`.
 
 ## Source identity

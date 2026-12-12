@@ -1,0 +1,330 @@
+{
+ "identity": {
+  "before": {
+   "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+   "source": "2649e4a5c2b1657c078cad6324c043181d1fda5e36a88cb7e49f2cc9ff36f995",
+   "changes": [],
+   "config": {
+    "width": 128,
+    "seed": 2026120701,
+    "tf32": true,
+    "checkpoint_updates": 124,
+    "snapshot_updates": 2,
+    "population_archive_size": 16,
+    "population_archive_max_age_updates": 4000,
+    "population_archive_every": 32,
+    "minibatch_matches": 8,
+    "num_envs": 128,
+    "steps_per_update": 64,
+    "microbatch_matches": 4,
+    "microbatch_candidates": null,
+    "balance_candidates": null,
+    "epochs": 2,
+    "fused_adam": null,
+    "rollout_trim_cuda_cache": null,
+    "rollout_joint_learner": null,
+    "rollout_prefill_learner_cache": false,
+    "rollout_grouped_router": null,
+    "learner_cuda_graphs": null,
+    "ddp_global_minibatch": true,
+    "response_coef": 0.1,
+    "aux_coef": 0.1,
+    "entropy": 0.03,
+    "lr": 0.00015,
+    "critic_lr": 0.0003,
+    "aux_heads": "next,belief,outcome,lead"
+   },
+   "init": "tf32",
+   "pinned": false,
+   "distributed": {
+    "ddp_backend": null,
+    "world_size": null,
+    "nccl_version": null,
+    "gpu_leaders": null,
+    "nccl_shm_use_cuda_memcpy": null
+   }
+  },
+  "after": {
+   "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+   "source": "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71",
+   "changes": [
+    21221
+   ],
+   "config": {
+    "width": 128,
+    "seed": 2026120701,
+    "tf32": true,
+    "checkpoint_updates": 124,
+    "snapshot_updates": 2,
+    "population_archive_size": 16,
+    "population_archive_max_age_updates": 4000,
+    "population_archive_every": 32,
+    "minibatch_matches": 8,
+    "num_envs": 128,
+    "steps_per_update": 64,
+    "microbatch_matches": 8,
+    "microbatch_candidates": 22000,
+    "balance_candidates": true,
+    "epochs": 2,
+    "fused_adam": true,
+    "rollout_trim_cuda_cache": null,
+    "rollout_joint_learner": true,
+    "rollout_prefill_learner_cache": true,
+    "rollout_grouped_router": true,
+    "learner_cuda_graphs": false,
+    "ddp_global_minibatch": true,
+    "response_coef": 0.1,
+    "aux_coef": 0.1,
+    "entropy": 0.03,
+    "lr": 0.00015,
+    "critic_lr": 0.0003,
+    "aux_heads": "next,belief,outcome,lead"
+   },
+   "init": "tf32",
+   "pinned": true,
+   "distributed": {
+    "ddp_backend": "ipc",
+    "world_size": 8,
+    "nccl_version": [
+     2,
+     28,
+     9
+    ],
+    "gpu_leaders": [
+     0,
+     1
+    ],
+    "nccl_shm_use_cuda_memcpy": null
+   }
+  },
+  "handoff": {
+   "cut_update": 21221,
+   "last_visible": 23358,
+   "elapsed_ceiling_s": 23576,
+   "visibility_delay_s": 292
+  }
+ },
+ "measurement": {
+  "matched": {
+   "before": {
+    "updates": [
+     19238,
+     21221
+    ],
+    "n": 1984,
+    "wall_s": 30895.696413,
+    "total": {
+     "decisions": 130023424,
+     "samples": 77597990,
+     "steps": 59170,
+     "matches": 148713,
+     "rounds": 1784483
+    },
+    "rate": {
+     "decisions": 4208.46393,
+     "samples": 2511.61162,
+     "steps": 1.91515,
+     "matches": 4.81339,
+     "rounds": 57.7583
+    },
+    "seconds_per_update": 15.572428,
+    "averages": {
+     "collect_s": 5.5445906,
+     "learn_s": 10.0980805,
+     "policy_loss": -0.0022409,
+     "entropy": 0.5853587,
+     "kl": 0.0092181,
+     "value_loss": 0.7930915,
+     "prefix": 579.5514647
+    },
+    "max_retries": 0,
+    "max_reserved_mib_per_device": 35922.0,
+    "max_capacity_per_device": 136,
+    "rank0_swaps": 0,
+    "mean_archive": 16.0,
+    "decisions_per_day": 363611284
+   },
+   "after": {
+    "updates": [
+     21238,
+     23221
+    ],
+    "n": 1984,
+    "wall_s": 21053.89859,
+    "total": {
+     "decisions": 130023424,
+     "samples": 77663416,
+     "steps": 58926,
+     "matches": 147664,
+     "rounds": 1772985
+    },
+    "rate": {
+     "decisions": 6175.74097,
+     "samples": 3688.79026,
+     "steps": 2.79882,
+     "matches": 7.01362,
+     "rounds": 84.21172
+    },
+    "seconds_per_update": 10.611844,
+    "averages": {
+     "collect_s": 3.1768049,
+     "learn_s": 7.1029114,
+     "policy_loss": -0.0018855,
+     "entropy": 0.581823,
+     "kl": 0.0088993,
+     "value_loss": 0.7902826,
+     "prefix": 583.2348775
+    },
+    "max_retries": 0,
+    "max_reserved_mib_per_device": 39454.0,
+    "max_capacity_per_device": 144,
+    "rank0_swaps": 5993,
+    "mean_archive": 16.0,
+    "decisions_per_day": 533584019
+   },
+   "block": 31,
+   "draws": 10000,
+   "gain_pct": {
+    "decisions": [
+     46.74573,
+     45.72417,
+     47.74872
+    ],
+    "samples": [
+     46.86945,
+     45.89515,
+     47.82569
+    ],
+    "steps": [
+     46.14059,
+     45.00498,
+     47.28984
+    ],
+    "matches": [
+     45.7106,
+     44.29899,
+     47.1467
+    ],
+    "rounds": [
+     45.8002,
+     44.59327,
+     47.02229
+    ]
+   },
+   "saved_pct": [
+    31.85491,
+    31.3772,
+    32.31752
+   ],
+   "saved_hours_per_100M": [
+    2.10257,
+    2.06316,
+    2.14178
+   ],
+   "extra_decisions_per_day": [
+    169972735.69646,
+    166811683.45768,
+    173046610.03233
+   ]
+  },
+  "sensitivity": {
+   "8": [
+    46.74573,
+    45.76327,
+    47.69171
+   ],
+   "62": [
+    46.74573,
+    45.76272,
+    47.72181
+   ],
+   "124": [
+    46.74573,
+    45.9267,
+    47.60655
+   ]
+  },
+  "subwindows": [
+   [
+    47.24768,
+    43.58548,
+    50.51482
+   ],
+   [
+    48.39236,
+    44.57266,
+    52.27957
+   ],
+   [
+    47.28528,
+    44.51493,
+    49.84553
+   ],
+   [
+    48.90793,
+    44.24962,
+    52.93698
+   ],
+   [
+    45.62443,
+    41.38813,
+    48.71457
+   ],
+   [
+    46.11572,
+    41.78363,
+    50.23548
+   ],
+   [
+    47.86533,
+    43.80444,
+    52.09892
+   ],
+   [
+    44.15412,
+    39.19273,
+    48.6131
+   ],
+   [
+    44.23466,
+    40.48458,
+    47.55111
+   ],
+   [
+    44.40617,
+    40.16303,
+    48.15755
+   ],
+   [
+    44.70853,
+    41.13483,
+    47.86513
+   ],
+   [
+    49.73608,
+    45.50253,
+    53.94845
+   ],
+   [
+    46.39759,
+    41.21305,
+    50.52741
+   ],
+   [
+    46.91383,
+    43.0733,
+    50.31893
+   ],
+   [
+    48.60104,
+    45.18421,
+    51.82137
+   ],
+   [
+    47.41845,
+    43.91442,
+    50.38005
+   ]
+  ]
+ }
+}

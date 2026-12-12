@@ -2,7 +2,7 @@
 
     PYTHONPATH=python:oracle:. python -m eval.danlm.pure_arena duplicate --checkpoint X.pt \\
         --deals 4000 --seed 2026111001 --tribute-fraction 0.5 --workers 4 --output out.json
-    python -m eval.danlm.pure_arena merge shard-*.json --output out.json
+    python -m eval.danlm.pure_arena merge shard-*.json --expected-deals 4000 --output out.json
     python -m eval.danlm.pure_arena compare lockstep.json out.json
 
 The opponent is ``eval.danlm.pure.DanLMPlayer``: DanLM v1's weights run by our
@@ -34,6 +34,7 @@ import numpy as np
 
 from eval.danlm.arena import (deal_from_json, deal_to_json, generate_deals, score_duplicate)
 from eval.danlm.pure import DanLMPlayer, PureDanLM, default_weights_path
+from eval.danlm.results import checked_rows, summarize
 from eval.duplicate import bootstrap_interval, deal_set_sha256
 from eval.v1t.arena import play_leg
 
@@ -71,9 +72,13 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, workers: int = 1,
                   tribute_fraction: float = 0.5, *, weights: str | None = None,
                   deal_offset: int = 0, torch_threads: int = 1, chunk: int = 4,
                   bootstrap_samples: int = 2000) -> dict:
-    from eval.policies import checkpoint_path_from_spec, load_policy
-    from infra.history_artifacts import sha256, source_identity
+    from eval.inputs import danlm_inputs
+    from eval.policies import load_policy
+    from infra.history_artifacts import engine_digest, source_identity
 
+    if deals < 1 or deal_offset < 0:
+        raise ValueError("positive deal count and nonnegative offset required")
+    files = danlm_inputs(checkpoint, Path(weights) if weights else default_weights_path())
     deal_specs = generate_deals(deal_offset + deals, seed, tribute_fraction)[deal_offset:]
     items = [{"index": j, "deal": deal_to_json(deal), "seed": seed + deal_offset + j}
              for j, deal in enumerate(deal_specs)]
@@ -92,14 +97,12 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, workers: int = 1,
             records = [r for group in pool.map(_run_deals, jobs) for r in group]
     elapsed = time.monotonic() - started
     policy = load_policy(checkpoint)
-    path = checkpoint_path_from_spec(checkpoint)
-    weights_path = Path(weights) if weights else default_weights_path()
     declared = sum(r["divergences"]["counts"].get("danlm_declared_wild", 0) for r in records)
     summary = {"mode": "duplicate", "checkpoint": checkpoint, "checkpoint_name": policy.name,
                "checkpoint_id": getattr(policy, "checkpoint_id", None),
-               "checkpoint_sha256": sha256(path) if path.is_file() else None,
+               "policy_id": getattr(policy, "policy_id", None), "engine_digest": engine_digest(),
+               **{key: file.digest() for key, file in files.items()},
                "danlm": "DanLM v1 weights run by eval.danlm.pure",
-               "danlm_weights_sha256": sha256(weights_path),
                "referee": "gd (house rules)",
                "deals": deals, "seed": seed, "tribute_fraction": tribute_fraction,
                "deal_offset": deal_offset, "deal_set_sha256": deal_set_sha256(deal_specs),
@@ -124,75 +127,79 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, workers: int = 1,
 
 # -- shards ------------------------------------------------------------------
 
-_SAME = ("checkpoint_sha256", "danlm_weights_sha256",
-         "seed", "tribute_fraction", "source_sha256")
+_SAME = ("checkpoint_sha256", "policy_id", "danlm_weights_sha256", "referee", "danlm", "engine_digest",
+         "seed", "tribute_fraction", "wild_usage", "source_sha256")
 
 
-def merge(reports: list[dict], bootstrap_samples: int = 2000) -> dict:
+def merge(reports: list[dict], bootstrap_samples: int = 2000, *,
+          expected_deals: int | None = None) -> dict:
     """One report from shards that together cover deals ``0..N-1`` of one seed."""
+    if not reports:
+        raise ValueError("no shards supplied")
     reports = sorted(reports, key=lambda r: r.get("deal_offset", 0))
     first = reports[0]
+    if first.get("referee") != "gd (house rules)" or not first.get("danlm_weights_sha256"):
+        raise ValueError("merge expects pure DanLM reports")
+    shards = [checked_rows(r) for r in reports]
+    total = sum(map(len, shards))
+    if expected_deals is not None and total != expected_deals:
+        raise ValueError(f"expected {expected_deals} deals, found {total}")
+    deal_specs = generate_deals(total, first["seed"], first["tribute_fraction"])
     per_deal, expected = [], 0
-    for report in reports:
+    for report, rows in zip(reports, shards):
         for key in _SAME:
             if report.get(key) != first.get(key):
                 raise ValueError(f"shards differ in {key}: {report.get(key)!r} vs {first.get(key)!r}")
         if report.get("deal_offset", 0) != expected:
             raise ValueError(f"shards do not tile the deals: expected offset {expected}, "
                              f"found {report.get('deal_offset', 0)}")
-        for entry in report["per_deal"]:
+        if not first.get("policy_id") and report["checkpoint_name"] != first["checkpoint_name"]:
+            raise ValueError("shards differ in checkpoint_name")
+        shard = deal_specs[expected:expected + report["deals"]]
+        if report["deal_set_sha256"] != deal_set_sha256(shard):
+            raise ValueError(f"wrong deal set for shard at offset {expected}")
+        for entry in rows:
             per_deal.append(dict(entry, deal=expected + entry["deal"]))
         expected += report["deals"]
-    scored = [d["score"] for d in per_deal if d["scored"]]
-    by_tribute: dict[str, list[float]] = {}
-    for d in per_deal:
-        if d["scored"]:
-            by_tribute.setdefault(d["tribute"], []).append(d["score"])
-    legs = 2 * len(scored)
-    deal_specs = generate_deals(expected, first["seed"], first["tribute_fraction"])
     out = {k: v for k, v in first.items() if k not in ("deal_set_note", "per_deal")}
     out.update({
-        "deals": expected, "deal_offset": 0, "deal_set_sha256": deal_set_sha256(deal_specs),
+        "deals": total, "deal_offset": 0, "deal_set_sha256": deal_set_sha256(deal_specs),
         "elapsed_seconds": sum(r["elapsed_seconds"] for r in reports),
         "shards": [{"deal_offset": r.get("deal_offset", 0), "deals": r["deals"],
                     "elapsed_seconds": r["elapsed_seconds"]} for r in reports],
-        "scored_deals": len(scored),
-        "excluded_deals_mirror_failed": expected - len(scored),
-        "excluded_deal_ids": [d["deal"] for d in per_deal if not d["scored"]],
-        "levels_per_round": float(np.mean(scored)),
-        "levels_per_round_ci95": list(bootstrap_interval(scored, first["seed"], bootstrap_samples)),
-        "round_win_rate": sum(d["round_wins"] for d in per_deal if d["scored"]) / legs,
-        "round_legs": legs,
-        "by_tribute": {k: {"deals": len(v), "levels_per_round": float(np.mean(v))}
-                       for k, v in by_tribute.items()},
+        **summarize(per_deal, first["seed"], bootstrap_samples),
         "decisions": sum(r.get("decisions", 0) for r in reports),
-        "danlm_declared_wild_choices": sum(r.get("danlm_declared_wild_choices", 0) for r in reports),
-        "per_deal": per_deal})
+        "danlm_declared_wild_choices": sum(r.get("danlm_declared_wild_choices", 0) for r in reports)})
     return out
 
 
 def compare(a: dict, b: dict, seed: int = 0, bootstrap_samples: int = 2000) -> dict:
     """Leg-by-leg difference of two reports of the same deals (``b`` minus ``a``)."""
-    if a["deal_set_sha256"] != b["deal_set_sha256"]:
+    if (not a.get("deal_set_sha256") or a["deal_set_sha256"] != b["deal_set_sha256"]
+            or a["deals"] != b["deals"]):
         raise ValueError("the two reports are of different deal sets")
-    diffs, legs, legs_differ, deals_differ, examples = [], 0, 0, 0, []
-    for da, db in zip(a["per_deal"], b["per_deal"]):
+    scores_a, scores_b, legs_differ, deals_differ, examples = [], [], 0, 0, []
+    for da, db in zip(checked_rows(a), checked_rows(b), strict=True):
         if not (da["scored"] and db["scored"]):
             continue
-        diffs.append(db["score"] - da["score"])
+        scores_a.append(da["score"])
+        scores_b.append(db["score"])
         changed = [i for i in (0, 1) if da["legs"][i]["reward"] != db["legs"][i]["reward"]]
-        legs += 2
         legs_differ += len(changed)
         deals_differ += bool(changed)
         if changed and len(examples) < 20:
             examples.append({"deal": da["deal"], "legs": changed,
                              "a": [leg["reward"] for leg in da["legs"]],
                              "b": [leg["reward"] for leg in db["legs"]]})
-    return {"deals_compared": len(diffs), "legs_compared": legs,
+    if not scores_a:
+        raise ValueError("no deals scored by both reports")
+    diffs = np.subtract(scores_b, scores_a)
+    return {"deals_compared": len(diffs), "legs_compared": 2 * len(diffs),
             "legs_with_a_different_reward": legs_differ, "deals_with_a_different_score": deals_differ,
-            "a_levels_per_round": a["levels_per_round"], "b_levels_per_round": b["levels_per_round"],
+            "a_levels_per_round": float(np.mean(scores_a)), "b_levels_per_round": float(np.mean(scores_b)),
             "mean_difference_b_minus_a": float(np.mean(diffs)),
-            "difference_ci95": list(bootstrap_interval(diffs, seed, bootstrap_samples)),
+            "difference_ci95": list(bootstrap_interval(diffs, seed, bootstrap_samples))
+            if len(diffs) > 1 else None,
             "examples": examples}
 
 
@@ -214,6 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--output", type=Path, required=True)
     p = sub.add_parser("merge", help="combine shard reports")
     p.add_argument("reports", nargs="+", type=Path)
+    p.add_argument("--expected-deals", type=int, help="reject incomplete evaluations")
     p.add_argument("--output", type=Path, required=True)
     p = sub.add_parser("compare", help="leg-by-leg difference of two reports of the same deals")
     p.add_argument("a", type=Path)
@@ -229,7 +237,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.output.exists():
         raise SystemExit(f"Refusing to replace {args.output}")
     if args.mode == "merge":
-        report = merge([json.loads(path.read_text()) for path in args.reports])
+        report = merge([json.loads(path.read_text()) for path in args.reports],
+                       expected_deals=args.expected_deals)
     else:
         report = run_duplicate(args.checkpoint, args.deals, args.seed, args.workers,
                                args.tribute_fraction, weights=args.weights,
