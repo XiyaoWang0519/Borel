@@ -10,6 +10,7 @@ Files here are part of the [source identity](../train/README.md#source-identity)
 | `bench_engine.cpp` | Rules engine decisions per second and candidate counts under random play | CMake with `-DGD_BUILD_BENCH=ON`, then `./build/bench/gd_bench [--seconds S] [--threads N]` |
 | `CMakeLists.txt` | Builds `gd_bench` | included by the root build |
 | `history_arms.py` | Compare options in one scratch run. Writes per-update metrics and summaries without saving weights | `--resume CKPT --output DIR --arm NAME=KEY=VALUE,...` (repeat `--arm`) |
+| `history_dispatch.py` | CPU ATen operation counts and fingerprints for mixed-policy collection and a PPO minibatch | `python -m bench.history_dispatch` |
 | `history_input_indexing.py` | Host time of the collector's `input_indexing` phase (`_plan`) with a SHA-256 fingerprint of every array it uploads, to compare two trees for bitwise-identical inputs | `[--envs N] [--identities K] [--output F]` |
 | `history_steady_breakdown.py` | Learner forward/backward split by submodule (stream encoder, private decoder, candidate router, action tower, critic) on real minibatches after advancing to a long-history steady state (`--target-prefix`, default 550) | `--checkpoint CKPT \| --fresh [--device D] [--num-envs N] [--output F]` |
 | `training_revision.py` | Whole PPO updates across two source checkouts; `--verify` records exact trajectory and state fingerprints instead of timings | `--output DIR [--case dense\|paged\|snapshots] [--verify]` |
