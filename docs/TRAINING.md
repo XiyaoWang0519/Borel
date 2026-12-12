@@ -193,6 +193,29 @@ against `3b83aea95caf` before evaluation or recovery. Update numbers and file na
 The first runs and their logs remain separate under `backup/affected` in the new release directory.
 Use the W&B runs with the `-refresh` suffix for the valid continuation.
 
+Git tag `training/2026-12-12-3b83aea95caf` preserves the 131 files shared by both
+deployments and the original `source-identity.json`. It has its own history and
+excludes checkpoints, launchers and machine settings. Extract it into an empty
+directory and verify it from the repository root before using it for recovery.
+
+```sh
+src=$(mktemp -d)
+git archive training/2026-12-12-3b83aea95caf | tar -xf - -C "$src"
+python3 - "$src" <<'VERIFY'
+from pathlib import Path
+import sys
+from infra.history_artifacts import engine_digest, source_identity
+
+root = Path(sys.argv[1])
+assert source_identity(root)["source_sha256"] == "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71"
+assert engine_digest(root) == "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6"
+VERIFY
+```
+
+Git archives use different packaging. For a launcher that verifies the compressed
+file, keep the original tarball (SHA-256
+`26010ff53c563fd87125f09d458e5b5f092bc7d9833f954653f075967eb5a361`).
+
 For an emergency smaller pass, the two launchers accept `GZ_MICROBATCH_OVERRIDE=4` and disable match
 exchanges with that setting. Theorem also restores the per-phase cache trim. Check the cause of any out-of-memory error first. Never discard legal plays
 to meet the candidate target.
