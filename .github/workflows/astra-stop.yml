@@ -28,8 +28,11 @@ jobs:
 
           def match():
               body = {"selector": {"ByStatus": {"statuses": ["Initializing", "Active", "Deactivating", "Failed"]}},
-                      "mask": {"with_hardware_info": True}}
+                      "mask": {"with_hardware_info": True, "with_usage_info": True}}
               rows = api("list", body)["instances"]
+              if os.environ.get("CHECK") == "1":
+                  assert len(rows) == 1 and rows[0]["gpu_limit"] == 2
+                  assert rows[0]["resource_info"]["cost_per_hour"] == 398
               found = [i for i in rows if hashlib.sha256((i.get("instance_name") or "").encode()).hexdigest() == digest]
               if not found:
                   return None
