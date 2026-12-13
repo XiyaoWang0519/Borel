@@ -51,7 +51,8 @@ EVAL_FOLDERS = {"lemma": ["scale-bplus-2026-12-07/"],
 # Measured on the Mac before the cloud evaluation existed: (updates, mean, lo, hi).
 EVAL_EXTRA = {"lemma": [(4588, -0.091, -0.126, -0.053)], "theorem": []}
 DECISIONS_PER_UPDATE = 65536
-SXMIN_B, SY_LO, SY_HI = 0.05, -0.8, 0.4  # strength chart: log x from 50M, smallest y range in levels
+SXMIN_B, SXMAX_DEFAULT_B = 0.05, 10.0  # strength chart: minimum displayed log range, in billions
+SY_LO, SY_HI = -0.8, 0.4  # smallest y range in levels
 DECISIONS_KEY = "00_overview/decisions_billions"
 CHARSET = "0123456789.,:%+−-×/ ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz亿月日时间更新于多伦多"
 
@@ -304,13 +305,14 @@ def _strength(b: list[str], evals: dict, t: dict, c: dict, col: dict, grey: str,
 
     Strength tends to grow with the log of training, and evaluations come at each
     10% more training, so a log axis spaces them evenly instead of bunching the
-    later ones. It runs from 50M to the first 1-2-5 value past the furthest point."""
+    later ones. It shows 50M–10B by default and expands if needed to keep
+    every observed point in view."""
     text = rf.text
     X0, X1, Y0, Y1 = 76, 744, 330, 548
     furthest = max(SKETCH_B, *(x / 1000 for x, _ in rf.SKETCH), *done.values(),
                    *(p[0] for pts in evals.values() for p in pts))
     ticks = [m * 10.0 ** e for e in range(-1, 3) for m in (1, 2, 5)]
-    xmax = next(v for v in ticks if v >= furthest * 1.05)
+    xmax = next(v for v in ticks if v >= max(SXMAX_DEFAULT_B, furthest * 1.05))
     span = math.log(xmax / SXMIN_B)
     b.append(text(t["strength"], 32, 270, "head", c["ink"]))
     b.append(text(t["yaxis"], 32, 294, "axis", c["muted"]))
