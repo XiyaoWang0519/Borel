@@ -59,6 +59,23 @@ done
 "$PY" -m eval.paired .work/theorem-pairs.json .work/lemma-pairs.json
 ```
 
+For a release decision repeat with `--partner danlm --opponents guandan-rl sketch.pt`
+and `--partner guandan-rl --opponents danlm sketch.pt`. Use the same seeds and
+save each lineup separately. Combine them in the same order on both sides.
+
+```sh
+"$PY" -m eval.paired .work/theorem-pairs.json .work/lemma-pairs.json \
+    --also .work/theorem-with-danlm.json .work/lemma-with-danlm.json \
+    --also .work/theorem-with-rl.json .work/lemma-with-rl.json --seed 20261214 --samples 10000
+```
+
+Score each pair in each lineup first. Average the points over lineups at the
+same index and resample the indices together. Three lineups of 2,048 pairs
+still give 2,048 observations. On fresh deals the bootstrap preserves opening
+seat counts when every seat has at least two pairs. Normal intervals and
+standard errors are unstratified. Keep the single-lineup results to check
+whether one partner accounts for most of the difference.
+
 For [guandan-rl](https://github.com/wlx7/guandan-rl/tree/e1a27d889a5adc38bffab8321336998d18b9bdcd)
 only, build a separate copy with Rust, maturin 1.x and the current Python
 interpreter. Keep the dependency outside the training environment.

@@ -1,6 +1,6 @@
 """Paired difference between two checkpoints scored on the same deal set.
 
-    python -m eval.paired A.json B.json [--output diff.json] [--seed 0 --samples 5000]
+    python -m eval.paired A.json B.json [--also A2.json B2.json] [--output diff.json]
 
 Both inputs come from the same evaluator: ``eval.danlm.arena duplicate``
 (with ``per_deal``), ``eval.lineage_eval`` or ``eval.ladder``. The deal
@@ -14,7 +14,8 @@ difference had they been scored.
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 import json
 import math
 from pathlib import Path
@@ -22,7 +23,7 @@ from pathlib import Path
 import numpy as np
 
 from eval.danlm.results import checked_rows
-from eval.duplicate import bootstrap_interval
+from eval.duplicate import bootstrap_interval, ladder_points
 
 # A leg's net level gain is within [-3, 3], so a deal score is too and a
 # difference of two deal scores is within [-6, 6].
@@ -37,8 +38,9 @@ class DealScores:
     identity: dict                   # must match between the two runs
     deals: int
     scores: dict[int, float]         # deal -> net levels per round, scored deals only
-    round_wins: dict[int, int]       # deal -> legs whose first finisher was ours (0..2)
+    round_wins: Mapping[int, float]  # winning legs (0..2), averaged over lineups
     excluded: dict[int, list[str]]   # deal -> failure kinds of its failed legs
+    pair_points: dict[int, float] = field(default_factory=dict)  # scored before averaging
 
 
 def deal_scores(report: dict) -> DealScores:
@@ -47,9 +49,9 @@ def deal_scores(report: dict) -> DealScores:
         if "per_deal" not in report:
             raise ValueError("arena output has no per_deal records; rerun with the current "
                              "eval.danlm.arena")
-        identity = {key: report.get(key) for key in
-                    ("danlm", "danlm_weights_sha256", "engine_digest", "seed", "deals",
-                     "tribute_fraction", "deal_set_sha256")}
+        identity: dict = {key: report.get(key) for key in
+                          ("danlm", "danlm_weights_sha256", "engine_digest", "seed", "deals",
+                           "tribute_fraction", "deal_set_sha256")}
         identity.update(referee=report.get("referee", "DanLM"),
                         wild_usage=report.get("wild_usage", "all"))
         # Older gd reports identified the entire evaluator but not the engine
@@ -111,17 +113,47 @@ def deal_scores(report: dict) -> DealScores:
         # Team A sits at seats 0/2 in the first leg and 1/3 in the swapped one.
         wins = {i: int(r["first"]["winning_team"] == 0) + int(r["swapped"]["winning_team"] == 1)
                 for i, r in enumerate(results)}
-        return DealScores(kind, name, identity, int(report["deals"]),
-                          {i: float(v) for i, v in enumerate(pairs)}, wins, {})
+        scores = {i: float(v) for i, v in enumerate(pairs)}
+        points = dict(enumerate(ladder_points(pairs).tolist())) if ladder else {}
+        return DealScores(kind, name, identity, int(report["deals"]), scores, wins, {}, points)
     raise ValueError("expected a duplicate, lineage_eval or ladder report")
 
 
-def _interval(values: np.ndarray, seed: int, samples: int) -> dict:
+def lineup_scores(reports: list[dict]) -> DealScores:
+    """Average fixed lineups on each original pair before estimating uncertainty."""
+    if len(reports) == 1:
+        return deal_scores(reports[0])
+    if not reports or any(r.get("mode") != "ladder" for r in reports):
+        raise ValueError("--also requires ladder reports")
+    player = reports[0]["candidate"]
+    if not player["sha256"] and player["name"] not in ("random", "greedy"):
+        raise ValueError("missing candidate weight digest")
+    lineups = []
+    runs = [deal_scores(r) for r in reports]
+    first = runs[0]
+    shared = {k: v for k, v in first.identity.items() if k not in ("partner", "opponents")}
+    for report, run in zip(reports, runs):
+        if report["candidate"] != player or any(run.identity[k] != v for k, v in shared.items()):
+            raise ValueError("all lineups must use the same candidate, deals and referee")
+        seats = [run.identity["partner"], *run.identity["opponents"]]
+        if seats[0] == "copy" or seats in lineups:
+            raise ValueError("expected distinct lineups of three fixed players")
+        lineups.append(seats)
+
+    def average(columns: list[Mapping[int, float]]) -> dict[int, float]:
+        return {i: sum(c[i] for c in columns) / len(columns) for i in range(first.deals)}
+
+    return DealScores("ladder", first.name, dict(shared, lineups=lineups), first.deals,
+                      average([r.scores for r in runs]), average([r.round_wins for r in runs]),
+                      {}, average([r.pair_points for r in runs]))
+
+
+def _interval(values: np.ndarray, seed: int, samples: int, by_seat: bool) -> dict:
     mean = float(values.mean())
     se = float(values.std(ddof=1) / math.sqrt(len(values))) if len(values) > 1 else math.nan
     return {"mean": mean, "standard_error": se,
             "normal_95_ci": [mean - NORMAL_95 * se, mean + NORMAL_95 * se],
-            "bootstrap_95_ci": list(bootstrap_interval(values, seed, samples))}
+            "bootstrap_95_ci": list(bootstrap_interval(values, seed, samples, by_seat=by_seat))}
 
 
 def _correlation(x: np.ndarray, y: np.ndarray) -> float | None:
@@ -146,6 +178,7 @@ def compare(a: DealScores, b: DealScores, seed: int = 0, samples: int = 5000) ->
     score_a = np.array([a.scores[i] for i in common])
     score_b = np.array([b.scores[i] for i in common])
     diff = score_a - score_b
+    by_seat = a.identity.get("pairing") == "reverse_redeal"
     win_diff = np.array([a.round_wins[i] - b.round_wins[i] for i in common]) / 2
     union = sorted(set(a.excluded) | set(b.excluded))
     # Had the excluded deals been scored, the all-deal difference would lie in this range.
@@ -156,13 +189,13 @@ def compare(a: DealScores, b: DealScores, seed: int = 0, samples: int = 5000) ->
             "deal_set_verified": True,
             "deals": total, "common_deals": len(common), "seed": seed, "bootstrap_samples": samples,
             "a_levels_per_round": float(score_a.mean()), "b_levels_per_round": float(score_b.mean()),
-            "difference": _interval(diff, seed, samples),
+            "difference": _interval(diff, seed, samples, by_seat),
             # What pairing buys: the standard error two independent samples of
             # these deals would give, and the per-deal score correlation.
             "unpaired_standard_error": float(math.sqrt(
                 (score_a.var(ddof=1) + score_b.var(ddof=1)) / len(common))),
             "score_correlation": _correlation(score_a, score_b),
-            "round_win_rate_difference": _interval(win_diff, seed, samples),
+            "round_win_rate_difference": _interval(win_diff, seed, samples, by_seat),
             "deals_with_different_score": int(np.count_nonzero(diff)),
             "excluded": {"a_only": sorted(set(a.excluded) - set(b.excluded)),
                          "b_only": sorted(set(b.excluded) - set(a.excluded)),
@@ -174,8 +207,9 @@ def compare(a: DealScores, b: DealScores, seed: int = 0, samples: int = 5000) ->
                        "the bootstrap resamples whole deals, the normal interval uses the "
                        "per-deal standard error of the paired differences"}
     if a.kind == "ladder":
-        result["pair_score_difference"] = _interval((np.sign(score_a) - np.sign(score_b)) / 2,
-                                                    seed, samples)
+        points = np.array([a.pair_points[i] - b.pair_points[i] for i in common])
+        result["pair_score_difference"] = _interval(points, seed, samples, by_seat)
+        result["bootstrap_by_seat"] = by_seat and len(common) >= 8
     return result
 
 
@@ -183,12 +217,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("a", type=Path)
     parser.add_argument("b", type=Path)
+    parser.add_argument("--also", nargs=2, type=Path, action="append", default=[], metavar=("A", "B"),
+                        help="equally weight another fixed ladder lineup on the same pairs")
     parser.add_argument("--output", type=Path, default=None)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--samples", type=int, default=5000)
     args = parser.parse_args(argv)
-    result = compare(deal_scores(json.loads(args.a.read_text())),
-                     deal_scores(json.loads(args.b.read_text())), args.seed, args.samples)
+    left, right = zip((args.a, args.b), *args.also)
+    result = compare(lineup_scores([json.loads(p.read_text()) for p in left]),
+                     lineup_scores([json.loads(p.read_text()) for p in right]), args.seed, args.samples)
     if args.output is not None:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(result, indent=2) + "\n")

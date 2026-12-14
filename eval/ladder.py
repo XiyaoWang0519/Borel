@@ -8,12 +8,11 @@ from pathlib import Path
 from typing import Any
 
 import gd
-import numpy as np
 import torch
 
 from eval.danlm.arena import deal_from_json, deal_to_json
 from eval.duplicate import (DuplicateScore, RoundScore, bootstrap_interval, deal_set_sha256,
-                            generate_deals, play_duplicate_teams, play_round_seats,
+                            generate_deals, ladder_points, play_duplicate_teams, play_round_seats,
                             summarize_duplicates)
 from eval.history_events import history_listeners
 from eval.inputs import EvaluationFile
@@ -21,12 +20,13 @@ from eval.policies import Policy, load_policy
 from infra.history_artifacts import engine_digest, source_identity
 
 
-def pair_stats(levels: list[float], seed: int) -> dict:
+def pair_stats(levels: list[float], seed: int, *, by_seat: bool = False) -> dict:
     """Count one win, draw or loss per deal, regardless of the winning margin."""
-    points = (np.sign(levels) + 1) / 2
+    points = ladder_points(levels)
     return dict(wins=int(sum(points == 1)), draws=int(sum(points == 0.5)),
                 losses=int(sum(points == 0)), score=float(points.mean()),
-                bootstrap_95_ci=list(bootstrap_interval(points, seed)) if len(points) > 1 else None)
+                bootstrap_95_ci=list(bootstrap_interval(points, seed, by_seat=by_seat))
+                if len(points) > 1 else None)
 
 
 def _input(spec: str) -> EvaluationFile | None:
@@ -126,7 +126,7 @@ def evaluate(candidate: str, partner: str | None, opponents: tuple[str, str],
         with ProcessPoolExecutor(workers, initializer=_init, initargs=(specs,)) as pool:
             results = list(pool.map(_play, jobs, chunksize=4))
     scores, masked = zip(*results)
-    summary = summarize_duplicates(scores, seed)
+    summary = summarize_duplicates(scores, seed, by_seat=not same_hands)
     identities = {s: {"name": Path(s).name, "sha256": f.digest() if f else None}
                   for s, f in files.items()}
     return dict(mode="ladder", rules="botzone", level=0, tribute=False, seed=seed, deals=deals,
@@ -135,7 +135,7 @@ def evaluate(candidate: str, partner: str | None, opponents: tuple[str, str],
                 opponents=[identities[s] for s in opponents], engine_digest=engine_digest(),
                 source_sha256=source, deal_set_sha256=deal_set_sha256(hands),
                 masked_straights={str(i): n for i, n in enumerate(masked) if n},
-                duplicates=summary, pairs=pair_stats(summary["pair_scores"], seed))
+                duplicates=summary, pairs=pair_stats(summary["pair_scores"], seed, by_seat=not same_hands))
 
 
 def main() -> None:

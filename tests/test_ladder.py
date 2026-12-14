@@ -1,4 +1,5 @@
 """Offline checks for a single Botzone seat and the independent opponent."""
+import json
 import random
 from types import SimpleNamespace
 
@@ -17,6 +18,42 @@ def test_pairs_score_the_sum_not_the_first_finisher():
     assert (stats["wins"], stats["draws"], stats["losses"]) == (1, 1, 1)
     assert stats["score"] == 0.5
     assert pair_stats([0] * 20, 17)["bootstrap_95_ci"] == [0.5, 0.5]
+
+
+def test_ladder_scores_each_lineup_before_resampling_pairs(tmp_path):
+    from eval import paired
+    from eval.duplicate import bootstrap_interval
+
+    # Seat 0 is always ahead, seat 2 always behind. Drawing whole groups
+    # within seat preserves their actual frequencies, even over 10 pairs.
+    by_seat = [1, 0, -1, 0] * 2 + [1, 0]
+    assert bootstrap_interval(by_seat, by_seat=True) == pytest.approx((.1, .1))
+    assert bootstrap_interval(by_seat)[0] < 0
+    a, b, c, d = [evaluate(player, partner, ("greedy", "random"), deals=12, seed=13)
+                  for partner in ("random", "greedy") for player in ("random", "greedy")]
+    paths = []
+    for name, data in zip("abcd", [a, b, c, d]):
+        path = tmp_path / name
+        path.write_text(json.dumps(data))
+        paths.append(str(path))
+    out = tmp_path / "diff.json"
+    assert paired.main([*paths[:2], "--also", *paths[2:], "--output", str(out)]) == 0
+    result = json.loads(out.read_text())
+    assert result["common_deals"] == 12
+    assert result["pair_score_difference"]["mean"] == pytest.approx(
+        (a["pairs"]["score"] - b["pairs"]["score"] + c["pairs"]["score"] - d["pairs"]["score"]) / 2)
+    # Two hypothetical lineups with exactly opposite effects cannot have
+    # any uncertainty in their average, even when each effect is noisy.
+    left = paired.lineup_scores([a, dict(c, duplicates=b["duplicates"], pairs=b["pairs"])])
+    right = paired.lineup_scores([b, dict(d, duplicates=a["duplicates"], pairs=a["pairs"])])
+    assert a["pairs"]["score"] != b["pairs"]["score"]
+    for diff in (compare(left, right), compare(left, left)):
+        for key in ("difference", "pair_score_difference", "round_win_rate_difference"):
+            assert diff[key]["bootstrap_95_ci"] == [0, 0]
+    for bad in (a, d, dict(c, seed=7), dict(c, pairing="same_hands"), dict(c, partner="copy"),
+                dict(c, candidate={**a["candidate"], "sha256": "9" * 64})):
+        with pytest.raises(ValueError):
+            paired.lineup_scores([a, bad])
 
 
 def test_ladder_seat_swap_and_pairing():

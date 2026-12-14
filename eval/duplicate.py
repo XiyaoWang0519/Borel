@@ -9,6 +9,7 @@ from typing import Iterable, Sequence
 
 import gd
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from .history_events import (apply_and_observe, explicit_passes, history_listeners,
                              resolve_forced_passes)
@@ -166,25 +167,41 @@ def play_duplicate_teams(deal: gd.DealSpec, team: tuple[Policy, Policy],
     return DuplicateScore(*scores)
 
 
-def bootstrap_interval(values: Sequence[float], seed: int = 0,
-                       samples: int = 2000, confidence: float = 0.95) -> tuple[float, float]:
-    """Percentile CI resampling whole paired deals, never individual legs."""
-    data = np.asarray(values, dtype=np.float64)
+def ladder_points(levels: Sequence[float]) -> NDArray[np.float64]:
+    """One point per won pair, half for a draw, zero for a loss."""
+    return (np.sign(levels) + 1) / 2
+
+
+def bootstrap_interval(values: ArrayLike, seed: int = 0,
+                       samples: int = 2000, confidence: float = 0.95, *,
+                       by_seat: bool = False) -> tuple[float, float]:
+    """Resample whole pairs, optionally within each position in a four-seat cycle."""
+    data: NDArray[np.float64] = np.asarray(values, dtype=np.float64)
     if data.ndim != 1 or not len(data) or not np.isfinite(data).all():
         raise ValueError("bootstrap requires a nonempty finite one-dimensional sample")
     if samples < 1 or not 0 < confidence < 1:
         raise ValueError("positive bootstrap count and confidence in (0, 1) required")
     rng = np.random.default_rng(seed)
-    means = np.empty(samples)
+    means: NDArray[np.float64] = np.empty(samples)
+    # A ladder report cycles through opening seats in pair-index order.
+    # Keep at least two observations per seat to estimate within-seat variation.
+    stratify = by_seat and len(data) >= 8
+    if stratify:
+        seats: NDArray[np.int64] = np.arange(len(data), dtype=np.int64) % 4
+        counts = np.bincount(seats)[seats]
     # Limit scratch memory for the normal 10,000-deal evaluation set.
     block = max(1, min(256, 1_000_000 // len(data)))
     for start in range(0, samples, block):
         stop = min(start + block, samples)
-        indices = rng.integers(len(data), size=(stop - start, len(data)))
+        shape = (stop - start, len(data))
+        if stratify:
+            indices = 4 * rng.integers(counts, size=shape, dtype=np.int32) + seats
+        else:
+            indices = rng.integers(len(data), size=shape)
         means[start:stop] = data[indices].mean(axis=1)
     tail = (1 - confidence) / 2
-    lo, hi = np.quantile(means, [tail, 1 - tail])
-    return float(lo), float(hi)
+    limits: NDArray[np.float64] = np.quantile(means, [tail, 1 - tail])
+    return float(limits[0]), float(limits[1])
 
 
 def evaluate_duplicates(agent: Policy, opponent: Policy, deals: Iterable[gd.DealSpec],
@@ -213,7 +230,7 @@ def summarize_match_pairs(matches: Iterable[tuple[dict, dict]], seed: int = 0) -
 
 
 def summarize_duplicates(scores: Sequence[DuplicateScore], seed: int = 0,
-                         bootstrap_samples: int = 2000) -> dict:
+                         bootstrap_samples: int = 2000, *, by_seat: bool = False) -> dict:
     """Report for already played deals, in deal order; shared by parallel runners."""
     if not scores:
         raise ValueError("at least one duplicate deal is required")
@@ -224,7 +241,7 @@ def summarize_duplicates(scores: Sequence[DuplicateScore], seed: int = 0,
         "rounds": len(legs),
         "score_definition": "(A net level gain in leg 1 + A net level gain in leg 2) / 2",
         "mean_net_levels_per_round": float(np.mean(per_round)),
-        "bootstrap_95_ci": list(bootstrap_interval(per_round, seed, bootstrap_samples)),
+        "bootstrap_95_ci": list(bootstrap_interval(per_round, seed, bootstrap_samples, by_seat=by_seat)),
         "mean_pair_difference": float(np.mean([score.pair_difference for score in scores])),
         "banker_rate": sum(r.winning_team == team for r, team in legs) / len(legs),
         "double_win_rate": sum(r.double_win(team) for r, team in legs) / len(legs),
