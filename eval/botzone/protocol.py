@@ -339,7 +339,9 @@ class RoundLog(object):
             if action:
                 self.leading = False
                 break
-        if not history:
+        # The opening leader can receive four empty lists as padding. They
+        # carry no information about which history format the judge uses.
+        if not any(history):
             if not self.first_play_seen:
                 self.leader_hint = self.me
             return

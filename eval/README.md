@@ -159,7 +159,7 @@ round, as the torch reference does). See [action set and Botzone](../docs/topics
 |---|---|
 | `botzone/__init__.py` | Package marker |
 | `botzone/bot.py` | The bot: Botzone JSON protocol in and out; weights from `--weights` or `GZ_BOTZONE_WEIGHTS` |
-| `botzone/protocol.py` | Card IDs, claims, request log |
+| `botzone/protocol.py` | Card IDs, claims and request log. Empty opening padding gives no evidence for positional history. |
 | `botzone/mirror.py` | Rebuilds the round from what one seat was told |
 | `botzone/platform_state.py` | Physical card IDs for answers and replay |
 | `botzone/pyengine.py` | Pure-Python rules and encoders |

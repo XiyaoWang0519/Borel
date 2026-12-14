@@ -154,6 +154,26 @@ def test_round_log_reads_both_history_formats():
         assert [(m.seat, m.action, m.is_pass) for m in log.moves] == [(3, [40], False),
                                                                       (0, [], True)]
         assert log.leader_hint == 3
+        assert log.positional == (request is positional)
+
+
+@pytest.mark.parametrize("blank", [[], {}])
+def test_opening_lead_does_not_select_positional_history(blank):
+    # No earlier play exists. Empty platform padding must not enable the
+    # inference of missing passes when a player beats a partner who went out.
+    lead = {"stage": "play", "history": [blank] * 4}
+    response = [[40], [40]]
+    log = RoundLog()
+    log.feed({"stage": "deal", "your_id": 0})
+    log.feed(lead, response)
+    log.feed({"stage": "play", "history": [
+        {"player": 0, "response": response},
+        {"player": 1, "response": [[], []]},
+        {"player": 2, "response": [[], []]},
+        {"player": 3, "response": [[], []]},
+    ]})
+    assert not log.positional
+    assert [move.seat for move in log.moves] == [0, 1, 2, 3]
 
 
 # ---- the NumPy actor -------------------------------------------------------------
