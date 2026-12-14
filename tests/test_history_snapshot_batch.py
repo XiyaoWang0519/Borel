@@ -763,13 +763,20 @@ def test_grouped_router_cuda_rounding_and_boundaries(block, k, n):
     x = torch.randn(84, k, device="cuda")
     b = torch.randn(5, n, device="cuda")
     w = torch.randn(5, n, k, device="cuda") / k ** 0.5
+    # A cancelling bias can turn a small accumulation error into a large
+    # relative error. Compare the dot products before adding it.
+    xr, wr = rounded(x), rounded(w)
+    reference = torch.cat([torch.nn.functional.linear(xr[i:j], wr[slot])
+                           for slot, (i, j) in zip(slots, bounds)])
+    product = projection(xr, wr, torch.zeros_like(b))
+    torch.testing.assert_close(product, reference, atol=5e-6, rtol=2e-5)
+
+    # With the reduction order fixed, both layouts must round the original
+    # inputs, pick the right bias and apply the activation exactly.
+    bias = torch.cat([b[slot].expand(j - i, -1) for slot, (i, j) in zip(slots, bounds)])
+    expected = torch.nn.functional.leaky_relu(product + bias, 0.01)
     for weights in (w, w.transpose(1, 2).contiguous().transpose(1, 2)):
-        expected = torch.cat([
-            torch.nn.functional.linear(rounded(x[i:j]), rounded(weights[slot]), b[slot])
-            for slot, (i, j) in zip(slots, bounds)])
-        torch.testing.assert_close(projection(x, weights, b, 0.01),
-                                   torch.nn.functional.leaky_relu(expected, 0.01),
-                                   atol=5e-6, rtol=2e-5)
+        torch.testing.assert_close(projection(x, weights, b, 0.01), expected, atol=0, rtol=0)
 
 
 @pytest.mark.parametrize("shape,parts", [((15, 384), 1), ((15, 8, 48), 2), ((15, 8, 8, 64), 3)])
