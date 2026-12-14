@@ -1,3 +1,5 @@
+**中文** | [English](rules-web-check.en.md)
+
 # 规则网络核对报告（RULES.md vs 公开权威来源）
 
 日期：2026-09-22。只读核对，未改动代码。对象为 `docs/RULES.md` v0.2 第 3 至 9 节与第 13 节的 house 决定。

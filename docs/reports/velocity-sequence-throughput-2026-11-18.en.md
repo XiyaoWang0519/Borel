@@ -1,0 +1,55 @@
+[中文](velocity-sequence-throughput-2026-11-18.md) | **English**
+
+# Velocity Three-Layer Decoder Training Speed-Up Investigation (2026-11-18)
+
+On the actual initialization weights of 22087, the most worthwhile new optimization to develop is to let the sampling-side three-layer decoder reuse K/V of the old public prefix. The existing implementation most worth running a full Velocity PPO comparison on first is the Triton paged attention of the public encoder. All local measurements below use frozen weights. When queried, job 22087 was `PENDING (Resources)`; this work submitted or modified no cluster job.
+
+## What is compared
+
+22087 requests 2 L40S GPUs and 8 ranks, with 128 tables per rank and 64 steps per update, decoder width 128, 3 layers, and 4 query slots. The job already enables public KV paging, page-span, learner prefill, batched wide projection, snapshot-merged inference and encoding, and learner batched attention with two length groups. The single-GPU four-rank full-PPO paired comparison on November 3 measured the old model's throughput ratio with page-span on at 1.089. All candidates in this work assume page-span is enabled in the queued configuration. [Submission record](sequence-decoder-nearest-pair-2026-11-17.en.md)
+
+- The initialization file was downloaded read-only from Velocity, with SHA-256 `3931c4ca835fdba5b462e615b0197181ed5c1afc8f8abb40f785b0519cc6c613`. The queued package's source digest is `9467b6ee31485cd8e191d8cf6cf6db7c385c9dbce134413db0ccb659efbefe10`. The Python files within the scope of the 50 `train/*.py` in the package match the local source byte for byte.
+- Single-rank frozen self-play was run on Mac ARM64, PyTorch 2.14.0, FP32, with one Torch thread. It reuses the official collector, the actual snapshot pool of the migrated checkpoint, and the sampler, with seed 2026111701. The short deal is two consecutive 64-step blocks with 128 tables. Separately, 8 tables are warmed up for 768 steps and then two 64-step blocks are measured to cover longer histories. The learner cache is cleared at block boundaries while frozen snapshots are kept. The occlusion probability is fixed at its initial value, with no optimizer updates or new snapshots.
+- Every step is driven in the environment by the baseline's output. The candidate reads the same batch of inputs and uses the same random numbers to check actions. The short and long deals cover 16,384 and 1,024 environment decisions respectively. The numerical comparison of the decoder counts only rows where the model must play. Per-block counts and timings are in the [raw summary](data/velocity-sequence-throughput-2026-11-18.json).
+
+## 1. Cache the projected public history for the sampling-side decoder
+
+The existing page pool stores the K/V and final encoding of the four-layer **public encoder**. Each layer of the new decoder still performs `kv_proj` and per-head K normalization over the whole final encoding at every play. For the same weights and the same public prefix, this part depends only on events already seen. The seat, current hand, current round, and relative position bias are still computed per play as before. [Page pool](../../train/history_paged_cache.py) · [Decoder](../../train/history_decoder.py)
+
+The prototype acts only on the sampling learner seat. It stores the normalized K and V of the three layers per match and stream version, projects newly appearing events across tables in a batch, and puts them back into the original attention layout. The log probabilities of all legal candidates are checked step by step on real deals.
+
+| CPU frozen replay | 128 tables, measured from the opening | 8 tables, long prefix |
+|---|---:|---:|
+| Learner plays | 9,866 | 610 |
+| Legal candidates | 163,401 | 10,408 |
+| Longest learner-visible prefix | 199 | 1,134 |
+| Projection rows per layer, original path (with padding) | 1,284,224 | 656,000 |
+| Projection rows per layer, incremental path | 29,339 | 12,529 |
+| Share of actually valid positions coming from the already projected old prefix | 96.1% | 97.2% |
+| Max candidate log-probability difference / number of differing sampled actions | 0 / 0 | 0 / 0 |
+| Cumulative learner candidate-scoring time, original → prototype | 1.500 → 1.299 s | 0.648 → 0.446 s |
+
+The scoring timing includes the learner model's decoding and the candidate action head. The long-deal sample has fewer tables. Repeated replay of the short deal gave the same projection counts and numerical results. Padding plus old-prefix projection rows together save 97.7% (128 tables), but attention still has to read all visible positions, and page-table indexing, K/V reads, and tensor movement still cost something.
+
+A separate **full CPU frozen sampling** comparison timed the environment, public encoding, snapshot inference, sampling, and buffer writes, with dual-compute verification off. Each time 128 tables were rebuilt from the same weights and seed, sampling two segments of 64 steps each, with the learner cache cleared in between. After one warm-up, in ABBA, BAAB order, four runs per arm, each run 16,384 environment decisions. The original's median elapsed time was **8.735 seconds**, and the median after changing only the learner decoder was **8.480 seconds**, a sampling throughput of **+3.0%**. Across all trials, the plays, stored policy and behavior log probabilities, prefixes, selected candidates, and final sampler-state digests are identical. The timing excludes initialization, backpropagation, DDP, and saving.
+
+A production implementation could store projected K/V in the same rows as the public pages, invalidated by weight version, match stream, and page lifetime. The PPO gradient path continues to recompute from this batch's public stream. The new FP32 data for three layers is `3 × 2 × 128 × 4 = 3,072` bytes/position, i.e. 192 KiB per 64-position page. Adding the cache only to the learner pool limits cost at first. If both pools are allocated at existing capacity, estimating from the measured median page count of 3,923.5 on rank 0 of Velocity's old main line u234962–234993, a single rank needs about 736 MiB more, and temporary gather and growth peaks must still be counted. The median mean prefix over these 32 updates of the old main line is 565, and the longest single one reaches 3,624. The new decoder's steady-state page count and GPU peak need to be measured. [Where the learner cache is invalidated](../../train/history_rollout.py)
+
+## 2. Compress the decoder projection of the merged snapshots
+
+The merged path multiplies the number of snapshot slots, the maximum number of tables occupied by a single snapshot, and the longest public stream to form a rectangle for K/V projection. On the 128-table short deal, 2,116,837 rectangle positions per layer were measured. If the original time dimension is kept and projection is done only for the tables each snapshot actually takes part in, this can drop to 589,834 positions, 72.1% fewer. This can be done on its own, and it overlaps with the incremental cache. [Snapshot batch layout and decoding path](../../train/history_snapshot_batch.py)
+
+- A prototype that projects per snapshot's actual tables cut the snapshot candidate scoring from 2.574 seconds to 2.197 seconds. All 6,150 snapshot choices are identical, but 16 candidates have an absolute log-probability difference above `2e-5`, with a maximum of `6.10e-5`. The current snapshot-specific test compares against the per-identity reference with `2e-5`; here the same threshold is used to compare the new prototype with the deployed merged path. The numerical difference should be resolved before considering deployment. [Numerical comparison standard](../../tests/test_history_snapshot_batch.py)
+- A more conservative prototype only removes empty snapshot slots and keeps the original matrix shape of every active slot. Candidate log probabilities and sampling are exactly identical on the short deal, but it does only 15.7% fewer projection rows, and scoring rises from 2.628 seconds to 2.930 seconds. On GPU, an implementation that does grouped matrix multiplication by actual table count is worth comparing, counting the time to arrange weights, restore row order, and launch kernels. [NVIDIA grouped GEMM scheduling notes](https://docs.nvidia.com/cutlass/latest/media/docs/cpp/grouped_scheduler.html)
+
+## 3. Move the existing Triton public paged attention to Velocity for validation
+
+`--rollout-paged-cache` selects paged storage, and the backend of 22087 is still the default PyTorch. The repository already has a Triton kernel that reads K/V directly from the page table, which the benchmark can explicitly select for each new process. It acts on the rollout forward pass of the public encoder. On October 18, on one external L40S with a randomly initialized old architecture and a single process running full PPO, ordinary paging gave 1.40× and merged snapshots gave 1.39× (4,677 → 6,479 decisions/s). The existing code and this old L40S receipt make it the lowest-development-cost Velocity candidate. This benefit has not been measured on the new decoder, mature weights, or the dual-GPU shared topology. [October 18 full-PPO comparison](paged-attention-prototype-2026-10-18.md#l40s-measurement-october-18) · [Backend selection](../../train/history_paged_attention.py)
+
+## Velocity comparison order
+
+First compare Triton public paged attention against the current PyTorch backend, then independently compare the learner decoder's incremental K/V. Both arms use the same checkpoint, the same actual snapshot pool, 2 L40S × 4 ranks per GPU, 128 tables per rank, and the same PPO recipe. On frozen long and short deals, check all candidate log probabilities, sampled actions, and RNG, and the consistency of the PPO recomputation. Then, after the history fills, alternate A/B and B/A blocks, each recording the wall-clock of the slowest rank of a full update, global decisions/s, sampling and learning time, peak GPU memory, and allocation retries. Synchronous profiler data is collected separately. The disk time of the save period is listed separately. After each passes verification separately, the combined benefit must be measured again.
+
+The October 13 packed scheme on the old model only removed the padding of the current step and did not cache projections across steps, with an observed four-pair block throughput of −1.08%. The October 14 in-call index reuse was −0.435%, and the pinned-host reduction buffer was −1.02%. These three are already on record and are not listed as new directions this round. [Old projection experiment](training-stack-next-2026-10-13.en.md) · [Index reuse](training-cache-reuse-2026-10-14.en.md) · [Reduction comparison](training-cache-reduce-2026-10-14.en.md)
+
+The local frozen probes, initialization file, and per-run logs are in `.work/velocity-speed-audit-2026-11-18/`. The four paired timings of page-span on November 3 are in `.work/league-speed-2026-11-03/decision.json`. The raw summary keeps this round's per-block measurements and the basis of the old-main-line GPU memory estimate.

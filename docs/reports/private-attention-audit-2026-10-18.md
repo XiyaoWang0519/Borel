@@ -12,7 +12,7 @@ search for `u86800`, `u73780`, `m7*.pt` and `rank1-fixture` found nothing. No
 checkpoint was substituted. CPU only. No GPU rented, no training job launched,
 main lineage untouched.
 
-Follows [the 2026-10-15 private-attention diagnosis](private-attention-diagnosis-2026-10-15.md)
+Follows [the 2026-10-15 private-attention diagnosis](private-attention-diagnosis-2026-10-15.en.md)
 (one fixture: 8 matches, 328 decisions), which asked whether its saturation,
 BOS landing and zero q/k gradients hold beyond that one minibatch.
 

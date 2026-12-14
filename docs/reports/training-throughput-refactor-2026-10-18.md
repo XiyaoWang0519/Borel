@@ -117,7 +117,7 @@ multiple groups still concatenate as before.
 
 The original `_attend_by_match` path already forced math SDPA for grad-enabled
 CUDA calls after the
-[October 14 backward investigation](training-fixture-backward-2026-10-14.md).
+[October 14 backward investigation](training-fixture-backward-2026-10-14.en.md).
 Default, singleton, independent and windowed paths could bypass that guard.
 They now call one `private_sdpa` helper with the same condition. CPU, no-grad
 inference, public causal attention and frozen cache attention retain their
@@ -144,9 +144,9 @@ in this PR. Evaluation/search cache lifetime concerns likewise need a focused
 reproducer before a repair can be claimed.
 
 Historical negative results still apply: the
-[projection candidate](training-stack-next-2026-10-13.md),
-[pinned reduction comparison](training-cache-reduce-2026-10-14.md), and
-[append row-index reuse](training-cache-reuse-2026-10-14.md) were not revived.
+[projection candidate](training-stack-next-2026-10-13.en.md),
+[pinned reduction comparison](training-cache-reduce-2026-10-14.en.md), and
+[append row-index reuse](training-cache-reuse-2026-10-14.en.md) were not revived.
 There was no precision reduction, history truncation, candidate pruning or PPO
 recipe change to manufacture throughput.
 

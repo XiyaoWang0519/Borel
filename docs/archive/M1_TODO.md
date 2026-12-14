@@ -1,6 +1,6 @@
 # M1 historical readiness record
 
-> Archived on 2026-11-29. Historical record, kept unchanged below; paths, commands and "pending" items may no longer exist (see [code cleanup](../reports/code-cleanup-2026-11-29.md)). Current state: [STATUS.md](../STATUS.md).
+> Archived on 2026-11-29. Historical record, kept unchanged below; paths, commands and "pending" items may no longer exist (see [code cleanup](../reports/code-cleanup-2026-11-29.en.md)). Current state: [STATUS.md](../STATUS.en.md).
 
 The September 21 v1 MLP pilot and its implementation checks are historical
 evidence. Current training follows [STAGE_C_TODO.md](STAGE_C_TODO.md): a new

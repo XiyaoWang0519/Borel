@@ -1,3 +1,5 @@
+**中文** | [English](botzone-fallback-fix-2026-10-22.en.md)
+
 # Botzone 异常兜底修复（2026-10-22）
 
 ## 范围

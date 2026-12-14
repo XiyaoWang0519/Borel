@@ -5,7 +5,7 @@ priorities. For the active configuration see [TRAINING.md](TRAINING.md).
 Dated notes preserve the scope of earlier proposals.
 
 This is the baseline research and implementation contract. Later implementation
-receipts and proposals are indexed in [STATUS.md](STATUS.md); the deferred
+receipts and proposals are indexed in [STATUS.md](STATUS.en.md); the deferred
 list here records the baseline scope, not current component availability.
 It replaces the former
 MLP-continuation, belief-gated history and MLP-distillation roadmaps.
@@ -20,7 +20,7 @@ Rules and engine contracts: [RULES.md](RULES.md), [STATE_SPEC.md](STATE_SPEC.md)
 separate policy artifact. Evaluation keeps the same two-leg evidence format
 across DanLM referees and can test full matches between Borel checkpoints.
 See [operating instructions](TRAINING.md#9-evaluate) and the
-[architecture review](reports/greenfield-audit-2026-12-11.md) for the
+[architecture review](reports/greenfield-audit-2026-12-11.en.md) for the
 implemented changes and the remaining design proposals.
 
 Train a history-aware Transformer policy from random initialization through
@@ -67,7 +67,7 @@ whether the extra internal computation is useful.
 The first milestone is a top-five Botzone placing. The goal is a sustained
 first place with a lead large enough to survive ordinary ladder fluctuations.
 Keep the deployed checkpoint, latest measured checkpoint and training progress
-separate in [STATUS.md](STATUS.md). A new entry needs time to accumulate games.
+separate in [STATUS.md](STATUS.en.md). A new entry needs time to accumulate games.
 
 Use DanLM v1 on the established paired deals for continuity. At release
 milestones add guandan-rl and compare candidates in a single seat with
@@ -100,12 +100,12 @@ know they are playing a bot.
 > learned tribute head (old MLP, before this version) and a rollout-chosen
 > back-tribute card both failed to beat it, so it stays:
 > [M2-A2](reports/M2-A2.md),
-> [back-return trial](reports/back-return-trial-2026-11-29.md). Search exists for
+> [back-return trial](reports/back-return-trial-2026-11-29.en.md). Search exists for
 > evaluation and play (`eval/search.py`,
 > [Botzone deployment](reports/botzone-search-2026-10-04.md)), not inside
 > training. Training uses several processes and GPUs on one machine
 > (`train/history_ddp.py`,
-> [first measurements](reports/history-actor-ranks-2026-09-28.md)); multi-node
+> [first measurements](reports/history-actor-ranks-2026-09-28.en.md)); multi-node
 > training does not exist.
 
 ## 2. Evidence and research questions
@@ -125,7 +125,7 @@ experiment: [belief report](reports/M2-belief-corrected.md),
 The existing MLP PPO/league experiments and later continuation runs provide
 evaluation checkpoints and engineering evidence, not initialization data:
 [Stage B record](archive/STAGE_B_TODO.md),
-[continuation campaign](reports/kaggle-campaign-results-2026-09-26.md).
+[continuation campaign](reports/kaggle-campaign-results-2026-09-26.en.md).
 Reports describe their own fixed checkpoints and protocols; this plan does
 not select a new default checkpoint or assert a live run's status.
 
@@ -213,7 +213,7 @@ Two layers.
 > wild card or the wild pair may also be declared at any rank
 > (`RuleConfig::pure_wild_declarations`). See
 > [MOVEGEN_SPEC.md](MOVEGEN_SPEC.md) and the
-> [November 29 review](reports/play-support-review-2026-11-29.md).
+> [November 29 review](reports/play-support-review-2026-11-29.en.md).
 
 Forced moves are resolved inside the engine. If pass is the only legal action the environment passes on its own and records it, so the network is never called for it.
 
@@ -358,7 +358,7 @@ count from the real sequence workload, not the old MLP defaults.
 > Status 2026-11-29: batched and paged key/value caches exist and are in use
 > (`train/history_inference.py`, `train/history_paged_cache.py`). Full-prefix
 > recomputation in `train/history_model.py` is still the reference they are
-> tested against. Measurements: [topics/speed.md](topics/speed.md).
+> tested against. Measurements: [topics/speed.md](topics/speed.en.md).
 
 ### 7.4 Auxiliary learning and controls
 
@@ -384,7 +384,7 @@ distribution shift. Do not treat shuffled illegal histories as real games.
 > next-trick-leader heads are in the current recipe (section 7.6). The first
 > three were tested together, and next-event alone, on October 2 and 3
 > ([auxiliary heads](reports/aux-heads-2026-10-02.md)). Results on history use
-> are collected in [topics/history-use.md](topics/history-use.md).
+> are collected in [topics/history-use.md](topics/history-use.en.md).
 
 ### 7.5 Looped decision module
 
@@ -433,7 +433,7 @@ regression at larger K is a result to retain, not a reason to tune the test.
 > shared-weight loop of this section. `train/history_candidate_router.py`
 > (`--candidate-router-rounds`) lets the candidates of one decision exchange
 > information with 8 adviser slots for several rounds before scoring
-> ([plan](reports/loop-transformer-plan-2026-12-04.md)). The live run uses 4
+> ([plan](reports/loop-transformer-plan-2026-12-04.en.md)). The live run uses 4
 > rounds with separate weights per round. A shared-weight switch
 > (`--candidate-share-rounds`) existed but no run used it; it was removed on
 > 2026-12-09, so the loop comparisons above remain unrun.
@@ -445,17 +445,17 @@ regression at larger K is a result to retain, not a reason to tune the test.
 > run, `u36000`, 6.9M actor parameters, the strongest finished checkpoint and the
 > default for Botzone and `play/`). The larger runs training since December 7
 > are **Borel 1 Lemma** (job 23881, codename `B+`,
-> [launch record](reports/bplus-run-2026-12-07.md)) and **Borel 1 Theorem**
-> (codename `C`, [launch record](reports/c-tier-run-2026-12-07.md)). Borel 1 Lemma changes five parts and keeps the rest: the
+> [launch record](reports/bplus-run-2026-12-07.en.md)) and **Borel 1 Theorem**
+> (codename `C`, [launch record](reports/c-tier-run-2026-12-07.en.md)). Borel 1 Lemma changes five parts and keeps the rest: the
 > observation is unmasked (`--private-obs-mode full`); the candidate context is
 > replaced by the 4-round candidate router (width 384, 8 adviser slots); the
 > private decoder reads the current round's events plus 4 per-seat summaries of
 > each finished round in place of the whole match (
-> [plan](reports/route-a-round-summary-plan-2026-12-06.md),
+> [plan](reports/route-a-round-summary-plan-2026-12-06.en.md),
 > [code map](../train/README.md#round-summaries)); the private MLP is
 > replaced by the 15-rank frontend, attention over 15 rank drawers and one
 > global drawer, and each candidate's rank tokens feed the router
-> ([plan](reports/rank-field-frontend-plan-2026-12-06.md)); the networks are
+> ([plan](reports/rank-field-frontend-plan-2026-12-06.en.md)); the networks are
 > wider (trunk 2048, action width 256, critic `1536 × 4`). Actor 33,068,451
 > parameters, critic 10,195,969 (43,264,420 total). **Borel 1 Theorem** uses the
 > same recipe scaled to 6 encoder layers (`width 256`), 6 rank-frontend layers
@@ -473,7 +473,7 @@ trainer flags of the run queued on November 29, 2026
 (`.work/velocity-full-actions-2026-11-29/train-auto.sbatch`, local and not
 tracked). [TRAINING.md](TRAINING.md) is the guide to the flags, optimizer
 settings and population schedule; the
-[launch record](reports/full-actions-run-2026-11-29.md) covers the run itself.
+[launch record](reports/full-actions-run-2026-11-29.en.md) covers the run itself.
 The sizes and switches are fields of `HistoryPolicyConfig`
 (`train/history_model.py`), stored in the checkpoint. Other checkpoints have
 other values.
@@ -537,14 +537,14 @@ The checklist for changing the actor is in [train/README.md](../train/README.md)
 
 **Where each piece came from:** the decoder, query slots, first observation mask
 and archive filter in the
-[November 17 report](reports/sequence-decoder-nearest-pair-2026-11-17.md); the
+[November 17 report](reports/sequence-decoder-nearest-pair-2026-11-17.en.md); the
 wide private path, trunk and scorer in the
-[November 18 plan](reports/large-decision-trunk-plan-2026-11-18.md); the slope,
+[November 18 plan](reports/large-decision-trunk-plan-2026-11-18.en.md); the slope,
 hidden normalisation, afterstate, candidate context, critic seat identity,
 `card_counter_tribute` and the `lead` head in the
-[November 27 run](reports/from-scratch-run-2026-11-27.md); the full action set,
+[November 27 run](reports/from-scratch-run-2026-11-27.en.md); the full action set,
 wild-card declarations and public red jokers in the
-[November 29 review](reports/play-support-review-2026-11-29.md).
+[November 29 review](reports/play-support-review-2026-11-29.en.md).
 
 ## 8. Self-play reinforcement learning
 
@@ -602,7 +602,7 @@ and a random critic can make cold start difficult. Do not silently respond
 to a weak pilot by adding an MLP teacher or bot opponent.
 
 `train/ppo.py` implemented the old MLP-dependent path. It was removed on
-November 29, 2026 ([record](reports/code-cleanup-2026-11-29.md)); the sequence trainer is
+November 29, 2026 ([record](reports/code-cleanup-2026-11-29.en.md)); the sequence trainer is
 `train/history_ppo.py`.
 
 ### 8.5 Experiment sequence
@@ -623,7 +623,7 @@ No old belief gate, DanLM gap threshold or MLP continuation run blocks step 1.
 > Status 2026-11-29: steps 1 and 2 are done and dated in the tracker, as is the
 > first baseline curve of step 3. The looped half of step 3 was not run
 > (section 7.5), and the tracker records no multi-seed confirmation (step 5).
-> Current results: [STATUS.md](STATUS.md).
+> Current results: [STATUS.md](STATUS.en.md).
 
 ### 8.6 Compute measurement
 
@@ -658,7 +658,7 @@ local mixed-seat play. Preserve action-mapping limitations and failed-deal recor
 do not invent a rules profile or claim complete parity from completed games.
 DanLM assets remain evaluation-only and outside the training dataset/pool.
 See [DanLM calibration](reports/stage-c-danlm.md) and the later
-[campaign report](reports/kaggle-campaign-results-2026-09-26.md) for the actual
+[campaign report](reports/kaggle-campaign-results-2026-09-26.en.md) for the actual
 protocols and known exclusions, rather than assuming historical rates transfer.
 
 All evaluators must deliver every public action, including opponent actions
@@ -749,7 +749,7 @@ Those checkpoints are retained; their old next-step instructions are retired.
 > Status 2026-11-29: the tracker is archived
 > ([STAGE_C_TODO.md](archive/STAGE_C_TODO.md)). T0 to T5 have dated receipts
 > there, T7 is partly done, T6 and T8 are not. Current work:
-> [STATUS.md](STATUS.md).
+> [STATUS.md](STATUS.en.md).
 
 ## 13. Risks and checks
 
@@ -792,5 +792,5 @@ is outside the current route rather than an automatic fallback.
 - [DouZero](https://proceedings.mlr.press/v139/zha21a.html): action-scoring and self-play precedent.
 - [PerfectDou](https://arxiv.org/abs/2203.16406): privileged training critic with an imperfect-information actor.
 - [Huginn recurrent depth](https://arxiv.org/abs/2502.05171): latent iteration; evidence from language-model tasks.
-- [Earlier architecture research](reports/model-research-2026-09-23.md): dated research record, not the active plan.
-- [M2 evidence index](archive/M2_TODO.md), [Stage B evidence](archive/STAGE_B_TODO.md), [September 25 implementation inventory](reports/transformer-inventory-2026-09-25.md).
+- [Earlier architecture research](reports/model-research-2026-09-23.en.md): dated research record, not the active plan.
+- [M2 evidence index](archive/M2_TODO.md), [Stage B evidence](archive/STAGE_B_TODO.md), [September 25 implementation inventory](reports/transformer-inventory-2026-09-25.en.md).

@@ -1,3 +1,5 @@
+**中文** | [English](history-utilization-investigation-summary-2026-10-17.en.md)
+
 # GuanZero 跨局历史利用调查：QK-norm、融合机制与训练经历完整报告
 
 日期：2026-10-17。覆盖本次对话中 2026-10-16 至 17 日的实验与取证，以及为解释结果而复查的历史记录。

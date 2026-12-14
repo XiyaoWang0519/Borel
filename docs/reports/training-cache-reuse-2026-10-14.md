@@ -1,3 +1,5 @@
+**中文** | [English](training-cache-reuse-2026-10-14.en.md)
+
 # Rollout 缓存分项与调用内索引复用（2026-10-14）
 
 用户授权继续现有集群隔离优化；主线配置、源码、checkpoint 与运行状态不改。

@@ -11,7 +11,7 @@ compiler/package, and only a reconstructed subset of the repository. It cannot
 establish kernel compilation, target-device numerical acceptance, complete
 project integration, or a speedup. No production job/checkpoint was touched.
 
-The [append-detail report](training-append-detail-2026-10-14.md) motivates
+The [append-detail report](training-append-detail-2026-10-14.en.md) motivates
 investigating attention and KV reads, but its instrumented measurements are not
 an exclusive production-time budget. No predicted end-to-end percentage is
 inferred from that table. Earlier negative cache-index-reuse results remain valid.

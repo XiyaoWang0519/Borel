@@ -1,3 +1,5 @@
+**中文** | [English](STATUS_HISTORY.en.md)
+
 # 历史状态记录
 
 ## 2026-12-13 替换的项目现状

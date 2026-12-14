@@ -1,3 +1,5 @@
+**中文** | [English](velocity-sequence-throughput-2026-11-18.en.md)
+
 # Velocity 三层解码器训练提速调查（2026-11-18）
 
 在 22087 的实际初始化权重上，最值得开发的新优化是让采样端三层解码器复用旧公开前缀的 K/V。最值得先做 Velocity 完整 PPO 对照的已有实现是公共编码器的 Triton 分页注意力。下列本地测量全部使用冻结权重。作业 22087 查询时为 `PENDING (Resources)`，本次未提交或修改任何集群作业。

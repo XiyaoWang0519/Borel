@@ -1,3 +1,5 @@
+**中文** | [English](training-next-steps-2026-09-27.en.md)
+
 # T7 之后的训练安排：Codex 与 Fable 讨论结论
 
 记录日期：2026-09-27，多伦多时间。

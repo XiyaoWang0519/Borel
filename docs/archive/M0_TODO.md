@@ -1,6 +1,6 @@
 # M0 historical engine acceptance record
 
-> Archived on 2026-11-29. Historical record, kept unchanged below; paths, commands and "pending" items may no longer exist (see [code cleanup](../reports/code-cleanup-2026-11-29.md)). Current state: [STATUS.md](../STATUS.md).
+> Archived on 2026-11-29. Historical record, kept unchanged below; paths, commands and "pending" items may no longer exist (see [code cleanup](../reports/code-cleanup-2026-11-29.en.md)). Current state: [STATUS.md](../STATUS.en.md).
 
 Original M0 acceptance: the engine passes every test in RULES.md, replays
 OpenGuanDan traces without divergence and meets the throughput target

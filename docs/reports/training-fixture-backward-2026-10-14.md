@@ -1,3 +1,5 @@
+**中文** | [English](training-fixture-backward-2026-10-14.en.md)
+
 # Rank 1 故障 fixture 逐层反向定位（2026-10-14）
 
 状态（October 14 更新）：算子级故障已复现，最小修复通过 fixture 门槛；7325 的 120-update 完整 PPO 稳定性验证通过。

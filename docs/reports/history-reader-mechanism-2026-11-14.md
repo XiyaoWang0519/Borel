@@ -1,3 +1,5 @@
+**中文** | [English](history-reader-mechanism-2026-11-14.en.md)
+
 # u195450 历史读取：诊断头、query、定位与汇聚 — 2026-11-14
 
 状态：已完成。用户授权在独立副本中继续诊断 encoder 信息为什么没有被 attention 有效读出，先排除诊断头失活，再区分 query 与汇聚问题。**主线代码、checkpoint、训练任务和配置均未改动；没有 PPO、远端操作或新增算力租用。**

@@ -30,8 +30,8 @@ are complete or terminally failed, observed twice >= 10 min apart. Status:
 
 ## Why
 
-The [fusion isolation](qknorm-fusion-isolation-2026-10-16.md),
-[history stages](qknorm-history-stages-2026-10-16.md) and
+The [fusion isolation](qknorm-fusion-isolation-2026-10-16.en.md),
+[history stages](qknorm-history-stages-2026-10-16.en.md) and
 [checkpoint audit](private-attention-audit-checkpoints-2026-10-18.md) reports point
 at two mechanical properties of `HistoryActor.decision_states`:
 
@@ -142,12 +142,12 @@ What this test can and cannot show:
 - Pass b=4 is identifiable within the current round (stage 0a), so the test is about
   public-history use through the private reader, within-round included, not
   cross-round memory.
-- The +8.96pp of the [round-value study](history-habit-round-2026-10-17.md) is an
+- The +8.96pp of the [round-value study](history-habit-round-2026-10-17.en.md) is an
   oracle-z search planner against a fixed 50/50 blind planner. It is not a ceiling or
   a target for a learned FULL policy.
 - Two seeds cannot estimate training variance; intervals are evaluation noise only.
 - This is a separate causal experiment, as the
-  [habit plan](habit-attention-ab-plan-2026-10-17.md) requires for fusion changes.
+  [habit plan](habit-attention-ab-plan-2026-10-17.en.md) requires for fusion changes.
   It does not replace stages 1a/1b there, and a positive result would not by itself
   justify adopting the fusion in the main lineage.
 

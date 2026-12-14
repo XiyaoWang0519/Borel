@@ -1,3 +1,5 @@
+**中文** | [English](strength-summary-2026-11-29.en.md)
+
 # 对最强公开模型的棋力汇总（2026-11-29，README 图的数据）
 
 把 README 进度图（`docs/assets/progress-linear-2026-11-29.svg`，由 `scripts/readme_progress_chart.py` 画）用到的数字集中在一处。

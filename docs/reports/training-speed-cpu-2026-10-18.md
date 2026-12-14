@@ -14,8 +14,8 @@ Eight read-only scouts profiled the trainer subsystem by subsystem
 engine, whole update) against the production configuration (width 128, 4
 layers, 8 heads, 8 ranks x 128 tables, 64 steps, 2 epochs, aux heads, the
 October 15 option set) and the measured GPU split
-([encode/wait diagnosis](training-encode-wait-2026-10-14.md),
-[append detail](training-append-detail-2026-10-14.md)). Nine implementation
+([encode/wait diagnosis](training-encode-wait-2026-10-14.en.md),
+[append detail](training-append-detail-2026-10-14.en.md)). Nine implementation
 tracks then landed in isolated worktrees, each with its own tests, and every
 merged track went through an adversarial review (one reviewer per track, a
 refuting verifier per non-trivial finding). Reviews found no critical or high
@@ -126,7 +126,7 @@ there, but no number here is a GPU throughput.
    against the October 15 source in separate processes for the bitwise
    changes.
 4. Tier-2 options additionally need the real-rollout log-probability gate used
-   for page-span ([stack A/B](training-stack-ab-2026-10-13.md)): identical
+   for page-span ([stack A/B](training-stack-ab-2026-10-13.en.md)): identical
    choices and RNG, pairwise logp within 1e-4, full-history recompute within
    tolerance, finite gradients over 120 PPO updates.
 

@@ -1,3 +1,5 @@
+**中文** | [English](qknorm-plasticity-2026-10-16.en.md)
+
 # Q/K 范数调整：离线可塑性与 Adam 状态验证（2026-10-16）
 
 状态：**本地 CPU 验证完成；未启动训练、未修改或输出训练 checkpoint。**

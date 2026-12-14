@@ -1,3 +1,5 @@
+**中文** | [English](action-set-and-botzone.en.md)
+
 # 模型能选什么牌、能看到什么，以及 Botzone 入口
 
 更新于 2026-12-14。这一页介绍规则档、可选出法、公开信息、贡还牌和 Botzone 上的版本。看不懂的词查 [术语对照表](../GLOSSARY.md)。

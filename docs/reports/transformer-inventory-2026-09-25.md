@@ -1,3 +1,5 @@
+**中文** | [English](transformer-inventory-2026-09-25.en.md)
+
 # Transformer 自博弈实现盘点（2026-09-25 更新）
 
 本页按本次方案讨论更新，替代旧的“先离线模仿 MLP，再进入 RL”盘点。

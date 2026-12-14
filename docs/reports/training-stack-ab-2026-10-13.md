@@ -1,3 +1,5 @@
+**中文** | [English](training-stack-ab-2026-10-13.en.md)
+
 # Training stack：profile、learner rollout 投影与 page-span（2026-10-13）
 
 状态：profile、page-span 完整 PPO 对照及投影诊断测速均已完成；

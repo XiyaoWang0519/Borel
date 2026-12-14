@@ -74,7 +74,7 @@ self-play decisions (M1 71M, B6 +102M, B8 +684M, B11 +about 165M estimated from
 B8's decisions per update). The Transformer reached the same level after 172M
 decisions: u2623 scores -2.045 against the reference agent versus B11's -2.033,
 and head to head against B11 +0.076 [-0.009, +0.162] on 1,000 duplicate deals
-([history-ablation-2026-09-29](history-ablation-2026-09-29.md)). At 654.6M
+([history-ablation-2026-09-29](history-ablation-2026-09-29.en.md)). At 654.6M
 decisions u9989 beats B11 by +0.668 [+0.504, +0.824] on 256 deals.
 
 The search gain of +0.32 (pooled, October 5 curve) is converted to training

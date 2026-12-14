@@ -16,7 +16,7 @@ continuation policy. Source remains its isolated
 `src-league-resume-2026-11-03` copy; there is no new trainer code change here.
 Page-span trims unused padding to page boundaries; it does not discard real
 history positions. Earlier two-/three-GPU evidence remains in the
-[October 13 report](training-startup-ecc-2026-10-13.md).
+[October 13 report](training-startup-ecc-2026-10-13.en.md).
 
 ## Current-checkpoint gates
 

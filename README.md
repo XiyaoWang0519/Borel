@@ -12,7 +12,7 @@
 
 <p align="center"><b>Borel</b> learns Guandan, a four-player partnership card game, from self-play alone.<br>
 Its smallest model, Sketch, beat DanLM v1 over 20,000 deals with the teams swapping seats.<br>
-<a href="#play-against-it">Play a full match in your browser</a> · <a href="docs/STATUS.md">Training status</a></p>
+<a href="#play-against-it">Play a full match in your browser</a> · <a href="docs/STATUS.en.md">Training status</a></p>
 
 <h3 align="center">Thank you to our compute sponsors</h3>
 
@@ -55,9 +55,9 @@ The final checkpoint won slightly fewer rounds. Its net level gain was indisting
   </picture>
 </p>
 
-At 1.10B decisions, Sketch `u16740` also played [4,000 deals against our earlier model](docs/reports/h2h-u16740-u195450-2026-12-03.md) (`u195450`, 12.81B decisions). Sketch gained **+0.145** levels per round [0.109, 0.181].
+At 1.10B decisions, Sketch `u16740` also played [4,000 deals against our earlier model](docs/reports/h2h-u16740-u195450-2026-12-03.en.md) (`u195450`, 12.81B decisions). Sketch gained **+0.145** levels per round [0.109, 0.181].
 
-[Sketch evaluation](docs/reports/greedy-fresh-u33728-2026-12-05.md) · [All reports](docs/reports/README.md)
+[Sketch evaluation](docs/reports/greedy-fresh-u33728-2026-12-05.en.md) · [All reports](docs/reports/README.en.md)
 
 ## The Borel family
 
@@ -166,7 +166,7 @@ flowchart LR
 - **Independent rules oracle.** `oracle/gd_reference.py` was written separately from the C++ engine. They agree with 0 mismatches on 100,000 `interpret` cases, all 37,636 `beats` pairs, and 10,000 move-generation hands.
 - **Fuzzing.** 10,000,008 rounds and 735,492,869 decisions with every invariant checked; 100,002 rounds clean under UBSan.
 - **External rules parity.** 70 rounds with zero tribute, finish-order, or reward mismatches against DanLM v1’s engine.
-- **External legal-play audit.** Training candidates match the engine's full legal set on 650 random hands (499,337 plays), and 39 complete rounds ran cleanly on an external platform's judge ([audit](docs/reports/play-information-2026-11-29.md)).
+- **External legal-play audit.** Training candidates match the engine's full legal set on 650 random hands (499,337 plays), and 39 complete rounds ran cleanly on an external platform's judge ([audit](docs/reports/play-information-2026-11-29.en.md)).
 - **Measured claims.** Strength numbers carry 95% confidence intervals on duplicate deals, A/B tests are paired, and negative results stay on record. Every experiment has a report in [`docs/reports/`](docs/reports/).
 
 <details>
@@ -178,13 +178,13 @@ Rollout collection is bound by the Python host thread rather than the GPU, so mo
 
 | Change | Result | Hardware | Report |
 |---|---|---|---|
-| Input packing + snapshot decoder K/V cache + TF32 in full PPO updates | **1.30x** per update (11.08 → 8.52 s) | 2× L40S | [topics/speed.md](docs/topics/speed.md) |
-| Triton kernels for 4-round candidate comparison | **1.31x** per update (14.50 → 11.05 s); peak memory 32.6 → 23.2 GB per card | 2× L40S | [topics/speed.md](docs/topics/speed.md) |
-| CUDA Graphs + batched attention + Triton KV-cache kernel in rollout collection | **3.48x** decisions/s (1,030 → 3,587), bitwise-identical FP32 on all 30 replays | RTX 4090 | [history-cuda-throughput-2026-09-28](docs/reports/history-cuda-throughput-2026-09-28.md) |
+| Input packing + snapshot decoder K/V cache + TF32 in full PPO updates | **1.30x** per update (11.08 → 8.52 s) | 2× L40S | [topics/speed.md](docs/topics/speed.en.md) |
+| Triton kernels for 4-round candidate comparison | **1.31x** per update (14.50 → 11.05 s); peak memory 32.6 → 23.2 GB per card | 2× L40S | [topics/speed.md](docs/topics/speed.en.md) |
+| CUDA Graphs + batched attention + Triton KV-cache kernel in rollout collection | **3.48x** decisions/s (1,030 → 3,587), bitwise-identical FP32 on all 30 replays | RTX 4090 | [history-cuda-throughput-2026-09-28](docs/reports/history-cuda-throughput-2026-09-28.en.md) |
 | Causal SDPA + batched KV cache instead of dense attention | **1.76x** full-update throughput; reserved GPU memory 24.74 GB → 0.145 GB | RTX 4090 | [history-stack-cuda-2026-09-26](docs/reports/history-stack-cuda-2026-09-26.md) |
 | Paged Triton attention in full PPO updates (opt-in) | **1.40x** decisions/s (5,982 → 8,403) | L40S | [paged-attention-prototype-2026-10-18](docs/reports/paged-attention-prototype-2026-10-18.md) |
-| Batched search rollouts: C++ environments + shared-prefix KV cache | **2.9x** faster per search (4.5 s → 1.57 s), bitwise-identical Q tables | RTX 4090 | [batched-rollout-design-2026-10-18](docs/reports/batched-rollout-design-2026-10-18.md) |
-| 4 actor processes sharing one GPU | **1.78x** decisions/s (1,871 → 3,324); GPU utilization 55% → 82% | RTX 4090 | [history-actor-ranks-2026-09-28](docs/reports/history-actor-ranks-2026-09-28.md) |
+| Batched search rollouts: C++ environments + shared-prefix KV cache | **2.9x** faster per search (4.5 s → 1.57 s), bitwise-identical Q tables | RTX 4090 | [batched-rollout-design-2026-10-18](docs/reports/batched-rollout-design-2026-10-18.en.md) |
+| 4 actor processes sharing one GPU | **1.78x** decisions/s (1,871 → 3,324); GPU utilization 55% → 82% | RTX 4090 | [history-actor-ranks-2026-09-28](docs/reports/history-actor-ranks-2026-09-28.en.md) |
 | Learner length groups + page-padded rollout attention + paged KV cache (opt-in) | **1.71x** per training update; learner 2.4x | Apple M4 Pro CPU | [training-stack-refactor-2026-09-29](docs/reports/training-stack-refactor-2026-09-29.md) |
 | C++ rules engine, random play, canonical move generation | **190,533** decisions/s on one core; **1,839,581** on 12 threads | Apple silicon, 14 cores | [M0](docs/reports/M0.md) |
 
@@ -197,7 +197,7 @@ Rollout collection is bound by the Python host thread rather than the GPU, so mo
 ## Open questions
 
 1. **How far does self-play scale?** We compare Lemma and Theorem at equal training time and at equal numbers of decisions. Their eventual limits remain open.
-2. **Can an agent adapt to opponents within a match?** Some models condition on earlier rounds, though that has not yet been shown to win extra games ([topic page](docs/topics/history-use.md)).
+2. **Can an agent adapt to opponents within a match?** Some models condition on earlier rounds, though that has not yet been shown to win extra games ([topic page](docs/topics/history-use.en.md)).
 3. **How should search and learning combine?** Search adds less as the base policy strengthens ([plan](docs/reports/search-distillation-plan-2026-10-06.md)).
 
 ## Build and test

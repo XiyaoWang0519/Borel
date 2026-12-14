@@ -502,7 +502,7 @@ exposes full-house pair points and physical IDs, and uses different single
 tribute lead and return rules. Later the same day the owner decided that deck
 IDs and the written pair of a full house are not separate actions or model
 inputs, and that house also allows pure-wild point declarations. Section 11.2 and
-[the original-judge checks](reports/play-information-2026-11-29.md) document
+[the original-judge checks](reports/play-information-2026-11-29.en.md) document
 the platform contract.
 
 ## 14. Engine invariants for property tests

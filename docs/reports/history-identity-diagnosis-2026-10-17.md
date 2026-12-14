@@ -1,3 +1,5 @@
+**中文** | [English](history-identity-diagnosis-2026-10-17.en.md)
+
 # 身份方案为何变差：Q 噪声与对手应对差异诊断（2026-10-17）
 
 用户要求解释[新中后盘试验](history-opponent-sensitive-tasks-2026-10-17.md)中知道身份反而少赢的原因：是 Q 估值不足，还是四个对手根本不需要不同打法。本轮只做冻结模型、本地 CPU 诊断，不启动 PPO，不测试或训练新的历史解码器。

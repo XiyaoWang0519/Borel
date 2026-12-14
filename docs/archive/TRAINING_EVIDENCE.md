@@ -1,11 +1,11 @@
 # Training implementation receipts and experiment history
 
-> Archived on 2026-11-29. Historical record, kept unchanged below; paths, commands and "pending" items may no longer exist (see [code cleanup](../reports/code-cleanup-2026-11-29.md)). Current state: [STATUS.md](../STATUS.md).
+> Archived on 2026-11-29. Historical record, kept unchanged below; paths, commands and "pending" items may no longer exist (see [code cleanup](../reports/code-cleanup-2026-11-29.en.md)). Current state: [STATUS.md](../STATUS.en.md).
 
 Chronology moved from `TRAINING.md` on October 6, 2026. These are dated
 measurements and run-specific settings, not a current launch recipe. Use
-[STATUS.md](../STATUS.md) for orientation, [TRAINING.md](../TRAINING.md) for operations
-and the [report index](../reports/README.md) for the complete evidence catalog.
+[STATUS.md](../STATUS.en.md) for orientation, [TRAINING.md](../TRAINING.md) for operations
+and the [report index](../reports/README.en.md) for the complete evidence catalog.
 Relative links and original section titles are preserved. Check code and the
 run manifest before reusing flags, defaults, checkpoint paths or budgets.
 
@@ -224,7 +224,7 @@ decisions, -1.356 against DanLM),
 Diagnostic only, with the three exceptions approved on September 30 (fixed
 styled opponent pack, continuation from a trained checkpoint, ORACLE reads the
 true style); see the [plan](../reports/history-habit-diagnostic-plan-2026-09-29.md)
-and [phase 0](../reports/history-habit-phase0-2026-09-30.md). `--habit-pack CKPT`
+and [phase 0](../reports/history-habit-phase0-2026-09-30.en.md). `--habit-pack CKPT`
 replaces the snapshot population with a frozen copy of CKPT whose logits get
 `z * habit_strength * f(a)` on the `--habit-axis` feature, z = ±1 fixed per
 match; the learner is one team (two seats) per match. `--habit-init CKPT`
@@ -237,7 +237,7 @@ Requires `snapshot_updates 0`, no merged snapshot inference, no private graphs
 for ORACLE. `eval/history_habit_eval.py` plays a checkpoint against the pack
 through the same collector. `tests/test_history_habit.py` checks, per view and
 with the production CPU flags, that collected and recomputed log-probabilities
-agree and that the first PPO minibatch starts at ratio 1. The [phase 1a receipt](../reports/history-habit-phase1a-2026-09-30.md) records
+agree and that the first PPO minibatch starts at ratio 1. The [phase 1a receipt](../reports/history-habit-phase1a-2026-09-30.en.md) records
 completed CUDA gates and ORACLE/ROUND training. FULL was not run; each arm had
 one training seed, so the result does not establish that history is harmful.
 
@@ -253,12 +253,12 @@ Known to be out of date in the text below (found when it was moved):
 
 - `.venv` does not exist on the development machine.
 - The action-set label is `full_face_multisets_v2`, and the same day's
-  [review](../reports/play-support-review-2026-11-29.md) withdrew "Botzone tracks
+  [review](../reports/play-support-review-2026-11-29.en.md) withdrew "Botzone tracks
   each card ID" and "preserves both full-house points".
 - The next-trick-leader head **is** in use: from the second slice of the
   November 27 run, and on every resume of the November 29 run.
 - The wider decision path has since been trained, timed and scored
-  ([November 27 report](../reports/large-vs-old-2332M-2026-11-27.md)).
+  ([November 27 report](../reports/large-vs-old-2332M-2026-11-27.en.md)).
 - `train/ppo_actors.py` was removed; only `train/history_ddp.py` calls
   `infra/node_local.py`.
 - `.work/lineage/archive.py` covers only the old main line.
@@ -281,7 +281,7 @@ the existing `--allow-source-change` mechanism. PPO recomputes from the public
 token stream. At width 128 with three FP32 decoder layers the learner pool uses
 192 KiB more per 64-token page, plus a transient gathered batch during inference.
 
-The [implementation and replay results](../reports/velocity-rollout-optimizations-2026-11-18.md)
+The [implementation and replay results](../reports/velocity-rollout-optimizations-2026-11-18.en.md)
 cover the queued sequence-decoder configuration. The
 [October L40S measurements](../reports/paged-attention-prototype-2026-10-18.md)
 cover an earlier model. For full PPO timing on the current configuration use a
@@ -329,7 +329,7 @@ FP32 and full history; the measured gain is scoped to that option and workload.
 | Checkpoint weight averaging | `train.checkpoint_average`; evaluation-only output, never a resume point |
 | Test-time search | `eval.search`; [search evidence](../reports/strength-summary-2026-10-04.md) |
 | Botzone package | `eval/botzone/`; [deployment receipt](../reports/botzone-search-2026-10-04.md) |
-| Legacy MLP path | `train.dmc` and the M1 config only. The Stage B PPO/league trainer (`train.ppo`) and its B8/B9/B11 configs were removed on November 29, 2026 ([record](../reports/code-cleanup-2026-11-29.md)); existing MLP checkpoints still load through `eval.policies` |
+| Legacy MLP path | `train.dmc` and the M1 config only. The Stage B PPO/league trainer (`train.ppo`) and its B8/B9/B11 configs were removed on November 29, 2026 ([record](../reports/code-cleanup-2026-11-29.en.md)); existing MLP checkpoints still load through `eval.policies` |
 
 Inspect the module's current CLI/config and checkpoint source identity before
 launching. `scripts/preflight.sh` is the legacy MLP (DMC) preflight. The old
@@ -369,7 +369,7 @@ sampling are unchanged and snapshot seats bypass private graphs. CPU tests
 pass. On one RTX 4090 the CUDA gate passed (max merged vs per-identity
 log-prob difference 9.5e-7 at production size) and an in-run A/B measured
 1.355x decisions/s with 4 ranks
-([report](../reports/history-snapshot-batching-2026-09-28.md)); no strength claim.
+([report](../reports/history-snapshot-batching-2026-09-28.en.md)); no strength claim.
 `rollout_trim_cuda_cache` (`--rollout-trim-cuda-cache auto|true|false`,
 resume-settable and recorded) calls `torch.cuda.empty_cache()` after collect and
 after learn; `auto` (default) follows the merged-snapshot arm, because with the
@@ -381,7 +381,7 @@ reserved/allocated bytes before and after each trim and its seconds
 (`cuda_trim`, `cuda_trim_seconds`). The CUDA gate passed on one RTX 4090
 (bitwise apart from process-wide allocator counters) and a 30-update check kept
 nvidia-smi flat at 0.12 s per update
-([report](../reports/history-snapshot-batching-2026-09-28.md)).
+([report](../reports/history-snapshot-batching-2026-09-28.en.md)).
 `bench.history_stack` alternates dense/SDPA/KV cases with fixed learning rules
 and records full-update throughput/memory. CPU mode requires `--collect-only`
 and charges a learner-cache rebuild each chunk unless explicitly disabled for
@@ -460,7 +460,7 @@ Manifests and probes identify this contract as `full_face_multisets_v1`.
 On a new lineage, the archive rebuilds probes created under the older action set.
 The house rules identify the two copies of one face. Botzone tracks each actual
 card ID and preserves both full-house points. See the
-[entry-point and referee checks](../reports/play-information-2026-11-29.md).
+[entry-point and referee checks](../reports/play-information-2026-11-29.en.md).
 `train.history_ppo` and
 `train.history_ddp` expose `--wild-usage all|minimal` (default `all`) and
 record `wild_usage` in checkpoint configs, manifests and behavior-probe
@@ -471,8 +471,8 @@ from pre-change checkpoints uses `--init-checkpoint` rather than `--resume`.
 
 Dead-unit fix, candidate scorer inputs, critic seat input and the tribute-keeping
 observation mode (November 27, 2026;
-[diagnosis](../reports/plateau-diagnostics-2026-11-27.md),
-[run plan](../reports/from-scratch-run-2026-11-27.md)). All are off by default; with
+[diagnosis](../reports/plateau-diagnostics-2026-11-27.en.md),
+[run plan](../reports/from-scratch-run-2026-11-27.en.md)). All are off by default; with
 them off the model is unchanged. `--negative-slope S` makes every hidden unit a
 leaky ReLU (no new parameter; a resume may set it with `--resume-set
 negative_slope=S`). The others add parameters or change the actor input and are
@@ -511,7 +511,7 @@ instead of misaligning the moments. No strength evidence exists for this head.
 
 Multi-layer sequence decoder, card-counter observation masking and `nearest_pair`
 population archive (November 17, 2026;
-[report](../reports/sequence-decoder-nearest-pair-2026-11-17.md)).
+[report](../reports/sequence-decoder-nearest-pair-2026-11-17.en.md)).
 `--private-decoder-layers L --private-query-slots K` (`train.history_decoder`)
 replaces the single-layer private cross-attention with an `L`-layer Pre-LN
 per-head QK-normalized cross-decoder with `K` query slots and query-conditioned
@@ -523,7 +523,7 @@ current trick (`obs[805:968]`). It masks 1,304 dimensions in the played-card,
 last-action, tribute and known-holdings summaries. `private_only` retains 171
 strictly private dimensions. `HistoryCritic` keeps full `obs + hidden`. The offline checkpoint
 converter `train.history_sequence_migrate` was removed on November 29, 2026
-([record](../reports/code-cleanup-2026-11-29.md)); `--init-checkpoint` still continues a
+([record](../reports/code-cleanup-2026-11-29.en.md)); `--init-checkpoint` still continues a
 new lineage (rebasing inherited snapshot updates to `<= 0`). Both ordinary/paged KV caches and `--batch-snapshot-policies` /
 `--batch-snapshot-encoder` support these options; `eval.botzone.numpy_actor`
 refuses them explicitly. `--population-archive-filter nearest_pair`
@@ -891,7 +891,7 @@ are not substitutes for independent playing strength.
 DanLM remains external evaluation only. Its platform-specific runtime,
 mapping failures and rule limitations are documented in
 [the original calibration](../reports/stage-c-danlm.md) and
-[the later campaign](../reports/kaggle-campaign-results-2026-09-26.md). Keep
+[the later campaign](../reports/kaggle-campaign-results-2026-09-26.en.md). Keep
 failures/exclusions visible and do not claim the adapter makes legal sets
 identical. Historical training commands/results remain in Git history and
 dated reports; they are not the new experiment's launch instructions.

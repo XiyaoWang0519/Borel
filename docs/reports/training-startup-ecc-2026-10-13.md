@@ -1,3 +1,5 @@
+**中文** | [English](training-startup-ecc-2026-10-13.en.md)
+
 # 主线启动失败与 page-span 复测（2026-10-13）
 
 状态：作业 7174 已完成（exit 0）。四张分配卡中三张通过 CUDA 检查，

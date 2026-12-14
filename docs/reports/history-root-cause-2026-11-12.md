@@ -1,3 +1,5 @@
+**中文** | [English](history-root-cause-2026-11-12.en.md)
+
 # u184140 / u195450 历史利用根因诊断 — 2026-11-12
 
 2026-11-13 补充：[当前 filtered 池的大样本诊断](filtered-history-diagnosis-2026-11-13.md)

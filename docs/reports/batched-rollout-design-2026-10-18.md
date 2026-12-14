@@ -1,3 +1,5 @@
+**中文** | [English](batched-rollout-design-2026-10-18.en.md)
+
 # 设计：C++ 批量环境 + GPU 批量推理的搜索 rollout（2026-10-18）
 
 状态：已实现并验证（2026-10-18）。用于[第 0b 阶段](habit-attention-ab-plan-2026-10-17.md)和以后需要大量搜索的评估。不改训练代码，不改主线。

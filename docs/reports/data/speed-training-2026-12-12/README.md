@@ -1,6 +1,6 @@
 # Training measurements, 11–12 December 2026
 
-See the [study](../../speed-training-2026-12-12.md) for conclusions. This directory holds measurements and trial bookkeeping. It contains no checkpoint, hand, credential, account, or machine address. All prices are USD per instance-hour.
+See the [study](../../speed-training-2026-12-12.en.md) for conclusions. This directory holds measurements and trial bookkeeping. It contains no checkpoint, hand, credential, account, or machine address. All prices are USD per instance-hour.
 
 Run `python verify.py` in this directory with Python 3.10+ and NumPy to recompute the throughput estimates, the within-run 95% intervals, elapsed-time comparisons, preloaded-archive timing, and paired game scores. The script reads local files only. Where a table contains rounded seconds, the checks allow for the final rounding.
 

@@ -1,3 +1,5 @@
+**中文** | [English](README.en.md)
+
 # 实验报告索引
 
 先看[现在离第一有多远](../STATUS.md)。找原因时，从[牌力与复盘](../topics/deal-luck-and-strength.md)、[读人](../topics/history-use.md)、[出牌与天梯](../topics/action-set-and-botzone.md)或[训练速度](../topics/speed.md)进入。查一次具体实验再展开下方目录。

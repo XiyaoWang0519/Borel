@@ -1,3 +1,5 @@
+**中文** | [English](training-append-detail-2026-10-14.en.md)
+
 # Append 内部分项诊断（2026-10-14）
 
 用户要求不采用7452索引复用，保留已验证的index_select，并继续拆事件整理、

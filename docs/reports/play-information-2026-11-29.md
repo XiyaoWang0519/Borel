@@ -1,3 +1,5 @@
+**中文** | [English](play-information-2026-11-29.en.md)
+
 # 出牌约简、公开信息与原裁判复验
 
 2026-11-29，在本地工作树 `0fe5b3d` 上复验。训练按 house 规则，Botzone 按仓库保存的原裁判规则。原裁判 SHA-256 为 `49a7346ddc0a06ebd8922e582d535fbc6fb5418ddea16b023a5f3384fc9b6fd9`。逐局日志、原始输入、检查脚本和源码摘要保存在 [.work/play-information-2026-11-29](../../.work/play-information-2026-11-29/)。

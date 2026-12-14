@@ -1,3 +1,5 @@
+**中文** | [English](history-host-throughput-2026-09-27.en.md)
+
 # 本地历史策略采样优化：第一轮
 
 日期：2026-09-27。工作区：`GuanZero-throughput`，分支 `throughput-2026-09-27`。
