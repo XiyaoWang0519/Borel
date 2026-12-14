@@ -143,6 +143,17 @@ def test_paired_lineage_reports_against_one_baseline(tmp_path):
         paired.compare(paired.deal_scores(x), paired.deal_scores(other))
 
 
+def test_legacy_gd_comparison_needs_a_common_source_when_engine_digest_is_missing():
+    a = arena_report({0: (1, 2, None, None), 1: (-2, 3, None, None)},
+                     "a", referee="gd (house rules)", source_sha256="old")
+    scores = paired.deal_scores(a)
+    assert paired.compare(scores, scores)["difference"]["mean"] == 0
+    with pytest.raises(ValueError, match="referee_source"):
+        paired.compare(scores, paired.deal_scores(dict(a, source_sha256="other")))
+    with pytest.raises(ValueError, match="cannot verify gd"):
+        paired.deal_scores(dict(a, source_sha256=None))
+
+
 def _three_deals():
     from eval.danlm.arena import generate_deals
     from eval.duplicate import deal_set_sha256

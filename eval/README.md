@@ -17,7 +17,8 @@ through `scripts/eval_danlm.sh`, which refuses.
 | `python -m eval.danlm.style_arena run` / `stats` | The batched DanLM evaluation for steered copies of one checkpoint (`steering.py`: a fixed direction added to the decision state, no weight change), with every move logged; `stats` prints strength, the paired difference from the unsteered arm and style counts |
 | `python -m eval.lineage_eval` (`lineage_eval.py`) | Two greedy Borel policies on duplicate rounds. Add `--match-pairs N` for two full matches per seed, swapping teams |
 | `python -m eval.export_actor TRAIN.pt OUT.actor.pt` | Export the Borel policy and its prediction heads from a trusted full or slim checkpoint |
-| `python -m eval.paired A.json B.json` (`paired.py`) | Deal-by-deal difference of two DanLM reports, or two lineage reports against the same baseline, over one deal set |
+| `python -m eval.ladder` | Level 2, no tribute, paired Botzone rules with a fixed partner or two copies. Local only |
+| `python -m eval.paired A.json B.json` (`paired.py`) | Deal-by-deal difference of two DanLM, lineage or ladder reports with the same deal set and fixed seats |
 | `python -m eval.history_frozen` (`history_frozen.py`) | A checkpoint against the frozen old MLPs listed in a `--freeze` JSON |
 
 "Duplicate" means each deal is played twice with the teams swapping seats, so card luck
@@ -28,6 +29,48 @@ deals, `--seed 2026111001 --tribute-fraction 0.5`, greedy play; 20,000 deals for
 comparison, the first 4,000 for a quick curve point.
 [docs/TRAINING.md](../docs/TRAINING.md#9-evaluate) owns the exact command;
 `scripts/eval_danlm.sh` ([scripts/](../scripts/README.md)) runs it for one checkpoint.
+
+## Local ladder
+
+Run from the project root. Use a checkpoint path, `greedy`, `random`, `danlm`
+(DanLM v1 weights below) or `guandan-rl`. Omitting `--partner` gives the
+candidate both team seats. To isolate one seat, keep the other three fixed.
+The candidate sits at 0 then 1, partner at 2 then 3. Each leg starts fresh.
+The sign of the two legs' total levels determines one win (1), draw (0.5)
+or loss (0). Pair scores are not Elo ratings. A failed deal stops the run.
+
+```sh
+for model in lemma theorem; do
+    "$PY" -m eval.ladder --deals 2048 --seed 2026121401 --workers 3 \
+        --candidate "$model.pt" --partner sketch.pt --opponents danlm guandan-rl \
+        --output ".work/$model-pairs.json"
+done
+"$PY" -m eval.paired .work/theorem-pairs.json .work/lemma-pairs.json
+```
+
+For [guandan-rl](https://github.com/wlx7/guandan-rl/tree/e1a27d889a5adc38bffab8321336998d18b9bdcd)
+only, build a separate copy with Rust, maturin 1.x and the current Python
+interpreter. Keep the dependency outside the training environment.
+
+```sh
+ext="$PWD/.work/external/guandan-rl-1.16.1"
+git clone https://github.com/wlx7/guandan-rl "$ext"
+git -C "$ext" checkout --detach e1a27d889a5adc38bffab8321336998d18b9bdcd
+git -C "$ext" apply "$PWD/eval/guandan_rl.patch"
+(cd "$ext" && maturin build --release --locked -i "$PY" -o wheels)
+uv pip install --no-deps --target "$ext/isolated" "$ext"/wheels/*.whl
+export PYTHONPATH="$ext/isolated:python:oracle:."
+"$PY" -m pytest -q tests/test_ladder.py
+```
+
+The patch lets the upstream referee replay a low declaration of one or
+two wilds. Upstream move generation and network weights stay unchanged.
+`guandan_rl.py` reconstructs each input from public events and that seat's
+own cards. It runs the bundled medium network without search. If it requests
+a natural straight flush as a plain straight, the adapter takes its next
+highest legal score and records the deal index and count under
+`masked_straights`. Every other unrecognized choice is an error. Run the
+native replay tests with the patched package before comparing checkpoints.
 
 ## Inference and result files
 

@@ -1,0 +1,572 @@
+{
+  "local_source": ".work/zoomout-2026-12-13",
+  "source_engine_sha256": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594",
+  "theorem_u36456": "4ad7a8f798eb42995a29b585772d5831fc5d1005e9bb12346bfa7188f40a24eb",
+  "sketch_u36000": "278eefbce8116d2b419654ba0bfd5f50c48538b48f4d7bc83b2e09bd98381eaa",
+  "crossplay": {
+    "validation": {
+      "lineage_batched_self_vs_official": {
+        "what": "team (X,X) vs (B,B) through mix_lineage.py (MPS, wave of 100) against today's eval.lineage_eval report, deals 0-99, per leg: finish order, seat returns, decision count",
+        "deals": 100,
+        "legs": 200,
+        "legs_identical": 200,
+        "driver_mean": 0.34,
+        "official_mean_same_deals": 0.34
+      },
+      "lineage_scalar_self_vs_official": {
+        "what": "team (X,X) vs (B,B) through mix_scalar.py (CPU, one decision at a time) against the same official report, deals 100-119",
+        "deals": 20,
+        "legs": 40,
+        "legs_identical": 40,
+        "driver_mean": 0.525,
+        "official_mean_same_deals": 0.525
+      },
+      "lineage_mixed_scalar_vs_batched": {
+        "what": "mixed teams, scalar CPU against batched MPS, deals 0-11, both seatings",
+        "deals": 12,
+        "legs": 48,
+        "legs_identical": 48
+      },
+      "lineage_identity": {
+        "what": "B = Sketch. ident: one Sketch object in all four seats. mixlow/mixhigh: a second, separately loaded copy of Sketch seated as X next to Sketch. All must be exactly 0.",
+        "ident": {
+          "deals": 100,
+          "nonzero_deals": 0,
+          "legs_pairs_identical": 100,
+          "mean": 0.0
+        },
+        "mixlow": {
+          "deals": 100,
+          "nonzero_deals": 0,
+          "legs_pairs_identical": 100,
+          "mean": 0.0
+        },
+        "mixhigh": {
+          "deals": 100,
+          "nonzero_deals": 0,
+          "legs_pairs_identical": 100,
+          "mean": 0.0
+        }
+      },
+      "lineage_returns_zero_sum": true,
+      "danlm_theorem_self_vs_official": {
+        "what": "team (X,X) vs (DanLM,DanLM) through mix_danlm.py against the recorded 4,000-deal eval.danlm.pure_arena report of the same file (checkpoint sha256 4ad7a8f798eb), per leg: reward and decision count",
+        "deals": 40,
+        "legs": 80,
+        "legs_identical_reward_and_decisions": 80
+      },
+      "danlm_theorem_identity": {
+        "what": "all four seats DanLM, played twice; (leg1 team 0 + leg2 team 1) / 2 must be 0",
+        "deals": 100,
+        "replays_identical": 100,
+        "nonzero_deals": 0
+      },
+      "danlm_theorem_zero_sum": true,
+      "danlm_sketch_self_vs_official_cli": {
+        "what": "team (X,X) vs (DanLM,DanLM) through mix_danlm.py against eval.danlm.pure_arena run today on the same first 48 deals",
+        "deals": 48,
+        "legs": 96,
+        "legs_identical_reward_and_decisions": 96
+      },
+      "danlm_sketch_self_vs_dec5_lockstep": {
+        "what": "the same legs against the recorded December 5 report (eval.danlm.batched_arena, DanLM's engine as referee, before the December 8 back-tribute fix): differences are expected",
+        "deals": 719,
+        "legs": 1438,
+        "legs_identical_reward_and_decisions": 1418,
+        "driver_E_self": 0.20027816411682892,
+        "dec5_E_self_same_deals": 0.19819193324061196
+      },
+      "danlm_sketch_identity": {
+        "what": "all four seats DanLM, played twice; (leg1 team 0 + leg2 team 1) / 2 must be 0",
+        "deals": 100,
+        "replays_identical": 100,
+        "nonzero_deals": 0
+      },
+      "danlm_sketch_zero_sum": true
+    },
+    "cells": {
+      "Theorem+Sketch vs Sketch+Sketch": {
+        "deals": 400,
+        "E_self": 0.445,
+        "E_self_ci": [
+          0.3425,
+          0.5475
+        ],
+        "half_E_self": 0.2225,
+        "half_E_self_ci": [
+          0.17125,
+          0.27375
+        ],
+        "E_mix": 0.20375,
+        "E_mix_ci": [
+          0.13375,
+          0.2743906249999998
+        ],
+        "mix_minus_half_self": -0.01875,
+        "mix_minus_half_self_ci": [
+          -0.09562499999999999,
+          0.058750000000000024
+        ],
+        "ratio": 0.9157303370786516,
+        "ratio_ci": [
+          0.5962058011316456,
+          1.3008649906029515
+        ],
+        "sd_self_per_deal": 1.0498716952280895,
+        "sd_mix_per_deal": 0.718785481852761,
+        "corr_self_mix": 0.22329080584902497,
+        "source_self": "today's eval.lineage_eval report (MPS batched), 400 deals, seed 2026100301",
+        "source_mix": "deals 0-99 batched MPS (mix_lineage.py), deals 100-399 scalar CPU (mix_scalar.py)",
+        "E_mix_x_low_seat": 0.1325,
+        "E_mix_x_high_seat": 0.275,
+        "first_100": {
+          "deals": 100,
+          "E_self": 0.34,
+          "E_self_ci": [
+            0.155,
+            0.525
+          ],
+          "half_E_self": 0.17,
+          "half_E_self_ci": [
+            0.0775,
+            0.2625
+          ],
+          "E_mix": 0.14,
+          "E_mix_ci": [
+            0.005,
+            0.275
+          ],
+          "mix_minus_half_self": -0.03,
+          "mix_minus_half_self_ci": [
+            -0.1825,
+            0.1175
+          ],
+          "ratio": 0.823529411764706,
+          "ratio_ci": [
+            0.03069444444444451,
+            2.0871081900909987
+          ],
+          "sd_self_per_deal": 0.9557904339003156,
+          "sd_mix_per_deal": 0.7011174342188735,
+          "corr_self_mix": 0.1844984734425447
+        },
+        "deals_100_399": {
+          "deals": 300,
+          "E_self": 0.48,
+          "E_self_ci": [
+            0.3616666666666667,
+            0.605
+          ],
+          "half_E_self": 0.24,
+          "half_E_self_ci": [
+            0.18083333333333335,
+            0.3025
+          ],
+          "E_mix": 0.225,
+          "E_mix_ci": [
+            0.14333333333333334,
+            0.30416666666666664
+          ],
+          "mix_minus_half_self": -0.015,
+          "mix_minus_half_self_ci": [
+            -0.10749999999999998,
+            0.0733333333333333
+          ],
+          "ratio": 0.9375000000000001,
+          "ratio_ci": [
+            0.5950769286507898,
+            1.3553375455780368
+          ],
+          "sd_self_per_deal": 1.0786464948580536,
+          "sd_mix_per_deal": 0.7244822854561727,
+          "corr_self_mix": 0.23153634290952746
+        }
+      },
+      "Theorem+DanLM vs DanLM+DanLM": {
+        "deals": 536,
+        "E_self": 0.6819029850746269,
+        "E_self_ci": [
+          0.582089552238806,
+          0.7789412313432832
+        ],
+        "half_E_self": 0.34095149253731344,
+        "half_E_self_ci": [
+          0.291044776119403,
+          0.3894706156716416
+        ],
+        "E_mix": 0.3568097014925373,
+        "E_mix_ci": [
+          0.2868470149253731,
+          0.42725046641791026
+        ],
+        "mix_minus_half_self": 0.01585820895522388,
+        "mix_minus_half_self_ci": [
+          -0.05644822761194029,
+          0.08675373134328357
+        ],
+        "ratio": 1.0465116279069768,
+        "ratio_ci": [
+          0.8429899408294907,
+          1.2727409227409225
+        ],
+        "sd_self_per_deal": 1.1564645276248744,
+        "sd_mix_per_deal": 0.8322614665869845,
+        "corr_self_mix": 0.30166601290111567,
+        "source_self": "recorded eval.danlm.pure_arena report, its first 536 deals (seed 2026111001, tribute 0.5)",
+        "source_mix": "mix_danlm.py, 4 legs per deal, gd referee, CPU",
+        "E_self_all_4000": 0.660625,
+        "E_self_all_4000_ci": [
+          0.625625,
+          0.69425
+        ],
+        "ratio_with_4000_deal_denominator": 1.0802185854078707,
+        "stopped_by_time_limit": true,
+        "elapsed_seconds": 420.0425302090589
+      },
+      "Sketch+DanLM vs DanLM+DanLM": {
+        "deals": 719,
+        "E_self": 0.20027816411682892,
+        "E_self_ci": [
+          0.11891515994436717,
+          0.282336578581363
+        ],
+        "half_E_self": 0.10013908205841446,
+        "half_E_self_ci": [
+          0.05945757997218359,
+          0.1411682892906815
+        ],
+        "E_mix": 0.15542420027816412,
+        "E_mix_ci": [
+          0.09735744089012517,
+          0.21279554937413073
+        ],
+        "mix_minus_half_self": 0.05528511821974965,
+        "mix_minus_half_self_ci": [
+          -0.008344923504867874,
+          0.11961926286509028
+        ],
+        "ratio": 1.5520833333333335,
+        "ratio_ci": [
+          0.9262761743067347,
+          2.707361419068736
+        ],
+        "sd_self_per_deal": 1.1249635985241586,
+        "sd_mix_per_deal": 0.7960066117386443,
+        "corr_self_mix": 0.1753531302774821,
+        "source_self": "mix_danlm.py self legs on the same deals (gd referee, CPU)",
+        "source_mix": "mix_danlm.py, 4 legs per deal, gd referee, CPU",
+        "E_self_recorded_20000": 0.19975,
+        "E_self_recorded_20000_ci": [
+          0.18411562500000003,
+          0.21600187499999998
+        ],
+        "ratio_with_20000_deal_denominator": 1.5561872368276757,
+        "deals_done": 725,
+        "stopped_by_time_limit": true,
+        "elapsed_seconds": 130.0340331250336
+      }
+    }
+  },
+  "movegen": {
+    "small_hands": 300,
+    "small_mism": [],
+    "cand_mism": [],
+    "full_hands": 260,
+    "full_follows": 1300,
+    "full_mism": [],
+    "full_types": {
+      "FullHouse": 216309,
+      "Tube": 52669,
+      "Bomb": 20978,
+      "Straight": 93905,
+      "Plate": 22765,
+      "Triple": 9628,
+      "Pair": 9856,
+      "Single": 7642,
+      "StraightFlush": 3747,
+      "JokerBomb": 28
+    },
+    "full_wild_types": {
+      "FullHouse": 154113,
+      "Tube": 41782,
+      "Straight": 72947,
+      "Plate": 16871,
+      "Bomb": 14134,
+      "Triple": 5238,
+      "Single": 2301,
+      "StraightFlush": 3560,
+      "Pair": 4666
+    },
+    "state_path_bad": [],
+    "wall_small": 39.842921018600464,
+    "wall_full": 132.73788118362427,
+    "cpu_full": 1310.8160245418549
+  },
+  "readings": {
+    "n_cases": 49488,
+    "n_readings": 51902,
+    "categories": {
+      "single": [
+        689,
+        13,
+        0
+      ],
+      "pair": [
+        331,
+        169,
+        13
+      ],
+      "triple": [
+        322,
+        169,
+        169
+      ],
+      "near-miss joker/wild": [
+        715,
+        398,
+        381
+      ],
+      "joker bomb": [
+        13,
+        0,
+        0
+      ],
+      "bomb n=4": [
+        254,
+        254,
+        254
+      ],
+      "near-miss bomb+1": [
+        1320,
+        1592,
+        1863
+      ],
+      "near-miss bomb+joker": [
+        1227,
+        1484,
+        1552
+      ],
+      "bomb n=5": [
+        263,
+        256,
+        262
+      ],
+      "bomb n=6": [
+        248,
+        262,
+        252
+      ],
+      "bomb n=7": [
+        226,
+        251,
+        253
+      ],
+      "bomb n=8": [
+        156,
+        223,
+        250
+      ],
+      "bomb n=9": [
+        0,
+        156,
+        224
+      ],
+      "bomb n=10": [
+        0,
+        0,
+        156
+      ],
+      "straight flush": [
+        470,
+        1968,
+        3136
+      ],
+      "near-miss SF mixed suit": [
+        749,
+        786,
+        0
+      ],
+      "straight": [
+        207,
+        1021,
+        1919
+      ],
+      "near-miss wrap straight": [
+        76,
+        223,
+        208
+      ],
+      "near-miss joker in sequence": [
+        168,
+        84,
+        0
+      ],
+      "near-miss straight with pair": [
+        84,
+        0,
+        0
+      ],
+      "near-miss straight length": [
+        132,
+        0,
+        0
+      ],
+      "tube": [
+        502,
+        1504,
+        3664
+      ],
+      "near-miss wrap tube": [
+        13,
+        77,
+        169
+      ],
+      "near-miss tube gap": [
+        84,
+        0,
+        0
+      ],
+      "near-miss tube length": [
+        168,
+        0,
+        0
+      ],
+      "plate": [
+        533,
+        1569,
+        3487
+      ],
+      "near-miss plate gap": [
+        84,
+        0,
+        0
+      ],
+      "near-miss plate length": [
+        84,
+        0,
+        0
+      ],
+      "near-miss wrap plate": [
+        13,
+        26,
+        39
+      ],
+      "full house natural": [
+        442,
+        0,
+        0
+      ],
+      "full house wild in triple": [
+        0,
+        441,
+        437
+      ],
+      "full house wild in pair": [
+        0,
+        439,
+        438
+      ],
+      "near-miss full house": [
+        1762,
+        143,
+        0
+      ],
+      "full house wild pair": [
+        0,
+        0,
+        145
+      ],
+      "full house joker pair": [
+        338,
+        338,
+        338
+      ],
+      "fuzz narrow span": [
+        883,
+        1752,
+        1725
+      ]
+    },
+    "oracle_types": {
+      "Single": [
+        689,
+        13,
+        0
+      ],
+      "Pair": [
+        368,
+        288,
+        13
+      ],
+      "Triple": [
+        339,
+        239,
+        316
+      ],
+      "JokerBomb": [
+        13,
+        0,
+        0
+      ],
+      "Bomb": [
+        1194,
+        1686,
+        2030
+      ],
+      "FullHouse": [
+        801,
+        1554,
+        2042
+      ],
+      "Plate": [
+        549,
+        1611,
+        4069
+      ],
+      "StraightFlush": [
+        470,
+        1968,
+        3136
+      ],
+      "Straight": [
+        956,
+        3787,
+        5102
+      ],
+      "Tube": [
+        505,
+        1536,
+        5696
+      ]
+    },
+    "no_reading": [
+      6672,
+      4884,
+      5002
+    ],
+    "mismatches": [],
+    "best_mismatches": [],
+    "expectation_oracle": [],
+    "expectation_engine": []
+  },
+  "beats_out.txt": [
+    "(a) abstract space: 194 readings, 37442 ordered pairs (15181 where the oracle says 'beats'), plus 194 lead checks; mismatches 0",
+    "    readings per type: {'Pass': 1, 'JokerBomb': 1, 'Single': 15, 'Pair': 15, 'Triple': 13, 'FullHouse': 13, 'Straight': 10, 'Tube': 12, 'Plate': 13, 'Bomb': 91, 'StraightFlush': 10}",
+    "    ordered pairs inside the bomb class: 10404",
+    "(b) level 2: 158 card sets (reading sets differing: 0), types {'Single': 20, 'Pair': 25, 'Triple': 5, 'Bomb': 80, 'FullHouse': 25, 'JokerBomb': 1, 'StraightFlush': 13, 'Straight': 13, 'Tube': 18, 'Plate': 10}",
+    "(b) level 7: 208 card sets (reading sets differing: 0), types {'Single': 22, 'Pair': 29, 'Triple': 7, 'Bomb': 114, 'FullHouse': 35, 'JokerBomb': 1, 'StraightFlush': 13, 'Straight': 13, 'Tube': 18, 'Plate': 10}",
+    "(b) level T: 232 card sets (reading sets differing: 0), types {'Single': 23, 'Pair': 31, 'Triple': 8, 'Bomb': 131, 'FullHouse': 40, 'JokerBomb': 1, 'StraightFlush': 13, 'Straight': 13, 'Tube': 18, 'Plate': 10}",
+    "(b) level A: 157 card sets (reading sets differing: 0), types {'Single': 20, 'Pair': 25, 'Triple': 5, 'Bomb': 80, 'FullHouse': 25, 'JokerBomb': 1, 'StraightFlush': 13, 'Straight': 13, 'Tube': 17, 'Plate': 10}",
+    "(b) total ordered card-set pairs 146701, reading pairs 239369, mismatches 0",
+    "(c) named RULES.md vectors: 36, not matching the document on either side: 0",
+    "done in 0.8s"
+  ],
+  "sanity_out.txt": [
+    "baseline subset: 3666 cases, mismatches 0",
+    "mutation A (tube wraps): 46 mismatches, e.g. [('tube', 'H2 D2 H7 H7 CA DA'), ('tube', 'H7 H7 DK DK SA DA')]",
+    "mutation C (straight flush below 5-bomb): 130 mismatches of 130 pairs",
+    "full hand baseline equal: True (2468 actions)",
+    "  engine answer minus its 96 plates equal to oracle: False",
+    "  engine answer minus its 25 wild straight flushes equal to oracle: False"
+  ]
+}

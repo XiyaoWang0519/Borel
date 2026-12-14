@@ -1,33 +1,17 @@
 # 实验报告索引
 
-这里是每次实验、测量、故障和计划的记录，一篇报告一个 Markdown 文件，按写作当时的样子保存。本索引按问题分节，每节新的在前，每篇只出现一次。叫法不懂的查 [术语对照表](../GLOSSARY.md)，项目现状看 [STATUS](../STATUS.md)。整理于 2026-11-29，最近一次统一核对 2026-12-07（多伦多时间）。
+先看[现在离第一有多远](../STATUS.md)。找原因时，从[牌力与复盘](../topics/deal-luck-and-strength.md)、[读人](../topics/history-use.md)、[出牌与天梯](../topics/action-set-and-botzone.md)或[训练速度](../topics/speed.md)进入。查一次具体实验再展开下方目录。
 
-## 先看这几篇
+**当前两条训练线**有独立的[持续运行与恢复说明](../TRAINING.md)，历史命令仅供追溯。〔现行〕表示仍采信，〔历史〕和〔已被取代〕保留原始依据，〔负结果〕保留没有建立收益的尝试。〔计划·未执行〕没有结果，也不授予启动许可。9–10 月部分本地产物已不在，11 月 29 日移除的脚本可用 `git show 767f7f9:<path>` 查看。
 
-| 想知道 | 看哪篇 |
-|---|---|
-| 现在多强 | [u33728 与终版 u36000 评测](greedy-fresh-u33728-2026-12-05.md) · [棋力汇总](strength-summary-2026-11-29.md) |
-| 现在在跑什么 | [B+ 启动记录](bplus-run-2026-12-07.md)（集群）和 [C 档启动记录](c-tier-run-2026-12-07.md)（CloudRift）；上一条线见[路线 A 启动记录](routea-run-2026-12-06.md)（含“军师”线收尾）；最强模型来自[11 月 30 日那一轮](greedy-fresh-run-2026-11-30.md)，配方来自[新配方](from-scratch-run-2026-11-27.md) |
-| 和 DanLM 差在哪 | [五项检查](gap-diagnostics-2026-11-27.md)、[读牌局加单步重打](decision-replay-review-2026-11-29.md) |
-
-## 标签是什么意思
-
-| 标签 | 意思 |
-|---|---|
-| 〔现行〕 | 关于这个问题，目前仍以它为准 |
-| 〔历史〕 | 写的时候成立，后来情况变了或有了更新的数字，没有被推翻 |
-| 〔负结果〕 | 试过或测过，没有帮助，或没有建立预期的收益；保留，避免重做 |
-| 〔已被取代 → 某篇〕 | 看箭头指的那篇；计划执行完、被推翻或被更好的测量替换都算 |
-| 〔计划·未执行〕 | 没有跑完，不是结果 |
-
-**注意**：计划不是结果，也不是启动许可；有日期的报告证明不了今天的代码或正在跑的作业；9–10 月多数报告提到的 `.work/` 产物在这台机器上已经没有了，11 月 29 日删掉的脚本用 `git show 767f7f9:<path>` 看。
-
-## 1. 棋力与牌局复盘
+<details>
+<summary>1. 棋力与牌局复盘</summary>
 
 从 [2026-11-29 棋力汇总](strength-summary-2026-11-29.md) 开始；48 亿决策以前的点和搜索增益看 [10 月汇总](strength-summary-2026-10-04.md)。分数都是每局净级差，正数表示我们赢；不同牌集的分数只能粗略比较。
 
 ### 12 月：当前训练线
 
+- 2026-12-13 · [两条线的牌力和上榜选择](ladder-2026-12-13.md) · 〔现行〕 — 逐副复核两条线的 50 个评测点，区分实际名次、当前存档和相同训练量。
 - 2026-12-11 · [Theorem 和 Sketch 在哪些牌上会做不同选择](theorem-sketch-2026-12-11.md) · 〔现行〕 — 两份 Botzone 权重在打 2 无进贡的 520 副中换座，Theorem 胜率 57.40% [55.29%, 59.42%]。同牌过牌率接近，接单张、留炸和开局领顺子有差别。
 
 - 2026-12-04 · [能用整手炸弹拿头游时，u25792 为什么还会过牌](finish-or-pass-u25792-2026-12-04.md) · 〔现行〕 — 20,000 副里有 1,627 局面对对手能炸完却过牌。改为直接走完可多赢 34 局，每个改动局平均少赢 0.047 级。
@@ -86,7 +70,10 @@
 - 2026-10-03 · [OpenGuanDan ladder: u9989 against the 1st competition bots](ogd-ladder-u9989-2026-10-03.md) · 〔历史〕 — u9989 打 16 个比赛机器人：输给 1 个（25%），对 3 个略占上风（55–60%），明显胜过其余 12 个（84–100%）。
 - 2026-09-29 · [主线终点怎么打牌：u2623 对 B11 与 u0844 的打法统计（2026-09-29）](history-play-style-2026-09-29.md) · 〔历史〕 — u2623 与 B11 的打法差别：领更大的单张、更省炸弹，炸队友的比例 0.3% 对 1.2%。
 
-## 2. 训练运行与配方
+</details>
+
+<details>
+<summary>2. 训练运行与配方</summary>
 
 现在在跑什么看 [B+ 启动记录](bplus-run-2026-12-07.md) 和 [C 档启动记录](c-tier-run-2026-12-07.md)，最强模型那一轮看 [11 月 30 日的从头训练](greedy-fresh-run-2026-11-30.md)，配方从哪来看 [新配方](from-scratch-run-2026-11-27.md)；实时状态以 [STATUS](../STATUS.md) 和服务器为准。
 
@@ -145,7 +132,10 @@
 - 2026-09-26 · [Batch-size recipe test: bounded RTX 4090 run, September 26, 2026 UTC](history-batch-2026-09-26.md) · 〔负结果〕 — 每次更新的数据加到四倍，平台不动（−2.1 到 −2.4）。
 - 2026-09-26 · [Exploration floor for learner seats (2026-09-26)](exploration-floor-2026-09-26.md) · 〔历史〕 — 加了出牌温度和随机出牌两个开关，只有代码和测试；训练结果见 history-budget-results。
 
-## 3. 模型用不用历史
+</details>
+
+<details>
+<summary>3. 模型用不用历史</summary>
 
 先读专题页 [模型用不用历史](../topics/history-use.md)；想看报告原文，读 [10 月总报告](history-utilization-investigation-summary-2026-10-17.md)、[机制诊断](history-root-cause-2026-11-12.md) 和 [11 月 15 日的识别诊断](history-identification-2026-11-15.md)。11 月 12–15 日及更早的报告测的都是旧主线；加宽版的换历史检查见第 1 节 large-vs-old-1300M；当前这轮 u16740 的换历史检查写在 12 月的计划里。
 
@@ -213,7 +203,10 @@
 - 2026-09-29 · [主线终点是否在用历史流：输入消融（2026-09-29）](history-ablation-2026-09-29.md) · 〔负结果〕 — u2623 关掉历史没有变弱（−0.037，区间跨零），换掉前几局只改 0.08% 的选择。
 - 2026-09-25 · [离线行为探针：管线检查与小规模诊断（2026-09-25）](behaviour-probe-2026-09-25.md) · 〔历史〕 — 离线预测行为的工具跑通；另发现“被迫过牌”标志会泄露对手压不住，必须挡在模型之外。
 
-## 4. 出法、进贡与 Botzone
+</details>
+
+<details>
+<summary>4. 出法、进贡与 Botzone</summary>
 
 先读专题页 [出法集合与 Botzone](../topics/action-set-and-botzone.md)。11 月 29 日五篇 play-* 依次纠正，**以 play-support-review 为准**；线上部署的版本看 [v8 上线记录](greedy-fresh-u27652-2026-12-04.md)，更早的看 [Botzone 搜索部署记录](botzone-search-2026-10-04.md)。
 
@@ -231,7 +224,10 @@
 - 2026-10-03 · [Botzone bot, steps 1 to 4 (October 3, 2026)](botzone-bot-2026-10-03.md) · 〔历史〕 — 纯 Python/NumPy 的机器人和本地裁判做好；上传在次日。
 - 2026-09-21 · [Stage A2: learned tribute feasibility](M2-A2.md) · 〔负结果〕 — 学出来的进贡在三个种子上都输给固定规则（−0.06 到 −0.09 级），保留规则。
 
-## 5. 搜索（出牌时临时推演）
+</details>
+
+<details>
+<summary>5. 搜索（出牌时临时推演）</summary>
 
 最新数字在 [10 月棋力汇总](strength-summary-2026-10-04.md)：早期存档 +0.3 级左右，m3 +0.13，m7 +0.083（区间含零）；之后的存档和新配方没有测过。
 
@@ -244,7 +240,10 @@
 - 2026-09-24 · [Residual-shuffle search: scoring audit and DanLM transfer probe](stage-c-search-transfer-2026-09-24.md) · 〔历史〕 — 同一搜索对 DanLM 4,000 副：+0.016 级，很小但可靠。
 - 2026-09-24 · [五小时模型叠加残局搜索：限时独立复验](main-search-confirmation-2026-09-24.md) · 〔历史〕 — 五小时 MLP 加搜索对 DanLM：+0.012 级 [+0.003, +0.020]，胜率分不出。
 
-## 6. 训练速度
+</details>
+
+<details>
+<summary>6. 训练速度</summary>
 
 先读专题页 [训练速度](../topics/speed.md)（采用了什么、拒绝了什么）。加宽版的提速调查结论在 [加宽版方案](large-decision-trunk-plan-2026-11-18.md) 末尾。
 
@@ -298,7 +297,10 @@
 - 2026-09-24 · [Training and evaluation performance follow-up](perf-followup-2026-09-24.md) · 〔历史〕 — 第二轮：引擎约快 2.3 倍，完整 MLP 训练约快 8%（CPU）。
 - 2026-09-23 · [Performance scan of training and evaluation, and the first fixes](perf-scan-2026-09-23.md) · 〔历史〕 — 全面排查 MLP 训练慢在哪，先改五处，结果与旧代码一致。
 
-## 7. 耽误过训练的故障
+</details>
+
+<details>
+<summary>7. 耽误过训练的故障</summary>
 
 最重要的一条：带遮罩的高效注意力反向计算会出错，改用 math 版后正常，[定位记录](training-fixture-backward-2026-10-14.md)。11 月 29 日存储同步卡住的事在 [from-scratch-run](from-scratch-run-2026-11-27.md) 第 11 节，原因未查明。
 
@@ -308,7 +310,10 @@
 - 2026-10-13 · [主线启动失败与 page-span 复测（2026-10-13）](training-startup-ecc-2026-10-13.md) · 〔历史〕 — 主线启动失败是一张显卡内存坏了；顺带在三张好卡上测得 page-span 快 8.5%。
 - 2026-10-13 · [非有限梯度定位与归约等待诊断（2026-10-13）](training-gradient-diagnosis-2026-10-13.md) · 〔已被取代 → [根因定位](training-fixture-backward-2026-10-14.md)〕 — 异常梯度来自单个进程里巨大但有限的梯度，求范数时溢出；当时没找到根因。
 
-## 8. 算力平台
+</details>
+
+<details>
+<summary>8. 算力平台</summary>
 
 免费集群 Velocity 的用法看第 2 节 [velocity-nfs-staging](velocity-nfs-staging-2026-10-25.md)。价格和库存都是当天的，租机前要重新核对；付费租机要先问用户。
 
@@ -319,7 +324,10 @@
 - 2026-09-24 · [算力平台补充调研：CPU 隔离（2026-09-24）](compute-cpu-isolation-2026-09-24.md) · 〔历史〕 — 关键是每组有约 16 个真正专属的 CPU 核，标称核数不可信；附当时比价。
 - 2026-09-22 · [算力选项调研（2026-09-22）](compute-options.md) · 〔历史〕 — 9 月调研：租 5090 已很便宜，真正能大省钱的是学术集群。
 
-## 9. 计划与讨论
+</details>
+
+<details>
+<summary>9. 计划与讨论</summary>
 
 - 2026-12-02 · [论文阅读：Field-Time Transformers 与我们的模型（2026-12-02）](field-time-transformer-paper-2026-12-02.md) · 〔现行〕 — MIT 新论文按 15 个点数拆开编码一局之内的历史，不涉及跨局记忆。照它的规则（首级单局、2,000 副复式）实测 u8809 对原版 DanZero +0.671 级、胜率 60.6% [59.3, 61.9]，论文是 +1.532 级、72.7%；建议训练结束后从头试一次按点数拆开的编码器（计划）。
 
@@ -334,14 +342,20 @@
 - 2026-09-24 · [Overnight training and parallel development plan — September 24, 2026](overnight-plan-2026-09-24.md) · 〔已被取代 → [夜间结果](overnight-results-2026-09-24.md)〕 — 9 月 24 日夜间付费训练的计划，已执行。
 - 2026-09-23 · [GuanZero 模型路线研究：Transformer、推断与搜索](model-research-2026-09-23.md) · 〔历史〕 — 研究建议：保留自博弈 PPO，尝试历史 Transformer、猜手牌和有限搜索。
 
-## 10. 项目记录
+</details>
+
+<details>
+<summary>10. 项目记录</summary>
 
 - 2026-12-11 · [如果从零做 GuanZero，先把什么做好](greenfield-audit-2026-12-11.md) · 〔现行〕 — 修复牌桌泄露、重复提交和评测错配，增加出牌文件与整场换边。三档 400 次决策的候选分数一致。下一代模型建议尚未开训。
 - 2026-11-29 · [整理代码库和文档（2026-11-29）](repo-reorg-2026-11-29.md) · 〔现行〕 — 没有新测量：现状页、训练手册、报告索引重写，新增专题页和各目录说明，历史文件归档；修了四个会覆盖旧结果的评测命令和七个小毛病；整理前后九组指纹逐位相同；列出发现但没动的问题（规则文档与引擎不一致等）。
 - 2026-11-29 · [删掉不再使用的代码（2026-11-29）](code-cleanup-2026-11-29.md) · 〔现行〕 — 删掉 182 个无人引用的文件，代码减少 37.6%；旧脚本可用 `git show 767f7f9:<path>` 取回。
 - 2026-09-27 · [交接：2026-09-27 晚](handoff-2026-09-27.md) · 〔历史〕 — 9 月 27 日晚的交接说明，没有独立结论；提速结果见 history-cuda-throughput。
 
-## 11. 存档：引擎与 MLP 阶段（9 月 21–26 日）
+</details>
+
+<details>
+<summary>11. 存档：引擎与 MLP 阶段（9 月 21–26 日）</summary>
 
 这一阶段的模型（M1、B8、B11）现在只当评测对手。最后的总结是 [Kaggle 总报告](kaggle-campaign-results-2026-09-26.md)；里程碑清单在 [docs/archive](../archive/STAGE_B_TODO.md)。
 
@@ -381,6 +395,8 @@
 - 2026-09-21 · [M1 RunPod validation and pilot](M1-runpod.md) · 〔历史〕 — 第一次付费显卡训练：M1 练到 7,130 万决策，对贪心规则 100 场全胜、每局 +1.49 级。
 - 2026-09-21 · [M1 pre-training implementation report](M1-preflight.md) · 〔历史〕 — 第一版 MLP 训练流程写好并在本地检查，随后才租显卡。
 - 2026-09-21 · [M0 report: the rules engine](M0.md) · 〔历史〕 — 规则引擎达标：测试全过、一千万局随机对局无错，每核每秒 19 万决策。
+
+</details>
 
 ## 怎样维护这份索引
 

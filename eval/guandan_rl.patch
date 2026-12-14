@@ -1,0 +1,18 @@
+diff --git a/src/game.rs b/src/game.rs
+index f78d5b5..6d97e0c 100644
+--- a/src/game.rs
++++ b/src/game.rs
+@@ -393,7 +393,12 @@ impl Game {
+             return Err("cards not in hand".into());
+         }
+         let cl = classify(&mv.cards, self.level);
+-        if !cl.iter().any(|m| m.kind == mv.kind && m.key == mv.key) {
++        // Accept a public low declaration of one or two wilds at level 2.
++        // This changes replay only. Leave move generation and scoring intact.
++        let low_wild = self.level == 0 && (1..=12).contains(&mv.key)
++            && matches!((mv.kind, mv.cards.len()), (Kind::Single, 1) | (Kind::Pair, 2))
++            && mv.cards.iter().all(|&c| c == wild_type(self.level));
++        if !low_wild && !cl.iter().any(|m| m.kind == mv.kind && m.key == mv.key) {
+             return Err("invalid combination".into());
+         }
+         if let Some(pm) = &self.last_move {

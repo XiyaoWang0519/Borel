@@ -88,7 +88,7 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 | `test_history_config.py`, `test_advantages.py` | Config and CLI, removed options, the stored configs of kept checkpoints; advantage estimation |
 | `test_learned_tribute_train.py` | Learned tribute/back-tribute training (`--tribute-policy learned`): simultaneous invisibility gate across caches, order-invariant simultaneous GAE gate, forced single-candidate skip, aux-head filtering, exchange metrics and resume contract |
 | `test_history_ppo.py`, `test_history_ddp.py`, `test_history_microbatch.py` | End-to-end update, resume, per-epoch global advantage statistics, whole-match and candidate limits, shuffling and balancing, microbatch gradient accumulation |
-| `test_history_snapshot_greedy.py`, `test_history_rank_encoder.py`, `test_history_round_summary.py` | Joint learner sampling and slot refresh across fused Adam steps, refusal to collect with a stale learner slot, CUDA graph gradients across replays and eager fallback, prefill after a weight change, grouped projections across sparse slots, pages and round boundaries |
+| `test_history_snapshot_greedy.py`, `test_history_rank_encoder.py`, `test_history_round_summary.py` | Joint learner sampling and slot refresh, action probabilities replayed from raw history across weight updates and a full resume, stale-slot refusal, CUDA graph gradients, prefill, grouped projections across sparse slots, pages and round boundaries |
 | `test_history_shared_reduce.py` | GPU grouping and CUDA IPC gradients. Covers idle ranks, missing gradients, independent clipping and release of shared buffers |
 | `test_history_rollout.py`, `test_history_public_batch.py`, `test_history_batch_grouping.py` | Event store, prefixes, privacy, learner batches |
 | `test_history_population.py`, `test_history_population_filter.py` | Snapshot opponents, archive, behaviour probe |
@@ -123,6 +123,7 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 |---|---|
 | `test_evaluation.py`, `test_batched_evaluation.py` | Duplicate scoring, probes, scalar against batched |
 | `test_history_eval.py`, `test_lineage_eval.py`, `test_paired.py`, `test_checkpoint_average.py` | History-aware evaluators, head to head, paired differences, averaging |
+| `test_ladder.py` | Paired scoring, swaps, fixed teammate, illegal readings and input identity. Native replay and low declarations require the optional [guandan-rl build](../eval/README.md#local-ladder) |
 | `test_actor_artifact.py` | Inference-only export, policy identity, prediction heads, lineage and invalid files |
 | `test_learned_tribute_eval.py` | Simultaneous exchange reveal in scalar/batched/DanLM/Botzone/play evaluators, `tribute_policy` override, same-checkpoint learned-vs-heuristic A/B and Botzone masking/export |
 | `test_history_pilot.py` ‡ | The frozen evaluator (`eval.history_frozen`): input hashes and seat pairs. Not a training pilot |

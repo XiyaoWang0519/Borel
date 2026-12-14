@@ -2,8 +2,8 @@
 
     python -m eval.paired A.json B.json [--output diff.json] [--seed 0 --samples 5000]
 
-Both inputs are ``eval.danlm.arena duplicate`` outputs (with ``per_deal``), or
-both are ``eval.lineage_eval`` outputs against the same baseline. The deal
+Both inputs come from the same evaluator: ``eval.danlm.arena duplicate``
+(with ``per_deal``), ``eval.lineage_eval`` or ``eval.ladder``. The deal
 set, opponent and seed must match. Every deal score is the mean of its two
 legs, so the deal is the resampling unit: the difference A - B is taken deal
 by deal on the deals both runs scored, and its interval resamples whole
@@ -32,7 +32,7 @@ NORMAL_95 = 1.959963984540054
 
 @dataclass(frozen=True)
 class DealScores:
-    kind: str                        # "danlm_duplicate" or "lineage_eval"
+    kind: str                        # "danlm_duplicate", "lineage_eval" or "ladder"
     name: str
     identity: dict                   # must match between the two runs
     deals: int
@@ -52,6 +52,12 @@ def deal_scores(report: dict) -> DealScores:
                      "tribute_fraction", "deal_set_sha256")}
         identity.update(referee=report.get("referee", "DanLM"),
                         wild_usage=report.get("wild_usage", "all"))
+        # Older gd reports identified the entire evaluator but not the engine
+        # separately. Two missing digests do not establish a shared referee.
+        if identity["referee"] == "gd (house rules)" and not identity["engine_digest"]:
+            if not report.get("source_sha256"):
+                raise ValueError("cannot verify gd referee without an engine or source digest")
+            identity["referee_source_sha256"] = report["source_sha256"]
         scores, wins, excluded = {}, {}, {}
         for row in checked_rows(report):
             if row["scored"]:
@@ -62,25 +68,49 @@ def deal_scores(report: dict) -> DealScores:
                                          for leg in row["legs"] if leg["status"] != "ok"]
         return DealScores("danlm_duplicate", report.get("checkpoint_name") or report["checkpoint"],
                           identity, int(report["deals"]), scores, wins, excluded)
-    if "duplicates" in report and "baseline_sha256" in report:
-        identity = {key: report.get(key) for key in
-                    ("baseline_sha256", "baseline_policy_id", "engine_digest",
-                     "seed", "deals", "deal_set_sha256")}
+    ladder = report.get("mode") == "ladder"
+    if "duplicates" in report and (ladder or "baseline_sha256" in report):
+        kind = "ladder" if ladder else "lineage_eval"
+        common = ("engine_digest", "seed", "deals", "deal_set_sha256")
+        if ladder:
+            identity = {key: report[key] for key in
+                        (*common, "partner", "opponents", "rules", "level", "tribute")}
+            name = report["candidate"]["name"]
+            fixed = list(identity["opponents"])
+            if len(fixed) != 2 or not identity["engine_digest"]:
+                raise ValueError("incomplete ladder opponent or referee identity")
+            if identity["partner"] != "copy":
+                fixed.append(identity["partner"])
+            if any(not p["sha256"] and p["name"] not in ("random", "greedy") for p in fixed):
+                raise ValueError("missing ladder partner or opponent weight digest")
+        else:
+            identity = {key: report.get(key) for key in
+                        (*common, "baseline_sha256", "baseline_policy_id")}
+            name = report["candidate"]
         pairs = report["duplicates"]["pair_scores"]
         results = report["duplicates"]["results"]
         if len(pairs) != report["deals"] or len(results) != report["deals"]:
-            raise ValueError("lineage_eval output does not hold one score per deal")
+            raise ValueError(f"{kind} output does not hold one score per deal")
         for value, result in zip(pairs, results):
+            if ladder:
+                for leg in (result["first"], result["swapped"]):
+                    order = leg["order"]
+                    team = order[0] % 2
+                    gain = 4 - order.index((order[0] + 2) % 4)
+                    net = gain if team == 0 else -gain
+                    if (sorted(order) != [0, 1, 2, 3] or leg["winning_team"] != team
+                            or leg["gain"] != gain or list(leg["seat_return"]) != [net, -net] * 2):
+                        raise ValueError("ladder payoff disagrees with finishing order")
             first = result["first"]["seat_return"][0]
             swapped = result["swapped"]["seat_return"][0]
             if first not in range(-3, 4) or swapped not in range(-3, 4) or value != (first - swapped) / 2:
-                raise ValueError("lineage_eval score disagrees with its legs")
+                raise ValueError(f"{kind} score disagrees with its legs")
         # Team A sits at seats 0/2 in the first leg and 1/3 in the swapped one.
         wins = {i: int(r["first"]["winning_team"] == 0) + int(r["swapped"]["winning_team"] == 1)
                 for i, r in enumerate(results)}
-        return DealScores("lineage_eval", report["candidate"], identity, int(report["deals"]),
+        return DealScores(kind, name, identity, int(report["deals"]),
                           {i: float(v) for i, v in enumerate(pairs)}, wins, {})
-    raise ValueError("not an eval.danlm.arena duplicate or eval.lineage_eval report")
+    raise ValueError("expected a duplicate, lineage_eval or ladder report")
 
 
 def _interval(values: np.ndarray, seed: int, samples: int) -> dict:
@@ -119,7 +149,7 @@ def compare(a: DealScores, b: DealScores, seed: int = 0, samples: int = 5000) ->
     total = a.deals
     bound = [(diff.sum() - 2 * DEAL_SCORE_BOUND * len(union)) / total,
              (diff.sum() + 2 * DEAL_SCORE_BOUND * len(union)) / total]
-    return {"a": a.name, "b": b.name, "kind": a.kind, "identity": a.identity,
+    result = {"a": a.name, "b": b.name, "kind": a.kind, "identity": a.identity,
             "deal_set_verified": True,
             "deals": total, "common_deals": len(common), "seed": seed, "bootstrap_samples": samples,
             "a_levels_per_round": float(score_a.mean()), "b_levels_per_round": float(score_b.mean()),
@@ -140,6 +170,10 @@ def compare(a: DealScores, b: DealScores, seed: int = 0, samples: int = 5000) ->
             "reading": "difference is A - B in net levels per round on deals both runs scored; "
                        "the bootstrap resamples whole deals, the normal interval uses the "
                        "per-deal standard error of the paired differences"}
+    if a.kind == "ladder":
+        result["pair_score_difference"] = _interval((np.sign(score_a) - np.sign(score_b)) / 2,
+                                                    seed, samples)
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -156,6 +190,10 @@ def main(argv: list[str] | None = None) -> int:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(result, indent=2) + "\n")
     d = result["difference"]
+    if "pair_score_difference" in result:
+        points = result["pair_score_difference"]
+        low, high = points["bootstrap_95_ci"]
+        print(f"paired points A - B: {points['mean']:+.3f} [{low:+.3f}, {high:+.3f}]")
     lo, hi = d["bootstrap_95_ci"]
     print(f"{result['a']} - {result['b']}: {d['mean']:+.3f} [{lo:+.3f}, {hi:+.3f}] "
           f"(normal [{d['normal_95_ci'][0]:+.3f}, {d['normal_95_ci'][1]:+.3f}]; se "

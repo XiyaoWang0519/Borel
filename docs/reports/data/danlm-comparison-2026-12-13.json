@@ -1,0 +1,1205 @@
+{
+  "repository": "https://huggingface.co/datasets/sunflower9150/guanzero-velocity-slim",
+  "revision": "dd47bc893ac3fabea5e6bbe01c86b1152f983888",
+  "evaluation_seed": 2026111001,
+  "bootstrap_seed": 20261213,
+  "bootstrap_samples": 5000,
+  "summaries": {
+    "lemma": [
+      {
+        "updates": 1984,
+        "decisions": 130023424,
+        "deals": 4000,
+        "levels_per_round": -0.32325,
+        "levels_per_round_ci95": [
+          -0.359125,
+          -0.28461875000000003
+        ],
+        "round_win_rate": 0.434625,
+        "checkpoint_sha256": "c92495c94b11c865b6de25b5fa1cb9a27be413a7aebeb04c6d7982e1954c5b31",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u1984-4000.json",
+        "evaluated_utc": "2026-12-07T17:09:02Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "f66077db6d87d8f9eaa98b57d52143d55e8ba3d75a50e0e413c516e416ca3175"
+      },
+      {
+        "updates": 3844,
+        "decisions": 251920384,
+        "deals": 4000,
+        "levels_per_round": -0.15,
+        "levels_per_round_ci95": [
+          -0.188875,
+          -0.11299375000000003
+        ],
+        "round_win_rate": 0.470125,
+        "checkpoint_sha256": "9e782767a78157121576c08d66db1b357d8a17374d655e83492e430f3c6d1970",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u3844-4000.json",
+        "evaluated_utc": "2026-12-08T16:26:52Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "12bef23bf5005014afd631d84252552782fcd0d9446ef9e6e859c22f49170402"
+      },
+      {
+        "updates": 4836,
+        "decisions": 316932096,
+        "deals": 4000,
+        "levels_per_round": -0.01675,
+        "levels_per_round_ci95": [
+          -0.056003124999999994,
+          0.021015624999999916
+        ],
+        "round_win_rate": 0.48375,
+        "checkpoint_sha256": "9e0b3d7de5bd5f78c0ae5fad7863ba7e2884dbc6edea0663d77351a16c479437",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u4836-4000.json",
+        "evaluated_utc": "2026-12-08T05:54:35Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "12bef23bf5005014afd631d84252552782fcd0d9446ef9e6e859c22f49170402"
+      },
+      {
+        "updates": 5456,
+        "decisions": 357564416,
+        "deals": 4000,
+        "levels_per_round": 0.001125,
+        "levels_per_round_ci95": [
+          -0.03550312499999999,
+          0.03538124999999996
+        ],
+        "round_win_rate": 0.488375,
+        "checkpoint_sha256": "d23578f307b0484d0757569b5f0da3f194aa57245f6119742f9f607ff69a0868",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u5456-4000.json",
+        "evaluated_utc": "2026-12-09T11:50:30Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "9c3f485cb23b7baf0d9d22033c2ee39a4fefc1224a9218f30105fc7cd78b5f89"
+      },
+      {
+        "updates": 5828,
+        "decisions": 381943808,
+        "deals": 4000,
+        "levels_per_round": 0.097125,
+        "levels_per_round_ci95": [
+          0.05936562500000001,
+          0.135128125
+        ],
+        "round_win_rate": 0.49225,
+        "checkpoint_sha256": "5601b59863fda6c619cbeb286719726aa78e43b1580050846b21e8384da211ea",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u5828-4000.json",
+        "evaluated_utc": "2026-12-09T05:30:51Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "7a448838543283e923c3846896a4c3524b8bb8db6f8f97e6f0f76c84e59f9dc8"
+      },
+      {
+        "updates": 6572,
+        "decisions": 430702592,
+        "deals": 4000,
+        "levels_per_round": 0.091125,
+        "levels_per_round_ci95": [
+          0.05462187500000001,
+          0.12675
+        ],
+        "round_win_rate": 0.48575,
+        "checkpoint_sha256": "2b7ece200030ebdad4b64aa3834564e17f3e4f7cf07fec4659c8faf1f4980b08",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u6572-4000.json",
+        "evaluated_utc": "2026-12-09T10:36:18Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "9c3f485cb23b7baf0d9d22033c2ee39a4fefc1224a9218f30105fc7cd78b5f89"
+      },
+      {
+        "updates": 7192,
+        "decisions": 471334912,
+        "deals": 4000,
+        "levels_per_round": 0.137,
+        "levels_per_round_ci95": [
+          0.10124687500000001,
+          0.17375624999999995
+        ],
+        "round_win_rate": 0.496875,
+        "checkpoint_sha256": "60bd7186dfa0ad644ef8aa94c0afe0365706ca528ea82143e55161cec1788020",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u7192-4000.json",
+        "evaluated_utc": "2026-12-09T05:52:49Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "7a448838543283e923c3846896a4c3524b8bb8db6f8f97e6f0f76c84e59f9dc8"
+      },
+      {
+        "updates": 8060,
+        "decisions": 528220160,
+        "deals": 4000,
+        "levels_per_round": 0.163625,
+        "levels_per_round_ci95": [
+          0.12786875,
+          0.201128125
+        ],
+        "round_win_rate": 0.504125,
+        "checkpoint_sha256": "146a30323088e1d584ccbdb230de6380b8a50391217078d8de90187625babec4",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u8060-4000.json",
+        "evaluated_utc": "2026-12-09T11:31:22Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "9c3f485cb23b7baf0d9d22033c2ee39a4fefc1224a9218f30105fc7cd78b5f89"
+      },
+      {
+        "updates": 8928,
+        "decisions": 585105408,
+        "deals": 4000,
+        "levels_per_round": 0.2355,
+        "levels_per_round_ci95": [
+          0.19949687500000002,
+          0.271875
+        ],
+        "round_win_rate": 0.517,
+        "checkpoint_sha256": "a585f9d7d4565ea5ef0944c53dd8e0180a4be71719fbaa1cd87ece230a991c36",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u8928-4000.json",
+        "evaluated_utc": "2026-12-09T11:41:18Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "9c3f485cb23b7baf0d9d22033c2ee39a4fefc1224a9218f30105fc7cd78b5f89"
+      },
+      {
+        "updates": 9672,
+        "decisions": 633864192,
+        "deals": 4000,
+        "levels_per_round": 0.2695,
+        "levels_per_round_ci95": [
+          0.23299375000000003,
+          0.305878125
+        ],
+        "round_win_rate": 0.522625,
+        "checkpoint_sha256": "d04211e39752af5a0b461591701e16f20c201d8fe00ff24acd3d9d9ee75fee9b",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u9672-4000.json",
+        "evaluated_utc": "2026-12-09T09:04:11Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "9dcd4c28c0d93f12306102c0bd2d2b8f39a73f62f9585a7c9a739e4b1ff0d767"
+      },
+      {
+        "updates": 10664,
+        "decisions": 698875904,
+        "deals": 4000,
+        "levels_per_round": 0.314,
+        "levels_per_round_ci95": [
+          0.27561875,
+          0.3485
+        ],
+        "round_win_rate": 0.527625,
+        "checkpoint_sha256": "6339bfb424c2323672630659fb29e7cc67fd285f06af04aaf8bbfc63e8c2ddd4",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u10664-4000.json",
+        "evaluated_utc": "2026-12-09T18:22:01Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "9c3f485cb23b7baf0d9d22033c2ee39a4fefc1224a9218f30105fc7cd78b5f89"
+      },
+      {
+        "updates": 11904,
+        "decisions": 780140544,
+        "deals": 4000,
+        "levels_per_round": 0.397375,
+        "levels_per_round_ci95": [
+          0.362365625,
+          0.433628125
+        ],
+        "round_win_rate": 0.541375,
+        "checkpoint_sha256": "f30661b057e09f9c6582b59e42810162c37973b772f169c9f4fb502f6390bd2f",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u11904-4000.json",
+        "evaluated_utc": "2026-12-10T00:28:24Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "9c3f485cb23b7baf0d9d22033c2ee39a4fefc1224a9218f30105fc7cd78b5f89"
+      },
+      {
+        "updates": 13268,
+        "decisions": 869531648,
+        "deals": 4000,
+        "levels_per_round": 0.332125,
+        "levels_per_round_ci95": [
+          0.29462187500000003,
+          0.367253125
+        ],
+        "round_win_rate": 0.5345,
+        "checkpoint_sha256": "5f6200b5ea10c5594eb5370ac94ac9ffa2a2fdbb14786f43ddfd4ffa565cf83e",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u13268-4000.json",
+        "evaluated_utc": "2026-12-10T06:29:15Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "5408ca1e141f34724507e816e0b46b5036367893b58691bccdeef710322330a1"
+      },
+      {
+        "updates": 14632,
+        "decisions": 958922752,
+        "deals": 4000,
+        "levels_per_round": 0.409125,
+        "levels_per_round_ci95": [
+          0.376609375,
+          0.444003125
+        ],
+        "round_win_rate": 0.539625,
+        "checkpoint_sha256": "50e953fbf61e0659e6084752fb00908677721aff84b50995b07a2f3c7a1afefd",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u14632-4000.json",
+        "evaluated_utc": "2026-12-10T12:36:56Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "5408ca1e141f34724507e816e0b46b5036367893b58691bccdeef710322330a1"
+      },
+      {
+        "updates": 16244,
+        "decisions": 1064566784,
+        "deals": 4000,
+        "levels_per_round": 0.405875,
+        "levels_per_round_ci95": [
+          0.37111875,
+          0.438878125
+        ],
+        "round_win_rate": 0.547125,
+        "checkpoint_sha256": "7a6fe89dfb778f47b1a5aa88c99cf640180f1392122c662b4ea420959fa72428",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u16244-4000.json",
+        "evaluated_utc": "2026-12-10T19:56:40Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "5408ca1e141f34724507e816e0b46b5036367893b58691bccdeef710322330a1"
+      },
+      {
+        "updates": 17980,
+        "decisions": 1178337280,
+        "deals": 4000,
+        "levels_per_round": 0.370125,
+        "levels_per_round_ci95": [
+          0.335,
+          0.4037593749999999
+        ],
+        "round_win_rate": 0.533125,
+        "checkpoint_sha256": "6f792172c5b01c28791302f7d5bb7f246b94917559846baa6e082d4feb908658",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u17980-4000.json",
+        "evaluated_utc": "2026-12-11T23:08:35Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "5408ca1e141f34724507e816e0b46b5036367893b58691bccdeef710322330a1"
+      },
+      {
+        "updates": 19840,
+        "decisions": 1300234240,
+        "deals": 4000,
+        "levels_per_round": 0.432125,
+        "levels_per_round_ci95": [
+          0.39836875,
+          0.46725
+        ],
+        "round_win_rate": 0.544375,
+        "checkpoint_sha256": "712d6a947b5c7e0a663364b0d4c703cbd931603eed30de2c9c3b0aac254fcc1c",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u19840-4000.json",
+        "evaluated_utc": "2026-12-12T07:15:15Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "5408ca1e141f34724507e816e0b46b5036367893b58691bccdeef710322330a1"
+      },
+      {
+        "updates": 21948,
+        "decisions": 1438384128,
+        "deals": 4000,
+        "levels_per_round": 0.51175,
+        "levels_per_round_ci95": [
+          0.477625,
+          0.54725
+        ],
+        "round_win_rate": 0.559125,
+        "checkpoint_sha256": "a37225590a5605059bf5f22f72cfdb6e4bdac88ae68ed1d2d0362934cc55684b",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u21948-4000.json",
+        "evaluated_utc": "2026-12-12T15:55:12Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "5408ca1e141f34724507e816e0b46b5036367893b58691bccdeef710322330a1"
+      },
+      {
+        "updates": 24304,
+        "decisions": 1592786944,
+        "deals": 4000,
+        "levels_per_round": 0.541625,
+        "levels_per_round_ci95": [
+          0.507,
+          0.575503125
+        ],
+        "round_win_rate": 0.563,
+        "checkpoint_sha256": "6b61fcfb08315acf10d950421cc9983abf7ba991784d05adaa624d74aaeab466",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u24304-4000.json",
+        "evaluated_utc": "2026-12-12T22:56:29Z",
+        "engine_digest": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594",
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "186936239b1ced21aaabef80ce2b3f589f43638bd92b09d1f4e31fabfcfdebb2"
+      },
+      {
+        "updates": 27032,
+        "decisions": 1771569152,
+        "deals": 4000,
+        "levels_per_round": 0.483125,
+        "levels_per_round_ci95": [
+          0.448996875,
+          0.52
+        ],
+        "round_win_rate": 0.555,
+        "checkpoint_sha256": "788ff91a0501548485b14c7c099fa09e1aad8fa003cb00ae671d98a6d5f54e4f",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u27032-4000.json",
+        "evaluated_utc": "2026-12-13T07:13:50Z",
+        "engine_digest": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594",
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "186936239b1ced21aaabef80ce2b3f589f43638bd92b09d1f4e31fabfcfdebb2"
+      },
+      {
+        "updates": 30008,
+        "decisions": 1966604288,
+        "deals": 4000,
+        "levels_per_round": 0.603,
+        "levels_per_round_ci95": [
+          0.570246875,
+          0.6355
+        ],
+        "round_win_rate": 0.573,
+        "checkpoint_sha256": "e2c7770b5ee73e106a6f2c0a89ca751e71f34fbfadc087425e718256701c3710",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u30008-4000.json",
+        "evaluated_utc": "2026-12-13T16:08:12Z",
+        "engine_digest": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594",
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "186936239b1ced21aaabef80ce2b3f589f43638bd92b09d1f4e31fabfcfdebb2"
+      },
+      {
+        "updates": 33232,
+        "decisions": 2177892352,
+        "deals": 4000,
+        "levels_per_round": 0.5995,
+        "levels_per_round_ci95": [
+          0.564996875,
+          0.633378125
+        ],
+        "round_win_rate": 0.57275,
+        "checkpoint_sha256": "27926a5abb9dd42bc6d59f1b521275180102d8674bb73ca332afaf43b4bd0b60",
+        "file": "scale-bplus-2026-12-07/eval/danlm-bplus-u33232-4000.json",
+        "evaluated_utc": "2026-12-14T02:12:42Z",
+        "engine_digest": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594",
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "8950c3cd62351bc7b67fad6de9c25e940523252c2b3dace76caa498b05acc66b"
+      }
+    ],
+    "theorem": [
+      {
+        "updates": 1116,
+        "decisions": 73138176,
+        "deals": 4000,
+        "levels_per_round": -0.493875,
+        "levels_per_round_ci95": [
+          -0.53088125,
+          -0.456121875
+        ],
+        "round_win_rate": 0.39525,
+        "checkpoint_sha256": "01babf18e2472caaa256354d887e5def59c90815de7c4cd271abff99b0d89d40",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u1116-4000.json",
+        "evaluated_utc": "2026-12-09T05:20:49Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "12bef23bf5005014afd631d84252552782fcd0d9446ef9e6e859c22f49170402"
+      },
+      {
+        "updates": 1736,
+        "decisions": 113770496,
+        "deals": 4000,
+        "levels_per_round": -0.3185,
+        "levels_per_round_ci95": [
+          -0.356375,
+          -0.282371875
+        ],
+        "round_win_rate": 0.430125,
+        "checkpoint_sha256": "6303e3209ceebecf9962b647894a9af1cfb6186bb6c5438b9cfe693447123c4a",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u1736-4000.json",
+        "evaluated_utc": "2026-12-09T05:43:41Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "7a448838543283e923c3846896a4c3524b8bb8db6f8f97e6f0f76c84e59f9dc8"
+      },
+      {
+        "updates": 1984,
+        "decisions": 130023424,
+        "deals": 4000,
+        "levels_per_round": -0.317625,
+        "levels_per_round_ci95": [
+          -0.352128125,
+          -0.280871875
+        ],
+        "round_win_rate": 0.43225,
+        "checkpoint_sha256": "7c840b110ff31e56595f97545ff317b2747f65443693c2c3dcd4c72302436e51",
+        "file": "scale-c-2026-12-07-milestones/eval/danlm-bplus-u1984-4000.json",
+        "evaluated_utc": "2026-12-08T08:22:37Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "12bef23bf5005014afd631d84252552782fcd0d9446ef9e6e859c22f49170402"
+      },
+      {
+        "updates": 2728,
+        "decisions": 178782208,
+        "deals": 4000,
+        "levels_per_round": -0.191875,
+        "levels_per_round_ci95": [
+          -0.23025,
+          -0.154625
+        ],
+        "round_win_rate": 0.457125,
+        "checkpoint_sha256": "d2775ba74dadbe5e2a35f24cc4a8a9c890d546bcfcd95b590039e60e259adde0",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u2728-4000.json",
+        "evaluated_utc": "2026-12-09T06:06:40Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "7a448838543283e923c3846896a4c3524b8bb8db6f8f97e6f0f76c84e59f9dc8"
+      },
+      {
+        "updates": 3224,
+        "decisions": 211288064,
+        "deals": 4000,
+        "levels_per_round": -0.11375,
+        "levels_per_round_ci95": [
+          -0.14850312499999999,
+          -0.0767312500000001
+        ],
+        "round_win_rate": 0.455375,
+        "checkpoint_sha256": "712ee71dbc52f5c5a2aacdcc9989331815d29608dbf2f4fe465c4d7e9bc81124",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u3224-4000.json",
+        "evaluated_utc": "2026-12-09T06:21:10Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "7a448838543283e923c3846896a4c3524b8bb8db6f8f97e6f0f76c84e59f9dc8"
+      },
+      {
+        "updates": 3844,
+        "decisions": 251920384,
+        "deals": 4000,
+        "levels_per_round": -0.078875,
+        "levels_per_round_ci95": [
+          -0.115375,
+          -0.041875
+        ],
+        "round_win_rate": 0.458375,
+        "checkpoint_sha256": "d00eb546070cb682f90458b21150209dd6611dc4bc8b1d450254e59697103e36",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u3844-4000.json",
+        "evaluated_utc": "2026-12-08T16:18:35Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "12bef23bf5005014afd631d84252552782fcd0d9446ef9e6e859c22f49170402"
+      },
+      {
+        "updates": 4340,
+        "decisions": 284426240,
+        "deals": 4000,
+        "levels_per_round": 0.018625,
+        "levels_per_round_ci95": [
+          -0.017,
+          0.054528124999999844
+        ],
+        "round_win_rate": 0.481625,
+        "checkpoint_sha256": "a5707fb1f3a957c80a3b24dca2d23f3fe8e0890671fba623546e21c04423625d",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u4340-4000.json",
+        "evaluated_utc": "2026-12-09T11:22:08Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "9c3f485cb23b7baf0d9d22033c2ee39a4fefc1224a9218f30105fc7cd78b5f89"
+      },
+      {
+        "updates": 4588,
+        "decisions": 300679168,
+        "deals": 4000,
+        "levels_per_round": 0.041125,
+        "levels_per_round_ci95": [
+          0.004121875000000006,
+          0.07825312499999998
+        ],
+        "round_win_rate": 0.485625,
+        "checkpoint_sha256": "71defe13249ad8a89d6067f945c85956c1037eff86cb5c8be44d13bfa9a05a56",
+        "file": "scale-c-2026-12-07-milestones/eval/danlm-bplus-u4588-4000.json",
+        "evaluated_utc": "2026-12-08T18:21:56Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "12bef23bf5005014afd631d84252552782fcd0d9446ef9e6e859c22f49170402"
+      },
+      {
+        "updates": 5332,
+        "decisions": 349437952,
+        "deals": 4000,
+        "levels_per_round": 0.00425,
+        "levels_per_round_ci95": [
+          -0.03339374999999997,
+          0.040625
+        ],
+        "round_win_rate": 0.483625,
+        "checkpoint_sha256": "1ffde4a5341d3df02b0137151be59dc0bff6db5be3d9136e60c9314ea9ffbc20",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u5332-4000.json",
+        "evaluated_utc": "2026-12-09T10:51:37Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "9c3f485cb23b7baf0d9d22033c2ee39a4fefc1224a9218f30105fc7cd78b5f89"
+      },
+      {
+        "updates": 5828,
+        "decisions": 381943808,
+        "deals": 4000,
+        "levels_per_round": 0.00875,
+        "levels_per_round_ci95": [
+          -0.028,
+          0.04350624999999996
+        ],
+        "round_win_rate": 0.4725,
+        "checkpoint_sha256": "2cb355b8340a32aca8e4e9c3e42dc98911768ff9c82b1292b78f220985432507",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u5828-4000.json",
+        "evaluated_utc": "2026-12-09T06:35:00Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "7a448838543283e923c3846896a4c3524b8bb8db6f8f97e6f0f76c84e59f9dc8"
+      },
+      {
+        "updates": 6448,
+        "decisions": 422576128,
+        "deals": 4000,
+        "levels_per_round": 0.12025,
+        "levels_per_round_ci95": [
+          0.08411875000000002,
+          0.1565156249999999
+        ],
+        "round_win_rate": 0.49775,
+        "checkpoint_sha256": "0e8fb80a91f49eb96d2bfe7ca0f28c1f1222b8ea1a96b53dec700a7daf0bc6ec",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u6448-4000.json",
+        "evaluated_utc": "2026-12-09T10:26:46Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "9c3f485cb23b7baf0d9d22033c2ee39a4fefc1224a9218f30105fc7cd78b5f89"
+      },
+      {
+        "updates": 6944,
+        "decisions": 455081984,
+        "deals": 4000,
+        "levels_per_round": 0.138125,
+        "levels_per_round_ci95": [
+          0.10211875000000001,
+          0.17363437499999995
+        ],
+        "round_win_rate": 0.49675,
+        "checkpoint_sha256": "4a6c8632a774c3a6e27b712120158e57a9634152f59e0f3545cd636173d55166",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u6944-4000.json",
+        "evaluated_utc": "2026-12-09T11:07:11Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "9c3f485cb23b7baf0d9d22033c2ee39a4fefc1224a9218f30105fc7cd78b5f89"
+      },
+      {
+        "updates": 7688,
+        "decisions": 503840768,
+        "deals": 4000,
+        "levels_per_round": 0.129125,
+        "levels_per_round_ci95": [
+          0.09474687500000001,
+          0.165
+        ],
+        "round_win_rate": 0.507125,
+        "checkpoint_sha256": "5593db64a11223fbaab1a415e961e943fb1f6ba165d3059dc23ac320c5ba86d2",
+        "file": "scale-c-2026-12-07-milestones/eval/danlm-bplus-u7688-4000.json",
+        "evaluated_utc": "2026-12-09T06:20:05Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "7a448838543283e923c3846896a4c3524b8bb8db6f8f97e6f0f76c84e59f9dc8"
+      },
+      {
+        "updates": 7812,
+        "decisions": 511967232,
+        "deals": 4000,
+        "levels_per_round": 0.096,
+        "levels_per_round_ci95": [
+          0.060875,
+          0.13238437499999994
+        ],
+        "round_win_rate": 0.49775,
+        "checkpoint_sha256": "2d3f067561bb2479cec62fd45ca64efc4d1e06228176dd6a1827a82e4d5b528b",
+        "file": "scale-c-2026-12-07-milestones/eval/danlm-bplus-u7812-4000.json",
+        "evaluated_utc": "2026-12-09T07:14:21Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "7a448838543283e923c3846896a4c3524b8bb8db6f8f97e6f0f76c84e59f9dc8"
+      },
+      {
+        "updates": 8804,
+        "decisions": 576978944,
+        "deals": 4000,
+        "levels_per_round": 0.183125,
+        "levels_per_round_ci95": [
+          0.147121875,
+          0.220125
+        ],
+        "round_win_rate": 0.5175,
+        "checkpoint_sha256": "2e7c93a4f2a36050d23896a6d44c62bf688207d14daa0a303018e0b9a7b6b9b6",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u8804-4000.json",
+        "evaluated_utc": "2026-12-09T11:35:58Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "9c3f485cb23b7baf0d9d22033c2ee39a4fefc1224a9218f30105fc7cd78b5f89"
+      },
+      {
+        "updates": 9920,
+        "decisions": 650117120,
+        "deals": 4000,
+        "levels_per_round": 0.270875,
+        "levels_per_round_ci95": [
+          0.235375,
+          0.30825937499999995
+        ],
+        "round_win_rate": 0.516875,
+        "checkpoint_sha256": "8b8e6e06afa886aed204957b2d5a10910311e1d31e0ac1aed889acb26254fdfb",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u9920-4000.json",
+        "evaluated_utc": "2026-12-09T15:27:39Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "9c3f485cb23b7baf0d9d22033c2ee39a4fefc1224a9218f30105fc7cd78b5f89"
+      },
+      {
+        "updates": 10912,
+        "decisions": 715128832,
+        "deals": 4000,
+        "levels_per_round": 0.2115,
+        "levels_per_round_ci95": [
+          0.17625,
+          0.24676249999999994
+        ],
+        "round_win_rate": 0.519125,
+        "checkpoint_sha256": "47e2649db8fb8ce1cc6552371cff58c8ac2153dfccaba0ba7b5a0583f8800abc",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u10912-4000.json",
+        "evaluated_utc": "2026-12-09T19:29:23Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "9c3f485cb23b7baf0d9d22033c2ee39a4fefc1224a9218f30105fc7cd78b5f89"
+      },
+      {
+        "updates": 12400,
+        "decisions": 812646400,
+        "deals": 4000,
+        "levels_per_round": 0.314875,
+        "levels_per_round_ci95": [
+          0.27986875,
+          0.349125
+        ],
+        "round_win_rate": 0.524625,
+        "checkpoint_sha256": "0bf220358e18c78e1d4ac3c59b3688a3e989e1d4dab65c763e8cb8163c4424af",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u12400-4000.json",
+        "evaluated_utc": "2026-12-10T01:29:44Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "9c3f485cb23b7baf0d9d22033c2ee39a4fefc1224a9218f30105fc7cd78b5f89"
+      },
+      {
+        "updates": 14012,
+        "decisions": 918290432,
+        "deals": 4000,
+        "levels_per_round": 0.38575,
+        "levels_per_round_ci95": [
+          0.350371875,
+          0.4226406249999999
+        ],
+        "round_win_rate": 0.542,
+        "checkpoint_sha256": "f0e0d491c6484cdeddd1b66d1fe050c9997ce873d03327a6921eb1b68a5b036a",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u14012-4000.json",
+        "evaluated_utc": "2026-12-10T07:37:08Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "5408ca1e141f34724507e816e0b46b5036367893b58691bccdeef710322330a1"
+      },
+      {
+        "updates": 15624,
+        "decisions": 1023934464,
+        "deals": 4000,
+        "levels_per_round": 0.42625,
+        "levels_per_round_ci95": [
+          0.391115625,
+          0.46013125
+        ],
+        "round_win_rate": 0.55,
+        "checkpoint_sha256": "7d1ceff6f3fb2313ec53d08a3fd288d48d67ac955aa83855e01916889ccbb3ae",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u15624-4000.json",
+        "evaluated_utc": "2026-12-10T13:43:50Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "5408ca1e141f34724507e816e0b46b5036367893b58691bccdeef710322330a1"
+      },
+      {
+        "updates": 17608,
+        "decisions": 1153957888,
+        "deals": 4000,
+        "levels_per_round": 0.420125,
+        "levels_per_round_ci95": [
+          0.38537187500000003,
+          0.4571343749999999
+        ],
+        "round_win_rate": 0.54775,
+        "checkpoint_sha256": "5b6b8912a715322d3330b39aa5493fdc7a7a401061454ecdae470866f8b6485d",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u17608-4000.json",
+        "evaluated_utc": "2026-12-10T21:51:05Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "5408ca1e141f34724507e816e0b46b5036367893b58691bccdeef710322330a1"
+      },
+      {
+        "updates": 19716,
+        "decisions": 1292107776,
+        "deals": 4000,
+        "levels_per_round": 0.472,
+        "levels_per_round_ci95": [
+          0.436375,
+          0.506378125
+        ],
+        "round_win_rate": 0.5595,
+        "checkpoint_sha256": "43928df583bf32668c0da37e98eb378f988370bb9496c482c7c83ae4f4173f8f",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u19716-4000.json",
+        "evaluated_utc": "2026-12-11T05:56:13Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "5408ca1e141f34724507e816e0b46b5036367893b58691bccdeef710322330a1"
+      },
+      {
+        "updates": 21700,
+        "decisions": 1422131200,
+        "deals": 4000,
+        "levels_per_round": 0.50925,
+        "levels_per_round_ci95": [
+          0.475871875,
+          0.54538125
+        ],
+        "round_win_rate": 0.569875,
+        "checkpoint_sha256": "5daa6adcbbbf9bd8f15e5124822d742154180c3fdbec7842f40e510584ede7cf",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u21700-4000.json",
+        "evaluated_utc": "2026-12-11T14:08:13Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "5408ca1e141f34724507e816e0b46b5036367893b58691bccdeef710322330a1"
+      },
+      {
+        "updates": 24304,
+        "decisions": 1592786944,
+        "deals": 4000,
+        "levels_per_round": 0.559625,
+        "levels_per_round_ci95": [
+          0.524240625,
+          0.596128125
+        ],
+        "round_win_rate": 0.57225,
+        "checkpoint_sha256": "2ee55a008ad825b43f2b1ce3d76b02e4b80dea003a7ca74fea50dfcfa7eb549a",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u24304-4000.json",
+        "evaluated_utc": "2026-12-12T00:18:27Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "5408ca1e141f34724507e816e0b46b5036367893b58691bccdeef710322330a1"
+      },
+      {
+        "updates": 26892,
+        "decisions": 1762394112,
+        "deals": 4000,
+        "levels_per_round": 0.525875,
+        "levels_per_round_ci95": [
+          0.490871875,
+          0.5625
+        ],
+        "round_win_rate": 0.567625,
+        "checkpoint_sha256": "6b2c5d53ddcdd057e095396606629fd0056b376e47f6d3635dd32cc7defbc5fb",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u26892-4000.json",
+        "evaluated_utc": "2026-12-12T10:16:20Z",
+        "engine_digest": null,
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "5408ca1e141f34724507e816e0b46b5036367893b58691bccdeef710322330a1"
+      },
+      {
+        "updates": 29636,
+        "decisions": 1942224896,
+        "deals": 4000,
+        "levels_per_round": 0.597125,
+        "levels_per_round_ci95": [
+          0.564121875,
+          0.631
+        ],
+        "round_win_rate": 0.56325,
+        "checkpoint_sha256": "1185ee65bf9d2627547afbbf4635028236535c9031b24d86b36f5f9854606a94",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u29636-4000.json",
+        "evaluated_utc": "2026-12-12T21:49:20Z",
+        "engine_digest": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594",
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "186936239b1ced21aaabef80ce2b3f589f43638bd92b09d1f4e31fabfcfdebb2"
+      },
+      {
+        "updates": 32984,
+        "decisions": 2161639424,
+        "deals": 4000,
+        "levels_per_round": 0.560625,
+        "levels_per_round_ci95": [
+          0.525621875,
+          0.593875
+        ],
+        "round_win_rate": 0.560875,
+        "checkpoint_sha256": "dd9ca9b61b0472ad95768ce32cb83a3d5240412f92ec70b6d5bd5ceba32f0dc4",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u32984-4000.json",
+        "evaluated_utc": "2026-12-13T13:19:50Z",
+        "engine_digest": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594",
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "186936239b1ced21aaabef80ce2b3f589f43638bd92b09d1f4e31fabfcfdebb2"
+      },
+      {
+        "updates": 36456,
+        "decisions": 2389180416,
+        "deals": 4000,
+        "levels_per_round": 0.660625,
+        "levels_per_round_ci95": [
+          0.625625,
+          0.69425
+        ],
+        "round_win_rate": 0.592125,
+        "checkpoint_sha256": "4ad7a8f798eb42995a29b585772d5831fc5d1005e9bb12346bfa7188f40a24eb",
+        "file": "scale-c-2026-12-07/eval/danlm-bplus-u36456-4000.json",
+        "evaluated_utc": "2026-12-13T23:23:17Z",
+        "engine_digest": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594",
+        "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+        "sha256_weights": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+        "source": "186936239b1ced21aaabef80ce2b3f589f43638bd92b09d1f4e31fabfcfdebb2"
+      }
+    ]
+  },
+  "paired": {
+    "theorem-3844 minus lemma-3844": {
+      "difference": {
+        "mean": 0.071125,
+        "standard_error": 0.02439248720306599,
+        "normal_95_ci": [
+          0.0233166035886365,
+          0.1189333964113635
+        ],
+        "bootstrap_95_ci": [
+          0.02375,
+          0.11975
+        ]
+      },
+      "round_win_rate_difference": {
+        "mean": -0.01175,
+        "standard_error": 0.005852802593591372,
+        "normal_95_ci": [
+          -0.023221282292061707,
+          -0.00027871770793829256
+        ],
+        "bootstrap_95_ci": [
+          -0.023125,
+          -0.00025
+        ]
+      },
+      "common_deals": 4000
+    },
+    "theorem-5828 minus lemma-5828": {
+      "difference": {
+        "mean": -0.088375,
+        "standard_error": 0.023987380816866258,
+        "normal_95_ci": [
+          -0.13538940248450484,
+          -0.041360597515495146
+        ],
+        "bootstrap_95_ci": [
+          -0.133878125,
+          -0.04087187500000005
+        ]
+      },
+      "round_win_rate_difference": {
+        "mean": -0.01975,
+        "standard_error": 0.005755824593764872,
+        "normal_95_ci": [
+          -0.031031208905109037,
+          -0.008468791094890963
+        ],
+        "bootstrap_95_ci": [
+          -0.031,
+          -0.0085
+        ]
+      },
+      "common_deals": 4000
+    },
+    "theorem-36456 minus lemma-33232": {
+      "difference": {
+        "mean": 0.061125,
+        "standard_error": 0.022296711516047774,
+        "normal_95_ci": [
+          0.01742424845486689,
+          0.1048257515451331
+        ],
+        "bootstrap_95_ci": [
+          0.01711875000000003,
+          0.10438437499999986
+        ]
+      },
+      "round_win_rate_difference": {
+        "mean": 0.019375,
+        "standard_error": 0.0053872797439440505,
+        "normal_95_ci": [
+          0.008816125727227496,
+          0.029933874272772505
+        ],
+        "bootstrap_95_ci": [
+          0.00875,
+          0.02975
+        ]
+      },
+      "common_deals": 4000
+    },
+    "lemma-33232 minus lemma-30008": {
+      "difference": {
+        "mean": -0.0035,
+        "standard_error": 0.02138746814020683,
+        "normal_95_ci": [
+          -0.04541866727530324,
+          0.038418667275303235
+        ],
+        "bootstrap_95_ci": [
+          -0.04475,
+          0.03950312499999995
+        ]
+      },
+      "round_win_rate_difference": {
+        "mean": -0.00025,
+        "standard_error": 0.005330416279187523,
+        "normal_95_ci": [
+          -0.010697423929813547,
+          0.010197423929813546
+        ],
+        "bootstrap_95_ci": [
+          -0.0105,
+          0.0105
+        ]
+      },
+      "common_deals": 4000
+    },
+    "lemma-33232 minus lemma-24304": {
+      "difference": {
+        "mean": 0.057875,
+        "standard_error": 0.021964149245002965,
+        "normal_95_ci": [
+          0.014826058528731575,
+          0.10092394147126843
+        ],
+        "bootstrap_95_ci": [
+          0.01475,
+          0.100875
+        ]
+      },
+      "round_win_rate_difference": {
+        "mean": 0.00975,
+        "standard_error": 0.005369095936262753,
+        "normal_95_ci": [
+          -0.0007732346646153569,
+          0.020273234664615357
+        ],
+        "bootstrap_95_ci": [
+          -0.000625,
+          0.02025
+        ]
+      },
+      "common_deals": 4000
+    },
+    "lemma-33232 minus lemma-33232": {
+      "difference": {
+        "mean": 0.0,
+        "standard_error": 0.0,
+        "normal_95_ci": [
+          0.0,
+          0.0
+        ],
+        "bootstrap_95_ci": [
+          0.0,
+          0.0
+        ]
+      },
+      "round_win_rate_difference": {
+        "mean": 0.0,
+        "standard_error": 0.0,
+        "normal_95_ci": [
+          0.0,
+          0.0
+        ],
+        "bootstrap_95_ci": [
+          0.0,
+          0.0
+        ]
+      },
+      "common_deals": 4000
+    },
+    "theorem-36456 minus theorem-32984": {
+      "difference": {
+        "mean": 0.1,
+        "standard_error": 0.02278441973028085,
+        "normal_95_ci": [
+          0.05534335792000573,
+          0.1446566420799943
+        ],
+        "bootstrap_95_ci": [
+          0.055246875000000015,
+          0.14425
+        ]
+      },
+      "round_win_rate_difference": {
+        "mean": 0.03125,
+        "standard_error": 0.005546489904666342,
+        "normal_95_ci": [
+          0.020379079546238972,
+          0.04212092045376103
+        ],
+        "bootstrap_95_ci": [
+          0.020125,
+          0.041753124999999953
+        ]
+      },
+      "common_deals": 4000
+    },
+    "theorem-36456 minus theorem-36456": {
+      "difference": {
+        "mean": 0.0,
+        "standard_error": 0.0,
+        "normal_95_ci": [
+          0.0,
+          0.0
+        ],
+        "bootstrap_95_ci": [
+          0.0,
+          0.0
+        ]
+      },
+      "round_win_rate_difference": {
+        "mean": 0.0,
+        "standard_error": 0.0,
+        "normal_95_ci": [
+          0.0,
+          0.0
+        ],
+        "bootstrap_95_ci": [
+          0.0,
+          0.0
+        ]
+      },
+      "common_deals": 4000
+    }
+  },
+  "training_budget": [
+    {
+      "name": "lemma",
+      "updates": 32612,
+      "path": "scale-bplus-2026-12-07/slim/u032612.slim.pt",
+      "decisions": 2137260032,
+      "elapsed_seconds": 462754.8026230023,
+      "source_sha256": "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71"
+    },
+    {
+      "name": "lemma",
+      "updates": 32984,
+      "path": "scale-bplus-2026-12-07/slim/u032984.slim.pt",
+      "decisions": 2161639424,
+      "elapsed_seconds": 467195.6104027047,
+      "source_sha256": "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71"
+    },
+    {
+      "name": "lemma",
+      "updates": 33232,
+      "path": "scale-bplus-2026-12-07/slim/u033232.slim.pt",
+      "decisions": 2177892352,
+      "elapsed_seconds": 469999.06239024224,
+      "source_sha256": "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71"
+    },
+    {
+      "name": "lemma",
+      "updates": 33604,
+      "path": "scale-bplus-2026-12-07/slim/u033604.slim.pt",
+      "decisions": 2202271744,
+      "elapsed_seconds": 474299.51695230464,
+      "source_sha256": "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71"
+    },
+    {
+      "name": "theorem",
+      "updates": 32984,
+      "path": "scale-c-2026-12-07/slim/u032984.slim.pt",
+      "decisions": 2161639424,
+      "elapsed_seconds": 442276.03130646795,
+      "source_sha256": "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71"
+    },
+    {
+      "name": "theorem",
+      "updates": 34348,
+      "path": "scale-c-2026-12-07/slim/u034348.slim.pt",
+      "decisions": 2251030528,
+      "elapsed_seconds": 456838.91231125296,
+      "source_sha256": "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71"
+    },
+    {
+      "name": "theorem",
+      "updates": 35092,
+      "path": "scale-c-2026-12-07/slim/u035092.slim.pt",
+      "decisions": 2299789312,
+      "elapsed_seconds": 464740.479341183,
+      "source_sha256": "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71"
+    },
+    {
+      "name": "theorem",
+      "updates": 35712,
+      "path": "scale-c-2026-12-07/slim/u035712.slim.pt",
+      "decisions": 2340421632,
+      "elapsed_seconds": 471330.51258546795,
+      "source_sha256": "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71"
+    },
+    {
+      "name": "theorem",
+      "updates": 36456,
+      "path": "scale-c-2026-12-07/slim/u036456.slim.pt",
+      "decisions": 2389180416,
+      "elapsed_seconds": 479206.0081886859,
+      "source_sha256": "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71"
+    }
+  ]
+}

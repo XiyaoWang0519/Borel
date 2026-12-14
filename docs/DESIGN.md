@@ -1,10 +1,8 @@
 # GuanZero: system design
 
-Status: v0.6, owner decisions consolidated September 25, 2026.
-Reconciled with the code on November 29, 2026: section 7.6, the repository map
-in section 11 and the `Status 2026-11-29` notes are new; everything else is the
-September 25 text. The notes record what happened since; they do not change the
-contract.
+Updated December 13, 2026. Sections 1.2 and 9 give the current evaluation
+priorities. For the active configuration see [TRAINING.md](TRAINING.md).
+Dated notes preserve the scope of earlier proposals.
 
 This is the baseline research and implementation contract. Later implementation
 receipts and proposals are indexed in [STATUS.md](STATUS.md); the deferred
@@ -66,25 +64,22 @@ whether the extra internal computation is useful.
 
 ### 1.2 Success criteria
 
-The yardstick is DanLM, the strongest external player we can run. The aim is
-to surpass it by playing better Guandan, not by exploiting its particular
-weaknesses, so DanLM is never a training opponent or a training target.
-Strength is measured with the standard evaluation
-([scripts/eval_danlm.sh](../scripts/README.md)): duplicate deals against
-DanLM, each seat playing its top-scored action, no search, reported as levels
-per round with an interval. A run is also compared with its own earlier
-checkpoints on the same deals. Old MLP players remain available as evaluation
-opponents but are no longer the measure of success. Current numbers are in
-[STATUS.md](STATUS.md).
+The first milestone is a top-five Botzone placing. The goal is a sustained
+first place with a lead large enough to survive ordinary ladder fluctuations.
+Keep the deployed checkpoint, latest measured checkpoint and training progress
+separate in [STATUS.md](STATUS.md). A new entry needs time to accumulate games.
 
-> Owner decision 2026-12-04: this section was rewritten. The September 25
-> text read: "First establish a correct cold-start training loop, then
-> measure learning against immutable MLP checkpoints on paired deals and full
-> matches. Beating an old MLP establishes that comparison only; it does not
-> establish external state of the art. A looped model must also be compared
-> with a standard history Transformer at controlled training and inference
-> budgets." The cold-start loop exists; the looped model is deferred to the
-> end of the project (section 7.5) and that comparison applies if it is built.
+Use DanLM v1 on the established paired deals for continuity. At release
+milestones add guandan-rl and compare candidates in a single seat with
+different fixed partners. Score each same-deal swap by the sign of the sum of
+net levels (win 1, draw 0.5, loss 0). Keep levels per round and first-finisher
+rate as diagnostics. Local lineups cannot establish a ladder rank.
+
+Compare training runs both at equal decisions and at similar elapsed time.
+Early results do not settle either model's eventual ceiling. Full matches
+with unfamiliar partners and consenting human players test cooperation and
+adaptation across rounds. Single-deal tests start with an empty history.
+External play and human records stay outside training.
 
 The original M0 engine acceptance is recorded in [reports/M0.md](reports/M0.md).
 The original Rule One--Four, DanZero, SDMC and GS2 checkpoint ladder was
@@ -645,8 +640,8 @@ Old MLP throughput is historical evidence only; see [PERF_TODO.md](archive/PERF_
 
 ### 9.1 Fixed baselines and held-out deals
 
-Before a run, freeze a small MLP evaluation suite by checkpoint hash, source
-version, rule/action config and stochastic/greedy settings. Use both paired
+Freeze the opponents by checkpoint hash, source version, rules and action
+configuration, and move selection settings. Use both paired
 deals (same cards, teams swapped) and full matches. Report net levels/round,
 match win rate, uncertainty, counts and any exclusions. Bootstrap whole deals
 or matches, not individual legs or decisions as independent samples.
@@ -660,8 +655,8 @@ does not isolate the value of recurrence.
 
 ### 9.2 External baselines
 
-Reuse the OpenGuanDan and DanLM adapters for independent evaluation where
-available. Preserve action-mapping limitations and failed-deal records;
+Use the [evaluation commands](../eval/README.md) for DanLM, guandan-rl and
+local mixed-seat play. Preserve action-mapping limitations and failed-deal records;
 do not invent a rules profile or claim complete parity from completed games.
 DanLM assets remain evaluation-only and outside the training dataset/pool.
 See [DanLM calibration](reports/stage-c-danlm.md) and the later
