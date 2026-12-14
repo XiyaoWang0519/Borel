@@ -1,12 +1,8 @@
 """Measure learned tribute against the heuristic with one frozen play model on paired deals.
 
 The same explicit hands and previous finishing order are played twice, swapping
-learned-tribute and heuristic-tribute teams. Two kinds of pair are accepted:
-
-* a history Transformer checkpoint against itself (``--checkpoint``): one arm
-  loaded with ``tribute_policy="learned"``, the other with ``"heuristic"``, so
-  only who chooses tribute and back-tribute differs;
-* the legacy Stage A2 MLP pair (``--agent`` A2, ``--opponent`` its DMC base).
+learned-tribute and heuristic-tribute teams. Both arms use the same Borel
+checkpoint. Only the rule for choosing tribute and back-tribute changes.
 
 This synthetic uniform-deal test is independent of training matches; it is not
 an external benchmark score.
@@ -27,7 +23,7 @@ from .duplicate import DuplicateScore, RoundScore, bootstrap_interval, generate_
 from .history_events import (apply_and_observe, explicit_passes, history_listeners,
                              resolve_forced_passes)
 from .history_policy import HistoryPolicy
-from .policies import ModelPolicy, choose_action, load_policy
+from .policies import choose_action, load_policy
 
 
 def generate_tribute_deals(count: int, seed: int) -> list[gd.DealSpec]:
@@ -58,7 +54,7 @@ def generate_tribute_deals(count: int, seed: int) -> list[gd.DealSpec]:
     return deals
 
 
-def _assert_same_history_model(agent: HistoryPolicy, opponent: HistoryPolicy) -> None:
+def assert_same_play_model(agent: HistoryPolicy, opponent: HistoryPolicy) -> None:
     """Two arms of one history checkpoint: identical weights, only the tribute switch differs."""
     import torch
 
@@ -79,38 +75,6 @@ def _assert_same_history_model(agent: HistoryPolicy, opponent: HistoryPolicy) ->
         a, b = left[name].detach().cpu(), right[name].detach().cpu()
         if a.dtype != b.dtype or a.shape != b.shape or not torch.equal(a, b):
             raise ValueError(f"the two arms are not the same model: {name}")
-
-
-def assert_same_play_model(agent, opponent) -> None:
-    """Reject any change outside the two permitted tribute fusion heads.
-
-    History policies must be the same weights exactly (one checkpoint, two
-    ``tribute_policy`` settings)."""
-    import torch
-
-    if isinstance(agent, HistoryPolicy) or isinstance(opponent, HistoryPolicy):
-        _assert_same_history_model(agent, opponent)
-        return
-    if not isinstance(agent, ModelPolicy) or not isinstance(opponent, ModelPolicy):
-        raise ValueError("tribute evaluation requires two checkpoint model policies")
-    if agent.heuristic_tribute or not opponent.heuristic_tribute:
-        raise ValueError("require learned tribute agent and heuristic tribute opponent")
-    if agent.margin or opponent.margin:
-        raise ValueError("tribute evaluation requires deterministic argmax play")
-    if agent.action_mode != opponent.action_mode:
-        raise ValueError("checkpoint action modes differ")
-    base_id = getattr(agent, "base_checkpoint_id", None)
-    if base_id is not None and base_id != getattr(opponent, "checkpoint_id", None):
-        raise ValueError("opponent does not match the Stage A2 base checkpoint identity")
-    left, right = agent.model.state_dict(), opponent.model.state_dict()
-    if left.keys() != right.keys():
-        raise ValueError("checkpoint model tensor keys differ")
-    for name in left:
-        if name.startswith(("phase_heads.1.", "phase_heads.2.")):
-            continue
-        a, b = left[name].detach().cpu(), right[name].detach().cpu()
-        if a.dtype != b.dtype or a.shape != b.shape or not torch.equal(a, b):
-            raise ValueError(f"play model is not frozen: {name}")
 
 
 def _phase_counts() -> dict:
@@ -325,9 +289,7 @@ def load_same_checkpoint_arms(spec: str, device: str = "cpu") -> tuple[HistoryPo
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--checkpoint", help="history checkpoint: learned vs heuristic tribute of itself")
-    parser.add_argument("--agent", help="learned Stage A2 checkpoint (legacy MLP pair)")
-    parser.add_argument("--opponent", help="original frozen DMC checkpoint (legacy MLP pair)")
+    parser.add_argument("--checkpoint", required=True, help="Borel checkpoint for both teams")
     parser.add_argument("--plain-deals", type=int, default=0,
                         help="also play this many no-exchange deals as a play check")
     parser.add_argument("--deals", type=int, default=1000)
@@ -339,44 +301,10 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if min(args.deals, args.threads, args.bootstrap_samples) < 1:
         parser.error("deals, threads and bootstrap samples must be positive")
-    if bool(args.checkpoint) == bool(args.agent or args.opponent):
-        parser.error("give --checkpoint, or --agent and --opponent")
     if args.plain_deals < 0:
         parser.error("plain deals must be nonnegative")
     import torch
     torch.set_num_threads(args.threads)
-    if args.checkpoint:
-        _main_history(args)
-        return
-    if not (args.agent and args.opponent):
-        parser.error("the legacy pair needs both --agent and --opponent")
-    agent, opponent = load_policy(args.agent, args.device), load_policy(args.opponent, args.device)
-    if not isinstance(agent, ModelPolicy) or not isinstance(opponent, ModelPolicy):
-        parser.error("agent and opponent must be checkpoint paths")
-    if agent.stage != "a2" or opponent.stage != "dmc":
-        parser.error("require Stage A2 agent and original DMC opponent")
-    if agent.base_checkpoint_id != opponent.checkpoint_id:
-        parser.error("opponent does not match the Stage A2 base checkpoint identity")
-    result = evaluate_tribute_duplicates(agent, opponent,
-        generate_tribute_deals(args.deals, args.seed), args.seed, args.bootstrap_samples,
-        args.plain_deals)
-    report = {"schema_version": 1, "protocol": "internal-house-tribute-duplicate",
-              "agent": agent.name, "opponent": opponent.name,
-              "agent_source": args.agent, "opponent_source": args.opponent,
-              "agent_checkpoint_id": agent.checkpoint_id,
-              "base_checkpoint_id": opponent.checkpoint_id,
-              "agent_training_seed": agent.training_seed,
-              "agent_collection_seed": agent.collection_seed,
-              "base_training_seed": opponent.training_seed,
-              "seed": args.seed, "action_mode": agent.action_mode,
-              "play_model_exactly_equal": True,
-              "distribution": "uniform shuffled double deck, uniform level and previous finishing permutation; owner=-1; anti-tribute retained",
-              "scope": "Independent synthetic rounds; not the natural full-match distribution or OpenGuanDan benchmark.",
-              "duplicate": result}
-    _write(report, args.output)
-
-
-def _main_history(args) -> None:
     agent, opponent = load_same_checkpoint_arms(args.checkpoint, args.device)
     result = evaluate_tribute_duplicates(agent, opponent,
         generate_tribute_deals(args.deals, args.seed), args.seed, args.bootstrap_samples,

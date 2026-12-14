@@ -7,7 +7,7 @@ from typing import Callable
 
 import gd
 
-from .policies import ModelPolicy, Policy, choose_action
+from .policies import Policy, choose_action
 
 
 @dataclass
@@ -53,7 +53,7 @@ def build_probes() -> list[Probe]:
     """Construct fresh states using only set_deal and legal Engine.apply calls.
 
     Short endgame hands are intentional. The scripted setup can inspect all
-    hands, but ModelPolicy sees only the acting seat's normal observation.
+    hands, but the policy sees only the acting seat's normal observation.
     """
     probes = []
     e, s = _position(["S3 S9 D9", "ST SJ SQ", "S8", "D4 D5 D6"])
@@ -137,8 +137,6 @@ def evaluate_probes(policy: Policy, seed: int = 0, repeats: int = 1) -> dict:
         passed = sum(item["passed"] for item in items)
         groups.append({"group": group, "passed": passed, "attempts": attempts,
                        "pass_rate": passed / attempts})
-    learned_tribute = isinstance(policy, ModelPolicy) and not policy.heuristic_tribute
     return {"cases": results, "groups": groups,
             "mean_group_pass_rate": sum(g["pass_rate"] for g in groups) / len(groups),
-            "tribute_note": ("This checkpoint uses learned tribute heads; these scenarios are diagnostics, not a measured payoff."
-                             if learned_tribute else "This policy uses heuristic tribute.")}
+            "tribute_note": "Scripted policies use heuristic tribute."}

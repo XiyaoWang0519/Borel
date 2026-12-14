@@ -2,7 +2,7 @@
 
 Start with [../AGENTS.md](../AGENTS.md) for shared project rules. Use this map
 to pick the documents your task needs.
-Updated November 29, 2026.
+Updated December 13, 2026.
 
 ## Living documents (kept true to today's code and state)
 

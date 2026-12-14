@@ -19,7 +19,7 @@ through `scripts/eval_danlm.sh`, which refuses.
 | `python -m eval.export_actor TRAIN.pt OUT.actor.pt` | Export the Borel policy and its prediction heads from a trusted full or slim checkpoint |
 | `python -m eval.ladder` | Level 2, no tribute, paired Botzone rules with a fixed partner or two copies. Local only |
 | `python -m eval.paired A.json B.json` (`paired.py`) | Deal-by-deal difference of two DanLM, lineage or ladder reports with the same deal set and fixed seats |
-| `python -m eval.history_frozen` (`history_frozen.py`) | A checkpoint against the frozen old MLPs listed in a `--freeze` JSON |
+| `python -m eval.history_frozen` (`history_frozen.py`) | A checkpoint against fixed history checkpoints listed in a `--freeze` JSON |
 
 "Duplicate" means each deal is played twice with the teams swapping seats, so card luck
 largely cancels.
@@ -97,8 +97,8 @@ both assignments. With just one seed it reports no interval.
 | Spec | Result |
 |---|---|
 | `random`, `greedy` | Scripted bots (the `styled:<name>` heuristic bots were removed on December 9, 2026) |
-| `path/to/latest.pt` | The checkpoint, greedy; the saved stage picks the loader (MLP or history Transformer) |
-| `sample:path.pt` | Sample from the policy. `sample=0.5:path.pt` sets a temperature for MLP checkpoints only; a Transformer checkpoint rejects it |
+| `path/to/latest.pt` | A history Transformer, greedy. Includes Sketch, Lemma and Theorem |
+| `sample:path.pt` | Sample from the trained distribution. Custom sampling temperatures are rejected |
 | `tribute=learned:path.pt`, `tribute=heuristic:path.pt` | Who chooses tribute and back-tribute, overriding the checkpoint's `tribute_policy` (also the `tribute_policy=` argument of `load_policy` / `load_history_policy`); scripted bots refuse `learned` |
 | `search:path.pt`, `search@unseen_threshold=30,trigger=hand:path.pt` | Search wrapper around that policy; keys are `eval.search.SearchConfig` fields. Values are read by the field's type: strings (`sampler=belief`, `selection`, `trigger`), `true`/`false` for booleans, otherwise numbers (a decimal point means float, else int; float fields also take `1e2`) |
 
@@ -107,7 +107,7 @@ both assignments. With just one seed it reports no interval.
 | File | What it is |
 |---|---|
 | `__init__.py` | Package marker |
-| `policies.py` | `Policy` interface, spec parsing, loader dispatch, re-exports `model_digest` from `infra.model_identity` |
+| `policies.py` | `Policy` interface, spec parsing, re-exports `model_digest` from `infra.model_identity` |
 | `history_policy.py` | The Transformer adapter: keeps the public stream of a match, builds model inputs |
 | `history_events.py` | Delivers every public engine action to history policies; resets streams. A double tribute or back-tribute is simultaneous: the first choice is held until the phase settles, as in `VecEnv` |
 | `arena.py` | Duplicate rounds and full matches between two policies; also a CLI |
@@ -120,8 +120,22 @@ both assignments. With just one seed it reports no interval.
 |---|---|
 | `search.py` | `SearchPolicy`: samples hidden hands and rolls out candidate moves; CLI |
 | `search_rollout.py` | Batched rollouts for greedy history policies |
-| `search_sweep.py` | Compares search configurations on matched deals |
-| `search_danlm_transfer.py` | One-off audit: an old MLP (B11) with and without search against DanLM |
+
+## Historical evaluations
+
+Use commit `95e8bd1` to reproduce the old MLP experiments (DMC, Stage A2 and Stage B),
+including `train.policy`, `eval.arena --margin`, sampling temperatures,
+`eval.tribute --agent/--opponent`, the old `history_frozen` kits and search audits
+(`eval.search_sweep`, `eval.search_danlm_transfer`). It also contains the first national
+competition adapters (`eval.ogd_ladder`) and `eval.ogd_adapter.trace_logger` /
+`replay_diff`. Those require the original external sources, bots or saved traces.
+Keep the running checkout intact. For example, extract the historical source into an
+empty directory and follow its build instructions with a matching Python environment.
+
+```sh
+old=$(mktemp -d)
+git archive 95e8bd1 | tar -x -C "$old"
+```
 
 ## Deployment (not evaluation): `botzone/`
 
@@ -168,15 +182,13 @@ Nothing from these projects is vendored.
 | `danlm/pure.py`, `danlm/pure_arena.py` | DanLM v1 without DanLM's binaries (network, tokens and legal plays rebuilt; torch and numpy only), and its duplicate arena with our engine as referee; runs on Linux | DanLM v1's weight file (`DANLM_V1_WEIGHTS`, or a DanLM checkout at `DANLM_ROOT`) |
 | `danlm/pure_verify.py` | Decision-for-decision check of `pure.py` against the compiled agent; `--fixture` records the rounds `tests/test_danlm_pure.py` replays | macOS DanLM |
 | `ogd_adapter/__init__.py`, `ogd_adapter/bridge.py`, `ogd_adapter/normalize.py` | OpenGuanDan simulator adapter: locate the clone, map its actions to ours | clone at `OGD_ROOT` (required, no default); `normalize.py` is pure Python |
-| `ogd_adapter/trace_logger.py`, `ogd_adapter/replay_diff.py`, `ogd_adapter/probe_rules.py` | Record random matches (default directory from `OGD_TRACES`); replay a trace through our engine; rule probes written to the required `--output` (the tracked record is `docs/ogd_parity_probes.md`; name it to regenerate it) | clone and its Java jar (replaying needs only a trace) |
-| `ogd_ladder/__init__.py`, `ogd_ladder/ladder.py`, `ogd_ladder/ours.py`, `ogd_ladder/bots.py`, `ogd_ladder/bot_host.py` | Match ladder against the bots of the 1st National Guandan AI competition: CLI, our seats through a `gd` mirror, seat agents, per-bot subprocess | `OGD_ROOT`; bots at `BOTS_ROOT` (default `.work/external/DanLM/baselines`) |
-| `ogd_ladder/glue/*.py` | One adapter per competition bot, loaded by name, plus `__init__.py` and `_compat.py` | the bot's sources |
+| `ogd_adapter/probe_rules.py` | Regenerate the [rule probes](../docs/ogd_parity_probes.md) with the required `--output` | clone and Java jar |
 
 ## Diagnostics and one-off studies
 
 | File | What it is |
 |---|---|
-| `tribute.py` | Learned against heuristic tribute on paired deals: `--checkpoint` compares a history checkpoint with itself (learned vs heuristic exchanges), `--agent`/`--opponent` the old Stage A2 MLP pair; reports the partner single-tribute subgroup separately |
+| `tribute.py` | `--checkpoint` compares learned and heuristic exchanges for the same history checkpoint on matched deals. Reports the partner single-tribute subgroup separately |
 | `probes.py` | Small scripted legal-play scenarios used by `arena.py` |
 | `q_offline.py` | Offline check of Q-boosting against GAE on one checkpoint: `check` (reruns from a stored state change only the later draws; both teams' returns and the critic have the right sign), `collect` (rounds plus rerun truth points), `fit` (Q critic), `evaluate` (estimators against the truth). Port of the October scripts removed in `53f0030`; see [the critic topic](../docs/topics/critic-and-advantage.md) |
 

@@ -292,13 +292,11 @@ The 1,849-dimensional observation and 154-dimensional action encoding remain reu
 
 ## 7. Models and information boundaries
 
-### 7.1 Existing MLP players: evaluation only
+### 7.1 Historical evaluators
 
-`train/model.py` and `train/policy.py` implement the old two-tower player and
-frozen-reference PPO wrapper. Preserve their checkpoints and evaluation
-loaders. They are not the training backbone for the new experiment.
-Old checkpoints may need their own frozen reference to reproduce their
-evaluation behavior; that dependency stays inside the evaluator process.
+The old MLP players were used only for evaluation. Their checkpoints and
+frozen references stay outside training. See [historical evaluations](../eval/README.md#historical-evaluations)
+for the source that reads them. Current evaluators share the Borel checkpoint reader.
 
 ### 7.2 Standard history Transformer
 
@@ -452,9 +450,9 @@ regression at larger K is a result to retain, not a reason to tune the test.
 > observation is unmasked (`--private-obs-mode full`); the candidate context is
 > replaced by the 4-round candidate router (width 384, 8 adviser slots); the
 > private decoder reads the current round's events plus 4 per-seat summaries of
-> each finished round instead of the whole match (Route A,
+> each finished round in place of the whole match (
 > [plan](reports/route-a-round-summary-plan-2026-12-06.md),
-> [code map](../train/README.md#route-a-round-summaries)); the private MLP is
+> [code map](../train/README.md#round-summaries)); the private MLP is
 > replaced by the 15-rank frontend, attention over 15 rank drawers and one
 > global drawer, and each candidate's rank tokens feed the router
 > ([plan](reports/rank-field-frontend-plan-2026-12-06.md)); the networks are
@@ -464,7 +462,7 @@ regression at larger K is a result to retain, not a reason to tune the test.
 > (`width 256`), 6 router rounds (`width 512`), action width 384 and critic
 > `2048 × 4` (actor 75,422,915, critic 16,740,353; 92,163,268 total). Exact
 > flags for Lemma are in
-> [TRAINING.md section 3](TRAINING.md#3-the-live-recipe). The Route A run
+> [TRAINING.md section 3](TRAINING.md#3-the-live-recipe). The earlier round-summary run
 > before it (job 23860, stopped at u2994) had the first three changes without
 > the rank frontend, at 14,092,131 + 4,172,801 parameters. Since December 8
 > the Botzone NumPy actor implements the router (independent rounds only),
@@ -722,7 +720,7 @@ Rewritten November 29, 2026. Per-directory READMEs list the modules.
 | `cpp/` | `gd_core`, the C++20 rules engine, with its unit tests and fuzzer |
 | `python/` | pybind11 bindings and the `gd` package ([PY_API.md](PY_API.md)) |
 | `oracle/` | Independent Python rules oracle, test only |
-| `train/` | History Transformer trainer, plus the legacy MLP code that loads old players ([README](../train/README.md)) |
+| `train/` | History Transformer trainer and checkpoint readers ([README](../train/README.md)) |
 | `eval/` | Evaluation, search, and the DanLM, Botzone and OpenGuanDan adapters ([README](../eval/README.md)) |
 | `play/` | Browser table to play against a checkpoint ([README](../play/README.md)) |
 | `infra/` | Source and engine identity, artifact and model-identity (`model_digest`) hashing, CPU-budget and node-local storage helpers |

@@ -15,12 +15,12 @@ import gd
 import numpy as np
 import torch
 
+from train.model import select_actions
+
 from .duplicate import DuplicateScore, RoundScore
 from .history_events import HistoryStreamStore, needs_history
 from .history_policy import HistoryPolicy
-from .policies import GreedyPolicy, ModelPolicy, Policy, PrunedPolicy, RandomPolicy
-from train.model import select_actions
-from train.policy import sample_segments, segment_log_softmax
+from .policies import GreedyPolicy, Policy, RandomPolicy
 
 PLAY = int(gd.Phase.Play)
 
@@ -106,7 +106,7 @@ class BatchActor:
     def __init__(self, policy: Policy, seed: int, streams: HistoryStreamStore | None = None,
                  kv_cache: bool = False):
         # Exact types avoid silently ignoring a custom subclass's select().
-        if type(policy) not in (GreedyPolicy, RandomPolicy, ModelPolicy, PrunedPolicy, HistoryPolicy):
+        if type(policy) not in (GreedyPolicy, RandomPolicy, HistoryPolicy):
             raise TypeError(f"unsupported batched policy {type(policy).__name__}; use scalar backend")
         if isinstance(policy, HistoryPolicy) and streams is None:
             raise ValueError("a history policy needs the runner's per-slot stream store")
@@ -118,7 +118,7 @@ class BatchActor:
             from train.history_inference import BatchedHistoryCache
             self.cache = BatchedHistoryCache(policy.actor)
         self.generator = None
-        if isinstance(policy, (ModelPolicy, HistoryPolicy)):
+        if isinstance(policy, HistoryPolicy):
             self.generator = torch.Generator(device=policy.device).manual_seed(seed % (1 << 63))
 
     def act(self, batch, index):
@@ -129,15 +129,13 @@ class BatchActor:
         phases = np.asarray(batch.phase)
         if getattr(policy, "heuristic_tribute", True):
             rows = index[phases[index] == PLAY]
-        elif isinstance(policy, HistoryPolicy):
+        else:
             # Learned exchanges: a forced one-candidate exchange keeps choice 0
             # without a forward pass, as HistoryPolicy.select does. A double
             # exchange's second row reads a stream without the first's choice:
             # VecEnv holds it until the phase settles.
             counts = np.diff(np.asarray(batch.offsets))[index]
             rows = index[(phases[index] == PLAY) | (counts > 1)]
-        else:
-            rows = index
         if not len(rows):
             return out
         positions = np.searchsorted(index, rows)
@@ -147,84 +145,36 @@ class BatchActor:
             return out
         obs, cand, off = gather(np.asarray(batch.obs), np.asarray(batch.cand),
                                 np.asarray(batch.offsets), rows)
-        if isinstance(policy, HistoryPolicy):
-            # The store was fed from drain_public_actions() right after
-            # pending(); a slot whose match restarted since its last event
-            # shows a newer match_id here and gets a fresh stream.
-            env_ids = np.asarray(batch.env_id)[rows]
-            self.streams.sync(env_ids, np.asarray(batch.match_id)[rows])
-            streams, match_index = self.streams.select_streams(env_ids)
-            encoded = stream_batch = None
-            decision_trunk = policy.actor.config.private_hidden > 0
-            # A round-summary actor reads the decision's round, never inferred from the stream.
-            summary = policy.actor.config.round_summary_tokens > 0
-            round_index = (np.asarray(batch.round_index)[rows]
-                           if decision_trunk or summary else None)
-            if self.cache is not None:
-                unique_envs = np.unique(env_ids)
-                keys = [(int(e), s.match_id) for e, s in zip(unique_envs, streams)]
-                # Entries of finished matches go; slots not deciding now keep theirs.
-                self.cache.prune({(e, s.match_id) for e, s in enumerate(self.streams.streams)})
-                extra = {}
-                if summary:
-                    env_round = dict(zip(env_ids.tolist(), round_index.tolist()))
-                    extra["decision_rounds"] = [env_round[int(e)] for e in unique_envs]
-                stream_batch, encoded = self.cache.encode(keys, streams, **extra)
-            inputs = policy.batch_inputs(streams, match_index, np.asarray(batch.seat)[rows],
-                                         obs, cand, off, stream_batch=stream_batch,
-                                         round_index=round_index)
-            if decision_trunk and not policy.sample and policy.device.type == "cpu":
-                out[positions] = _greedy_history_choices(policy, inputs, encoded, streams)
-            else:
-                out[positions] = policy.act(inputs, self.generator if policy.sample else None,
-                                            encoded=encoded)
-            return out
-        device = policy.device
-        o = torch.from_numpy(obs).to(device)
-        c = torch.from_numpy(cand).to(device)
-        offsets = torch.from_numpy(off).to(device)
-        phase = torch.as_tensor(phases[rows].astype(np.int64), device=device)
-        code = PLAY if policy.heuristic_tribute else None
-        with torch.inference_mode():
-            keep = torch.arange(len(c), device=device)
-            pruned_offsets = offsets
-            if isinstance(policy, PrunedPolicy):
-                # Only rows above top_k need reference inference. Smaller rows
-                # keep all candidates, including pass, in their original order.
-                big = np.flatnonzero(np.diff(off) > policy.stage_b.config.top_k)
-                if len(big):
-                    bo, bc, bf = gather(obs, cand, off, big)
-                    kept, _ = policy.stage_b.prune(
-                        torch.from_numpy(bo).to(device), torch.from_numpy(bc).to(device),
-                        torch.from_numpy(bf).to(device), phase[big], code,
-                        generator=self.generator)
-                    mask = np.ones(len(cand), bool)
-                    local = np.zeros(len(bc), bool)
-                    local[kept.cpu().numpy()] = True
-                    row_ids = np.repeat(np.arange(len(rows)), np.diff(off))
-                    mask[np.isin(row_ids, big)] = local
-                    indices = np.flatnonzero(mask)
-                    counts = np.bincount(row_ids[indices], minlength=len(rows))
-                    keep = torch.as_tensor(indices, device=device)
-                    pruned_offsets = torch.as_tensor(np.concatenate(([0], np.cumsum(counts))), device=device)
-                scores = policy.stage_b.logits(o, c[keep], pruned_offsets, phase, code)
-            else:
-                scores = policy.model.score_candidates(o, c, offsets, phase, phase_code=code)
-            if scores.shape != (len(keep),) or not torch.isfinite(scores).all():
-                raise ValueError("policy must produce one finite score per legal action")
-            if policy.margin:
-                boundaries = pruned_offsets.cpu().numpy()
-                values = scores.cpu().numpy()
-                choice = torch.as_tensor([
-                    self.rng.choice(np.flatnonzero(values[a:b] >= values[a:b].max() - policy.margin))
-                    for a, b in zip(boundaries[:-1], boundaries[1:])], device=device)
-            elif isinstance(policy, PrunedPolicy) and policy.sample:
-                choice = sample_segments(segment_log_softmax(scores, pruned_offsets),
-                                         pruned_offsets, self.generator)
-            else:
-                choice = select_actions(scores, pruned_offsets)
-            choice = keep[pruned_offsets[:-1] + choice] - offsets[:-1]
-        out[positions] = choice.cpu().numpy()
+        # The store was fed from drain_public_actions() right after
+        # pending(); a slot whose match restarted since its last event
+        # shows a newer match_id here and gets a fresh stream.
+        env_ids = np.asarray(batch.env_id)[rows]
+        self.streams.sync(env_ids, np.asarray(batch.match_id)[rows])
+        streams, match_index = self.streams.select_streams(env_ids)
+        encoded = stream_batch = None
+        decision_trunk = policy.actor.config.private_hidden > 0
+        # A round-summary actor reads the decision's round, never inferred from the stream.
+        summary = policy.actor.config.round_summary_tokens > 0
+        round_index = (np.asarray(batch.round_index)[rows]
+                       if decision_trunk or summary else None)
+        if self.cache is not None:
+            unique_envs = np.unique(env_ids)
+            keys = [(int(e), s.match_id) for e, s in zip(unique_envs, streams)]
+            # Entries of finished matches go; slots not deciding now keep theirs.
+            self.cache.prune({(e, s.match_id) for e, s in enumerate(self.streams.streams)})
+            extra = {}
+            if summary:
+                env_round = dict(zip(env_ids.tolist(), round_index.tolist()))
+                extra["decision_rounds"] = [env_round[int(e)] for e in unique_envs]
+            stream_batch, encoded = self.cache.encode(keys, streams, **extra)
+        inputs = policy.batch_inputs(streams, match_index, np.asarray(batch.seat)[rows],
+                                     obs, cand, off, stream_batch=stream_batch,
+                                     round_index=round_index)
+        if decision_trunk and not policy.sample and policy.device.type == "cpu":
+            out[positions] = _greedy_history_choices(policy, inputs, encoded, streams)
+        else:
+            out[positions] = policy.act(inputs, self.generator if policy.sample else None,
+                                        encoded=encoded)
         return out
 
 
@@ -292,9 +242,8 @@ def play_duplicate_batch(deals: Iterable[gd.DealSpec], team: tuple[Policy, Polic
     scores = []
     # Scripted policies use choices and offsets, so the engine can skip features.
     history = any(needs_history(policy) for policy in (*team, *opponents))
-    encode = any(isinstance(policy, ModelPolicy) for policy in (*team, *opponents)) or history
     for wave in _waves(deals, config.batch_size):
-        env = gd.VecEnv(2 * len(wave), config.engine_threads, seed % (1 << 64), encode=encode,
+        env = gd.VecEnv(2 * len(wave), config.engine_threads, seed % (1 << 64), encode=history,
                         log_public_actions=history)
         env.reset([deal for deal in wave for _ in range(2)])
         seats = [(team[0], opponents[0], team[1], opponents[1]),
@@ -316,9 +265,8 @@ def play_matches_batch(agent: Policy, opponent: Policy, indices: Iterable[int], 
     totals["records"] = []
     # Keep observation/action encoding when either side runs a network.
     history = needs_history(agent) or needs_history(opponent)
-    encode = isinstance(agent, ModelPolicy) or isinstance(opponent, ModelPolicy) or history
     for wave in _waves(indices, config.batch_size):
-        env = gd.VecEnv(len(wave), config.engine_threads, seed % (1 << 64), encode=encode,
+        env = gd.VecEnv(len(wave), config.engine_threads, seed % (1 << 64), encode=history,
                         log_public_actions=history)
         env.reset(match_seeds=[seed + m for m in wave])
         seats = [(agent, opponent, agent, opponent) if m % 2 == 0 else
@@ -357,10 +305,9 @@ def play_match_slots_batch(agent: Policy, opponent: Policy, slots: Iterable[tupl
     if max_rounds < 1:
         raise ValueError("match round bound must be positive")
     history = needs_history(agent) or needs_history(opponent)
-    encode = isinstance(agent, ModelPolicy) or isinstance(opponent, ModelPolicy) or history
     out = []
     for wave in _waves(slots, config.batch_size):
-        env = gd.VecEnv(len(wave), config.engine_threads, wave[0][0] % (1 << 64), encode=encode,
+        env = gd.VecEnv(len(wave), config.engine_threads, wave[0][0] % (1 << 64), encode=history,
                         log_public_actions=history)
         env.reset(match_seeds=[engine_seed for engine_seed, _ in wave])
         seats = [(agent, opponent, agent, opponent) if team == 0 else

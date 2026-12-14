@@ -11,10 +11,8 @@ not rename or move them. See also [eval/](../eval/README.md),
 
 ## Files
 
-Status: **prod** = on the training path with the current run's flags (as of
-2026-11-29); **opt-in** = selected by a flag the current run does not set; **diag** =
-diagnostic or experiment tool; **legacy** = the earlier MLP (multi-layer perceptron)
-players, kept so old checkpoints load and CI runs.
+**prod** marks the path used by Lemma and Theorem in the December 13 checkpoints.
+**opt-in** marks an optional implementation. **diag** marks a diagnostic or experiment.
 
 ### Entry points and configuration
 
@@ -22,7 +20,7 @@ players, kept so old checkpoints load and CI runs.
 |---|---|---|
 | `__init__.py` | - | Package marker |
 | `history_ddp.py` | prod | `python -m train.history_ddp`: one trainer per rank, gradients averaged over ranks |
-| `history_shared_reduce.py` | opt-in | `--ddp-backend ipc` packs gradients into per-rank CUDA buffers. Leaders sum locally in rank order and use NCCL between cards. Each peer owns one IPC handle per shared allocation. Release borrowed tensors before the owners exit |
+| `history_shared_reduce.py` | prod | `--ddp-backend ipc` packs gradients into per-rank CUDA buffers. Leaders sum locally in rank order and use NCCL between cards. Each peer owns one IPC handle per shared allocation. Release borrowed tensors before the owners exit |
 | `history_ppo.py` | prod | `HistoryTrainer`: PPO update, checkpoint, resume; also a one-process CLI |
 | `history_config.py` | prod | `HistoryPPOConfig` (one declaration per option, from which the CLI flags, `RESUME_OVERRIDES` and `policy_config` are generated), validation |
 | `checkpoint_average.py` | diag | Mean of N checkpoints of one lineage, for evaluation only (cannot be resumed) |
@@ -33,13 +31,13 @@ players, kept so old checkpoints load and CI runs.
 |---|---|---|
 | `history_model.py` | prod | **Reference forward pass**: `HistoryPolicyConfig`, `DecisionInputs`, actor, critic, checkpoint read/write |
 | `history_decoder.py` | prod | Multi-layer private cross-attention decoder; observation masking (`--private-obs-mode`); the extra step bucket for round summaries |
-| `history_round_summary.py` | opt-in | **Route A** (`--round-summary-tokens`): the `RoundSummarizer`, the host planner and reference forward that cut a match into rounds, and the pieces the caches share (`RoundStreamView`, `extend_round_items`). See [Route A](#route-a-round-summaries) |
+| `history_round_summary.py` | prod | **Round summaries** (`--round-summary-tokens`): the `RoundSummarizer`, the host planner and reference forward that cut a match into rounds, and the pieces the caches share (`RoundStreamView`, `extend_round_items`). See [round summaries](#round-summaries) |
 | `history_attention.py` | prod | Causal and private attention calls (SDPA, PyTorch's attention kernel) |
 | `history_activation.py` | prod | ReLU or leaky ReLU, shared by actor, critic and fast paths |
 | `history_candidates.py` | prod | Extra candidate-scorer inputs (afterstate, context) and the critic's seat inputs |
-| `history_rank_encoder.py` | opt-in | 15-rank structured private frontend (`--private-rank-layers`): the lossless 16-drawer split of the observation, `RankFieldPrivateEncoder`, the candidate rank readout (`--candidate-rank-readout`) and the stacked forward for merged snapshots |
-| `history_candidate_router.py` | opt-in | Multi-round ISAB candidate/board interaction head (`--candidate-router-rounds`), one independent module per round |
-| `history_candidate_router_kernel.py` | opt-in | Pure-FP32 Triton report/feedback forward and backward kernels (`--candidate-router-triton`, CUDA only) |
+| `history_rank_encoder.py` | prod | 15-rank structured private frontend (`--private-rank-layers`): the lossless 16-drawer split of the observation, `RankFieldPrivateEncoder`, the candidate rank readout (`--candidate-rank-readout`) and the stacked forward for merged snapshots |
+| `history_candidate_router.py` | prod | Multi-round ISAB candidate/board interaction head (`--candidate-router-rounds`), one independent module per round |
+| `history_candidate_router_kernel.py` | prod | Pure-FP32 Triton report/feedback forward and backward kernels (`--candidate-router-triton`, CUDA only) |
 | `history_aux.py` | prod | Auxiliary prediction heads and their labels and losses |
 | `history_response.py` | prod | Labels for the opponent-response and next-trick-leader heads, from public events |
 | `public_history.py` | prod | Public event tokens, `TOKEN_SCHEMA_VERSION`, per-match streams |
@@ -63,11 +61,11 @@ floating-point summation order). Background: [docs/topics/speed.md](../docs/topi
 | File | Status | What it is |
 |---|---|---|
 | `history_inference.py` | prod | **"cache" 2**, batched KV (attention key/value) cache: one set of tensors per policy and match. Base class of 3; also used by `eval.batched` and search |
-| `history_paged_cache.py` | prod | **"cache" 3**, the same computation stored in pages of one shared pool (`--rollout-paged-cache`). With `--rollout-decoder-kv-cache` (learner) or `--rollout-snapshot-decoder-kv-cache` (snapshot seats, opt-in) the pages also hold each private-decoder layer's projected key/value, written once per token instead of re-projected at every decision |
+| `history_paged_cache.py` | prod | **"cache" 3**, the same computation stored in pages of one shared pool (`--rollout-paged-cache`). With `--rollout-decoder-kv-cache` (learner) or `--rollout-snapshot-decoder-kv-cache` (snapshot seats) the pages also hold each private-decoder layer's projected key/value, written once per token instead of re-projected at every decision |
 | `history_paged_attention.py` | prod | Backend choice for attention read straight from the pages (`--rollout-triton-paged-attention`) |
 | `history_paged_attention_kernel.py` | prod | The Triton kernel behind it (CUDA only) |
 | `history_learner_graphs.py` | opt-in | CUDA graph replay for the learner's rank encoder, causal public stream and round summarizer. Larger inputs run the original modules. Each backward completes before the next replay |
-| `history_grouped_router.py` | opt-in | `--rollout-grouped-router` runs the candidate router on real rows with separate projection weights per policy. The rank encoder and merged Triton paged cache reuse these kernels on real decisions and new public events when padding is heavy. Requires CUDA, Triton and explicit TF32 |
+| `history_grouped_router.py` | prod | `--rollout-grouped-router` runs the candidate router on real rows with separate projection weights per policy. The rank encoder and merged Triton paged cache reuse these kernels on real decisions and new public events when padding is heavy. Requires CUDA, Triton and explicit TF32 |
 | `history_snapshot_batch.py` | prod | One merged actor call over the stacked weights of all snapshot opponents (`--batch-snapshot-policies`). With `--batch-snapshot-encoder` too, the stacked copy (`SnapshotHeads`, grown 4 slots at a time) is the only one on the GPU: the trainer keeps population snapshots on the CPU (`HistoryPopulation(snapshot_device="cpu")`) |
 | `history_transfers.py` | prod | Packs mixed-dtype arrays into one host/GPU copy |
 
@@ -85,20 +83,14 @@ its slot instead of rewriting it compares the stacked copy with the live
 weights (`SnapshotHeads.stale`) and raises if they differ. In normal training
 the slot was just rewritten, so the comparison does not run.
 
-### Legacy MLP
+### Shared utilities
 
-The Transformer training path still imports some of these, so "legacy" does not mean
-removable: `history_model.py` imports `mlp` and `select_actions` from `model.py` and the
-checkpoint reader/writer from `ckpt.py`; `history_ppo.py` imports the RNG helpers from
-`ckpt.py`. It does not import `policy.py`. The round-log writer
-(`logs.py`, `buffer.py`), the belief probe (`belief_probe.py`) and the styled-bot
-style table (`styles.py`) were removed on December 9, 2026; `TOKEN_DIM` and `public_token` live in `public_history.py`.
+| File | Purpose |
+|---|---|
+| `model.py` | Dense layers and the first highest-scoring index in each set of legal plays |
+| `ckpt.py` | Atomic checkpoint save/load and random state |
 
-| File | What it is | Used by |
-|---|---|---|
-| `model.py` | MLP scoring towers (old DMC and Stage B players) | `eval.policies`, `eval.batched`, history actor |
-| `ckpt.py` | Atomic checkpoint save/load and RNG state | **all** trainers and loaders |
-| `policy.py` | Stage B policy: softmax over a set pruned by the frozen M1 MLP | `eval.policies`, `eval.batched` |
+The [evaluation guide](../eval/README.md#historical-evaluations) explains how to reproduce pre-Borel runs.
 
 ## Where the training recipe lives
 
@@ -243,7 +235,7 @@ Steps, in order:
    cases skip on a CPU host, so a green local run does not check them.
 8. Update [docs/TRAINING.md](../docs/TRAINING.md) if the recipe or a flag changes.
 
-## Route A: round summaries
+## Round summaries
 
 `--round-summary-tokens K` (a positive multiple of 4, 4 recommended; default 0 = off) turns the
 private decoder's whole-match memory into **the current round as raw events plus K summary vectors

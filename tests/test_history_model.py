@@ -4,7 +4,7 @@ Each T1 acceptance criterion (docs/archive/STAGE_C_TODO.md row T1, DESIGN.md 7.2
 7.3, 8.4) gets at least one test that tries to break it: fresh start without
 disk access, every canonical candidate selectable, private queries kept out
 of the public stream, forced/tribute data kept out of tokens, checkpoint
-lineage markers, old evaluator checkpoints still loading, a disjoint critic
+lineage markers, rejection of unrelated checkpoint stages, a disjoint critic
 and gradients reaching the stream encoder.
 """
 from dataclasses import asdict
@@ -18,12 +18,12 @@ import torch
 
 from eval.policies import load_policy
 from train import history_model as hm
-from train.ckpt import load_checkpoint, save_checkpoint
+from train.ckpt import save_checkpoint
 from train.history_model import (DecisionInputs, HistoryActor, HistoryCritic, HistoryPolicyConfig,
                                  PublicStream, StreamBatch, checkpoint_payload, fresh_player,
                                  load_history_checkpoint, save_history_checkpoint)
+from train.model import select_actions
 from train.public_history import TOKEN_DIM
-from train.model import GuandanModel, ModelConfig
 
 PLAY = int(gd.Phase.Play)
 TRIBUTE_BITS = slice(4 + 146, 4 + 154)      # token bits 150..157
@@ -548,10 +548,7 @@ def test_history_checkpoint_round_trips_exactly(tmp_path):
 
 
 def old_style_payload(stage: str | None) -> dict:
-    torch.manual_seed(5)
-    config = ModelConfig(state_width=8, state_layers=1, action_width=8,
-                         action_layers=1, fusion_width=8, fusion_layers=1)
-    payload = {"model_config": asdict(config), "model": GuandanModel(config).state_dict(),
+    payload = {"model_config": {"state_width": 8}, "model": {"weight": torch.zeros(8)},
                "optimizer": {}, "config": {"seed": 7, "action_mode": "canonical"},
                "progress": {}, "rng": {}}
     if stage is not None:
@@ -559,10 +556,18 @@ def old_style_payload(stage: str | None) -> dict:
     return payload
 
 
+def test_greedy_indices_are_local_and_take_the_first_tied_play():
+    scores = torch.tensor([-4., -1., -1., 0., 2., 5., 6., 6.])
+    offsets = torch.tensor([0, 3, 4, 8])
+    assert select_actions(scores, offsets).tolist() == [1, 0, 2]
+
+
 @pytest.mark.parametrize("stage", [None, "dmc", "ppo", "a2"])
 def test_loading_refuses_old_stages(tmp_path, stage):
     path = tmp_path / "old.pt"
     save_checkpoint(path, old_style_payload(stage))
+    with pytest.raises(ValueError, match="history_ppo"):
+        load_policy(str(path))
     with pytest.raises(ValueError, match="history_ppo"):
         load_history_checkpoint(path)
     with pytest.raises(ValueError):
@@ -594,32 +599,14 @@ def test_payload_refuses_mismatched_actor_and_critic():
         checkpoint_payload(actor, critic, lineage="x", seed=1)
 
 
-# ---- 6. old evaluator checkpoints still load --------------------------------------------
-
-def test_old_mlp_checkpoint_still_loads_in_the_evaluator(tmp_path):
-    path = tmp_path / "frozen.pt"
-    save_checkpoint(path, old_style_payload(None))
-    policy = load_policy(str(path))
-    assert policy is not None
-    assert load_checkpoint(path).get("stage", "dmc") == "dmc"
-
-
 @pytest.mark.parametrize("prefix", ["", "sample:"])
-def test_evaluator_never_loads_a_history_checkpoint_as_an_mlp_policy(tmp_path, prefix):
-    """Before T3 the evaluator refuses the stage marker explicitly; with T3 it
-    returns a history-aware policy. Silent acceptance as an MLP policy is the
-    failure mode this guards against."""
+def test_evaluator_loads_history_without_a_frozen_reference(tmp_path, prefix):
     actor, critic = fresh_player(small_config(), 2)
     path = tmp_path / "history.pt"
     save_history_checkpoint(path, checkpoint_payload(actor, critic, lineage="x", seed=2))
-    try:
-        policy = load_policy(f"{prefix}{path}")
-    except ValueError as error:
-        assert "stage" in str(error)
-    else:
-        assert getattr(policy, "needs_history", False) is True, type(policy)
-        assert "history" in type(policy).__name__.lower()
-        assert not hasattr(policy, "reference") and not hasattr(policy, "top_k")
+    policy = load_policy(f"{prefix}{path}")
+    assert policy.needs_history and policy.sample == bool(prefix)
+    assert not hasattr(policy, "reference") and not hasattr(policy, "top_k")
 
 
 @pytest.mark.parametrize("bad", [

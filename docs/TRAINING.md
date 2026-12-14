@@ -56,9 +56,9 @@ cmake --build build-ubsan -j && ./build-ubsan/cpp/tests/gd_tests
 UBSAN_OPTIONS=halt_on_error=1 ./build-ubsan/cpp/fuzz/gd_fuzz --rounds 100000 --threads 6
 ```
 
-What CI covers (`.github/workflows/ci.yml`): a Linux CPU build, C++ tests, oracle, pytest, fuzzing, documentation checks, the legacy DMC
-smoke, address and undefined sanitizers. **CUDA and Triton paths are never exercised by CI or on the Mac** (about 400 tests skip for that
-reason). The allocated GPU checks are described in section 5. Local tests and
+[CI](../.github/workflows/ci.yml) runs a Linux CPU build, C++ tests, the oracle, pytest, fuzzing, documentation checks,
+and address and undefined behavior sanitizers. **CUDA and Triton require separate GPU tests** (section 5).
+Local tests and
 smoke runs of a few updates are fine. Long local training requires explicit
 authorization under [the project rules](../AGENTS.md#authorization-and-live-status).
 
@@ -76,12 +76,42 @@ Module maps: [train/README.md](../train/README.md), [eval/README.md](../eval/REA
 | `python -m eval.danlm.arena duplicate` | Same protocol, one decision at a time on CPU; any policy spec |
 | `python -m eval.lineage_eval` | One of our checkpoints against another |
 | `python -m eval.paired` | Deal-by-deal difference of two result files |
-| `python -m eval.history_frozen` | A checkpoint against frozen old MLPs listed in a `--freeze` JSON |
-| `python -m eval.search`, `python -m eval.search_sweep` | Test-time search probes |
+| `python -m eval.ladder` | [Local ladder](../eval/README.md#local-ladder), same deals, optional fixed partner |
+| `python -m eval.history_frozen` | Fixed history checkpoints listed in a `--freeze` JSON |
+| `python -m eval.search` | Test-time search probes |
 | `python -m eval.botzone.export`, `python -m eval.botzone.pack`, `python -m eval.botzone.judge` | Botzone weights, upload package, local referee |
 | `python -m play.server`, `play/share.sh` | Play against a checkpoint in the browser |
 
 ## 3. The live recipe
+
+### What differs between the two runs
+
+Read the saved `config` with `HistoryPPOConfig.from_payload` before reproducing a run.
+On December 13, Lemma u33232 and Theorem u36456 round-tripped all 96 fields.
+Of these, 86 had the same value. The 10 differences are below.
+
+| Setting | Lemma | Theorem |
+|---|---|---|
+| Public history width × layers | 128 × 4 | 256 × 6 |
+| Private rank encoder width × layers | 192 × 4 | 256 × 6 |
+| Candidate router width × rounds | 384 × 4 | 512 × 6 |
+| Action width / critic width | 256 / 1536 | 384 / 2048 |
+| Seed | 2026120701 | 2026120702 |
+| Trim unused CUDA allocations between phases | auto (on with merged snapshots) | on since u31744 |
+
+Both use round summaries, the full legal action set and fixed tribute rules.
+The seed differs too. A difference in play cannot be attributed to size alone.
+
+- **Active.** The [module map](../train/README.md#files) marks the production paths.
+  The December 7 command below is the original launch. Read the continuation settings before using it.
+- **Optional.** Learned tribute, explicit candidate context, factored scorer input, learner CUDA graphs
+  and profiling are off in both checkpoints.
+- **Retired.** [`history_config.py`](../train/history_config.py) names 27 obsolete keys in
+  `RETIRED_SWITCHES`, `RETIRED_SETTINGS` and `RETIRED_OPTIONS`. The reader ignores inactive settings
+  and rejects unsupported behavior. The old launch flag `--obs-mask-warmup-updates` accepts only zero.
+
+Check `RESUME_OVERRIDES` in that same module for the 48 supported override keys. That list
+describes what the loader accepts. Use only the approved settings for an actual continuation.
 
 ### Original Lemma launch on December 7
 
@@ -171,13 +201,14 @@ resume_speed=(
   --resume-set learner_cuda_graphs=false
   --resume-set fused_adam=true
 )
-# Additional flag on the Theorem host only, with the normal eight-match limit.
-theorem_speed=("${resume_speed[@]}" --resume-set rollout_trim_cuda_cache=false)
+# Theorem u31744 onward, matching the u36456 checkpoint.
+theorem_speed=("${resume_speed[@]}" --resume-set rollout_trim_cuda_cache=true)
 ```
 
-The 96 GB Theorem host retains cached allocations between phases. Lemma keeps the
-existing cache trim on the 48 GB hosts. Do not carry a memory setting over to a new
-placement without checking the minimum free memory and allocation retries under load.
+The original December 12 Theorem release set `rollout_trim_cuda_cache=false` on a 96 GB host.
+Its u36456 checkpoint records a change back to `true` at u31744 in `config_changes`.
+Keep the full checkpoint's value on resume. Verify free memory and allocation retries
+under load before changing memory settings on another host.
 
 The exact releases on the operator machine are in
 `.work/speed-2026-12-11/deploy/fresh/lemma/` and
@@ -325,7 +356,7 @@ See the [benchmark procedure](../bench/README.md#comparing-training-options) and
 
 `--round-summary-tokens 4 [--round-summary-layers 2]` with `--private-decoder-layers >= 1` makes the actor read the
 current round as raw events and every finished round as 4 per-seat summary vectors, instead of the whole match
-([design](reports/route-a-round-summary-plan-2026-12-06.md), [code map](../train/README.md#route-a-round-summaries)). It is an
+([design](reports/route-a-round-summary-plan-2026-12-06.md), [code map](../train/README.md#round-summaries)). It is an
 architecture choice: `--resume-set` refuses it, a resume keeps the checkpoint's value, and the default 0 leaves the model, its
 config record and old checkpoints unchanged. It runs with `--rollout-kv-cache`, `--rollout-paged-cache`, `--rollout-page-span`,
 `--rollout-decoder-kv-cache`, `--rollout-snapshot-decoder-kv-cache`, `--batch-snapshot-policies`, `--batch-snapshot-encoder`,
@@ -781,5 +812,4 @@ therefore still needs that setup or new code. Background: [play-support review](
 - **Changing the model.** Follow the [checklist in
   train/README.md](../train/README.md#checklist-adding-a-model-input-or-changing-the-actor): no private information in public inputs or
   caches, and every legal play stays selectable.
-- **Legacy.** The MLP model code (`train/model.py`) stays so old MLP checkpoints load as evaluation opponents; the MLP trainer
-  `train.dmc` and its configs were removed on December 7, 2026.
+- **Older checkpoints.** For pre-Borel MLP evaluators see [historical evaluations](../eval/README.md#historical-evaluations).

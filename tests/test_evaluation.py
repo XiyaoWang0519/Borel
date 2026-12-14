@@ -1,16 +1,14 @@
 """Evaluation contracts: paired units, fixed hands, legal probes and inference."""
 from collections import Counter
-from dataclasses import asdict
 import random
 
 import gd
-import numpy as np
 import pytest
 
 from eval.arena import evaluate_matches, wilson_interval
 from eval.duplicate import (RoundScore, bootstrap_interval, evaluate_duplicates,
                             generate_deals, play_duplicate, play_round)
-from eval.policies import GreedyPolicy, ModelPolicy, RandomPolicy, choose_action, load_policy
+from eval.policies import GreedyPolicy, RandomPolicy, choose_action
 from eval.probes import build_probes
 
 
@@ -127,72 +125,3 @@ def test_invalid_policy_choice_is_not_silently_clamped():
         choose_action(BadPolicy(), probe.engine, probe.state, random.Random(0))
     with pytest.raises(RuntimeError, match="exceeded"):
         play_round(probe.engine, probe.state, (GreedyPolicy(), RandomPolicy()), max_decisions=0)
-
-
-def test_model_policy_supplies_only_actor_observation_and_ragged_candidates():
-    torch = pytest.importorskip("torch")
-
-    class SpyModel(torch.nn.Module):
-        def __init__(self):
-            super().__init__()
-            self.seen = None
-
-        def score_candidates(self, obs, cand, offsets, phase):
-            self.seen = (obs.clone(), cand.clone(), offsets.clone(), phase.clone())
-            return torch.arange(len(cand), dtype=torch.float32, device=cand.device)
-
-    model = SpyModel()
-    policy = ModelPolicy(model)
-    probe = build_probes()[0]
-    actions = probe.engine.legal_actions(probe.state)
-    chosen = policy.select(probe.engine, probe.state, actions, random.Random(0))
-    assert chosen == len(actions) - 1
-    obs, cand, offsets, phase = model.seen
-    np.testing.assert_array_equal(obs.numpy()[0], probe.state.observation(probe.state.to_move))
-    assert cand.shape == (len(actions), gd.ACT_DIM)
-    assert offsets.tolist() == [0, len(actions)]
-    assert phase.tolist() == [int(gd.Phase.Play)]
-    assert not model.training
-    soft_policy = ModelPolicy(model, margin=1.0)
-    picks = [soft_policy.select(probe.engine, probe.state, actions, random.Random(seed))
-             for seed in range(20)]
-    assert set(picks) == {len(actions) - 2, len(actions) - 1}
-    assert soft_policy.select(probe.engine, probe.state, actions, random.Random(8)) == picks[8]
-    with pytest.raises(ValueError, match="margin"):
-        ModelPolicy(model, margin=-1)
-    tribute = build_probes()[-1]
-    model.seen = None
-    choice = policy.select(tribute.engine, tribute.state,
-                           tribute.engine.legal_actions(tribute.state), random.Random(0))
-    assert model.seen is None
-    assert tribute.good(tribute.engine.legal_actions(tribute.state)[choice])
-
-
-def test_training_checkpoint_loads_into_evaluation_policy(tmp_path):
-    torch = pytest.importorskip("torch")
-    from train.ckpt import rng_state, save_checkpoint
-    from train.model import GuandanModel, ModelConfig
-
-    config = ModelConfig(obs_dim=gd.OBS_DIM, act_dim=gd.ACT_DIM,
-                         state_width=8, state_layers=1, action_width=8,
-                         action_layers=1, fusion_width=8, fusion_layers=1)
-    model = GuandanModel(config)
-    path = tmp_path / "agent.pt"
-    save_checkpoint(path, {"model_config": asdict(config), "model": model.state_dict(),
-                           "optimizer": torch.optim.Adam(model.parameters()).state_dict(),
-                           "config": {}, "progress": {}, "rng": rng_state(np.random.default_rng(0))})
-    policy = load_policy(str(path))
-    assert policy.name.startswith("agent.pt@")
-    assert load_policy(str(path)).name == policy.name
-    for expected, restored in zip(model.parameters(), policy.model.parameters()):
-        torch.testing.assert_close(expected, restored)
-    probe = build_probes()[0]
-    actions = probe.engine.legal_actions(probe.state)
-    expected = ModelPolicy(model).select(probe.engine, probe.state, actions, random.Random(0))
-    assert policy.select(probe.engine, probe.state, actions, random.Random(0)) == expected
-    with torch.no_grad():
-        next(model.parameters()).add_(1)
-    save_checkpoint(path, {"model_config": asdict(config), "model": model.state_dict(),
-                           "optimizer": {}, "config": {}, "progress": {}, "rng": {}})
-    assert load_policy(str(path)).name != policy.name
-

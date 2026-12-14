@@ -1,4 +1,4 @@
-"""Development-only evaluation of a history checkpoint against frozen MLPs.
+"""Development-only evaluation of a history checkpoint on fixed deals against frozen opponents.
 
 This process alone loads the evaluation assets. It has no final-test switch,
 training output or feedback path. All duplicate legs and full matches are saved.
@@ -58,7 +58,7 @@ def evaluate(freeze_path: Path, candidate_path: Path, output: Path, backend: str
         path = Path(spec["path"])
         if sha256(path) != spec["sha256"]:
             raise ValueError(f"frozen baseline changed: {spec['name']}")
-        opponent = load_policy(str(path), device, margin=0.0)
+        opponent = load_policy(str(path), device)
         if backend == "batched":
             config = EvalConfig(batch_size=batch_size, kv_cache=True)
             scores = play_duplicate_batch(load_deals(dev["deals"]), (candidate, candidate),

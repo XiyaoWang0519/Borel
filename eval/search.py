@@ -12,7 +12,7 @@ from typing import Sequence
 
 import gd
 
-from .policies import GreedyPolicy, ModelPolicy, Policy, PrunedPolicy, RandomPolicy
+from .policies import GreedyPolicy, Policy, RandomPolicy
 from .history_policy import (HistoryPolicy, apply_and_observe, explicit_passes,
                              resolve_forced_passes)
 
@@ -85,8 +85,7 @@ class SearchPolicy:
         # Accept only the audited built-ins, whose choices use their acting
         # seat's hand/observation and public counts. An arbitrary Policy could
         # inspect other live hands before determinization.
-        if type(blueprint) not in (GreedyPolicy, RandomPolicy, ModelPolicy, PrunedPolicy,
-                                   HistoryPolicy):
+        if type(blueprint) not in (GreedyPolicy, RandomPolicy, HistoryPolicy):
             raise TypeError("search blueprint must be an audited built-in policy")
         self.blueprint = blueprint
         self.config = config or SearchConfig()

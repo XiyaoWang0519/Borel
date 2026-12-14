@@ -18,13 +18,8 @@ fuzzer and `check_docs.py` ([scripts/](../scripts/README.md)).
 
 ## Skips
 
-On an Apple Silicon Mac about 1,165 tests pass and about 220 skip (December 9, 2026).
-
-| Skipped | Reason |
-|---|---|
-| About 190 | Needs CUDA, Triton or a second device |
-| About 40 | Shell tests of `scripts/velocity/` need Linux with `rsync` and `flock` |
-| 1 | OpenGuanDan jar/Java not available |
+Use `pytest -rs` for the actual skip reasons on this host. Most skips on macOS
+require CUDA, Triton, a second device or the Linux cluster scripts with `flock` and `rsync`.
 
 **A green CPU run says nothing about the CUDA paths** (GPU rollout, caches, graphs,
 Triton kernels). Some further tests skip when DanLM, `onnxruntime` or a local checkpoint
@@ -55,7 +50,7 @@ judge, independent of our referee), `ogd_trace_sample.jsonl` (an OpenGuanDan tra
 
 ## Map
 
-All names are `tests/<name>`. "Legacy" = the earlier MLP players.
+All names are `tests/<name>`.
 **‡** marks a file whose name misleads; the right column says what it really tests.
 
 ### Engine and rules (cross-checked against the oracle)
@@ -109,7 +104,7 @@ All names are `tests/<name>`. "Legacy" = the earlier MLP players.
 | `test_history_snapshot_decoder_kv.py` | Snapshot seats' decoder K/V pages (`--rollout-snapshot-decoder-kv-cache`): cached against projected scoring for router and legacy scorers, pruning, invalidation, release, resume |
 | `test_history_input_indexing.py` | Snapshot-head slot checks once per frozen collection: bitwise-identical collection, a weight change still fails it |
 | `test_history_tf32.py` | `--tf32`: config, resume, checkpoint and manifest record, `NVIDIA_TF32_OVERRIDE` conflicts |
-| `test_history_snapshot_offload.py` | Population snapshots on the CPU under fully merged snapshot inference: stacked slot growth in steps of 4 and per-tensor resize, cross-device slots, the cache device guard, identical Route A + router rollouts, fingerprints, checkpoints and trainer resume (cross-device cases on CUDA only); fault injection in the stacked copy's resize, shrink and slot write; CPU-first memory-mapped checkpoint loading and exact resume |
+| `test_history_snapshot_offload.py` | Population snapshots on the CPU under fully merged snapshot inference: stacked slot growth in steps of 4 and per-tensor resize, cross-device slots, the cache device guard, identical round-summary and router rollouts, fingerprints, checkpoints and trainer resume (cross-device cases on CUDA only); fault injection in the stacked copy's resize, shrink and slot write; CPU-first memory-mapped checkpoint loading and exact resume |
 | `test_history_rank_encoder.py` | `--private-rank-layers` / `--candidate-rank-readout`: default off unchanged (init digests recorded at baed63f), lossless observation split at every level and mask, power order against the engine, candidate rank weights and the exact-zero pass addon, fail-closed scorer, scalar/cache/learner/merged and Route A parity, gradients, steering and DanLM arena callers, trainer save/slim/resume, refusals |
 | `test_history_snapshot_greedy.py` | Snapshot seats playing their top candidate (`--snapshot-greedy`): both collector paths agree, the learner still samples, resume and manifest |
 | `test_history_collect_profile.py` | Profiling changes nothing |

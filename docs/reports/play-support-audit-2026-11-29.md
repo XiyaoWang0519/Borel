@@ -54,7 +54,7 @@
 
 - **Full 出法。** 独立 Python oracle 的小手牌集合对照、规则比较、引擎状态、VecEnv、历史采样和搜索等定向 Python 测试共 79 项通过。另用 DanLM 自己的编译引擎做 650 个随机开局和同手牌的 650 个跟牌比较，覆盖全部 13 个级牌。集合差异全部属于两种已知规则差异：DanLM 单配子或一对纯配子可降报，我方五张级牌中两张为配子可报三带二。在此次样本里没有发现第三种差异。[逐手对照](../../.work/play-support-audit-2026-11-29/danlm-hands.jsonl) · [测试结果](../../.work/play-support-audit-2026-11-29/pytest.txt)
 - **Transformer 自对弈。** VecEnv 使用每行实际候选数生成偏移，只有唯一应手为 pass 时才自动过。采样器和 PPO 缓冲按实际行长收集。用 u7316 在 CPU 检查一个有 2,344 个 canonical 候选的决策，VecEnv 和逐项引擎编码一致；2,344 个编码各异，全部得到非零概率，VecEnv 可执行最后一项。贡还是独立的固定启发式。未发现主线有第二层固定 top-k。[环境](../../cpp/src/env.cpp) · [采样](../../train/history_rollout.py) · [策略](../../train/history_model.py) · [宽候选实测](../../.work/play-support-audit-2026-11-29/suit-training.json)
-- **评测和搜索。** DanLM 对局入口会按裁判的出法表过滤或映射候选；OpenGuanDan 对接也会做平台匹配。Botzone 可选搜索只展开策略排名前 8 的根动作，离线搜索按其配置挑选。上述限制属于各自入口。DanLM 以纯配子降报造成的镜像分歧，是已有实测的跨规则问题。[DanLM 入口](../../eval/danlm/arena.py) · [OpenGuanDan 入口](../../eval/ogd_ladder/ours.py) · [搜索](../../eval/botzone/search.py) · [既有分歧回放](gap-diagnostics-2026-11-27.md)
+- **评测和搜索。** DanLM 对局入口会按裁判的出法表过滤或映射候选；OpenGuanDan 对接也会做平台匹配。Botzone 可选搜索只展开策略排名前 8 的根动作，离线搜索按其配置挑选。上述限制属于各自入口。DanLM 以纯配子降报造成的镜像分歧，是已有实测的跨规则问题。[DanLM 入口](../../eval/danlm/arena.py) · [OpenGuanDan 入口](https://github.com/XiyaoWang0519/Borel/blob/95e8bd10d588b7f0f5fcb6b612c3b80cf2fb0ea4/eval/ogd_ladder/ours.py) · [搜索](../../eval/botzone/search.py) · [既有分歧回放](gap-diagnostics-2026-11-27.md)
 
 ## 复现范围
 

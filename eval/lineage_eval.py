@@ -36,7 +36,7 @@ def evaluate(candidate_path: str | Path, baseline_path: str | Path, deals: int, 
     candidate_file = EvaluationFile(checkpoint_path_from_spec(str(candidate_path)))
     baseline_file = EvaluationFile(checkpoint_path_from_spec(str(baseline_path)))
     candidate = load_policy(str(candidate_path), device)
-    baseline = load_policy(str(baseline_path), device, margin=0.0)
+    baseline = load_policy(str(baseline_path), device)
     for name, policy in (("candidate", candidate), ("baseline", baseline)):
         if getattr(policy, "stage", None) != "history_ppo":
             raise ValueError(f"{name} must be a history_ppo checkpoint")

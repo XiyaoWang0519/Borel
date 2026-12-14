@@ -42,7 +42,7 @@
 
 **配方** = “军师”那一轮的配方，加三样：
 
-1. `--round-summary-tokens 4 --round-summary-layers 2`：每个决策读本局的全部公开事件，过往每一局压成 4 个座位摘要（[计划](route-a-round-summary-plan-2026-12-06.md)，[代码说明](../../train/README.md#route-a-round-summaries)）；
+1. `--round-summary-tokens 4 --round-summary-layers 2`：每个决策读本局的全部公开事件，过往每一局压成 4 个座位摘要（[计划](route-a-round-summary-plan-2026-12-06.md)，[代码说明](../../train/README.md#round-summaries)）；
 2. `--rollout-snapshot-decoder-kv-cache`：旧存档座位也缓存解码器的中间结果（只影响速度）；
 3. `--tf32`：矩阵乘法用 TF32（12 月 5 日牌主放宽精度，12 月 6 日在 u2108 上复核过选牌翻转和梯度，见[速度专题](../topics/speed.md)）。
 

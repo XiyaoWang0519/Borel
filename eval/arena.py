@@ -119,8 +119,6 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--probe-repeats", type=int, default=1)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--threads", type=int, default=1, help="PyTorch CPU threads for checkpoint inference")
-    parser.add_argument("--margin", type=float, default=0.0,
-                        help="uniform near-best Q margin for both checkpoint policies; 0 uses argmax")
     parser.add_argument("--output", type=Path)
     from .batched import (add_eval_arguments, config_from_args, play_duplicate_batch,
                           play_matches_batch)
@@ -130,15 +128,13 @@ def main(argv: list[str] | None = None) -> None:
     eval_config = config_from_args(args)
     if args.deals < 1 or args.matches < 0 or args.bootstrap_samples < 1 or args.probe_repeats < 1:
         parser.error("require deals > 0, matches >= 0, bootstrap samples > 0 and probe repeats > 0")
-    if not math.isfinite(args.margin) or args.margin < 0:
-        parser.error("margin must be nonnegative and finite")
     if args.threads < 1:
         parser.error("threads must be positive")
     if args.agent not in ("random", "greedy") or args.opponent not in ("random", "greedy"):
         import torch
         torch.set_num_threads(args.threads)
-    agent = load_policy(args.agent, args.device, args.margin)
-    opponent = load_policy(args.opponent, args.device, args.margin)
+    agent = load_policy(args.agent, args.device)
+    opponent = load_policy(args.opponent, args.device)
     deals = generate_deals(args.deals, args.seed, args.level)
     duplicate = (summarize_duplicates(play_duplicate_batch(
         deals, (agent, agent), (opponent, opponent), args.seed, eval_config),
@@ -149,7 +145,6 @@ def main(argv: list[str] | None = None) -> None:
         "schema_version": 1, "protocol": "internal-house", "agent": agent.name,
         "opponent": opponent.name, "seed": args.seed,
         "agent_source": args.agent, "opponent_source": args.opponent,
-        "checkpoint_sampling_margin": args.margin,
         "baseline_note": "random and greedy are local sanity baselines, not OpenGuanDan Rule One--Four",
         "duplicate": duplicate,
         # eval.probes builds decision states directly and applies replies

@@ -1,11 +1,7 @@
 """Locates the OpenGuanDan clone and exposes its move generator and table.
 
-HARD CONSTRAINT (see the M0 task 10 brief): no code or data from the clone is
-copied into this repository. This module only *locates* the clone through the
-``OGD_ROOT`` environment variable and imports its
-`guandan-java/engine` package off `sys.path` at call time. Traces produced by
-`trace_logger.py` are our own generated data; they are never written back into
-the clone and the clone's tree is never read as a data source, only as code.
+Load the external engine from OGD_ROOT at call time. Keep its code and
+data in the external checkout. The rule probes never write to that tree.
 """
 
 from __future__ import annotations
@@ -57,8 +53,7 @@ def _ensure_sys_path() -> Path:
 
 def make_env(num_players: int = 4) -> Any:
     """Return a fresh `Table` (aliased `Environment`) with `num_players` seats
-    added. The table is *not* started: call `.start()` on it (or drive it
-    through `trace_logger`) to deal the first round and get its messages."""
+    added. Call `.start()` to deal the first round and get its messages."""
     _ensure_sys_path()
     from engine.environment import Environment  # noqa: E402  (path set above)
 

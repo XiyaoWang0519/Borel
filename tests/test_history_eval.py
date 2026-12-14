@@ -460,7 +460,7 @@ def test_unsupported_and_unstarted_policies_fail_explicitly(checkpoint, tmp_path
     payload = checkpoint_payload(actor, critic, lineage="x", seed=1)
     unknown = tmp_path / "unknown.pt"
     save_checkpoint(unknown, {**payload, "stage": "history_gan"})
-    with pytest.raises(ValueError, match="unsupported checkpoint stage"):
+    with pytest.raises(ValueError, match="history_ppo checkpoint: stage='history_gan'"):
         load_policy(str(unknown))
     with pytest.raises(ValueError, match="margin"):
         load_policy(str(checkpoint), margin=0.5)

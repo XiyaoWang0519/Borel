@@ -342,21 +342,6 @@ def test_tribute_evaluation_rejects_mismatched_arms(checkpoint, tmp_path):
         assert_same_play_model(agent, stranger)
 
 
-def test_legacy_mlp_pair_still_accepted():
-    from eval.policies import ModelPolicy
-    from train.model import GuandanModel, ModelConfig
-
-    torch.manual_seed(51)
-    model = GuandanModel(ModelConfig(state_width=16, state_layers=1, action_width=16,
-                                     action_layers=1, fusion_width=16, fusion_layers=1))
-    learned = ModelPolicy(model, heuristic_tribute=False)
-    heuristic = ModelPolicy(model, heuristic_tribute=True)
-    assert_same_play_model(learned, heuristic)
-    report = evaluate_tribute_duplicates(learned, heuristic, generate_tribute_deals(3, 9),
-                                         seed=2, bootstrap_samples=20)
-    assert report["deals"] == 3 and report["no_exchange_play_check"] is None
-
-
 # ---- DanLM arenas ----------------------------------------------------------------
 
 def test_pure_danlm_second_returner_ignores_the_first_return():
@@ -635,7 +620,6 @@ def test_table_reads_settled_moves_when_both_returns_are_the_same_face():
     receivers = {e["from"]: e["to"] for e in tributes}
     count = 0
     while int(st.phase) == BACK:
-        seat = int(st.to_move)
         action = next(a for a in game.engine.legal_actions(st) if a.cards == [three])
         game.apply(action)
         count += 1

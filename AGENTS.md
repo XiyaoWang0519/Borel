@@ -94,7 +94,7 @@ within its recorded scope.
 | `cpp/include/gd/`, `cpp/src/` | `gd_core`, the C++20 rules engine; `cpp/tests/` unit tests, `cpp/fuzz/` fuzzer |
 | `python/` | pybind11 bindings, module `gd._gd_core` |
 | `oracle/` | `gd_reference.py`, the independent Python rules oracle. Test only. |
-| `train/` | history-Transformer self-play PPO trainer, plus the legacy MLP code kept so old checkpoints load ([map](train/README.md)) |
+| `train/` | history-Transformer self-play PPO trainer and checkpoint readers ([map](train/README.md)) |
 | `eval/` | evaluators, search, external opponents, the Botzone player ([map](eval/README.md)) |
 | `play/` | browser table to play a full match against a model ([README](play/README.md)) |
 | `infra/` | source/engine identity hashing, model identity digest, node-local checks, CPU budget |

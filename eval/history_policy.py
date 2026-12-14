@@ -226,8 +226,7 @@ class HistoryPolicy:
         return int(choice[0])
 
 
-def load_history_policy(path: str | Path, device: str = "cpu", margin: float = 0.0,
-                        sample: bool = False, temperature: float | None = None,
+def load_history_policy(path: str | Path, device: str = "cpu", *, sample: bool = False,
                         tribute_policy: str | None = None) -> HistoryPolicy:
     """``load_policy`` branch for ``stage == "history_ppo"`` checkpoints.
 
@@ -236,12 +235,9 @@ def load_history_policy(path: str | Path, device: str = "cpu", margin: float = 0
     absent), ``"heuristic"`` forces the engine heuristic and ``"learned"``
     the actor, so one checkpoint can be compared with itself.
     """
-    _validate_history_sampling(margin, temperature)
-    validate_tribute_policy(tribute_policy)
     path = Path(path)
     return load_history_policy_payload(path, read_policy_payload(path), device,
-                                       margin, sample, temperature,
-                                       tribute_policy=tribute_policy)
+                                       sample=sample, tribute_policy=tribute_policy)
 
 
 def validate_tribute_policy(tribute_policy: str | None) -> None:
@@ -251,16 +247,8 @@ def validate_tribute_policy(tribute_policy: str | None) -> None:
                          f"got {tribute_policy!r}")
 
 
-def _validate_history_sampling(margin: float, temperature: float | None) -> None:
-    if margin:
-        raise ValueError("a near-best margin is not supported for history policies")
-    if temperature is not None:
-        raise ValueError("history policies sample at their own temperature; use sample:<path>")
-
-
 def load_history_policy_payload(path: str | Path, payload: dict[str, Any], device: str = "cpu",
-                                margin: float = 0.0, sample: bool = False,
-                                temperature: float | None = None,
+                                *, sample: bool = False,
                                 tribute_policy: str | None = None) -> HistoryPolicy:
     """Adapt a loaded history checkpoint without opening its path again.
 
@@ -270,7 +258,6 @@ def load_history_policy_payload(path: str | Path, payload: dict[str, Any], devic
 
     from .policies import model_digest
 
-    _validate_history_sampling(margin, temperature)
     validate_tribute_policy(tribute_policy)
     path = Path(path)
     if payload.get("artifact") != ACTOR_FORMAT:
