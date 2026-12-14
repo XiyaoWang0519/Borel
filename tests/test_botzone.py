@@ -300,6 +300,26 @@ def test_botzone_tribute_deal_reads_an_empty_past(player):
     assert compared >= 10
 
 
+def test_compact_export_is_bit_exact(player, tmp_path):
+    _, checkpoint, weights = player
+    packed = tmp_path / "compact.npz"
+    export(checkpoint, packed, compact=True)
+    with np.load(weights, allow_pickle=False) as full, np.load(packed, allow_pickle=False) as archive:
+        assert full.files == archive.files
+        assert str(full["__config__"]) == str(archive["__config__"])
+        assert any(archive[k].dtype == np.uint8 for k in archive.files)
+        for source in (packed, archive):
+            actor = NumpyHistoryActor.load(source)
+            for k in full.files:
+                if k == "__config__":
+                    continue
+                want, got = full[k], actor.w[k]
+                assert got.dtype == want.dtype == np.float32
+                assert got.shape == want.shape and got.tobytes() == want.tobytes()
+    with pytest.raises(ValueError, match="float32"):
+        export(checkpoint, packed, dtype="float16", compact=True)
+
+
 def test_float16_weights_widen_to_float32(player, tmp_path):
     """FP16 storage: half the tensor bytes, FP32 arithmetic, the same greedy choices on
     the test actor."""
@@ -495,6 +515,36 @@ def test_traditional_deal_leaves_model_tensors_on_disk(player, monkeypatch, caps
     assert json.loads(capsys.readouterr().out)["response"] == []
     assert "__config__" in reads
     assert reads <= {"__config__", "obs_mask_prob"}
+
+
+def test_single_file_legacy_blas(monkeypatch):
+    """Only old Linux wheels on compatible CPUs should override autodetection."""
+    import os
+    import sys
+    from unittest.mock import mock_open
+    from eval.botzone.pack import SINGLE_RUNTIME
+
+    def target(flags, version=(3, 6), preset=None):
+        with monkeypatch.context() as patch:
+            env = {} if preset is None else {"OPENBLAS_CORETYPE": preset}
+            patch.setattr(os, "environ", env)
+            patch.setattr(sys, "version_info", version)
+            patch.setattr(sys, "platform", "linux")
+            reader = mock_open(read_data=flags or "")
+            if flags is None:
+                reader.side_effect = PermissionError
+            patch.setattr("builtins.open", reader)
+            exec(SINGLE_RUNTIME, {})
+            return env.get("OPENBLAS_CORETYPE")
+
+    common = "flags : avx2 fma"
+    wide = common + " avx512f avx512cd avx512bw avx512dq avx512vl"
+    assert target(wide) == "SkylakeX"
+    assert target(wide + "\n" + common) == "Haswell"
+    assert target(common + "\nflags : avx2") is None
+    assert target(None) is None and target("") is None
+    assert target(wide, version=(3, 12)) is None
+    assert target(wide, preset="user") == "user"
 
 
 def test_single_file_package_uses_versioned_weights(player, tmp_path):

@@ -23,6 +23,24 @@ from gzbot.bot import main
 main(sys.argv[1:])
 '''
 
+# This must run before any bundled module imports NumPy. The OpenBLAS wheel
+# for Python 3.6 can pick Prescott even on a Xeon with AVX-512.
+SINGLE_RUNTIME = '''# GuanZero Botzone bot, Python 3.6 / NumPy.
+import os, sys
+for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ[name] = "1"
+if sys.version_info[:2] == (3, 6) and sys.platform == "linux" and "OPENBLAS_CORETYPE" not in os.environ:
+    try:
+        with open("/proc/cpuinfo") as info:
+            flags = [set(line.split()) for line in info if line.startswith("flags")]
+        common = set.intersection(*flags) if flags else set()
+        if {"avx2", "fma"} <= common:
+            wide = {"avx512f", "avx512cd", "avx512bw", "avx512dq", "avx512vl"} <= common
+            os.environ["OPENBLAS_CORETYPE"] = "SkylakeX" if wide else "Haswell"
+    except OSError:
+        pass
+'''
+
 
 def pack(weights: str | Path | None, out: str | Path, embed: bool, search: bool = False, weights_name: str | None = None) -> dict:
     here = Path(__file__).resolve().parent
@@ -65,11 +83,8 @@ def pack_single(out: str | Path, weights_name: str, search: bool = False) -> dic
         raise ValueError("weights_name must be a filename")
     here = Path(__file__).resolve().parent
     lines = [
-        '# GuanZero Botzone bot, Python 3.6 / NumPy.',
-        'import os',
-        'for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):',
-        '    os.environ[name] = "1"',
-        'import base64, zlib, sys, types',
+        SINGLE_RUNTIME,
+        'import base64, zlib, types',
         'package = types.ModuleType("gzbot")',
         'package.__path__ = []',
         'sys.modules["gzbot"] = package',

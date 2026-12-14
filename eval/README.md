@@ -191,6 +191,21 @@ export or the math. The file still counts against storage in full. Embedded
 weights, `--keep-running` and `--search` load all tensors into memory. Direct
 callers of `NumpyHistoryActor.load` own the lifetime of an open archive.
 
+For Theorem, use `python -m eval.botzone.export CHECKPOINT OUT.npz --compact`
+and build the bot from the same checkout. The export groups the four bytes of
+each FP32 matrix element by position before ZIP compression. The player
+restores the original bits one tensor at a time. Older players cannot read
+these archives. The default FP32 and `--dtype float16` exports stay unchanged.
+Check both the free space in Botzone user storage and the cold response
+time on the platform before changing the ranked bot.
+
+On Linux with Python 3.6 only, the single-file entry point selects the
+OpenBLAS Haswell or SkylakeX kernel when every CPU advertises the required
+instructions. Old wheels can otherwise select Prescott. Missing CPU flags
+leave autodetection in place. An existing `OPENBLAS_CORETYPE` takes priority.
+All products remain FP32. Different kernels may round differently, so check
+the chosen actions across runtimes and the exact scores within each one.
+
 | File | What it is |
 |---|---|
 | `botzone/__init__.py` | Package marker |

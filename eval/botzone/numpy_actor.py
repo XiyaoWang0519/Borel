@@ -238,7 +238,14 @@ class _Weights:
         self.source = source
 
     def __getitem__(self, key):
-        return np.asarray(self.source[key], dtype=np.float32)
+        value = self.source[key]
+        if value.dtype == np.uint8:  # Four byte planes from export --compact.
+            restored = np.empty(value.shape[1:], dtype="<f4")
+            lanes = restored.view(np.uint8).reshape(-1, 4)
+            for i in range(4):
+                lanes[:, i] = value[i].ravel()
+            return restored
+        return np.asarray(value, dtype=np.float32)
 
     def get(self, key, default=None):
         try:
