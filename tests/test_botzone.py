@@ -571,6 +571,42 @@ def test_single_file_package_uses_versioned_weights(player, tmp_path):
     assert json.loads(out["debug"])["checkpoint"] == config["checkpoint_id"][:12]
 
 
+def test_split_upload_keeps_each_tensor_and_the_greedy_choice(player, tmp_path):
+    import subprocess
+    import sys
+    import zipfile
+    from eval.botzone.bot import answer
+    from eval.botzone.pack import main
+
+    _, checkpoint, weights = player
+    source = tmp_path / "release.npz"
+    script = tmp_path / "bot.py"
+    export(checkpoint, source, compact=True)
+    main([str(source), str(script), "--split"])
+    with zipfile.ZipFile(source) as original:
+        seen = []
+        for i in range(1, 9):
+            with zipfile.ZipFile(tmp_path / "data" / f"release-{i}.npz") as part:
+                assert part.namelist()
+                for name in part.namelist():
+                    assert part.read(name) == original.read(name)
+                    seen.append(name)
+        assert sorted(seen) == sorted(original.namelist())
+
+    deal = {"stage": "deal", "your_id": 0, "deliver": random.Random(17).sample(range(108), 27),
+            "global": {"level": "2", "tribute": 0, "first": -1, "last": -1}}
+    turns = [deal, {"stage": "play", "history": [{}] * 4, "pass_on": -1, "done": []}]
+    expected = answer(Bot(str(weights)), turns, [[]])
+    run = subprocess.run([sys.executable, "-I", str(script)], cwd=tmp_path, timeout=10,
+                         input=json.dumps({"requests": turns, "responses": [[]]}) + "\n",
+                         text=True, capture_output=True, check=True)
+    actual = json.loads(run.stdout)
+    debug = json.loads(actual["debug"])
+    assert not debug.get("notes") and not json.loads(expected["debug"]).get("notes")
+    assert debug["checkpoint"] == json.loads(expected["debug"])["checkpoint"]
+    assert actual["response"] == expected["response"]
+
+
 def test_export_rejects_unsupported_architecture(tmp_path):
     from test_history_eval import make_checkpoint  # only this test needs a checkpoint
     ckpt, actor = make_checkpoint(tmp_path, private_decoder_layers=1)

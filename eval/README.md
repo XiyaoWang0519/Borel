@@ -199,6 +199,13 @@ these archives. The default FP32 and `--dtype float16` exports stay unchanged.
 Check both the free space in Botzone user storage and the cold response
 time on the platform before changing the ranked bot.
 
+For unreliable uploads, `python -m eval.botzone.pack t36456.npz RELEASE/bot.py --split`
+writes the greedy bot and eight balanced files in `RELEASE/data/`. Use a fresh
+release directory. Upload those files individually under their original names
+to Botzone user storage, then submit `bot.py` in traditional JSON mode. Keep the
+same checkout and checkpoint for the whole set. The bot reads the files as one
+archive without joining them in memory. This path supports greedy play only.
+
 On Linux with Python 3.6 only, the single-file entry point selects the
 OpenBLAS Haswell or SkylakeX kernel when every CPU advertises the required
 instructions. Old wheels can otherwise select Prescott. Missing CPU flags

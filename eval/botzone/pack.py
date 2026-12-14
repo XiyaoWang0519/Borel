@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import argparse
 import base64
-import zlib
+from contextlib import ExitStack
 import json
 from pathlib import Path
 import zipfile
+import zlib
 
 MODULES = ("protocol.py", "pyengine.py", "platform_state.py", "numpy_actor.py", "mirror.py", "search.py", "bot.py")
 MAIN = '''import sys
@@ -77,7 +78,35 @@ def weights_tribute_policy(weights: str | Path | None) -> str | None:
         return exported_tribute_policy(json.loads(str(z["__config__"])))
 
 
-def pack_single(out: str | Path, weights_name: str, search: bool = False) -> dict:
+def _split_upload(source: Path, data: Path, stem: str) -> str:
+    """Balance whole ZIP entries across eight independently uploadable files."""
+    data.mkdir(parents=True)
+    pattern = stem.replace("%", "%%") + "-%d.npz"
+    sizes = [0] * 8
+    with zipfile.ZipFile(source) as original, ExitStack() as opened:
+        parts = [opened.enter_context(zipfile.ZipFile(data / (pattern % i), "x"))
+                 for i in range(1, len(sizes) + 1)]
+        for item in sorted(original.infolist(), key=lambda e: -e.compress_size):
+            j = sizes.index(min(sizes))
+            parts[j].writestr(zipfile.ZipInfo(item.filename), original.read(item),
+                              compress_type=zipfile.ZIP_DEFLATED, compresslevel=6)
+            # Estimate both ZIP headers and their repeated filename.
+            sizes[j] += item.compress_size + 160 + 2 * len(item.filename)
+    return f'''
+from collections import ChainMap
+from contextlib import ExitStack
+import json
+with ExitStack() as opened:
+    archives = [opened.enter_context(package.bot.np.load({json.dumps('data/' + pattern)} % i, allow_pickle=False))
+                for i in range(1, {len(sizes) + 1})]
+    weights = ChainMap(*archives)
+    player = package.bot.Bot(None)
+    player.actor = package.numpy_actor.NumpyHistoryActor(weights, json.loads(str(weights["__config__"])))
+    package.bot._serve(player, False, False)'''
+
+
+def pack_single(out: str | Path, weights_name: str, search: bool = False, *,
+                split_from: Path | None = None) -> dict:
     """Plain Python alternative for the site's online source editor."""
     if Path(weights_name).name != weights_name:
         raise ValueError("weights_name must be a filename")
@@ -100,9 +129,16 @@ def pack_single(out: str | Path, weights_name: str, search: bool = False) -> dic
             'setattr(package, %r, module)' % name,
             'exec(compile(zlib.decompress(base64.b64decode(%r)), module.__name__, "exec"), module.__dict__)' % payload,
         ])
-    args = (["--search"] if search else []) + ["--weights", "data/" + weights_name]
-    lines.append('package.bot.main(%r)' % args)
     out = Path(out)
+    if split_from is not None:
+        if search:
+            raise ValueError("split weights require traditional greedy play")
+        if out.exists():
+            raise FileExistsError(out)
+        lines.append(_split_upload(split_from, out.parent / "data", Path(weights_name).stem))
+    else:
+        args = (["--search"] if search else []) + ["--weights", "data/" + weights_name]
+        lines.append('package.bot.main(%r)' % args)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return {"out": str(out), "bytes": out.stat().st_size, "embedded": False}
@@ -116,8 +152,15 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--search", action="store_true")
     parser.add_argument("--weights-name", help="versioned model in Botzone user storage")
     parser.add_argument("--single-file", action="store_true")
+    parser.add_argument("--split", action="store_true",
+                        help="build a greedy .py bot with eight weight files in data/ next to it")
     args = parser.parse_args(argv)
-    if args.single_file:
+    if args.split:
+        if not args.weights or args.embed or args.search:
+            parser.error("--split needs a weights archive and cannot embed or search")
+        source = Path(args.weights)
+        result = pack_single(args.out, args.weights_name or source.name, split_from=source)
+    elif args.single_file:
         if args.embed or not args.weights_name:
             parser.error("--single-file needs --weights-name and cannot embed weights")
         result = pack_single(args.out, args.weights_name, args.search)
