@@ -616,8 +616,8 @@ count must stay intact. A slim checkpoint cannot replace the full state.
   roughly 240 GB of `update-*.pt` at home.
 - Keys: `stage` (`history_ppo`), `lineage`, `init`, `teacher`, `token_schema`, `seed`, `model_config`, `model`, `critic`, `optimizer`,
   `config`, `progress`, `rng`, `population`, `run_identity`, `resume_count`, `source_changes`, `config_changes`, `schema_version`; only
-  when used: `averaged_from` (older checkpoints may also carry `init_checkpoint`, `habit`, `habit_init`). Load for play with `eval.policies.load_policy(path)` (greedy);
-  it also loads the old MLPs.
+  when used: `averaged_from` (older checkpoints may also carry `init_checkpoint`, `habit`, `habit_init`).
+  Load a Borel checkpoint for greedy play with `eval.policies.load_policy(path)`.
 - **Slim copy** (about 0.1 GB): the same file without `population`, for evaluation. Run `"$PY" scripts/make_slim.py FULL.pt SLIM.pt`.
   It refuses to replace an existing file, checks that the policy identity is unchanged and writes a `.slim.json` record beside the
   copy. Keep the full file for resuming.
@@ -638,7 +638,7 @@ lines**: u35588 exists in two, so always name the line.
 | Old main u234993 (15.4B), last | `.work/danlm-u234993-2026-11-17/u234993.pt` | −0.154, 20,000 |
 | Wider ("large") u35588 (2.33B) | `.work/large-vs-old-1300M-2026-11-23/ckpt/large-u35588.pt` (slim copy beside it) | −0.476, 20,000 |
 | New recipe u7316 (0.479B), Nov 27 run | `.work/from-scratch-2026-11-27/curve/new-u7316.pt` (slim copy beside it) | −0.276, 4,000 |
-| Old MLPs: B11 (strongest); M1 | `.work/runpod-b11/results/runs/main/run/latest.pt`; `.work/runpod/artifacts/pilot/final.pt` | evaluation-only baselines |
+| Old MLPs B11 and M1 | `.work/runpod-b11/results/runs/main/run/latest.pt` and `.work/runpod/artifacts/pilot/final.pt` | [historical reader](../eval/README.md#historical-evaluations) |
 | DanLM v1 | checkout `.work/external/DanLM`, weights `ckpts/DanLM_v1/dansformer_v1_best_eval.pt` | the opponent |
 
 The large line's final u36000 was archived on the cluster (not checked); no local copy was found. `.work/lineage/main/` holds the **old
@@ -751,12 +751,17 @@ another rank, ours plays it at the level rank. `pure_verify.py` (the decision-fo
 "$PY" -m eval.paired A.json B.json --output A-minus-B.json
 ```
 
-`lineage_eval` plays two of our checkpoints in one engine (default seed 2026100301; identical files score 0). `eval.paired` subtracts
-two DanLM results, or two `lineage_eval` results against the same baseline, deal by deal. Deal count, seed and opponent must match: it
-refuses a 4,000-deal file against a 20,000-deal one (`compare-u7316.py` in `.work/from-scratch-2026-11-27/curve/` shows a checked prefix
-comparison). Both reports need the same ordered deal hash. Paired comparisons check the referee, engine,
-wild usage and opponent identity where recorded. Two legacy reports may both lack metadata, so verify
-those fields and evaluation source separately. Rerun incompatible reports under the same protocol.
+`lineage_eval` plays two checkpoints in one engine (default seed 2026100301). For a Botzone
+candidate, use the [local ladder](../eval/README.md#local-ladder) to hold the other three seats
+fixed. `eval.paired` compares two reports of the same kind. It reports net levels per round
+and, for ladder reports, the difference in points per two-round pair.
+Pass `--also A2.json B2.json` for each additional fixed lineup. It scores each lineup
+separately, then averages at the same pair index. The fresh-deal and same-hand protocols
+cannot be paired.
+
+Match the deal count, seed, ordered deal hash, rules and opposing policies. For DanLM reports
+using the house referee, two missing engine digests require identical evaluator source digests.
+Rerun incompatible reports under the same protocol.
 
 For a full-match check, add `--match-pairs N` to `lineage_eval` (default 0). This adds two matches per
 seed from `seed` to `seed + N - 1`. Each starts at level 2 and carries public history through round

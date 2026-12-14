@@ -94,7 +94,9 @@ export PYTHONPATH="$ext/isolated:python:oracle:."
 The patch lets the upstream referee replay a low declaration of one or
 two wilds. Upstream move generation and network weights stay unchanged.
 `guandan_rl.py` reconstructs each input from public events and that seat's
-own cards. It runs the bundled medium network without search. If it requests
+own cards. The bundled file is named `guandan-medium.pt`, but its saved
+configuration is `large` (768 hidden units, 384 LSTM units, four head
+layers). This evaluation runs the network without search. If it requests
 a natural straight flush as a plain straight, the adapter takes its next
 highest legal score and records the deal index and count under
 `masked_straights`. Every other unrecognized choice is an error. Run the
