@@ -715,6 +715,56 @@ def test_trainer_trains_saves_slims_and_resumes(tmp_path, device, monkeypatch):
     assert comparable(line)
 
 
+def test_joint_learner_replays_fresh_decisions_across_resume(tmp_path, device):
+    """Re-score the second collection from raw public events, including a warm match.
+
+    The collector has stacked weights, paged histories and decoder keys. The
+    reference uses none of them. A saved row can belong to an older policy
+    while its trajectory is unfinished, so compare only this collection.
+    """
+    cuda = device == "cuda"
+    if cuda:
+        from test_history_snapshot_batch import _require_grouped_cuda
+        _require_grouped_cuda()
+    cfg = e2e_config(
+        updates=2, steps_per_update=112, heads=2, epochs=2, tf32=cuda,
+        snapshot_greedy=True, causal_sdpa=True, learner_batched_attention=True,
+        learner_length_groups=2, rollout_joint_learner=True, rollout_batched_attention=True,
+        rollout_wide_projection=True, rollout_compact_snapshot_kv=True,
+        rollout_prefill_learner_cache=True, microbatch_matches=2,
+        microbatch_candidates=22000, balance_candidates=True,
+        fused_adam=cuda, candidate_router_triton=cuda, rollout_grouped_router=cuda,
+        rollout_triton_paged_attention=cuda)
+    trainer = HistoryTrainer(cfg, tmp_path / "continuous", device=device)
+    trainer._snapshot_population()
+    before = trainer.actor.bos.detach().clone()
+    trainer.update()
+    assert not torch.equal(before, trainer.actor.bos)
+    assert 0 not in trainer.collector.snapshot_heads.slots
+    assert not trainer.collector.caches[0].entries
+    resumed = HistoryTrainer(cfg, tmp_path / "resumed", device=device, resume=trainer.save())
+    # A resume preserves optimizer and weights but starts fresh games.
+    assert len(trainer.store) and not len(resumed.store) and not len(resumed.buffer)
+    assert not resumed.collector.caches and not resumed.collector.assignments
+    for run in (trainer, resumed):
+        assert run.collector.joint_learner and run.collector.snapshot_greedy
+        stats = run.collect()
+        heads = run.collector.snapshot_heads
+        assert 0 in heads.slots and len(heads.slots) > 1
+        data = run.buffer.compact()
+        rows = np.flatnonzero(data["version"] == 1)
+        assert len(rows) == stats.learner_rows > 0
+        if run is trainer:
+            assert data["round"][rows].max() >= 1
+        # Use the original trained actor as the independent reference for
+        # both collections. The match seeds after a resume differ by design.
+        inputs, chosen = run.buffer.decision_inputs(rows, run.store, run.device)
+        with torch.no_grad():
+            expected = trainer.actor.candidate_log_probs(inputs)[chosen]
+        close(torch.as_tensor(data["logp"][rows], device=device), expected,
+              atol=0.01 if cuda else ATOL)
+
+
 @pytest.mark.skipif(torch.cuda.device_count() < 2, reason="needs a second CUDA device")
 def test_learner_graphs_cuda_noncurrent_device(tmp_path, monkeypatch):
     initial = torch.cuda.current_device()
