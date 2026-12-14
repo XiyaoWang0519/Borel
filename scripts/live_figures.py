@@ -35,9 +35,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import readme_figures as rf  # noqa: E402
 
 RUNS = {"lemma": "scale-bplus-2026-12-07", "theorem": "scale-c-2026-12-07"}
-# Corrected production resumes moved W&B runs, not the Hugging Face
-# checkpoint directories used by due() and _fetch_evals().
-TELEMETRY_RUNS = {name: f"{folder}-refresh" for name, folder in RUNS.items()}
+# W&B IDs for active production trainers. Recovery can create a new ID
+# without moving the HF checkpoint directories used by due() and _fetch_evals().
+TELEMETRY_RUNS = {
+    "lemma": "scale-bplus-2026-12-07-refresh",
+    "theorem": "scale-c-2026-12-07-recovery-1213",
+}
 PROJECT = "guanzero"
 SKETCH_B = rf.SKETCH[-1][0] / 1000  # final checkpoint, billions of decisions
 TARGET_B = 5.0  # planned length of the Lemma and Theorem runs, billions of decisions
