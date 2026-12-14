@@ -28,6 +28,9 @@
 
 - [完整统计、配对差值与来源记录](data/main-search-confirmation-2026-09-24.json)。
 - [全部原始记录](data/main-search-confirmation-2026-09-24.raw.json.gz)，SHA-256 `81546049b42592e7db146319d38de4a17104a8ee7144712c9d0f4793b1a366c5`。
+
+> 2026-12-13 校注。公开数据中的本机目录已改为相对路径。上面的校验值对应最初的文件，现有压缩包的 SHA-256 为 `15c3bdc03f8f0319d5b744ccfacc4ae68e10ec18c01e093fd6ace8e8556c4576`。逐局记录与分数不变。
+
 - 冻结模型 (`.work/overnight-20260924/final/main-final.pt`)，SHA-256 `ebb614f35f825e835c9d5b18bdc5a6efb0f79d5ba5ed9bfcdf44eca98ae139fe`。
 - 运行状态与命令 (`.work/search-confirm-20260924-1706/state.json`) 记录四个 Python 源文件及 C++ 扩展的 SHA-256，运行后再次验证一致；监督脚本和逐 chunk 进度保存在同目录。
 

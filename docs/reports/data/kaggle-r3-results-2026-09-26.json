@@ -428,7 +428,7 @@
   "danlm_final_seed": 2026092699,
   "danlm_hard_deadline_utc": "2026-09-26T02:55:06.841542+00:00",
   "default_model_replaced": false,
-  "final_danlm_audit_path": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/kaggle-continuation-20260925-r3/danlm-final/audit.json",
-  "final_danlm_verification_path": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/kaggle-continuation-20260925-r3/danlm-final/independent-verification.json",
-  "campaign_report_path": "/Users/xiyaowang/Documents/Projects/GuanZero/docs/reports/kaggle-campaign-results-2026-09-26.md"
+  "final_danlm_audit_path": ".work/kaggle-continuation-20260925-r3/danlm-final/audit.json",
+  "final_danlm_verification_path": ".work/kaggle-continuation-20260925-r3/danlm-final/independent-verification.json",
+  "campaign_report_path": "docs/reports/kaggle-campaign-results-2026-09-26.md"
 }

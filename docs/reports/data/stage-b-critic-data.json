@@ -2,7 +2,7 @@
   "status": "complete",
   "schema_version": 1,
   "dataset": "stage_b_critic",
-  "checkpoint_source": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod/artifacts/pilot/final.pt",
+  "checkpoint_source": ".work/runpod/artifacts/pilot/final.pt",
   "checkpoint_file_sha256": "74b4365acc3e423e827c3f40d971081227fda04f7f5a198d1aa0c27239c2dcb1",
   "checkpoint_id": "8a8e2b08dec2e73998092a67cbc25c26df75b4c0d2f02fd0a791d5d16cd4f745",
   "checkpoint_updates": 34496,
@@ -62,7 +62,7 @@
     "env_id/match_id/round_index": "[R] round identity; match = (seed, env_id, match_id)",
     "round_level/winning_team/gain/match_winner/order/seat_return": "[R] engine RoundResult"
   },
-  "output": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/critic-m1",
+  "output": ".work/critic-m1",
   "rounds_per_second": 1814.4230134305158,
   "coverage": {
     "total": {

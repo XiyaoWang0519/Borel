@@ -6,7 +6,7 @@
   "scored_deals": 500,
   "excluded_legs": {},
   "wall_seconds": 337.7069256249815,
-  "checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b11/results/runs/main/run/latest.pt",
+  "checkpoint": ".work/runpod-b11/results/runs/main/run/latest.pt",
   "raw_results": "docs/reports/search-danlm-transfer-500.raw.json.gz",
   "scores": {
     "baseline": {

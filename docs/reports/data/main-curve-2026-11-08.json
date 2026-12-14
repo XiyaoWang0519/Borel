@@ -128,10 +128,10 @@
     ]
   ],
   "artifact_paths": [
-    "/Users/xiyaowang/Developer/Projects/GuanZero/.work/main-curve-2026-11-08/u99200.json",
-    "/Users/xiyaowang/Developer/Projects/GuanZero/.work/danlm-main-league-2026-11-04/main.json",
-    "/Users/xiyaowang/Developer/Projects/GuanZero/.work/main-curve-2026-11-08/u130076.json",
-    "/Users/xiyaowang/Developer/Projects/GuanZero/.work/danlm-main-2026-11-08/u155248-vs-danlm.json"
+    ".work/main-curve-2026-11-08/u99200.json",
+    ".work/danlm-main-league-2026-11-04/main.json",
+    ".work/main-curve-2026-11-08/u130076.json",
+    ".work/danlm-main-2026-11-08/u155248-vs-danlm.json"
   ],
   "checkpoint_hashes": [
     "6ae6d8a020ab5ab37ac307595fdec4ea247c40f157f82dfdfc11446d7026193a",

@@ -7,9 +7,9 @@
     "hard_deadline_epoch": 1790272013,
     "requested_deals": 2500,
     "seed": 2026092503,
-    "checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/final/main-final.pt",
+    "checkpoint": ".work/overnight-20260924/final/main-final.pt",
     "checkpoint_sha256": "ebb614f35f825e835c9d5b18bdc5a6efb0f79d5ba5ed9bfcdf44eca98ae139fe",
-    "source_checkout": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/wt-search",
+    "source_checkout": ".work/overnight-20260924/wt-search",
     "source_hashes": {
       "eval/search_danlm_transfer.py": "f66276dda66bd78be43d3d7bd9f77b3c9f8d28af62de1a1aa27e76fd81490ce4",
       "eval/search.py": "5496b1aefcf6d22c347bb9aaaab7c3d75e483f7df596907f9f68060cc8fefc94",
@@ -18,11 +18,11 @@
       "python/gd/_gd_core.cpython-312-darwin.so": "f7b7af5a34fd4c2e0b5c3c2cc7ed53bec31f3149c477daf63b81ebdfb85911fe"
     },
     "command": [
-      "/Users/xiyaowang/Documents/Projects/GuanZero/.work/external/danlm-venv/bin/python",
+      ".work/external/danlm-venv/bin/python",
       "-m",
       "eval.search_danlm_transfer",
       "--checkpoint",
-      "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/final/main-final.pt",
+      ".work/overnight-20260924/final/main-final.pt",
       "--deals",
       "2500",
       "--seed",
@@ -32,7 +32,7 @@
       "--max-seconds",
       "2077",
       "--output-prefix",
-      "/Users/xiyaowang/Documents/Projects/GuanZero/.work/search-confirm-20260924-1706/paired-2500"
+      ".work/search-confirm-20260924-1706/paired-2500"
     ],
     "cloud_cost_usd": 0,
     "selection": "fixed new seed and unchanged search defaults; no outcome-based stopping",
@@ -5107,7 +5107,7 @@
       0.0,
       0.0
     ],
-    "raw_sha256": "81546049b42592e7db146319d38de4a17104a8ee7144712c9d0f4793b1a366c5",
+    "raw_sha256": "15c3bdc03f8f0319d5b744ccfacc4ae68e10ec18c01e093fd6ace8e8556c4576",
     "checkpoint_sha256": "ebb614f35f825e835c9d5b18bdc5a6efb0f79d5ba5ed9bfcdf44eca98ae139fe",
     "bootstrap_samples": 5000,
     "scope": "new main endpoint search-on/off vs DanLM; one seed; not full matches or G9"
@@ -5123,8 +5123,8 @@
       "search:mirror_failed": 3
     },
     "wall_seconds": 1761.6288844170049,
-    "checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/final/main-final.pt",
-    "raw_results": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/search-confirm-20260924-1706/paired-2500.raw.json.gz",
+    "checkpoint": ".work/overnight-20260924/final/main-final.pt",
+    "raw_results": ".work/search-confirm-20260924-1706/paired-2500.raw.json.gz",
     "scores": {
       "baseline": {
         "mean_levels_per_round": -1.97236684020825,

@@ -10,9 +10,9 @@
   <a href="https://github.com/XiyaoWang0519/Borel/releases/tag/models"><img src="docs/assets/badge-models.svg" alt="Download models"></a>
 </p>
 
-<p align="center"><b>Borel</b> is an open-source AI for Guandan, the four-player Chinese team card game.<br>
-It starts from random play and learns only by playing itself, with no human games, no imitation and no hand-written strategy. Borel 1 Sketch, a 6.9M-parameter proof of concept, already beats the strongest published Guandan agent; the full-size models are training now.<br>
-Download a checkpoint and play a full match against it in your browser.</p>
+<p align="center"><b>Borel</b> learns Guandan, a four-player partnership card game, from self-play alone.<br>
+Its smallest model, Sketch, beat DanLM v1 over 20,000 deals with the teams swapping seats.<br>
+<a href="#play-against-it">Play a full match in your browser</a> · <a href="docs/STATUS.md">Training status</a></p>
 
 <h3 align="center">Thank you to our compute sponsors</h3>
 
@@ -39,32 +39,25 @@ Download a checkpoint and play a full match against it in your browser.</p>
 
 ## Results
 
-These results are for **Borel 1 Sketch**, the small 6.9M-parameter model we built to prove the approach works. The full-size models, Borel 1 Lemma and Borel 1 Theorem, are still training; their results will be added here.
+[DanLM](https://github.com/dashidhy/DanLM#updates) reached first place on Botzone in April 2026. We tested **Borel 1 Sketch** against DanLM v1 without search. Each checkpoint played the same 20,000 deals twice, swapping hands with the other team. We count the levels our team gained minus the levels the other team gained.
+
+| Sketch checkpoint | Self-play decisions | Net levels per round vs DanLM v1 (95% CI) | Rounds won |
+|---|---:|---:|---:|
+| [`u33728`](https://github.com/XiyaoWang0519/Borel/releases/download/models/u33728.slim.pt) · download | 2.21B | +0.198 [+0.182, +0.214] | 52.84% |
+| `u36000` · final | 2.36B | **+0.200** [+0.184, +0.215] | 52.03% |
+
+The final checkpoint won slightly fewer rounds. Its net level gain was indistinguishable from the download's on the same deals.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/stats-2026-12-08b-en-dark.svg">
-    <img src="docs/assets/stats-2026-12-08b-en-light.svg" alt="Borel 1 Sketch, 6.9M parameters, after 2.21B decisions: +0.20 net levels per round and 52.8% of rounds won against the strongest published agent; 12 times less training than our earlier best, and +0.15 net levels per round against it" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/progress-2026-12-13-en-dark.svg">
+    <img src="docs/assets/progress-2026-12-13-en-light.svg" alt="Sketch against DanLM v1, from −0.66 levels per round at 146M self-play decisions to +0.20 at 2.36B." width="100%">
   </picture>
 </p>
 
-In Guandan, the winning team of each round climbs levels from 2 toward A, so strength is measured in **net levels per round**: levels gained by our team minus levels gained by the opponents, averaged over rounds. Every match uses **duplicate deals**: each deal is played twice with the teams swapped, canceling out card luck.
+At 1.10B decisions, Sketch `u16740` also played [4,000 deals against our earlier model](docs/reports/h2h-u16740-u195450-2026-12-03.md) (`u195450`, 12.81B decisions). Sketch gained **+0.145** levels per round [0.109, 0.181].
 
-| Borel 1 Sketch checkpoint | Self-play decisions | Deals vs reference agent | Net levels per round [95% CI] | Rounds won |
-|---|---:|---:|---:|---:|
-| [`u33728`](https://github.com/XiyaoWang0519/Borel/releases/download/models/u33728.slim.pt) | 2.21B | 20,000 | **+0.198** [+0.182, +0.214] | 52.8% |
-| `u36000`, last of the run | 2.36B | 20,000 | **+0.200** [+0.184, +0.215] | 52.0% |
-
-Every model starts from scratch, and strength scales steadily with compute: each doubling of self-play added 0.16 to 0.28 levels per round.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/progress-2026-12-08b-en-dark.svg">
-    <img src="docs/assets/progress-2026-12-08b-en-light.svg" alt="Borel 1 Sketch overtakes the strongest published Guandan agent: net levels per round rise from −0.66 at 146M self-play decisions to +0.20 at 2.21B; our earlier best needed 12.8B decisions to reach −0.13, a level Borel 1 Sketch passed at 1.10B" width="100%">
-  </picture>
-</p>
-
-Details: [latest evaluation](docs/reports/greedy-fresh-u33728-2026-12-05.md) · [head-to-head against our earlier best](docs/reports/h2h-u16740-u195450-2026-12-03.md) · [all reports](docs/reports/README.md)
+[Sketch evaluation](docs/reports/greedy-fresh-u33728-2026-12-05.md) · [All reports](docs/reports/README.md)
 
 ## The Borel family
 
@@ -72,14 +65,14 @@ Named after Émile Borel, who founded mathematical game theory by studying imper
 
 | Model | Parameters | Role | Design | Status |
 |---|---:|---|---|---|
-| **Borel 1 Sketch** | 6.9M | Proof of concept | History Transformer ([diagram](#how-it-learns)) | Finished: +0.20 levels per round against the reference agent |
+| **Borel 1 Sketch** | 6.9M | Proof of concept | History Transformer ([diagram](#how-it-learns)) | Finished: +0.20 levels per round against DanLM v1 |
 | **Borel 1 Lemma** | 43.3M | Full-size workhorse | Adds a per-rank view of the cards and multi-round comparison of candidate plays ([DESIGN.md](docs/DESIGN.md)) | Training on the University of Waterloo Velocity cluster |
 | **Borel 1 Theorem** | 92.2M | Flagship | Lemma's design at larger scale | Training on CloudRift |
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://github.com/XiyaoWang0519/Borel/raw/live/training-en-dark.svg">
-    <img src="https://github.com/XiyaoWang0519/Borel/raw/live/training-en-light.svg" alt="Borel 1 Lemma and Borel 1 Theorem while they train, refreshed every five minutes: self-play decisions so far, net levels per round against the strongest published Guandan agent next to the finished Borel 1 Sketch, and how well each reads who holds the unseen cards and who leads the next trick" width="100%">
+    <img src="https://github.com/XiyaoWang0519/Borel/raw/live/training-en-light.svg" alt="Self-play decisions and net levels per round against DanLM v1 for Lemma, Theorem and the completed Sketch run." width="100%">
   </picture>
 </p>
 
@@ -124,7 +117,7 @@ Two decks, 108 cards, four players in two partnerships. Partners sit across from
 - **Engine.** `gd_core`, a C++20 rules engine specified line by line in [RULES.md](docs/RULES.md).
 - **Model.** A Transformer reads the match as a sequence of public events and scores every legal play. During training, auxiliary heads learn to predict the next move, who holds each unseen card, and how the round ends.
 - **Training.** Self-play PPO against the current model and a pool of its own past snapshots. The only fixed rule is tribute selection between rounds.
-- **Search.** At play time, the agent can optionally sample plausible hidden hands and compare its top candidate plays via rollouts.
+- **Search.** Our published scores use the network alone. We test endgame search separately.
 
 <details>
 <summary><b>Architecture of Borel 1 Sketch</b></summary>
@@ -172,7 +165,7 @@ flowchart LR
 
 - **Independent rules oracle.** `oracle/gd_reference.py` was written separately from the C++ engine. They agree with 0 mismatches on 100,000 `interpret` cases, all 37,636 `beats` pairs, and 10,000 move-generation hands.
 - **Fuzzing.** 10,000,008 rounds and 735,492,869 decisions with every invariant checked; 100,002 rounds clean under UBSan.
-- **External rules parity.** 70 rounds with zero tribute, finish-order, or reward mismatches against the reference agent's engine.
+- **External rules parity.** 70 rounds with zero tribute, finish-order, or reward mismatches against DanLM v1’s engine.
 - **External legal-play audit.** Training candidates match the engine's full legal set on 650 random hands (499,337 plays), and 39 complete rounds ran cleanly on an external platform's judge ([audit](docs/reports/play-information-2026-11-29.md)).
 - **Measured claims.** Strength numbers carry 95% confidence intervals on duplicate deals, A/B tests are paired, and negative results stay on record. Every experiment has a report in [`docs/reports/`](docs/reports/).
 
@@ -203,7 +196,7 @@ Rollout collection is bound by the Python host thread rather than the GPU, so mo
 
 ## Open questions
 
-1. **How far does pure self-play scale?** Borel 1 Sketch passed the reference agent at about 1.7B decisions and was still climbing when its run ended; Borel 1 Lemma and Theorem test how far model scale carries it.
+1. **How far does self-play scale?** We compare Lemma and Theorem at equal training time and at equal numbers of decisions. Their eventual limits remain open.
 2. **Can an agent adapt to opponents within a match?** Some models condition on earlier rounds, though that has not yet been shown to win extra games ([topic page](docs/topics/history-use.md)).
 3. **How should search and learning combine?** Search adds less as the base policy strengthens ([plan](docs/reports/search-distillation-plan-2026-10-06.md)).
 
@@ -232,9 +225,9 @@ python -m pytest -q tests           # Python suites and oracle cross-checks
 
 ## Checkpoints
 
-Inference weights are on the [`models` release](https://github.com/XiyaoWang0519/Borel/releases/tag/models). Load a checkpoint with `eval.policies.load_policy(path)`, play it with `play.server --checkpoint`, or evaluate it against the reference agent with `scripts/eval_danlm.sh CHECKPOINT OUTPUT`.
+Inference weights are on the [`models` release](https://github.com/XiyaoWang0519/Borel/releases/tag/models). Load a checkpoint with `eval.policies.load_policy(path)`, play it with `play.server --checkpoint`, or evaluate it against DanLM v1 with `scripts/eval_danlm.sh CHECKPOINT OUTPUT`.
 
-| File | Model | Self-play decisions | Net levels per round vs reference agent [95% CI] |
+| File | Model | Self-play decisions | Net levels per round vs DanLM v1 [95% CI] |
 |---|---|---:|---:|
 | `u33728.slim.pt` | **Borel 1 Sketch** | 2.21B | **+0.198** [+0.182, +0.214] |
 | `u16740.slim.pt` | Borel 1 Sketch, mid-training | 1.10B | −0.056 [−0.09, −0.02] |
@@ -244,7 +237,7 @@ Inference weights are on the [`models` release](https://github.com/XiyaoWang0519
 
 <br>
 
-| File | Self-play decisions | Net levels per round vs reference agent | Reproduce at commit |
+| File | Self-play decisions | Net levels per round vs DanLM v1 | Reproduce at commit |
 |---|---:|---:|---|
 | `u195450.slim.pt` | 12.8B | −0.131 | `0fe5b3d` |
 | `u234993.slim.pt` | 15.4B | −0.154 | `0fe5b3d` |

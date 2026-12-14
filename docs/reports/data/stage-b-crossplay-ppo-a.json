@@ -4,7 +4,7 @@
   "protocol": "internal-house",
   "rules": "gd.RuleConfig.house()",
   "model": {
-    "spec": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b6/results/runs/ppo-a/run/latest.pt",
+    "spec": ".work/runpod-b6/results/runs/ppo-a/run/latest.pt",
     "name": "latest.pt@3736241d4eeca069/ppo",
     "kind": "checkpoint",
     "stage": "ppo",
@@ -14,10 +14,10 @@
   },
   "reference_team": {
     "lineup": [
-      "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod/artifacts/pilot/final.pt",
-      "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod/artifacts/pilot/final.pt"
+      ".work/runpod/artifacts/pilot/final.pt",
+      ".work/runpod/artifacts/pilot/final.pt"
     ],
-    "spec": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod/artifacts/pilot/final.pt",
+    "spec": ".work/runpod/artifacts/pilot/final.pt",
     "name": "final.pt@8a8e2b08dec2e739",
     "kind": "checkpoint",
     "stage": "dmc",
@@ -74,7 +74,7 @@
       },
       "X+P": {
         "lineup": [
-          "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b6/results/runs/ppo-a/run/latest.pt",
+          ".work/runpod-b6/results/runs/ppo-a/run/latest.pt",
           "greedy"
         ],
         "deals": 5000,
@@ -134,7 +134,7 @@
       },
       "X+P": {
         "lineup": [
-          "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b6/results/runs/ppo-a/run/latest.pt",
+          ".work/runpod-b6/results/runs/ppo-a/run/latest.pt",
           "styled:bomb-happy"
         ],
         "deals": 5000,
@@ -194,7 +194,7 @@
       },
       "X+P": {
         "lineup": [
-          "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b6/results/runs/ppo-a/run/latest.pt",
+          ".work/runpod-b6/results/runs/ppo-a/run/latest.pt",
           "styled:bomb-shy"
         ],
         "deals": 5000,
@@ -254,7 +254,7 @@
       },
       "X+P": {
         "lineup": [
-          "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b6/results/runs/ppo-a/run/latest.pt",
+          ".work/runpod-b6/results/runs/ppo-a/run/latest.pt",
           "styled:high-lead"
         ],
         "deals": 5000,
@@ -315,7 +315,7 @@
       },
       "X+P": {
         "lineup": [
-          "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b6/results/runs/ppo-a/run/latest.pt",
+          ".work/runpod-b6/results/runs/ppo-a/run/latest.pt",
           "styled:low-lead"
         ],
         "deals": 5000,
@@ -366,7 +366,7 @@
     },
     "m1": {
       "partner": {
-        "spec": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod/artifacts/pilot/final.pt",
+        "spec": ".work/runpod/artifacts/pilot/final.pt",
         "name": "final.pt@8a8e2b08dec2e739",
         "kind": "checkpoint",
         "stage": "dmc",
@@ -376,8 +376,8 @@
       },
       "X+P": {
         "lineup": [
-          "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b6/results/runs/ppo-a/run/latest.pt",
-          "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod/artifacts/pilot/final.pt"
+          ".work/runpod-b6/results/runs/ppo-a/run/latest.pt",
+          ".work/runpod/artifacts/pilot/final.pt"
         ],
         "deals": 5000,
         "rounds": 10000,
@@ -393,8 +393,8 @@
       },
       "P+P": {
         "lineup": [
-          "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod/artifacts/pilot/final.pt",
-          "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod/artifacts/pilot/final.pt"
+          ".work/runpod/artifacts/pilot/final.pt",
+          ".work/runpod/artifacts/pilot/final.pt"
         ],
         "deals": 5000,
         "rounds": 10000,
@@ -427,7 +427,7 @@
     },
     ".work/runpod-b6/results/runs/dmc/run/latest.pt": {
       "partner": {
-        "spec": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b6/results/runs/dmc/run/latest.pt",
+        "spec": ".work/runpod-b6/results/runs/dmc/run/latest.pt",
         "name": "latest.pt@165050880e1d87ad",
         "kind": "checkpoint",
         "stage": "dmc",
@@ -437,8 +437,8 @@
       },
       "X+P": {
         "lineup": [
-          "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b6/results/runs/ppo-a/run/latest.pt",
-          "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b6/results/runs/dmc/run/latest.pt"
+          ".work/runpod-b6/results/runs/ppo-a/run/latest.pt",
+          ".work/runpod-b6/results/runs/dmc/run/latest.pt"
         ],
         "deals": 5000,
         "rounds": 10000,
@@ -454,8 +454,8 @@
       },
       "P+P": {
         "lineup": [
-          "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b6/results/runs/dmc/run/latest.pt",
-          "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b6/results/runs/dmc/run/latest.pt"
+          ".work/runpod-b6/results/runs/dmc/run/latest.pt",
+          ".work/runpod-b6/results/runs/dmc/run/latest.pt"
         ],
         "deals": 5000,
         "rounds": 10000,
@@ -489,8 +489,8 @@
   },
   "self_pair": {
     "lineup": [
-      "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b6/results/runs/ppo-a/run/latest.pt",
-      "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b6/results/runs/ppo-a/run/latest.pt"
+      ".work/runpod-b6/results/runs/ppo-a/run/latest.pt",
+      ".work/runpod-b6/results/runs/ppo-a/run/latest.pt"
     ],
     "deals": 5000,
     "rounds": 10000,

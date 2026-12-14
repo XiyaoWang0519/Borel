@@ -4,7 +4,7 @@
   "protocol": "internal-house",
   "rules": "gd.RuleConfig.house()",
   "checkpoint": {
-    "path": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod/artifacts/pilot/final.pt",
+    "path": ".work/runpod/artifacts/pilot/final.pt",
     "name": "final.pt@8a8e2b08dec2e739",
     "model_digest": "8a8e2b08dec2e73998092a67cbc25c26df75b4c0d2f02fd0a791d5d16cd4f745",
     "file_sha256": "74b4365acc3e423e827c3f40d971081227fda04f7f5a198d1aa0c27239c2dcb1",
@@ -395,7 +395,7 @@
     }
   },
   "dmc_throughput": {
-    "config": "/Users/xiyaowang/Documents/Projects/GuanZero/train/configs/m1.json",
+    "config": "train/configs/m1.json",
     "device": "cpu",
     "num_envs": 4096,
     "num_threads": 8,

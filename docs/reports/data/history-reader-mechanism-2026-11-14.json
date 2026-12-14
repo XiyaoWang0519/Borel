@@ -384,7 +384,7 @@
     "scope": "CPU only, <=4 processes x 1 torch thread, isolated learned readers/heads; frozen encoder/private query; no PPO or mainline writes",
     "limitations": "dense public fact retrieval, not strength or strategic adaptation; task queries/masks grant explicit question/address information",
     "sources": {
-      "/Users/xiyaowang/Developer/Projects/GuanZero/bench/history_reader_mechanism.py": "f88494b92806b26d2bc6a2a60d53d46194e7541196e784c4a372a2300fa0e7e3",
+      "bench/history_reader_mechanism.py": "f88494b92806b26d2bc6a2a60d53d46194e7541196e784c4a372a2300fa0e7e3",
       "bench/history_answer_probe.py": "eb846c5bf05a15a6dce39bcba3bd46c8b652e555363d836565ecca2e3737abbc",
       "bench/filtered_history_collect.py": "ddd35a6c0d933a708e4a80152bb7891e80d0b2c3e63767670332639a6e8a5fb1",
       "train/history_model.py": "578b862be1ea2a718565de67ce86b5137a8301bd9b1e5598f62a3ec296b1ec90"

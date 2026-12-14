@@ -53,6 +53,9 @@ and summary are `data/search-danlm-transfer-500.raw.json.gz` (SHA-256
 `fa47714ab8ec67a052617ac6aa368b70870f82abcd20fda051f9b994b63220f0`)
 and `data/search-danlm-transfer-500.summary.json` beside this report.
 
+> December 13, 2026 correction. Local directories in the published data now use relative paths. The digest above refers to the original file. The 500-deal archive now has SHA-256 `073354a88244c374fc216be14f7c7e1a59a68aa47a9d2deb5b51858ef13dd367`. All plays and scores are unchanged.
+
+
 The confidence interval for the transfer difference touches zero. The
 observed advantage over B11 in internal self-play therefore does not yet
 establish a reliable improvement against DanLM, and both policies lose about

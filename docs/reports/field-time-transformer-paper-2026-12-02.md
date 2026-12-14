@@ -1,5 +1,7 @@
 # 论文阅读：Field-Time Transformers 与我们的模型（2026-12-02）
 
+> **2026-12-13 更正比较范围。** 下文“明显比我们现在强”指 12 月 2 日的 Sketch u8809 和论文作者分别打 DanZero 的成绩。双方没有直接交手。后来的 [Sketch u36000](greedy-fresh-u33728-2026-12-05.md) 在本项目的标准评测击败了曾排 Botzone 第一的 [DanLM](https://github.com/dashidhy/DanLM#updates)。这两项结果用的存档、对手和协议各不相同，无法给终版 Sketch 和论文模型排先后。
+
 读论文的笔记和建议，加上同日照论文规则做的一组评测（第 2 节）。没有任何训练；正在跑的作业 23525 没有改动。第 5 节的训练建议仍是计划，未执行。
 
 论文：Zhiyuan Fan、Gabriele Farina（MIT），*Field-Time Transformers: Universal Model Architecture for Imperfect-Information Games by Structured Attention*，arXiv [2611.35759](https://arxiv.org/abs/2611.35759)，2026-11-26 提交 v1，25 页。读的是 HTML 版的正文、§4.1–4.2、附录 A–C 和表 4；附录 D、E（评测细节）没有逐字读到，下文标“未核实”的都来自那部分的转述。

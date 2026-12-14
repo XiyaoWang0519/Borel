@@ -2,10 +2,9 @@
 
 Writes, into OUT_DIR, one SVG per figure, language and theme:
 
-  banner-2026-12-08-{en,zh}.svg                 sky band, one theme
-  stats-2026-12-08-{en,zh}-{light,dark}.svg      headline numbers
-  progress-2026-12-08-{en,zh}-{light,dark}.svg   strength against training
-  loop-2026-12-08-{en,zh}-{light,dark}.svg       the self-play loop
+  banner-2026-12-08b-{en,zh}.svg                 sky band, one theme
+  progress-2026-12-13-{en,zh}-{light,dark}.svg   strength against training
+  loop-2026-12-08b-{en,zh}-{light,dark}.svg       the self-play loop
 
 The README picks the theme with <picture> and prefers-color-scheme.
 
@@ -36,6 +35,10 @@ import random
 import sys
 from html import escape
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import uharfbuzz as hb
 
 STAMP = "2026-12-08b"
 
@@ -96,8 +99,6 @@ STYLES = {
     "headline": ("serif", 24, 440, -0.01, 24),
     "name": ("serif", 20, 440, 0.0, 20),
     "head": ("sans", 15, 500, 0.0, None),
-    "big": ("serif", 58, 400, -0.015, 60),
-    "num": ("serif", 46, 400, -0.01, 48),
     "unit": ("sans", 15, 450, 0.0, None),
     "axis": ("sans", 13, 500, 0.0, None),
     "tick": ("mono", 12, 400, 0.0, None),
@@ -318,24 +319,13 @@ T = {
                        "finished (one closed ring); Lemma, 43.3M, training (six bending arcs); Theorem, 92.2M, "
                        "training (thirteen open lines). One string stands for about 7M parameters.",
         "tagline": "Guandan, learned from self-play alone",
-        "stats_title": "Borel 1 Sketch in four numbers",
-        "stats_desc": "Borel 1 Sketch, 6.9M parameters, after 2.21B self-play decisions: +0.20 net levels per round "
-                      "and 52.8% of rounds won against the strongest published Guandan agent; against our earlier "
-                      "best checkpoint, 12 times less training and +0.15 net levels per round head-to-head.",
-        "decisions": "2.21B decisions",
-        "vs_ref": "Against the strongest published agent",
-        "vs_old": "Against our earlier best",
-        "units": ["net levels per round", "rounds won", "less training", "net levels per round"],
-        "old_num": "12×",
-        "prog_title": "Borel 1 Sketch overtakes the strongest published Guandan agent",
-        "prog_desc": "Net levels per round against the strongest published Guandan agent, by self-play decisions "
-                     "on a log scale. Borel 1 Sketch rises from −0.66 at 146M decisions to +0.20 at 2.21B. Our "
-                     "earlier best line needed 12.8B decisions to reach −0.13, a level Borel 1 Sketch passed at 1.10B.",
+        "prog_title": "How Sketch learned to beat DanLM v1",
+        "prog_desc": "Net levels per round against DanLM v1 on a log decision axis. "
+                     "Sketch rose from −0.66 at 146M decisions to +0.20 at 2.36B.",
         "yaxis": "Net levels per round",
         "xaxis": "Self-play decisions",
-        "ref": "Strongest published agent",
-        "old": "Earlier best",
-        "gap": "12× less training",
+        "ref": "Even with DanLM v1",
+        "old": "Earlier model",
         "loop_title": "The self-play loop",
         "loop_desc": "Training starts from random weights. Four seats play each other; the public moves and the "
                      "hidden hands feed a PPO update; past versions stay on as opponents. At play time the policy "
@@ -351,22 +341,13 @@ T = {
         "banner_desc": "Borel 只靠自我博弈学会掼蛋，分三档：Sketch 6.9M 参数，已完成（一个闭合的环）；Lemma 43.3M，"
                        "训练中（六条弯起的弧）；Theorem 92.2M，训练中（十三条张开的线）。一根弦约代表 7M 参数。",
         "tagline": "只靠自我博弈，从零学会掼蛋",
-        "stats_title": "Borel 1 Sketch 的四个数字",
-        "stats_desc": "Borel 1 Sketch，6.9M 参数，22.1 亿次自我博弈决策：对公开最强的掼蛋 AI 每局净升 0.20 级、"
-                      "单局胜率 52.8%；对此前最强版本，训练量只要十二分之一，正面对决每局净升 0.15 级。",
-        "decisions": "22.1 亿次决策",
-        "vs_ref": "对公开最强的掼蛋 AI",
-        "vs_old": "对此前最强版本",
-        "units": ["每局净升级", "单局胜率", "的训练量", "每局净升级"],
-        "old_num": "1/12",
-        "prog_title": "Borel 1 Sketch 超过了公开最强的掼蛋 AI",
-        "prog_desc": "对公开最强掼蛋 AI 的每局净升级数，横轴是自我博弈决策数（对数坐标）。Borel 1 Sketch 从 146M 时的 "
-                     "−0.66 升到 2.21B 时的 +0.20。此前最强的一条线要 12.8B 才到 −0.13，Borel 1 Sketch 在 1.10B 就超过了。",
+        "prog_title": "Sketch 对 DanLM v1 的成绩",
+        "prog_desc": "横轴是自我对弈决策数（对数坐标）。从 1.46 亿到 23.59 亿次决策，"
+                     "Sketch 对 DanLM v1 的每局净升级数从 −0.66 升到 +0.20。",
         "yaxis": "每局净升级",
         "xaxis": "自我博弈决策数",
-        "ref": "公开最强的掼蛋 AI",
-        "old": "此前最强",
-        "gap": "训练量少 12 倍",
+        "ref": "与 DanLM v1 打平",
+        "old": "旧模型",
         "loop_title": "自我博弈闭环",
         "loop_desc": "训练从随机权重开始。四家互相对打；公开出牌和隐藏手牌送进 PPO 更新；过去的版本留下来当对手。"
                      "对局时策略可以直接出牌，也可以加搜索。",
@@ -397,27 +378,6 @@ def banner(lang: str) -> str:
         for k in range(n):
             b.append(string(768 + 29 * k, cy, 20, stage, ink, seed=17 * i + k * 5 + 3, w=2.0, up=True))
     return svg(W, H, t["banner_title"], t["banner_desc"], b)
-
-
-def stats(lang: str, theme: str) -> str:
-    t = T[lang]
-    c = THEMES[theme]
-    W, H = 880, 236
-    b = [f'<rect width="{W}" height="{H}" rx="3" fill="{c["raised"]}"/>']
-    b.append(string(42, 31, 16, 1.0, c["string"], seed=4, w=1.8))
-    b.append(text("Borel 1 Sketch", 62, 38, "name", c["ink"]))
-    b.append(text("6.9M", 62 + text_width("Borel 1 Sketch", "name") + 12, 37, "param", c["muted"]))
-    b.append(text(t["decisions"], W - 32, 37, "unit", c["muted"], "end"))
-    b.append(f'<rect x="32" y="58" width="{W - 64}" height="1" fill="{c["hairline"]}"/>')
-    b.append(f'<rect x="460" y="80" width="1" height="132" fill="{c["hairline"]}"/>')
-    b.append(text(t["vs_ref"], 32, 96, "head", c["string_ink"]))
-    b.append(text(t["vs_old"], 492, 96, "head", c["muted"]))
-    nums = [("+0.20", 32, "big", c["string_ink"]), ("52.8%", 256, "num", c["ink"]),
-            (t["old_num"], 492, "num", c["ink"]), ("+0.15", 682, "num", c["ink"])]
-    for (num, x, style, fill), unit in zip(nums, t["units"]):
-        b.append(text(num, x, 166, style, fill))
-        b.append(text(unit, x + 2, 196, "unit", c["ink"] if style == "big" else c["muted"]))
-    return svg(W, H, t["stats_title"], t["stats_desc"], b)
 
 
 # (self-play decisions in millions, net levels per round)
@@ -466,21 +426,12 @@ def progress(lang: str, theme: str) -> str:
     b.append(f'<rect x="{X0}" y="{z - 0.75:.1f}" width="{X1 - X0}" height="1.5" fill="{c["ink"]}"/>')
     b.append(text("0", X0 - 10, z + 4, "tick", c["ink"], "end"))
     b.append(text(t["ref"], X0 + 8, z - 10, "axis", c["ink"]))
-    # Borel 1 Sketch passed the earlier best's peak (-0.13 at 12.8B) at 1.10B.
-    gy = py(-0.131)
-    x_from, x_to = px(1097.0) + 10, px(12809.0) - 8
-    b.append(f'<path d="M{x_to:.1f},{gy:.1f} H{x_from + 6:.1f}" stroke="{blue}" stroke-width="1.5" '
-             f'stroke-dasharray="5 4" fill="none"/>')
-    b.append(f'<path fill="{blue}" d="M{x_from:.1f},{gy:.1f} l8,-4.5 l0,9 z"/>')
-    b.append(text(t["gap"], (x_from + x_to) / 2, gy + 24, "series", blue, "middle"))
-
     def line(points: list[tuple[float, float]], colour: str, w: float) -> None:
         d = " L".join(f"{px(x):.1f},{py(y):.1f}" for x, y in points)
         b.append(f'<path d="M{d}" fill="none" stroke="{colour}" stroke-width="{w}" '
                  'stroke-linejoin="round" stroke-linecap="round"/>')
 
     line(MAIN, grey, 1.8)
-    b.append(f'<circle cx="{px(12809.0):.1f}" cy="{gy:.1f}" r="3" fill="{grey}"/>')
     b.append(text(t["old"], px(MAIN[-1][0]) + 10, py(MAIN[-1][1]) + 18, "series", grey))
     line(SKETCH, blue, 2.6)
     for x, y in SKETCH[:-1]:
@@ -566,8 +517,7 @@ def main() -> None:
     for lang in ("en", "zh"):
         files[f"banner-{STAMP}-{lang}.svg"] = banner(lang)
         for theme in ("light", "dark"):
-            files[f"stats-{STAMP}-{lang}-{theme}.svg"] = stats(lang, theme)
-            files[f"progress-{STAMP}-{lang}-{theme}.svg"] = progress(lang, theme)
+            files[f"progress-2026-12-13-{lang}-{theme}.svg"] = progress(lang, theme)
             files[f"loop-{STAMP}-{lang}-{theme}.svg"] = loop(lang, theme)
     for name, body in files.items():
         (out / name).write_text(body, encoding="utf-8")

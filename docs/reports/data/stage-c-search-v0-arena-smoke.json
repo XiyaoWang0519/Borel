@@ -10,8 +10,8 @@
   "agent": "search-uniform:latest.pt@8e872130189af48a/ppo",
   "opponent": "latest.pt@8e872130189af48a/ppo",
   "seed": 20260921,
-  "agent_source": "search:/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b11/results/runs/main/run/latest.pt",
-  "opponent_source": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b11/results/runs/main/run/latest.pt",
+  "agent_source": "search:.work/runpod-b11/results/runs/main/run/latest.pt",
+  "opponent_source": ".work/runpod-b11/results/runs/main/run/latest.pt",
   "checkpoint_sampling_margin": 0.0,
   "baseline_note": "random and greedy are local sanity baselines, not OpenGuanDan Rule One--Four",
   "duplicate": {

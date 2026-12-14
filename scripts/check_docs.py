@@ -2,6 +2,7 @@
 """Guard documentation links, heading anchors, report indexing and data layout."""
 
 import collections
+import gzip
 import os
 from pathlib import Path
 import re
@@ -166,6 +167,13 @@ def main():
     for p in paths:
         if re.fullmatch(r'docs/reports/[^/]+', p) and not p.endswith('.md'):
             report(p, 1, 'report data belongs under docs/reports/data/')
+        if p.startswith('docs/reports/data/') and p.endswith(('.json', '.csv', '.txt', '.gz')):
+            opener = gzip.open if p.endswith('.gz') else open
+            with opener(ROOT / p, 'rt', encoding='utf-8') as data:
+                for i, line in enumerate(data, 1):
+                    if ABSOLUTE.search(line):
+                        report(p, i, 'absolute local path in report data')
+                        break
     print(f'Checked {len(markdown)} Markdown files, {len(reports)} reports; '
           f'{work_links} local .work/ links (not validated); {findings} findings.')
     return int(bool(findings))

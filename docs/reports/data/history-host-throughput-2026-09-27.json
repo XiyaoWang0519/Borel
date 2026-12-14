@@ -9,7 +9,7 @@
           "case": "current",
           "variant": "baseline",
           "order": 0,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/current-0-baseline",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/current-0-baseline",
           "exact_sha256": "601aaa2c4daca2a19dd2684bd7e0f093eea5f37bbb1eae25f69a4230f203cbd1",
           "summary": {
             "measured_chunks": 6,
@@ -33,7 +33,7 @@
           "case": "current",
           "variant": "optimized",
           "order": 1,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/current-1-optimized",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/current-1-optimized",
           "exact_sha256": "601aaa2c4daca2a19dd2684bd7e0f093eea5f37bbb1eae25f69a4230f203cbd1",
           "summary": {
             "measured_chunks": 6,
@@ -57,7 +57,7 @@
           "case": "current",
           "variant": "optimized",
           "order": 2,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/current-2-optimized",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/current-2-optimized",
           "exact_sha256": "601aaa2c4daca2a19dd2684bd7e0f093eea5f37bbb1eae25f69a4230f203cbd1",
           "summary": {
             "measured_chunks": 6,
@@ -81,7 +81,7 @@
           "case": "current",
           "variant": "baseline",
           "order": 3,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/current-3-baseline",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/current-3-baseline",
           "exact_sha256": "601aaa2c4daca2a19dd2684bd7e0f093eea5f37bbb1eae25f69a4230f203cbd1",
           "summary": {
             "measured_chunks": 6,
@@ -105,7 +105,7 @@
           "case": "recent",
           "variant": "baseline",
           "order": 0,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/recent-0-baseline",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/recent-0-baseline",
           "exact_sha256": "9d268c2e964a744ba15285728166139734e204c6a199c8a0d3cc61815174a6f7",
           "summary": {
             "measured_chunks": 6,
@@ -129,7 +129,7 @@
           "case": "recent",
           "variant": "optimized",
           "order": 1,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/recent-1-optimized",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/recent-1-optimized",
           "exact_sha256": "9d268c2e964a744ba15285728166139734e204c6a199c8a0d3cc61815174a6f7",
           "summary": {
             "measured_chunks": 6,
@@ -153,7 +153,7 @@
           "case": "recent",
           "variant": "optimized",
           "order": 2,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/recent-2-optimized",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/recent-2-optimized",
           "exact_sha256": "9d268c2e964a744ba15285728166139734e204c6a199c8a0d3cc61815174a6f7",
           "summary": {
             "measured_chunks": 6,
@@ -177,7 +177,7 @@
           "case": "recent",
           "variant": "baseline",
           "order": 3,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/recent-3-baseline",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/recent-3-baseline",
           "exact_sha256": "9d268c2e964a744ba15285728166139734e204c6a199c8a0d3cc61815174a6f7",
           "summary": {
             "measured_chunks": 6,
@@ -201,7 +201,7 @@
           "case": "wide",
           "variant": "baseline",
           "order": 0,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/wide-0-baseline",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/wide-0-baseline",
           "exact_sha256": "0424fea16eabe07e43105e8549afef8c0d0c6e078813029ca3671ce6231eb44c",
           "summary": {
             "measured_chunks": 6,
@@ -225,7 +225,7 @@
           "case": "wide",
           "variant": "optimized",
           "order": 1,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/wide-1-optimized",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/wide-1-optimized",
           "exact_sha256": "0424fea16eabe07e43105e8549afef8c0d0c6e078813029ca3671ce6231eb44c",
           "summary": {
             "measured_chunks": 6,
@@ -249,7 +249,7 @@
           "case": "wide",
           "variant": "optimized",
           "order": 2,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/wide-2-optimized",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/wide-2-optimized",
           "exact_sha256": "0424fea16eabe07e43105e8549afef8c0d0c6e078813029ca3671ce6231eb44c",
           "summary": {
             "measured_chunks": 6,
@@ -273,7 +273,7 @@
           "case": "wide",
           "variant": "baseline",
           "order": 3,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/wide-3-baseline",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/wide-3-baseline",
           "exact_sha256": "0424fea16eabe07e43105e8549afef8c0d0c6e078813029ca3671ce6231eb44c",
           "summary": {
             "measured_chunks": 6,
@@ -327,7 +327,7 @@
           "case": "current",
           "variant": "baseline",
           "order": 0,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/current-0-baseline",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/current-0-baseline",
           "exact_sha256": "601aaa2c4daca2a19dd2684bd7e0f093eea5f37bbb1eae25f69a4230f203cbd1",
           "summary": {
             "measured_chunks": 6,
@@ -351,7 +351,7 @@
           "case": "current",
           "variant": "optimized",
           "order": 1,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/current-1-optimized",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/current-1-optimized",
           "exact_sha256": "601aaa2c4daca2a19dd2684bd7e0f093eea5f37bbb1eae25f69a4230f203cbd1",
           "summary": {
             "measured_chunks": 6,
@@ -375,7 +375,7 @@
           "case": "current",
           "variant": "optimized",
           "order": 2,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/current-2-optimized",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/current-2-optimized",
           "exact_sha256": "601aaa2c4daca2a19dd2684bd7e0f093eea5f37bbb1eae25f69a4230f203cbd1",
           "summary": {
             "measured_chunks": 6,
@@ -399,7 +399,7 @@
           "case": "current",
           "variant": "baseline",
           "order": 3,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/current-3-baseline",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/current-3-baseline",
           "exact_sha256": "601aaa2c4daca2a19dd2684bd7e0f093eea5f37bbb1eae25f69a4230f203cbd1",
           "summary": {
             "measured_chunks": 6,
@@ -423,7 +423,7 @@
           "case": "recent",
           "variant": "baseline",
           "order": 0,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/recent-0-baseline",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/recent-0-baseline",
           "exact_sha256": "9d268c2e964a744ba15285728166139734e204c6a199c8a0d3cc61815174a6f7",
           "summary": {
             "measured_chunks": 6,
@@ -447,7 +447,7 @@
           "case": "recent",
           "variant": "optimized",
           "order": 1,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/recent-1-optimized",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/recent-1-optimized",
           "exact_sha256": "9d268c2e964a744ba15285728166139734e204c6a199c8a0d3cc61815174a6f7",
           "summary": {
             "measured_chunks": 6,
@@ -471,7 +471,7 @@
           "case": "recent",
           "variant": "optimized",
           "order": 2,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/recent-2-optimized",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/recent-2-optimized",
           "exact_sha256": "9d268c2e964a744ba15285728166139734e204c6a199c8a0d3cc61815174a6f7",
           "summary": {
             "measured_chunks": 6,
@@ -495,7 +495,7 @@
           "case": "recent",
           "variant": "baseline",
           "order": 3,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/recent-3-baseline",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/recent-3-baseline",
           "exact_sha256": "9d268c2e964a744ba15285728166139734e204c6a199c8a0d3cc61815174a6f7",
           "summary": {
             "measured_chunks": 6,
@@ -519,7 +519,7 @@
           "case": "wide",
           "variant": "baseline",
           "order": 0,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/wide-0-baseline",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/wide-0-baseline",
           "exact_sha256": "0424fea16eabe07e43105e8549afef8c0d0c6e078813029ca3671ce6231eb44c",
           "summary": {
             "measured_chunks": 6,
@@ -543,7 +543,7 @@
           "case": "wide",
           "variant": "optimized",
           "order": 1,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/wide-1-optimized",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/wide-1-optimized",
           "exact_sha256": "0424fea16eabe07e43105e8549afef8c0d0c6e078813029ca3671ce6231eb44c",
           "summary": {
             "measured_chunks": 6,
@@ -567,7 +567,7 @@
           "case": "wide",
           "variant": "optimized",
           "order": 2,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/wide-2-optimized",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/wide-2-optimized",
           "exact_sha256": "0424fea16eabe07e43105e8549afef8c0d0c6e078813029ca3671ce6231eb44c",
           "summary": {
             "measured_chunks": 6,
@@ -591,7 +591,7 @@
           "case": "wide",
           "variant": "baseline",
           "order": 3,
-          "path": "/Users/xiyaowang/Developer/Projects/GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/wide-3-baseline",
+          "path": "../GuanZero-throughput/.work/throughput-2026-09-27/clean-repeat/wide-3-baseline",
           "exact_sha256": "0424fea16eabe07e43105e8549afef8c0d0c6e078813029ca3671ce6231eb44c",
           "summary": {
             "measured_chunks": 6,
@@ -733,8 +733,8 @@
       "updates": 2048,
       "tail_updates": 512,
       "source_files": [
-        "/Users/xiyaowang/Developer/Projects/GuanZero/.work/history-factorial-2026-09-27/screen-2026092721/local/results/small_wide/train/metrics.jsonl",
-        "/Users/xiyaowang/Developer/Projects/GuanZero/.work/history-factorial-2026-09-27/screen-2026092721-r1/local/results/small_wide/train/metrics.jsonl"
+        ".work/history-factorial-2026-09-27/screen-2026092721/local/results/small_wide/train/metrics.jsonl",
+        ".work/history-factorial-2026-09-27/screen-2026092721-r1/local/results/small_wide/train/metrics.jsonl"
       ],
       "collect_seconds": 5.243626923049305,
       "learn_seconds": 0.9258688374211488,
@@ -747,8 +747,8 @@
       "updates": 2048,
       "tail_updates": 512,
       "source_files": [
-        "/Users/xiyaowang/Developer/Projects/GuanZero/.work/history-factorial-2026-09-27/screen-2026092721/local/results/large_recent/train/metrics.jsonl",
-        "/Users/xiyaowang/Developer/Projects/GuanZero/.work/history-factorial-2026-09-27/screen-2026092721-r1/local/results/large_recent/train/metrics.jsonl"
+        ".work/history-factorial-2026-09-27/screen-2026092721/local/results/large_recent/train/metrics.jsonl",
+        ".work/history-factorial-2026-09-27/screen-2026092721-r1/local/results/large_recent/train/metrics.jsonl"
       ],
       "collect_seconds": 4.8626450744814065,
       "learn_seconds": 1.2167071103831404,
@@ -761,8 +761,8 @@
       "updates": 2048,
       "tail_updates": 512,
       "source_files": [
-        "/Users/xiyaowang/Developer/Projects/GuanZero/.work/history-factorial-2026-09-27/screen-2026092721/local/results/large_wide/train/metrics.jsonl",
-        "/Users/xiyaowang/Developer/Projects/GuanZero/.work/history-factorial-2026-09-27/screen-2026092721-r1/local/results/large_wide/train/metrics.jsonl"
+        ".work/history-factorial-2026-09-27/screen-2026092721/local/results/large_wide/train/metrics.jsonl",
+        ".work/history-factorial-2026-09-27/screen-2026092721-r1/local/results/large_wide/train/metrics.jsonl"
       ],
       "collect_seconds": 4.936604860278749,
       "learn_seconds": 1.0214578503109806,
@@ -775,7 +775,7 @@
       "updates": 2048,
       "tail_updates": 512,
       "source_files": [
-        "/Users/xiyaowang/Developer/Projects/GuanZero/.work/history-factorial-2026-09-27/screen-2026092722/local/results/small_wide/train/metrics.jsonl"
+        ".work/history-factorial-2026-09-27/screen-2026092722/local/results/small_wide/train/metrics.jsonl"
       ],
       "collect_seconds": 5.021110984507686,
       "learn_seconds": 0.9036477697554801,
@@ -788,7 +788,7 @@
       "updates": 2048,
       "tail_updates": 512,
       "source_files": [
-        "/Users/xiyaowang/Developer/Projects/GuanZero/.work/history-factorial-2026-09-27/screen-2026092722/local/results/large_recent/train/metrics.jsonl"
+        ".work/history-factorial-2026-09-27/screen-2026092722/local/results/large_recent/train/metrics.jsonl"
       ],
       "collect_seconds": 4.627280878677993,
       "learn_seconds": 1.174867692981934,
@@ -801,7 +801,7 @@
       "updates": 2048,
       "tail_updates": 512,
       "source_files": [
-        "/Users/xiyaowang/Developer/Projects/GuanZero/.work/history-factorial-2026-09-27/screen-2026092722/local/results/large_wide/train/metrics.jsonl"
+        ".work/history-factorial-2026-09-27/screen-2026092722/local/results/large_wide/train/metrics.jsonl"
       ],
       "collect_seconds": 4.679221056136157,
       "learn_seconds": 0.9832942319662834,
@@ -814,8 +814,8 @@
       "updates": 2048,
       "tail_updates": 512,
       "source_files": [
-        "/Users/xiyaowang/Developer/Projects/GuanZero/.work/history-factorial-2026-09-27/screen-2026092723-r1/local/results/small_wide/train/metrics.jsonl",
-        "/Users/xiyaowang/Developer/Projects/GuanZero/.work/history-factorial-2026-09-27/screen-2026092723/local/results/small_wide/train/metrics.jsonl"
+        ".work/history-factorial-2026-09-27/screen-2026092723-r1/local/results/small_wide/train/metrics.jsonl",
+        ".work/history-factorial-2026-09-27/screen-2026092723/local/results/small_wide/train/metrics.jsonl"
       ],
       "collect_seconds": 4.921800665420051,
       "learn_seconds": 0.9470939115262809,
@@ -828,8 +828,8 @@
       "updates": 2048,
       "tail_updates": 512,
       "source_files": [
-        "/Users/xiyaowang/Developer/Projects/GuanZero/.work/history-factorial-2026-09-27/screen-2026092723-r1/local/results/large_recent/train/metrics.jsonl",
-        "/Users/xiyaowang/Developer/Projects/GuanZero/.work/history-factorial-2026-09-27/screen-2026092723/local/results/large_recent/train/metrics.jsonl"
+        ".work/history-factorial-2026-09-27/screen-2026092723-r1/local/results/large_recent/train/metrics.jsonl",
+        ".work/history-factorial-2026-09-27/screen-2026092723/local/results/large_recent/train/metrics.jsonl"
       ],
       "collect_seconds": 4.596679643803327,
       "learn_seconds": 1.1852430793160238,
@@ -842,8 +842,8 @@
       "updates": 2048,
       "tail_updates": 512,
       "source_files": [
-        "/Users/xiyaowang/Developer/Projects/GuanZero/.work/history-factorial-2026-09-27/screen-2026092723-r1/local/results/large_wide/train/metrics.jsonl",
-        "/Users/xiyaowang/Developer/Projects/GuanZero/.work/history-factorial-2026-09-27/screen-2026092723/local/results/large_wide/train/metrics.jsonl"
+        ".work/history-factorial-2026-09-27/screen-2026092723-r1/local/results/large_wide/train/metrics.jsonl",
+        ".work/history-factorial-2026-09-27/screen-2026092723/local/results/large_wide/train/metrics.jsonl"
       ],
       "collect_seconds": 4.606003897108167,
       "learn_seconds": 1.0693835843121633,

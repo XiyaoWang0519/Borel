@@ -12,9 +12,9 @@
   <a href="https://github.com/XiyaoWang0519/Borel/releases/tag/models"><img src="docs/assets/badge-models.svg" alt="Download models"></a>
 </p>
 
-<p align="center"><b>Borel</b> 是一个面向四人双人配合纸牌游戏「掼蛋」的开源 AI。<br>
-它从随机出牌起步，完全依靠自我博弈学习：没有人类牌谱、没有模仿学习、没有手写牌理策略。<br>
-6.9M 参数的概念验证模型 Borel 1 Sketch 已经击败公开最强的掼蛋 AI，正式规模的模型正在训练中。支持在浏览器中直接对局。</p>
+<p align="center"><b>Borel</b> 是从零开始、只靠自我对弈学会出牌的开源掼蛋 AI。<br>
+最小的模型 Sketch 在 20,000 副换座评测中击败了 DanLM v1。<br>
+<a href="#上手对局">在浏览器里打掼蛋</a> · <a href="docs/STATUS.md">训练进度</a></p>
 
 <h3 align="center">感谢我们的算力赞助方</h3>
 
@@ -41,32 +41,25 @@
 
 ## 评测结果
 
-以下结果来自 **Borel 1 Sketch**：一个 6.9M 参数的小模型，用来验证这条路线走得通。正式规模的 Borel 1 Lemma 和 Borel 1 Theorem 仍在训练，结果出来后会补在这里。
+[DanLM](https://github.com/dashidhy/DanLM#updates) 在 2026 年 4 月登顶过 Botzone 掼蛋榜。我们用 **Borel 1 Sketch** 和 DanLM v1 对打，双方都不开搜索。每个存档都打同一批 20,000 副牌，每副交换手牌再打一次。己方升的级数减去对方升的级数，就是净升级数。
+
+| Sketch 存档 | 自我对弈决策数 | 对 DanLM v1 每局净升级数（95% 区间） | 单局胜率 |
+|---|---:|---:|---:|
+| [`u33728`](https://github.com/XiyaoWang0519/Borel/releases/download/models/u33728.slim.pt) · 可下载 | 22.10 亿 | +0.198 [+0.182, +0.214] | 52.84% |
+| `u36000` · 终版 | 23.59 亿 | **+0.200** [+0.184, +0.215] | 52.03% |
+
+终版赢的局数略少。把同一副牌的结果逐一相减，每局净升级数与下载版没有测出差别。
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/stats-2026-12-08b-zh-dark.svg">
-    <img src="docs/assets/stats-2026-12-08b-zh-light.svg" alt="Borel 1 Sketch，6.9M 参数，22.1 亿次决策：对公开最强的掼蛋 AI 每局净升 0.20 级、单局胜率 52.8%；训练量只要此前最强版本的十二分之一，正面对决每局净升 0.15 级" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/progress-2026-12-13-zh-dark.svg">
+    <img src="docs/assets/progress-2026-12-13-zh-light.svg" alt="Sketch 对 DanLM v1 的每局净升级数从 1.46 亿次决策时的 −0.66 升到 23.59 亿次时的 +0.20。" width="100%">
   </picture>
 </p>
 
-掼蛋里每局的胜方升级，从 2 一路打到 A，因此最自然的棋力指标是**每局净升级数**：己方升的级数减去对方升的级数，按局取平均。所有对局均采用**复式发牌**：同一副牌双方换位各打一次，抵消牌运波动。
+训练到 10.97 亿次决策时，Sketch `u16740` 还和练了 128.09 亿次的旧模型 `u195450` [直接对打了 4,000 副](docs/reports/h2h-u16740-u195450-2026-12-03.md)，每局净赢 **0.145 级** [0.109, 0.181]。
 
-| Borel 1 Sketch 权重 | 自博弈决策数 | 对公开最强 AI 的牌局数 | 每局净升级数 [95% 置信区间] | 胜局比例 |
-|---|---:|---:|---:|---:|
-| [`u33728`](https://github.com/XiyaoWang0519/Borel/releases/download/models/u33728.slim.pt) | 2.21B | 20,000 | **+0.198** [+0.182, +0.214] | 52.8% |
-| `u36000`，训练终点 | 2.36B | 20,000 | **+0.200** [+0.184, +0.215] | 52.0% |
-
-每个模型都从零开始训练，棋力随自博弈规模持续攀升：训练量每翻一倍，每局净升级数提升约 0.16 至 0.28 级。
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/progress-2026-12-08b-zh-dark.svg">
-    <img src="docs/assets/progress-2026-12-08b-zh-light.svg" alt="Borel 1 Sketch 超过了公开最强的掼蛋 AI：每局净升级从 1.46 亿次决策时的 −0.66 升到 22.1 亿次时的 +0.20；此前最强的一条线要 128 亿次才到 −0.13，Borel 1 Sketch 在 11 亿次就超过了" width="100%">
-  </picture>
-</p>
-
-完整数据：[最新评测报告](docs/reports/greedy-fresh-u33728-2026-12-05.md) · [与此前最强版本的正面对决](docs/reports/h2h-u16740-u195450-2026-12-03.md) · [全部实验报告](docs/reports/README.md)
+[Sketch 评测](docs/reports/greedy-fresh-u33728-2026-12-05.md) · [全部实验报告](docs/reports/README.md)
 
 ## Borel 模型家族
 
@@ -74,14 +67,14 @@
 
 | 模型 | 参数量 | 定位 | 结构 | 状态 |
 |---|---:|---|---|---|
-| **Borel 1 Sketch** | 6.9M | 概念验证 | 历史 Transformer（[架构图](#它是如何学习的)） | 已完成：对参考 AI 每局净胜 +0.20 级 |
+| **Borel 1 Sketch** | 6.9M | 概念验证 | 历史 Transformer（[架构图](#它是如何学习的)） | 已完成：对DanLM v1 每局净胜 +0.20 级 |
 | **Borel 1 Lemma** | 43.3M | 正式规模的主力模型 | 加入按点数组织的牌面视图，以及多轮候选出牌比对（[DESIGN.md](docs/DESIGN.md)） | 正在滑铁卢大学 Velocity 集群训练 |
 | **Borel 1 Theorem** | 92.2M | 旗舰模型 | 与 Lemma 结构相同，规模更大 | 正在 CloudRift 训练 |
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://github.com/XiyaoWang0519/Borel/raw/live/training-zh-dark.svg">
-    <img src="https://github.com/XiyaoWang0519/Borel/raw/live/training-zh-light.svg" alt="Borel 1 Lemma 和 Borel 1 Theorem 的实时训练情况，每五分钟更新：已下的自我博弈步数、对公开最强掼蛋 AI 的每局净升级（旁边是已完成的 Borel 1 Sketch），以及猜没见过的牌在谁手里、猜下一墩谁先出的准确度" width="100%">
+    <img src="https://github.com/XiyaoWang0519/Borel/raw/live/training-zh-light.svg" alt="Lemma 和 Theorem 的训练量与对 DanLM v1 的每局净升级数，附 Sketch 的历史记录。" width="100%">
   </picture>
 </p>
 
@@ -126,7 +119,7 @@ PYTHONPATH=python:oracle:. python -m play.server --host 127.0.0.1 --checkpoint u
 - **规则引擎。** `gd_core`，一套由 C++20 实现的高速规则引擎，逐条对应 [RULES.md](docs/RULES.md) 中的规范。
 - **神经网络。** 一个 Transformer 读取整场比赛的公开事件序列，并对当前每个合法动作打分。训练时附加辅助预测头，学习预测下一手出牌、每张未知牌的归属以及本局最终胜负与级差。
 - **强化学习。** 使用 PPO 与自身及自身历史版本自我博弈。整个系统唯一的固定规则是两局之间的进贡选牌。
-- **测试时搜索。** 对局时可按需开启：采样可能的隐藏手牌，通过推演比较候选出牌的优劣。
+- **搜索。** 上表的分数都由模型直接出牌测得。残局搜索单独评测。
 
 <details>
 <summary><b>Borel 1 Sketch 网络架构</b></summary>
@@ -174,7 +167,7 @@ flowchart LR
 
 - **独立的规则基准（Oracle）。** `oracle/gd_reference.py` 与 C++ 引擎完全独立实现。两者在 100,000 次 `interpret` 牌型识别、全部 37,636 对 `beats` 大小比较以及 10,000 手合法动作生成上 0 差异。
 - **大规模模糊测试。** 累计跑完 10,000,008 局、735,492,869 次决策，每一步均校验全部不变量；UBSan 下连续运行 100,002 局无异常。
-- **与外部引擎的规则一致性。** 与参考 AI 自带引擎对拍 70 局，进贡、出完顺序与升级结算 0 偏差。
+- **与外部引擎的规则一致性。** 与DanLM v1 自带引擎对拍 70 局，进贡、出完顺序与升级结算 0 偏差。
 - **经外部裁判验证的合法动作集。** 训练所用的候选出牌集在 650 副随机手牌（499,337 个动作）上与引擎全量列表完全一致，并在外部平台自有裁判下无报错跑完 39 整局（[审计报告](docs/reports/play-information-2026-11-29.md)）。
 - **可追溯的量化证据。** 所有棋力结论均基于复式发牌并附带置信区间，A/B 对比采用配对实验，无效尝试同样完整存档。每次实验在 [`docs/reports/`](docs/reports/) 下均有独立报告。
 
@@ -205,7 +198,7 @@ flowchart LR
 
 ## 开放问题
 
-1. **自我博弈还能走多远？** Borel 1 Sketch 在约 1.7B 次决策时超越参考 AI，并在训练结束时仍在提升；更大的模型将检验规模效应能把它推向何处。
+1. **自我对弈还能走多远？** 我们分别按相同训练时间和相同决策数比较 Lemma 和 Theorem。哪一个上限更高，还没有答案。
 2. **AI 能否在整场比赛中摸透对手习惯？** 部分模型已会对前几局的出牌历史作出反应，但这种能力尚未被证明能转化为胜率优势（[专题页](docs/topics/history-use.md)）。
 3. **搜索与学习应如何结合？** 随着基础策略越来越强，测试时搜索带来的边际收益正在缩小（[研究计划](docs/reports/search-distillation-plan-2026-10-06.md)）。
 
@@ -234,9 +227,9 @@ python -m pytest -q tests           # Python 测试套件与规则基准交叉�
 
 ## 模型权重
 
-推理权重发布在 [`models` release](https://github.com/XiyaoWang0519/Borel/releases/tag/models)。可通过 `eval.policies.load_policy(path)` 加载、用 `play.server --checkpoint` 启动对局，或用 `scripts/eval_danlm.sh CHECKPOINT OUTPUT` 对参考 AI 进行标准评测。
+推理权重发布在 [`models` release](https://github.com/XiyaoWang0519/Borel/releases/tag/models)。可通过 `eval.policies.load_policy(path)` 加载、用 `play.server --checkpoint` 启动对局，或用 `scripts/eval_danlm.sh CHECKPOINT OUTPUT` 对DanLM v1 进行标准评测。
 
-| 文件 | 模型 | 自博弈决策数 | 对参考 AI 每局净升级数 [95% 置信区间] |
+| 文件 | 模型 | 自博弈决策数 | 对DanLM v1 每局净升级数 [95% 置信区间] |
 |---|---|---:|---:|
 | `u33728.slim.pt` | **Borel 1 Sketch** | 2.21B | **+0.198** [+0.182, +0.214] |
 | `u16740.slim.pt` | Borel 1 Sketch（训练中期） | 1.10B | −0.056 [−0.09, −0.02] |
@@ -246,7 +239,7 @@ python -m pytest -q tests           # Python 测试套件与规则基准交叉�
 
 <br>
 
-| 文件 | 自博弈决策数 | 对参考 AI 每局净升级数 | 复现用的提交 |
+| 文件 | 自博弈决策数 | 对DanLM v1 每局净升级数 | 复现用的提交 |
 |---|---:|---:|---|
 | `u195450.slim.pt` | 12.8B | −0.131 | `0fe5b3d` |
 | `u234993.slim.pt` | 15.4B | −0.154 | `0fe5b3d` |

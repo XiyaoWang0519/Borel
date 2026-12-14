@@ -4,7 +4,7 @@
   "protocol": "DanLM duplicate4000 seed2026092477, tribute fraction0.5; paired whole-deal bootstrap5000, common-valid exclusions retained",
   "summaries": {
     "b11": {
-      "checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b11/results/runs/main/run/latest.pt",
+      "checkpoint": ".work/runpod-b11/results/runs/main/run/latest.pt",
       "checkpoint_id": "8e872130189af48adb262a0b218bcc82e711b31f5804272c1dd50854b629bc3e",
       "deals": 4000,
       "scored_deals": 3998,
@@ -20,7 +20,7 @@
       "elapsed_seconds": 427.2922940410208
     },
     "control-best": {
-      "checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/evals/control/20260924T084237Z/checkpoint.pt",
+      "checkpoint": ".work/overnight-20260924/evals/control/20260924T084237Z/checkpoint.pt",
       "checkpoint_id": "c320e541f63c69c818d3e860fa7054f65230a1a726cea71613f85374073782c4",
       "deals": 4000,
       "scored_deals": 3998,
@@ -36,7 +36,7 @@
       "elapsed_seconds": 440.88459674996557
     },
     "filter-final": {
-      "checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/final/filter-final.pt",
+      "checkpoint": ".work/overnight-20260924/final/filter-final.pt",
       "checkpoint_id": "bf7dae9cb26a6313f1ed56728f464fa1ed2f851725ff2aa152caaeb525d8bd8e",
       "deals": 4000,
       "scored_deals": 3997,
@@ -52,7 +52,7 @@
       "elapsed_seconds": 442.47200020903256
     },
     "union-final": {
-      "checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/final/union-final.pt",
+      "checkpoint": ".work/overnight-20260924/final/union-final.pt",
       "checkpoint_id": "457849f7c762595f95a549e6bd9f558c92b8324f2fc011dfe270b938005b3569",
       "deals": 4000,
       "scored_deals": 3998,
@@ -68,7 +68,7 @@
       "elapsed_seconds": 511.4646795000299
     },
     "main-best": {
-      "checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/evals/main/20260924T091154Z/checkpoint.pt",
+      "checkpoint": ".work/overnight-20260924/evals/main/20260924T091154Z/checkpoint.pt",
       "checkpoint_id": "004cb894a84f46a78d171c694310bd2cf17650aecc8ca83a23c29296ec72bc24",
       "deals": 4000,
       "scored_deals": 3999,
@@ -84,7 +84,7 @@
       "elapsed_seconds": 438.5541853750474
     },
     "main-final": {
-      "checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/final/main-final.pt",
+      "checkpoint": ".work/overnight-20260924/final/main-final.pt",
       "checkpoint_id": "2cc50f0499125cf05e81d32154d3962372c3ca9378b10cdd9c8a85fb7dc92a99",
       "deals": 4000,
       "scored_deals": 3997,
@@ -148,8 +148,8 @@
       "positive_deals": 1400,
       "negative_deals": 1311,
       "tied_deals": 1285,
-      "candidate_checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/evals/control/20260924T084237Z/checkpoint.pt",
-      "control_checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b11/results/runs/main/run/latest.pt",
+      "candidate_checkpoint": ".work/overnight-20260924/evals/control/20260924T084237Z/checkpoint.pt",
+      "control_checkpoint": ".work/runpod-b11/results/runs/main/run/latest.pt",
       "definition": "candidate minus control against DanLM; bootstrap resamples whole common-valid duplicate deals"
     },
     "filter-v-control-paired": {
@@ -205,8 +205,8 @@
       "positive_deals": 1065,
       "negative_deals": 1716,
       "tied_deals": 1214,
-      "candidate_checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/final/filter-final.pt",
-      "control_checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/evals/control/20260924T084237Z/checkpoint.pt",
+      "candidate_checkpoint": ".work/overnight-20260924/final/filter-final.pt",
+      "control_checkpoint": ".work/overnight-20260924/evals/control/20260924T084237Z/checkpoint.pt",
       "definition": "candidate minus control against DanLM; bootstrap resamples whole common-valid duplicate deals"
     },
     "main-best-v-b11-paired": {
@@ -250,8 +250,8 @@
       "positive_deals": 1395,
       "negative_deals": 1348,
       "tied_deals": 1254,
-      "candidate_checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/evals/main/20260924T091154Z/checkpoint.pt",
-      "control_checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b11/results/runs/main/run/latest.pt",
+      "candidate_checkpoint": ".work/overnight-20260924/evals/main/20260924T091154Z/checkpoint.pt",
+      "control_checkpoint": ".work/runpod-b11/results/runs/main/run/latest.pt",
       "definition": "candidate minus control against DanLM; bootstrap resamples whole common-valid duplicate deals"
     },
     "main-final-v-b11-paired": {
@@ -307,8 +307,8 @@
       "positive_deals": 1500,
       "negative_deals": 1304,
       "tied_deals": 1191,
-      "candidate_checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/final/main-final.pt",
-      "control_checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b11/results/runs/main/run/latest.pt",
+      "candidate_checkpoint": ".work/overnight-20260924/final/main-final.pt",
+      "control_checkpoint": ".work/runpod-b11/results/runs/main/run/latest.pt",
       "definition": "candidate minus control against DanLM; bootstrap resamples whole common-valid duplicate deals"
     },
     "main-final-v-main-best-paired": {
@@ -358,8 +358,8 @@
       "positive_deals": 1493,
       "negative_deals": 1291,
       "tied_deals": 1212,
-      "candidate_checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/final/main-final.pt",
-      "control_checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/evals/main/20260924T091154Z/checkpoint.pt",
+      "candidate_checkpoint": ".work/overnight-20260924/final/main-final.pt",
+      "control_checkpoint": ".work/overnight-20260924/evals/main/20260924T091154Z/checkpoint.pt",
       "definition": "candidate minus control against DanLM; bootstrap resamples whole common-valid duplicate deals"
     },
     "union-v-control-paired": {
@@ -409,8 +409,8 @@
       "positive_deals": 1355,
       "negative_deals": 1406,
       "tied_deals": 1235,
-      "candidate_checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/final/union-final.pt",
-      "control_checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/evals/control/20260924T084237Z/checkpoint.pt",
+      "candidate_checkpoint": ".work/overnight-20260924/final/union-final.pt",
+      "control_checkpoint": ".work/overnight-20260924/evals/control/20260924T084237Z/checkpoint.pt",
       "definition": "candidate minus control against DanLM; bootstrap resamples whole common-valid duplicate deals"
     }
   },
@@ -419,25 +419,25 @@
     "development_seed": 2026092401,
     "final_seed": 2026092477,
     "best": {
-      "checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/evals/main/20260924T091154Z/checkpoint.pt",
+      "checkpoint": ".work/overnight-20260924/evals/main/20260924T091154Z/checkpoint.pt",
       "development_only": true,
       "evaluated_at_epoch": 1790241291.511445,
       "final": false,
       "levels_per_round": -1.9859719438877756,
-      "report": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/evals/main/20260924T091154Z/development.json",
+      "report": ".work/overnight-20260924/evals/main/20260924T091154Z/development.json",
       "sha256": "c282f13aff3f194c531c945068ac268c55f24731253b13eba59875a565d6e83d",
-      "stdout": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/evals/main/20260924T091154Z/stdout.log"
+      "stdout": ".work/overnight-20260924/evals/main/20260924T091154Z/stdout.log"
     },
     "final_sha256": "ebb614f35f825e835c9d5b18bdc5a6efb0f79d5ba5ed9bfcdf44eca98ae139fe",
     "final_endpoint_development": {
-      "checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/evals/main/20260924T115942Z/checkpoint.pt",
+      "checkpoint": ".work/overnight-20260924/evals/main/20260924T115942Z/checkpoint.pt",
       "development_only": true,
       "evaluated_at_epoch": 1790251340.11845,
       "final": false,
       "levels_per_round": -2.0145145145145147,
-      "report": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/evals/main/20260924T115942Z/development.json",
+      "report": ".work/overnight-20260924/evals/main/20260924T115942Z/development.json",
       "sha256": "ebb614f35f825e835c9d5b18bdc5a6efb0f79d5ba5ed9bfcdf44eca98ae139fe",
-      "stdout": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/evals/main/20260924T115942Z/stdout.log"
+      "stdout": ".work/overnight-20260924/evals/main/20260924T115942Z/stdout.log"
     },
     "training_progress": {
       "decisions": 583161856,
@@ -524,8 +524,8 @@
       "search:mirror_failed": 2
     },
     "wall_seconds": 2649.459941792011,
-    "checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b11/results/runs/main/run/latest.pt",
-    "raw_results": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/search-danlm-transfer-4000.raw.json.gz",
+    "checkpoint": ".work/runpod-b11/results/runs/main/run/latest.pt",
+    "raw_results": ".work/overnight-20260924/search-danlm-transfer-4000.raw.json.gz",
     "scores": {
       "baseline": {
         "mean_levels_per_round": -2.0407703851925962,
@@ -559,7 +559,7 @@
       }
     }
   },
-  "artifact_manifest": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/final-artifact-manifest.json",
+  "artifact_manifest": ".work/overnight-20260924/final-artifact-manifest.json",
   "provider_confirmation": {
     "checked_at_epoch": 1790253190.987943,
     "checked_at_utc": "2026-09-24T12:33:10Z",

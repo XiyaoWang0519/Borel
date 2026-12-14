@@ -39,10 +39,8 @@ RUNS = {"lemma": "scale-bplus-2026-12-07", "theorem": "scale-c-2026-12-07"}
 # checkpoint directories used by due() and _fetch_evals().
 TELEMETRY_RUNS = {name: f"{folder}-refresh" for name, folder in RUNS.items()}
 PROJECT = "guanzero"
-SKETCH_B = 2.21  # Borel 1 Sketch's published checkpoint, billions of decisions
+SKETCH_B = rf.SKETCH[-1][0] / 1000  # final checkpoint, billions of decisions
 TARGET_B = 5.0  # planned length of the Lemma and Theorem runs, billions of decisions
-XMIN_B = 0.005  # left end of the log-scale decision axis
-XTICKS_B = (0.01, 0.03, 0.1, 0.3, 1.0, 3.0)
 # Strength against DanLM. Cloud evaluations are read from the HF dataset each run
 # publishes to (GZ_HF_REPO or ~/.config/gz/hf-upload-repo, public, no token);
 # both are 4,000 standard duplicate deals, the same deals the Mac evaluation plays.
@@ -60,31 +58,23 @@ T = {
     "en": {
         "title": "Lemma and Theorem, training now",
         "desc": "Live training of Borel 1 Lemma (43.3M parameters) and Borel 1 Theorem (92.2M) next to the "
-                "finished Borel 1 Sketch (6.9M): self-play decisions so far, net levels per round against the "
-                "strongest published Guandan agent by self-play decisions, on a log scale.",
+                "finished Borel 1 Sketch (6.9M): self-play decisions so far, net levels per round against "
+                "DanLM v1 by self-play decisions, on a log scale.",
         "decisions": "Self-play decisions",
-        "strength": "Against the strongest published agent",
-        "yaxis": "net levels per round, 4,000 deals, 95% interval",
+        "strength": "Against DanLM v1",
+        "yaxis": "Net levels per round, bars show 95% intervals",
         "ref": "Even with it",
-        "belief": "Who holds each unseen card",
-        "lead": "Who leads the next trick",
-        "belief_base": "Split by hand size",
-        "lead_base": "Always the likeliest seat",
         "updated": "Updated {when} Toronto time",
         "when": "%b %-d, %H:%M",
     },
     "zh": {
         "title": "Lemma 和 Theorem 正在训练",
         "desc": "Borel 1 Lemma（43.3M 参数）和 Borel 1 Theorem（92.2M）的实时训练情况，旁边是已完成的 Borel 1 Sketch"
-                "（6.9M）：已经下了多少步自我博弈；对公开最强掼蛋 AI 的每局净升级随训练量的变化（对数坐标）。",
+                "（6.9M）：已经下了多少步自我博弈；对 DanLM v1 的每局净升级随训练量的变化（对数坐标）。",
         "decisions": "自我博弈步数",
-        "strength": "对公开最强的掼蛋 AI",
-        "yaxis": "每局净升级，4,000 副牌，95% 区间",
+        "strength": "对 DanLM v1",
+        "yaxis": "每局净升级，竖线为 95% 区间",
         "ref": "和它打平",
-        "belief": "猜每张没见过的牌在谁手里",
-        "lead": "猜下一墩谁先出",
-        "belief_base": "按手牌数平均猜",
-        "lead_base": "总猜最常见的那家",
         "updated": "多伦多时间 {when} 更新",
         "when": "%-m月%-d日 %H:%M",
     },
@@ -231,21 +221,6 @@ def due() -> None:
         nxt = 1400 if last == 0 else (11 * last + 9) // 10
         if upd >= nxt:
             print(name, f"{rid}/", upd, last)
-
-
-def _smooth(ys: list[float], w: int) -> list[float]:
-    """Trailing mean over at most w points and at most the last fifth of the run so far.
-
-    Samples are spread evenly in decisions, so the second cap keeps the window
-    a fixed width on the log axis instead of blurring the early rise."""
-    pre = [0.0]
-    for y in ys:
-        pre.append(pre[-1] + y)
-    out = []
-    for i in range(len(ys)):
-        n = max(1, min(w, (i + 1) // 5))
-        out.append((pre[i + 1] - pre[i + 1 - n]) / n)
-    return out
 
 
 def _fmt_b(v: float, lang: str) -> str:

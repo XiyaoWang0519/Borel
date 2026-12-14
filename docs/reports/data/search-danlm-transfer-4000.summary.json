@@ -9,8 +9,8 @@
     "search:mirror_failed": 2
   },
   "wall_seconds": 2649.459941792011,
-  "checkpoint": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/runpod-b11/results/runs/main/run/latest.pt",
-  "raw_results": "/Users/xiyaowang/Documents/Projects/GuanZero/.work/overnight-20260924/search-danlm-transfer-4000.raw.json.gz",
+  "checkpoint": ".work/runpod-b11/results/runs/main/run/latest.pt",
+  "raw_results": ".work/overnight-20260924/search-danlm-transfer-4000.raw.json.gz",
   "scores": {
     "baseline": {
       "mean_levels_per_round": -2.0407703851925962,
