@@ -58,6 +58,9 @@ within its recorded scope.
   Once a run is approved, submit it, monitor it, and handle ordinary continuation
   and recovery within the approved objective, configuration, resources, and
   budget. Proceed without asking again for steps the approval already covers.
+- Keep checks on the owner's Mac short and light across all concurrent jobs.
+  Run bulk evaluations on separate approved compute. Ask before borrowing
+  training credit, even when the account has a positive balance.
 - Get explicit authorization for a new cluster submission outside an approved
   run, a new long training run, a new rental, an increase in resources or
   budget beyond the approved scope, a change to the research boundary, or a

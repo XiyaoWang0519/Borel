@@ -24,15 +24,13 @@ through `scripts/eval_danlm.sh`, which refuses.
 "Duplicate" means each deal is played twice with the teams swapping seats, so card luck
 largely cancels.
 
-**Standard measuring stick** (as used by the newest local kits): DanLM v1, duplicate
-deals, `--seed 2026111001 --tribute-fraction 0.5`, greedy play; 20,000 deals for a full
-comparison, the first 4,000 for a quick curve point.
-[docs/TRAINING.md](../docs/TRAINING.md#9-evaluate) owns the exact command;
-`scripts/eval_danlm.sh` ([scripts/](../scripts/README.md)) runs it for one checkpoint.
+For the DanLM curve, use [the Linux evaluator](../docs/TRAINING.md#against-danlm-on-linux).
+[The operator guide](../docs/TRAINING.md#9-evaluate) defines the shared deals and the Mac reference check.
 
 ## Local ladder
 
-Run from the project root. Use a checkpoint path, `greedy`, `random`, `danlm`
+Run full panels on [approved evaluation hardware](../AGENTS.md#authorization-and-live-status)
+from the project root. Use a checkpoint path, `greedy`, `random`, `danlm`
 (DanLM v1 weights below) or `guandan-rl`. Omitting `--partner` gives the
 candidate both team seats. To isolate one seat, keep the other three fixed.
 Each unit of `--deals` is a pair of rounds. The second round gets fresh

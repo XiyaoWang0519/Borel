@@ -647,14 +647,22 @@ main line only**, 75 files up to u99200 (October 17); its `archive.py` is hard-c
 
 ## 9. Evaluate
 
-**Standard measuring stick.** DanLM v1, duplicate deals (each deal twice with teams swapped), greedy play, our tribute as the checkpoint's
-own marker says (the fixed rule for every model trained so far), seed `2026111001`, tribute fraction 0.5. Use 4,000 deals for a curve
-point and 20,000 for a full comparison; the 4,000 are the first of the 20,000. Needs the DanLM checkout and Python 3.12 on an Apple
-Silicon Mac.
+Use [separate, approved compute](../AGENTS.md#authorization-and-live-status) for full panels.
+Check existing curve results before launching a duplicate job. For Lemma and Theorem,
+use [the Linux evaluator](#against-danlm-on-linux) for the DanLM curve and
+[the ladder evaluator](../eval/README.md#local-ladder) for release comparisons.
+
+**Standard curve.** Play DanLM v1 twice per deal with teams swapped. Use greedy play, the checkpoint's
+tribute setting, seed `2026111001` and tribute fraction 0.5. A curve point uses the first 4,000 deals
+of the 20,000-deal comparison.
+
+### Apple silicon reference
+
+Short compatibility check on a supported checkpoint with DanLM's compiled engine and Python 3.12.
+The batched evaluator cannot run models with round summaries.
 
 ```sh
-scripts/eval_danlm.sh CKPT.pt .work/<kit>/danlm-NAME.json                # 4,000 deals
-scripts/eval_danlm.sh CKPT.pt .work/<kit>/danlm-NAME.json --deals 20000
+scripts/eval_danlm.sh SKETCH.pt .work/quick-check.json --deals 4
 ```
 
 The script refuses to overwrite a result, runs on the Mac GPU, and resolves relative paths (`PY` and `DANLM_ROOT` included) from where you
@@ -664,10 +672,10 @@ used (both run here on 4 deals with identical results):
 
 ```sh
 export DANLM_ROOT="$PWD/.work/external/DanLM"
-"$PY" -m eval.danlm.batched_arena duplicate --checkpoint CKPT.pt --deals 4000 \
+"$PY" -m eval.danlm.batched_arena duplicate --checkpoint SKETCH.pt --deals 4 \
   --seed 2026111001 --tribute-fraction 0.5 --output OUT.json
-"$PY" -m eval.danlm.arena duplicate --checkpoint CKPT.pt --deals 4000 \
-  --seed 2026111001 --tribute-fraction 0.5 --workers 12 --output OUT.json
+"$PY" -m eval.danlm.arena duplicate --checkpoint SKETCH.pt --deals 4 \
+  --seed 2026111001 --tribute-fraction 0.5 --workers 1 --output REFERENCE.json
 ```
 
 `--output` is required, and an existing file is overwritten by these raw commands. Always pass `--seed`: the arenas' default seed is a
@@ -678,8 +686,7 @@ because every worker loads it. Use immutable input files. The evaluator rejects 
 
 ### The same evaluation on GitHub
 
-The owner's Mac is the default place for this evaluation (owner's decision, December 3, 2026: it is several times faster). Use the
-workflows below only when the owner asks for them.
+Start additional manual workflows only when authorized. The existing automatic curve runs independently.
 
 The `danlm-eval` workflow (`.github/workflows/danlm-eval.yml`) runs the batched evaluator on a GitHub-hosted Apple-silicon Mac, so the
 owner's machine is not needed. It is started by hand, downloads DanLM at its pinned commit and the model from the public `models`
@@ -747,7 +754,7 @@ another rank, ours plays it at the level rank. `pure_verify.py` (the decision-fo
 ### Head to head, and pairing
 
 ```sh
-"$PY" -m eval.lineage_eval --candidate NEW.pt --baseline OLD.pt --deals 2000 --device mps --output OUT.json
+"$PY" -m eval.lineage_eval --candidate NEW.pt --baseline OLD.pt --deals 2000 --device cpu --output OUT.json
 "$PY" -m eval.paired A.json B.json --output A-minus-B.json
 ```
 
