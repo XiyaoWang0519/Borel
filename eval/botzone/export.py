@@ -53,7 +53,7 @@ def export(checkpoint: str | Path, out: str | Path, tribute_policy: str | None =
     from eval.botzone.numpy_actor import validate_architecture
 
     validate_architecture(config)
-    config.update(checkpoint=str(checkpoint), checkpoint_id=policy.checkpoint_id,
+    config.update(checkpoint=Path(checkpoint).name, checkpoint_id=policy.checkpoint_id,
                   heuristic_tribute=policy.heuristic_tribute,
                   tribute_policy=policy.tribute_policy, weight_dtype=dtype)
     weights = policy_weights(actor.state_dict(), dtype)

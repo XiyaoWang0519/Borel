@@ -335,6 +335,12 @@ def test_float16_weights_widen_to_float32(player, tmp_path):
             b = half_actor.logits(tokens, rounds, phases, obs, seat, cand, 0)
             assert b.dtype == np.float32
             np.testing.assert_allclose(b, a, atol=0.05)
+            if compared == 0:
+                for path, expected in ((weights, a), (half, b)):
+                    with np.load(path, allow_pickle=False) as archive:
+                        actor = NumpyHistoryActor.load(archive)
+                        actual = actor.logits(tokens, rounds, phases, obs, seat, cand, 0)
+                        np.testing.assert_array_equal(actual, expected, strict=True)
             compared += 1
         apply_and_observe(engine, state, actions[rng.randrange(len(actions))], (Listener(),))
     assert compared >= 10
@@ -469,6 +475,28 @@ def test_packed_zip_runs_without_gd_or_torch(player, tmp_path):
     assert not any(key.startswith("note_") for key in report["counts"]), report
 
 
+def test_traditional_deal_leaves_model_tensors_on_disk(player, monkeypatch, capsys):
+    import io
+    import sys
+    from eval.botzone.bot import main
+
+    reads = set()
+    original = np.lib.npyio.NpzFile.__getitem__
+
+    def record(archive, name):
+        reads.add(name)
+        return original(archive, name)
+
+    monkeypatch.setattr(np.lib.npyio.NpzFile, "__getitem__", record)
+    deal = {"stage": "deal", "deliver": list(range(27)), "your_id": 0,
+            "global": {"level": "2", "tribute": 0, "first": -1, "last": -1}}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(deal) + "\n"))
+    main(["--weights", str(player[2])])
+    assert json.loads(capsys.readouterr().out)["response"] == []
+    assert "__config__" in reads
+    assert reads <= {"__config__", "obs_mask_prob"}
+
+
 def test_single_file_package_uses_versioned_weights(player, tmp_path):
     import shutil
     import subprocess
@@ -487,8 +515,10 @@ def test_single_file_package_uses_versioned_weights(player, tmp_path):
                             check=True, timeout=10)
     out = json.loads(result.stdout)
     assert out['response'] == []
-    expected = NumpyHistoryActor.load(player[2]).config['checkpoint_id'][:12]
-    assert json.loads(out['debug'])['checkpoint'] == expected
+    with np.load(player[2], allow_pickle=False) as archive:
+        config = json.loads(str(archive["__config__"]))
+    assert config["checkpoint"] == player[1].name
+    assert json.loads(out["debug"])["checkpoint"] == config["checkpoint_id"][:12]
 
 
 def test_export_rejects_unsupported_architecture(tmp_path):

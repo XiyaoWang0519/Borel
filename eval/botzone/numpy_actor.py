@@ -20,7 +20,7 @@ NumPy only, Python 3.6 compatible.
 """
 import json
 import math
-from typing import Dict, Sequence
+from typing import Mapping, Sequence
 
 import numpy as np
 
@@ -231,25 +231,28 @@ def afterstate_features(obs: np.ndarray, cand: np.ndarray) -> np.ndarray:
     return np.concatenate([cards, copies, size, wilds], 1)
 
 
-class _Weights(dict):
-    """The exported tensors; FP16-stored ones are widened to FP32 at each read,
-    so only the stored copy stays resident and every product is FP32."""
+class _Weights:
+    """Read one tensor at a time from an open archive or a resident dictionary."""
+
+    def __init__(self, source):
+        self.source = source
 
     def __getitem__(self, key):
-        value = dict.__getitem__(self, key)
-        return value.astype(np.float32) if value.dtype == np.float16 else value
+        return np.asarray(self.source[key], dtype=np.float32)
 
     def get(self, key, default=None):
-        return self[key] if key in self else default
+        try:
+            return self[key]
+        except KeyError:
+            return default
 
 
 class NumpyHistoryActor(object):
     """Scores the candidates of one decision from its public stream."""
 
-    def __init__(self, weights: Dict[str, np.ndarray], config: dict) -> None:
+    def __init__(self, weights: Mapping[str, np.ndarray], config: dict) -> None:
         validate_architecture(config)
-        self.w = _Weights((k, v if np.asarray(v).dtype == np.float16
-                           else np.asarray(v, dtype=np.float32)) for k, v in weights.items())
+        self.w = _Weights(weights)
         self.config = dict(config)
         self.tribute_policy = exported_tribute_policy(config)
         self.width = int(config["width"])
@@ -288,10 +291,13 @@ class NumpyHistoryActor(object):
 
     @staticmethod
     def load(path: object) -> "NumpyHistoryActor":
-        with np.load(path, allow_pickle=False) as z:
-            config = json.loads(str(z["__config__"]))
-            weights = {k: z[k] for k in z.files if not k.startswith("__")}
-        return NumpyHistoryActor(weights, config)
+        """Borrow an open archive for one turn. Own the arrays when given a path."""
+        if isinstance(path, np.lib.npyio.NpzFile):
+            weights = path
+        else:
+            with np.load(path, allow_pickle=False) as archive:
+                weights = {k: archive[k] for k in archive.files}
+        return NumpyHistoryActor(weights, json.loads(str(weights["__config__"])))
 
     def _linear(self, x: np.ndarray, name: str) -> np.ndarray:
         out = x.dot(self.w[name + ".weight"].T)
@@ -605,7 +611,7 @@ class NumpyHistoryActor(object):
         return (self.w["cand_rank_gate"] * self._norm(share.dot(proj), "cand_rank_norm")
                 * (total > 0).astype(np.float32))
 
-    def _router(self, state: np.ndarray, actions: np.ndarray, addon) -> np.ndarray:
+    def _router(self, state: np.ndarray, x: np.ndarray) -> np.ndarray:
         """``CandidateBoardRouter`` (independent rounds) for one decision's candidates.
 
         Every per-candidate step is row-wise except the report attention, which only
@@ -618,7 +624,7 @@ class NumpyHistoryActor(object):
         heads, slots = self.router_heads, self.router_slots
         width = self.router_width
         depth = width // heads
-        count, block = len(actions), self.router_block
+        count, block = len(x), self.router_block
         blocks = [slice(i, min(i + block, count)) for i in range(0, count, block)]
         lin, norm, slope = self._linear, self._norm, self.slope
 
@@ -637,9 +643,6 @@ class NumpyHistoryActor(object):
             return out.transpose(1, 0, 2).reshape(len(q), width)
 
         b = lin(state[None], r + ".board_in_proj").reshape(slots, width)
-        x = lin(actions, r + ".cand_in_proj") + lin(state[None], r + ".state_to_cand")
-        if addon is not None:
-            x += addon
         g_b, g_x = w[r + ".g_b"], w[r + ".g_x"]
         for t in range(self.router_rounds):
             p = "%s.rounds.%d" % (r, t)
@@ -670,16 +673,16 @@ class NumpyHistoryActor(object):
             v_b = lin(b3, p + ".v_proj_b").reshape(slots, heads, depth)
             q_proj, out_proj = dense(p + ".q_proj_x"), dense(p + ".out_proj_x")
             first, second = dense(p + ".cand_ffn.0"), dense(p + ".cand_ffn.2")
-            x_next = np.empty_like(x)
+            # The board has read every row. Feedback can now overwrite each block.
             for rows in blocks:
                 xs = x[rows]
                 q_x = norm(apply(norm(xs, p + ".ln_x2"), q_proj).reshape(-1, heads, depth),
                            p + ".q_norm_x")
                 x_mid = xs + apply(attend(q_x, k_b, v_b), out_proj)
                 x_new = x_mid + ffn(norm(x_mid, p + ".ln_x3"), first, second)
-                x_next[rows] = xs + g_x[t] * (x_new - xs)
+                x[rows] = xs + g_x[t] * (x_new - xs)
             del q_proj, out_proj, first, second
-            b, x = b_next, x_next
+            b = b_next
         first, second = dense(r + ".score_head.0"), dense(r + ".score_head.2")
         logits = np.empty(count, dtype=np.float32)
         for rows in blocks:
@@ -704,9 +707,15 @@ class NumpyHistoryActor(object):
                 features = np.concatenate([features, afterstate_features(obs, features)], 1)
             parts.append(self._mlp(features, "action_tower", 2))
         actions = np.concatenate(parts, 0)
+        del parts
         if self.router_rounds:
-            addon = self.rank_addon(rank_tokens, cand) if self.rank_readout else None
-            return self._router(np.asarray(state, dtype=np.float32), actions, addon)
+            state = np.asarray(state, dtype=np.float32)
+            x = self._linear(actions, "candidate_router.cand_in_proj")
+            del actions
+            x += self._linear(state[None], "candidate_router.state_to_cand")
+            if self.rank_readout:
+                x += self.rank_addon(rank_tokens, cand)
+            return self._router(state, x)
         if self.context:
             context = actions.max(0)[None]
         logits = np.empty(len(actions), dtype=np.float32)

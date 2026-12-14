@@ -183,6 +183,14 @@ weights at half size; the actor widens each one to float32 when it is used. Sear
 actor sees an empty past (and, on a deal that opens with tribute, one empty summarized
 round, as the torch reference does). See [action set and Botzone](../docs/topics/action-set-and-botzone.md).
 
+Exports record the checkpoint filename and identity digest, omitting the local
+directory. For a traditional single turn, keep the `.npz` file in `data/` and pass its
+filename to `pack.py --weights-name`. The greedy player reads each tensor from
+the open archive on demand. This saves process memory without changing the
+export or the math. The file still counts against storage in full. Embedded
+weights, `--keep-running` and `--search` load all tensors into memory. Direct
+callers of `NumpyHistoryActor.load` own the lifetime of an open archive.
+
 | File | What it is |
 |---|---|
 | `botzone/__init__.py` | Package marker |
