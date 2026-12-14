@@ -9,6 +9,7 @@ import gd
 import numpy as np
 import pytest
 
+from eval.history_policy import HistoryPolicy
 from play.server import Game, PlayServer, RANKS
 from play.ttigd_predictions import projected_hands
 from tests.helpers import tiny_actor
@@ -23,7 +24,7 @@ def test_table_client():
 @pytest.fixture
 def table(single_thread):
     server = PlayServer.__new__(PlayServer)
-    server.actor = tiny_actor(heads=2, aux_heads="belief,outcome,lead").eval()
+    server.policy = HistoryPolicy(tiny_actor(heads=2, aux_heads="belief,outcome,lead"))
     server.games_lock, server.lock = threading.Lock(), threading.Lock()
     server.win_mapping = None
     server.model_name = server.model_brand = "test"

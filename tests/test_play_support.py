@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from eval.botzone import pyengine as pe
+from eval.history_policy import HistoryPolicy
 from play.server import Game, PlayServer
 from train.history_config import HistoryPPOConfig
 
@@ -236,7 +237,7 @@ def test_insight_reads_every_head_from_the_human_seat():
                                  aux_heads="next,belief,outcome,lead")
     actor, _ = fresh_player(config, seed=3)
     server = PlayServer.__new__(PlayServer)
-    server.actor, server.lock = actor.eval(), threading.Lock()
+    server.policy, server.lock = HistoryPolicy(actor), threading.Lock()
     server.win_mapping = {"intercept": 0.0, "slope": 1.0}
     game = Game(server, seed=7)
     view = game.view()

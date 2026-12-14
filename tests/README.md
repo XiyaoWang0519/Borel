@@ -136,6 +136,7 @@ All names are `tests/<name>`.
 | `test_botzone.py`, `test_botzone_engine.py`, `test_botzone_fallback.py` | Botzone protocol, NumPy parity, Python rules against `gd`, fallbacks |
 | `test_play_support.py` ‡ | Specific endgame and tribute readings at the training, web table and Botzone entry points |
 | `test_play_sessions.py`, `play_client.cjs` | Public views, wild declarations, simultaneous submissions, table locks, hand projections and late client responses (Node.js when available) |
+| `test_play_trial.py` | Fixed partner and hidden opponents, opt-in only, replay of flagged decisions, table capacity and expiry, per-browser weighting |
 | `test_wechat.py` | `play.wechat` visible-table controller: a transcript built from what a table shows gives the same actor input as the real deal (play and tribute), displayed holdings, wild straight flushes, disambiguation by the next public play |
 
 ### Infrastructure

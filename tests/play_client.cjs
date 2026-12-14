@@ -39,4 +39,11 @@ vm.runInContext(page + `
   LANG = "zh";
   assert.ok(S.log[0].fn().includes("下家和上家"));
   assert.equal(S.log[1].fn(), "上家：不出");
+  S.trial = true;
+  api = async () => assert.fail("trial requested a hint");
+  await doHint();
+  recordEvent({ kind: "play", seat: 0, pass: true }, 5);
+  recordEvent({ kind: "play", seat: 2, pass: true }, 6);
+  assert.equal(S.log.at(-2).event, null);
+  assert.equal(S.log.at(-1).event, 6);
 })()`, context).catch(error => { console.error(error); process.exitCode = 1; });

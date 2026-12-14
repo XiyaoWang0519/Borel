@@ -211,6 +211,7 @@ b { font-weight: 600; }
 /* ---------- cards ---------- */
 .card {
   position: relative; flex: none; width: var(--card-w); height: var(--card-h);
+  container-type: inline-size;
   background: var(--card);
   border-radius: 6px; color: var(--card-ink);
   box-shadow: inset 0 0 0 1px var(--card-edge);
@@ -225,9 +226,16 @@ b { font-weight: 600; }
 .card .big.ring { width: 1.55em; height: 1.55em; right: 8px; bottom: 8px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
 .card.joker.red .big.ring { stroke-width: 3.6; }
 .card.wild { background: var(--wild); }
+.card.wild .corner { right: 4px; }
 .card .wild-tag {
-  position: absolute; right: 4px; top: 4px; font-family: var(--mono); font-size: 9px; font-weight: 500;
+  margin-left: auto; font-family: var(--mono); font-size: 9px; font-weight: 500;
   color: #0b0c0d; border: 1px solid #0b0c0d; border-radius: var(--pill); padding: 0 4px; line-height: 1.35;
+}
+@container (width < 56px) {
+  .card.wild .corner { gap: 1px; }
+  .card.wild .st, .card.joker .rk { display: none; }
+  .card .wild-tag { margin-left: 0; border: 0; padding: 0; font-size: .95em; line-height: 1; }
+  .card.joker::before { content: attr(data-joker); position: absolute; left: 4px; top: 3px; font: 600 1em/1 var(--sans); }
 }
 .card.level:not(.wild) .rk { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; }
 
@@ -253,10 +261,9 @@ button.tool:hover { color: var(--text); background: var(--sunk); }
 
 /* ---------- hand ---------- */
 #hand-wrap { padding: 4px 0 14px; overflow-x: auto; overflow-y: hidden; touch-action: none; background: var(--table); margin: 0 calc(-1 * max(16px, env(safe-area-inset-left))); padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-left)); border-top: 1px solid var(--line); }
-#hand { display: flex; justify-content: center; align-items: flex-end; min-width: min-content; margin: 0 auto; padding-top: 20px; }
-.col { position: relative; isolation: isolate; flex: none; width: var(--card-w); margin-left: calc(var(--card-w) * -0.14); }
-.col:first-child { margin-left: 0; }
-.col.custom { margin: 0 10px 0 4px; }
+#hand { display: flex; justify-content: center; align-items: flex-end; flex-wrap: wrap; row-gap: 20px; padding: 20px 0 0 var(--overlap, 0px); }
+.col { position: relative; isolation: isolate; flex: none; width: var(--card-w); margin-left: calc(-1 * var(--overlap)); }
+.col.custom { margin-right: var(--group-gap); }
 .col.custom::after { content: ""; position: absolute; left: 0; right: 0; bottom: -7px; height: 1.5px; border-radius: 1px; background: var(--string); }
 .col .card { position: absolute; left: 0; cursor: pointer; transition: transform .16s ease-out; }
 .col .card:hover { transform: translateY(-3px); }
@@ -279,6 +286,20 @@ button.tool:hover { color: var(--text); background: var(--sunk); }
 #log-body .round-sep { color: var(--text); margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--line); }
 #log-body .round-sep:first-child { border-top: 0; margin-top: 0; }
 #log-body .me { color: var(--text); }
+#mark-help { padding: 10px 14px 6px; font-size: 13px; color: var(--text-2); }
+.log-move { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; }
+.log-move button {
+  flex: none; width: 36px; height: 32px; color: var(--accent-text);
+  border: 1px solid var(--line); border-radius: var(--pill); font-size: 16px;
+}
+.log-move button[aria-pressed="true"] { background: var(--accent-text); color: var(--table); }
+.trial-lang { float: right; }
+.trial .consent {
+  display: flex; align-items: center; gap: 9px; margin-top: 18px; border-top: 1px solid var(--line);
+  padding: 18px 0 3px; font-weight: 600; font-size: 16px; cursor: pointer;
+}
+.consent input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent-text); }
+.trial .modal-card p.consent-note { font: 14px/1.5 var(--sans); margin: 4px 0 0 27px; }
 
 #modal { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 16px; background: var(--scrim); }
 .modal-card {
@@ -443,7 +464,10 @@ body:not(.insight-on) .insight-only { display: none !important; }
   #center-msg { top: 50%; }
   #sort-row, #action-row { margin-top: 3px; }
   #hand { padding-top: 14px; }
-  #counter { top: calc(100% + 4px); }
+  #counter { top: calc(100% + 4px); width: min(49vw, 300px); }
+  .cc { flex: 1; }
+  .counter-on #controls { margin-left: min(51vw, 316px); }
+  button.tool { padding: 4px 5px; }
   .cc .cw { display: none; }
   body.insight-on #ai-panel { display: none !important; }
   body.insight-on #seat-1 { right: 262px; top: 30%; }
@@ -462,12 +486,71 @@ body:not(.insight-on) .insight-only { display: none !important; }
   .gcard { position: static; width: 15px; height: 20px; margin-right: -6px; font-size: 8px; line-height: 10px; }
   body.insight-on #zone-2 { left: auto; right: calc(50% + 66px); flex-direction: row-reverse; }
 }
-#rotate-tip { display: none; }
-@media (orientation: portrait) and (max-width: 600px) {
-  #rotate-tip {
-    display: block; position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%);
-    font-size: 13px; color: var(--text-2); white-space: nowrap;
+/* On a short screen place the four plays side by side above the hand. */
+@media (max-height: 560px) and (orientation: landscape) {
+  body:not(.insight-on) #table {
+    display: grid; grid-template: 26px auto / repeat(4, minmax(0, 1fr));
+    place-content: center; place-items: center;
   }
+  body:not(.insight-on) #table :is(.seat, .play-zone, #me-badge) {
+    position: static; transform: none; flex-direction: row; align-items: center; gap: 4px; grid-row: 1;
+  }
+  body:not(.insight-on) #table :is(#zone-0, #zone-1, #zone-2, #zone-3) {
+    grid-row: 2; flex-direction: column; align-self: start; min-height: 61px;
+  }
+  #seat-3, #zone-3 { grid-column: 1; }
+  #seat-2, #zone-2 { grid-column: 2; }
+  #seat-1, #zone-1 { grid-column: 3; }
+  #me-badge, #zone-0 { grid-column: 4; }
+  body:not(.insight-on) #me-badge:empty {
+    display: block; color: var(--text-2); background: none; font-size: 12px;
+  }
+  #me-badge:empty::before { content: attr(data-seat); }
+  .zone-pass { padding-top: 4px; }
+  .zone-label { font-size: 11px; }
+  .counter-on #controls { min-height: 74px; }
+  .counter-on #sort-row { position: absolute; top: 41px; left: max(-51vw, -316px); width: min(49vw, 300px); gap: 4px; }
+  #hand-wrap { padding-bottom: 9px; }
+  #hand .corner { left: 3px; top: 3px; }
+  #toast { top: 4px; }
+}
+@media (min-height: 561px) and (min-width: 661px) and (max-width: 1010px) {
+  #counter { width: calc(50% - 74px); }
+  .cc { flex: 1; }
+}
+@media (max-width: 660px) and (orientation: portrait) {
+  #topbar { flex-direction: column; padding: 5px 0 3px; gap: 2px; }
+  #scoreboard, .top-actions { width: 100%; gap: 0; justify-content: space-between; }
+  .round-no, .score-k { display: block; }
+  #lvl-now { font-size: 24px; }
+  .top-actions .chip { font-size: clamp(11px, 3.4vw, 14px); padding: 8px 4px; }
+  .top-actions .lang { margin: 0; padding: 5px 8px; }
+  #table { --headroom: 8px; }
+  .counter-on #table { --headroom: 54px; }
+  #counter { top: 0; width: 100%; border-top: 0; }
+  .counter-on #controls { margin-left: 0; }
+  .cc { width: auto; flex: 1; }
+  .seat { min-width: 0; padding: 3px; display: flex; align-items: baseline; gap: 4px; }
+  #seat-2 { top: var(--headroom); }
+  #zone-2 { top: calc(var(--headroom) + 32px); }
+  #seat-1, #seat-3 { top: 44%; }
+  #seat-1 { flex-direction: row-reverse; }
+  #zone-1, #zone-3 { top: calc(44% + 32px); max-width: 49%; }
+  #zone-1 { right: 2px; }
+  #zone-3 { left: 2px; }
+  #zone-0 { bottom: 10px; }
+  .zone-label { font-size: 12px; }
+  .zone-pass { padding-top: 3px; }
+  #sort-row { justify-content: space-around; gap: 2px; }
+  button.tool { padding: 6px 5px; }
+  #action-row button.act { min-width: 84px; }
+  #hand-wrap { padding-left: 6px; padding-right: 6px; }
+  #hand .corner { top: 3px; left: 3px; gap: 0; }
+  #hand .rk { font-size: 1.15em; }
+  #toast { top: 35%; }
+  .modal-card { padding: 18px; }
+  .modal-card h2 { font-size: 27px; }
+  .modal-card p { font-size: 16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

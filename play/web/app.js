@@ -25,9 +25,14 @@ const STR = {
     counterBoxTip: "其他三家手里还剩的牌（不含你的手牌）",
     aiView: "Borel 视角", aiTip: "显示 Borel 的判断：其他三家的手牌、胜率、下一墩谁先出（快捷键 V）",
     log: "记录", rules: "规则", newMatch: "新比赛", close: "关闭", logTitle: "出牌记录",
+    trialTitle: "和 Borel 打掼蛋",
+    trialBody: "你坐下方，队友固定。每场随机抽一组 AI 对手，从 2 打到 A。对手版本保密，本场没有提示。",
+    trialSave: "同意保存本场牌局供评测和复盘",
+    trialNote: "用随机编号关联这个浏览器同意保存的牌局。手牌、出牌和标记不用于训练。可在「记录」里标记看不懂的出牌。",
+    markHelp: "点 ? 标记看不懂的一手，再点取消。", mark: "这手牌我看不懂", unmark: "取消标记",
+    dealing: "正在发牌…", retry: "重试",
     avPartner: "友", avLeft: "上", avRight: "下",
     seatPartner: "队友", seatLeft: "上家", seatRight: "下家", cards: "张",
-    rotate: "手机横屏玩更舒服 ↻",
     aiHead: "Borel 在你的位置会怎么出", aiSub: "点一行选中那些牌",
     pass: "不出", hint: "提示", play: "出牌", tribute: "进贡", back: "还贡",
     group: "理牌", sf: "同花顺", reset: "还原", clear: "取消选择",
@@ -99,9 +104,14 @@ const STR = {
     counterBoxTip: "Cards still in the other three hands (yours excluded)",
     aiView: "Borel view", aiTip: "Show what Borel thinks: the other hands, the win chance, who leads next (key V)",
     log: "Log", rules: "Rules", newMatch: "New match", close: "Close", logTitle: "Play log",
+    trialTitle: "Play Guandan with Borel",
+    trialBody: "Keep the same AI partner and face a randomly chosen AI pair from 2 through A. Model names and hints stay hidden.",
+    trialSave: "Save this match for evaluation and review",
+    trialNote: "A random ID links matches you save in this browser. We save hands, moves and flags for review only. We never train on them. Flag surprising plays in the log.",
+    markHelp: "Tap ? to flag a puzzling move. Tap again to undo.", mark: "I don't understand this play", unmark: "Remove flag",
+    dealing: "Dealing…", retry: "Retry",
     avPartner: "P", avLeft: "L", avRight: "R",
     seatPartner: "Partner", seatLeft: "Left", seatRight: "Right", cards: "cards",
-    rotate: "Turn your phone sideways ↻",
     aiHead: "How Borel would play your hand", aiSub: "tap a row to select it",
     pass: "Pass", hint: "Hint", play: "Play", tribute: "Tribute", back: "Return",
     group: "Group", sf: "Str. flush", reset: "Reset", clear: "Deselect",
@@ -186,12 +196,13 @@ function trType(s) {
   return TYPE_EN.reduce((acc, [re, rep]) => acc.replace(re, rep), s);
 }
 const ERR_EN = {
+  "请刷新牌桌后重试": "Refresh the table and try again.",
   "你没有这些牌": "You don't hold those cards", "还没轮到你": "It's not your turn", "你必须出牌": "You have to play",
   "请选择一张牌": "Select exactly one card", "这张牌不能用来进贡/还贡": "That card can't be given",
   "请从可还贡的牌中选择一张": "Choose an eligible card to return",
   "牌桌已满，请稍后再试": "All tables are busy. Please try again shortly.",
   "这手牌不能这样出": "Those cards are not a legal play", "请选择有效的报法": "Pick one of the listed plays",
-  "对局不存在（服务器可能重启过），请开新局": "Match not found (the server may have restarted); start a new one",
+  "对局不存在（服务器可能重启过），请开新局": "This match is no longer available. Start a new one.",
 };
 const trErr = (msg) => (LANG === "en" && ERR_EN[msg]) || msg;
 
@@ -200,6 +211,7 @@ function applyStatic() {
   document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = tr(el.dataset.i18n); });
   document.querySelectorAll("[data-i18n-title]").forEach((el) => { el.title = tr(el.dataset.i18nTitle); });
   $("btn-lang").textContent = LANG === "zh" ? "EN" : "中";
+  $("me-badge").dataset.seat = T().seats[0];
   document.title = tr("title", S.modelBrand);
 }
 
@@ -218,6 +230,7 @@ function setLang(lang) {
 }
 
 const S = {
+  trial: false,
   gameId: null,
   eventCount: 0,
   view: null,
@@ -245,6 +258,10 @@ const S = {
 
 function applyBrand(data) {
   if (!data) return;
+  S.trial = !!data.trial;
+  if (S.trial) S.showInsight = false;
+  $("btn-ai").classList.toggle("hidden", S.trial);
+  document.body.classList.toggle("trial", S.trial);
   if (data.model_brand) S.modelBrand = data.model_brand;
   if (data.model) S.modelName = data.model;
   $("brand-tier").textContent = S.modelBrand.replace(/^Borel\s*1?\s*/i, "");
@@ -272,6 +289,7 @@ function cardEl(id) {
   el.className = "card";
   if (id >= 52) {
     el.classList.add("joker");
+    el.dataset.joker = tr(id === 53 ? "jkBig" : "jkSmall");
     if (id === 53) el.classList.add("red");
     el.innerHTML = `<span class="rk">JOKER</span><svg class="big ring" viewBox="0 0 40 40" aria-hidden="true"><path d="M33.5 13.2C30.9 7.6 25.6 4.4 19.6 4.6 11 4.9 4.4 12.1 4.7 20.6c.3 8.4 7.4 14.9 15.8 14.7 8.5-.3 15.1-7.4 14.8-15.9-.1-3.3-1.2-6.3-3-8.8-1.4-1.9-3.3-3.4-5.4-4.4"/></svg>`;
     return el;
@@ -282,7 +300,7 @@ function cardEl(id) {
   el.innerHTML = `<span class="corner"><span class="rk">${RANKS[rankOf(id)]}</span><span class="st">${SUITS[s]}</span></span><span class="big">${SUITS[s]}</span>`;
   if (isWild(id)) {
     el.classList.add("wild");
-    el.insertAdjacentHTML("beforeend", `<span class="wild-tag">${tr("wildTag")}</span>`);
+    el.querySelector(".corner").insertAdjacentHTML("beforeend", `<span class="wild-tag">${tr("wildTag")}</span>`);
   }
   return el;
 }
@@ -370,20 +388,34 @@ function columns() {
 // ---------- rendering ----------
 function fitHand(ncols) {
   const wrap = $("hand-wrap");
-  const avail = wrap.clientWidth - 8;
+  const style = getComputedStyle(wrap);
+  const avail = Math.max(1, wrap.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 2);
   const small = window.innerWidth <= 760 || window.innerHeight <= 560;
-  const maxW = small ? 50 : 70;
-  let w = Math.floor(avail / (Math.max(ncols, 1) * 0.82 + 0.18 + S.groups.length * 0.22));
-  w = Math.max(30, Math.min(maxW, w));
+  const maxW = window.innerHeight < 360 ? 34 : window.innerHeight <= 560 ? 40 : small ? 50 : 70;
+  const gap = small ? 3 : 10;
+  const rows = Math.max(1, Math.ceil((ncols * 19 + S.groups.length * gap + 10) / avail));
+  const count = Math.max(1, Math.ceil(ncols / rows));
+  const width = avail - Math.min(S.groups.length, count) * gap;
+  const w = Math.max(28, Math.min(maxW, Math.floor(width / (count * 0.86 + 0.14))));
+  const overlap = Math.max(0, Math.ceil((w * count - width) / Math.max(1, count - 1)));
   const hand = $("hand");
+  hand.style.setProperty("--overlap", overlap + "px");
+  hand.style.setProperty("--group-gap", gap + "px");
   hand.style.setProperty("--card-w", w + "px");
   hand.style.setProperty("--card-h", Math.round(w * 1.41) + "px");
-  hand.style.fontSize = Math.round(w * 0.24) + "px";
+  hand.style.fontSize = Math.max(9, Math.round(w * 0.24)) + "px";
   return { w, h: Math.round(w * 1.41), step: Math.round(w * (small ? 0.42 : 0.38)) };
 }
 
 function renderHand() {
-  const cols = columns();
+  const cols = [];
+  for (const col of columns()) {
+    // Keep even a hand grouped into a single column within reach.
+    const limit = window.innerHeight < 360 ? 4 : window.innerHeight <= 560 ? 5 : 7;
+    for (let i = 0; i < col.cards.length; i += limit) {
+      cols.push({ cards: col.cards.slice(i, i + limit), custom: col.custom && i + limit >= col.cards.length });
+    }
+  }
   const { h, step } = fitHand(cols.length);
   const hand = $("hand");
   hand.innerHTML = "";
@@ -493,8 +525,9 @@ function renderControls() {
   const v = S.view;
   const p = v && v.pending;
   const myTurn = !!p && !S.busy;
+  $("btn-new").disabled = S.busy;
   $("btn-pass").classList.toggle("hidden", !(p && p.kind === "play"));
-  $("btn-hint").classList.toggle("hidden", !(p && (p.kind === "play" || p.model_hint)));
+  $("btn-hint").classList.toggle("hidden", S.trial || !(p && (p.kind === "play" || p.model_hint)));
   $("btn-play").classList.toggle("hidden", !(p && p.kind === "play"));
   $("btn-tribute").classList.toggle("hidden", !(p && p.kind !== "play"));
   $("btn-result").classList.toggle("hidden", !S.reviewing);
@@ -505,7 +538,7 @@ function renderControls() {
   const seats = T().seats;
   let text = "";
   let mine = false;
-  if (!v) text = "";
+  if (!v) text = S.busy ? tr("dealing") : "";
   else if (v.match_over) text = tr("matchOver");
   else if (v.phase === PHASE_ROUND_END) text = tr("roundOver");
   else if (S.busy) text = v.to_move > 0 ? tr("thinking", seats[v.to_move]) : "";
@@ -520,16 +553,44 @@ function renderControls() {
 
 // ---------- events ----------
 // Log lines are stored as message builders so a language switch re-renders them.
-function logLine(fn, cls) {
-  S.log.push({ fn, cls });
+function logLine(fn, cls, event) {
+  S.log.push({ fn, cls, event });
   if (S.log.length > 600) S.log.splice(0, S.log.length - 600);
   renderLogIfOpen();
 }
 function renderLogIfOpen() { if (!$("log-panel").classList.contains("hidden")) renderLog(); }
 function renderLog() {
   const body = $("log-body");
-  body.innerHTML = S.log.map((l) => `<div class="${l.cls || ""}">${l.fn()}</div>`).join("");
+  const marks = S.view?.marks;
+  $("mark-help").classList.toggle("hidden", !marks);
+  body.innerHTML = S.log.map((l) => {
+    if (!marks || l.event == null) return `<div class="${l.cls || ""}">${l.fn()}</div>`;
+    const saved = marks.includes(l.event);
+    const title = tr(saved ? "unmark" : "mark");
+    return `<div class="log-move"><span>${l.fn()}</span><button data-event="${l.event}" aria-pressed="${saved}" title="${title}" aria-label="${title}">${saved ? "✓" : "?"}</button></div>`;
+  }).join("");
   body.scrollTop = body.scrollHeight;
+}
+
+async function markPlay(button) {
+  if (!button || S.marking || !S.view?.marks) return;
+  const event = Number(button.dataset.event);
+  const id = S.gameId, since = S.eventCount, marked = !S.view.marks.includes(event);
+  S.marking = button.disabled = true;
+  try {
+    const data = await api("/api/mark", { id, since, event, marked });
+    if (id !== S.gameId) return;
+    if (data.stale) return await resync(data);
+    S.view.marks = data.marks;
+    button.setAttribute("aria-pressed", String(marked));
+    button.title = tr(marked ? "unmark" : "mark");
+    button.setAttribute("aria-label", button.title);
+    button.textContent = marked ? "✓" : "?";
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    S.marking = button.disabled = false;
+  }
 }
 
 let toastTimer = null;
@@ -550,14 +611,15 @@ function exchangeMessage(ev) {
 }
 
 // Rebuild the same public log on refresh without replaying animations.
-function recordEvent(ev) {
+function recordEvent(ev, index) {
   if (ev.kind === "round_start") {
     logLine(() => tr("roundStart", ev.round, ev.level, ev.levels[0], ev.levels[1]), "round-sep");
   } else if (ev.kind === "play") {
     const who = () => T().seats[ev.seat];
     const cls = ev.seat === HUMAN ? "me" : "";
-    if (ev.pass) logLine(() => tr("saidPass", who(), ev.forced), cls);
-    else logLine(() => tr("saidPlay", who(), trType(ev.type), ev.cards.map(cardName).join(" ")), cls);
+    const markable = ev.seat === HUMAN ? null : index;
+    if (ev.pass) logLine(() => tr("saidPass", who(), ev.forced), cls, markable);
+    else logLine(() => tr("saidPlay", who(), trType(ev.type), ev.cards.map(cardName).join(" ")), cls, markable);
     if (ev.out) logLine(() => tr("wentOut", who(), T().out[ev.out]));
   } else if (["tribute", "back", "anti_tribute"].includes(ev.kind)) {
     logLine(() => exchangeMessage(ev), ev.from === HUMAN || ev.to === HUMAN ? "me" : "");
@@ -565,8 +627,9 @@ function recordEvent(ev) {
 }
 
 async function playEvents(events) {
+  let index = S.eventCount - events.length;
   for (const ev of events) {
-    recordEvent(ev);
+    recordEvent(ev, index++);
     if (ev.kind === "round_start") {
       for (let s = 0; s < 4; s++) { setZone(s, null); setBadge(s, ""); }
       [1, 2, 3].forEach((s) => setCount(s, 27));
@@ -731,7 +794,7 @@ async function loadHints() {
 }
 
 async function doHint() {
-  if (S.busy) return;
+  if (S.trial || S.busy) return;
   let plays;
   try { plays = (await loadHints())?.filter((h) => !h.pass); } catch (e) { toast(e.message); return; }
   if (!plays) return;
@@ -1089,6 +1152,7 @@ function doReset() {
 // ---------- modals ----------
 // A modal is rendered by a function so a language switch can redraw it.
 function modal(render) {
+  $("toast").classList.remove("show");
   S.modalRender = () => {
     const { body, buttons } = render();
     $("modal-body").innerHTML = "";
@@ -1105,9 +1169,23 @@ function modal(render) {
     }
   };
   S.modalRender();
+  $("app").inert = true;
+  $("log-panel").classList.add("hidden");
   $("modal").classList.remove("hidden");
 }
-function closeModal() { $("modal").classList.add("hidden"); S.modalRender = null; }
+function closeModal() {
+  $("modal").classList.add("hidden");
+  $("app").inert = false;
+  S.modalRender = null;
+}
+function dismissModal() {
+  if (!S.gameId || !S.view) return;
+  closeModal();
+  if (S.view.result) {
+    S.reviewing = true;
+    renderControls();
+  }
+}
 
 function chooseReading(options) {
   modal(() => {
@@ -1156,7 +1234,13 @@ function showResult(v) {
       q.textContent = tr("reviewLine", parts, S.review.avg);
       box.appendChild(q);
     }
-    const go = v.match_over ? { text: tr("again"), onclick: newGame } : { text: tr("nextRound"), onclick: nextRound };
+    const go = v.match_over ? { text: tr("again"), onclick: S.trial ? showWelcome : newGame } : { text: tr("nextRound"), onclick: nextRound };
+    if (v.marks) return { body: box, buttons: [{ text: tr("logTitle"), cls: "outline", onclick: () => {
+      S.reviewing = true;
+      renderControls();
+      $("log-panel").classList.remove("hidden");
+      renderLog();
+    } }, go] };
     // The table behind keeps the scored guesses; let the player look, then come back.
     const look = { text: tr("seeReads"), cls: "outline", onclick: () => {
       S.reviewing = true;
@@ -1173,6 +1257,27 @@ async function nextRound() {
 }
 
 function showWelcome() {
+  if (S.trial) {
+    let save = false;
+    return modal(() => {
+      const body = document.createElement("div");
+      body.innerHTML = `<button class="chip lang trial-lang">${LANG === "zh" ? "EN" : "中"}</button>
+        <h2>${tr(S.gameId ? "newTitle" : "trialTitle")}</h2>
+        ${S.gameId && !S.view.match_over ? `<p>${tr("newBody")}</p>` : ""}
+        <p>${tr("trialBody")}</p>
+        <label class="consent"><input type="checkbox"> ${tr("trialSave")}</label>
+        <p class="consent-note">${tr("trialNote")}</p>`;
+      body.querySelector("button").onclick = () => setLang(LANG === "zh" ? "en" : "zh");
+      const input = body.querySelector("input");
+      input.checked = save;
+      input.onchange = () => { save = input.checked; };
+      const buttons = [{ text: tr("start"), onclick: () => newGame(save) }];
+      if (S.gameId) buttons.unshift({ text: tr("cancel"), cls: "quiet", onclick: () => {
+        if (S.view.result) showResult(S.view);
+      } });
+      return { body, buttons };
+    });
+  }
   modal(() => {
     const m = S.modelName ? `${S.modelBrand} (${S.modelName})` : S.modelBrand;
     return {
@@ -1186,19 +1291,30 @@ function showHelp() {
   modal(() => ({ body: `<h2>${tr("helpTitle")}</h2>${tr("help")}`, buttons: [{ text: tr("gotIt") }] }));
 }
 
-async function newGame() {
+async function newGame(save = false) {
   if (S.busy) return;
   closeModal();
   try {
     S.busy = true;
     renderControls();
-    const data = await api("/api/new", {});
+    const body = {};
+    if (S.trial) {
+      body.save = save;
+      if (S.gameId) Object.assign(body, { replace: S.gameId, since: S.eventCount });
+      if (save) {
+        body.player = storeGet("gz-player") || Array.from(crypto.getRandomValues(new Uint8Array(16)),
+          (v) => v.toString(16).padStart(2, "0")).join("");
+        storeSet("gz-player", body.player);
+      }
+    }
+    const data = await api("/api/new", body);
     S.busy = false;
     S.gameId = data.id;
     storeSet("gz-game", data.id);
     S.eventCount = 0;
     S.round = 0;
     S.log = [];
+    $("log-panel").classList.add("hidden");
     await handle(data);
   } catch (e) {
     S.busy = false;
@@ -1264,11 +1380,12 @@ function setup() {
   $("btn-clear").onclick = () => { S.selected.clear(); renderHand(); };
   $("btn-help").onclick = showHelp;
   $("btn-lang").onclick = () => setLang(LANG === "zh" ? "en" : "zh");
-  $("btn-new").onclick = () => modal(() => ({
+  $("btn-new").onclick = () => S.trial ? showWelcome() : modal(() => ({
     body: `<h2>${tr("newTitle")}</h2><p>${tr("newBody")}</p>`,
     buttons: [{ text: tr("cancel"), cls: "quiet" }, { text: tr("newMatch"), onclick: newGame }],
   }));
   const toggleInsight = () => {
+    if (S.trial) return;
     S.showInsight = !S.showInsight;
     storeSet("gz-insight", S.showInsight ? "1" : "0");
     refreshInsight();
@@ -1280,11 +1397,23 @@ function setup() {
     renderCounter();
   };
   $("btn-log").onclick = () => { $("log-panel").classList.toggle("hidden"); renderLog(); };
+  $("log-body").onclick = (e) => markPlay(e.target.closest("button[data-event]"));
+  document.addEventListener("pointerdown", (e) => {
+    if (!e.target.closest("#log-panel, #btn-log")) $("log-panel").classList.add("hidden");
+  });
   document.querySelectorAll("[data-close]").forEach((b) => {
     b.onclick = () => $(b.dataset.close).classList.add("hidden");
   });
+  $("modal").onclick = (e) => {
+    if (e.target === $("modal")) dismissModal();
+  };
   window.addEventListener("keydown", (e) => {
-    if (!$("modal").classList.contains("hidden")) return;
+    if (S.modalRender) {
+      if (e.key === "Escape") dismissModal();
+      return;
+    }
+    if (e.key === "Escape") $("log-panel").classList.add("hidden");
+    if (e.target.closest?.("#log-panel")) return;
     if (e.key === "Enter") $("btn-play").classList.contains("hidden") ? $("btn-tribute").click() : $("btn-play").click();
     else if (e.key === " ") { e.preventDefault(); $("btn-pass").click(); }
     else if (e.key === "h" || e.key === "H") $("btn-hint").click();
@@ -1302,14 +1431,19 @@ async function boot() {
   renderInsight();
   try {
     const infoRes = await fetch("/api/info");
-    if (infoRes.ok) applyBrand(await infoRes.json());
-  } catch (e) {}
+    if (!infoRes.ok) throw new Error();
+    applyBrand(await infoRes.json());
+  } catch (e) {
+    modal(() => ({ body: tr("noServer"), buttons: [{ text: tr("retry"), onclick: () => location.reload() }] }));
+    return;
+  }
   const saved = storeGet("gz-game");
   if (saved) {
     try {
       S.gameId = saved;
       const data = await api("/api/state", { id: saved });
-      data.events.slice(-600).forEach(recordEvent);
+      const tail = data.events.slice(-600);
+      tail.forEach((ev, i) => recordEvent(ev, data.event_count - tail.length + i));
       applyBrand(data);
       S.eventCount = data.event_count;
       renderSnapshot(data);

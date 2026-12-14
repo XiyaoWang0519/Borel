@@ -598,9 +598,9 @@ def _table(learned: bool):
         width=32, layers=2, heads=4, action_width=24, fusion_width=24, critic_width=16,
         critic_layers=1, response_mode="auxiliary", aux_heads="next,belief,outcome,lead"), seed=3)
     server = PlayServer.__new__(PlayServer)
-    server.actor, server.lock = actor.eval(), threading.Lock()
+    server.policy = HistoryPolicy(actor, heuristic_tribute=not learned)
+    server.lock = threading.Lock()
     server.win_mapping = None
-    server.heuristic_tribute = not learned
     game = Game(server, seed=7)
     game.state = gd.MatchState()
     game.engine.set_deal(game.state, same_face_return_deal())

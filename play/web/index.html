@@ -2,9 +2,10 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Borel</title>
+<link rel="icon" type="image/svg+xml" href="borel.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..600;1,6..72,400&family=Instrument+Sans:wght@400..700&family=IBM+Plex+Mono:wght@400;500&display=swap">
@@ -63,7 +64,6 @@
     <div class="play-zone" id="zone-0"></div>
 
     <div id="center-msg"></div>
-    <div id="rotate-tip" data-i18n="rotate"></div>
     <div id="me-badge" class="badge"></div>
     <div id="me-lead" class="lead-chip insight-only"></div>
   </main>
@@ -95,10 +95,11 @@
 
 <div id="log-panel" class="panel hidden">
   <div class="panel-head"><span data-i18n="logTitle"></span> <button class="chip" data-close="log-panel" data-i18n="close"></button></div>
+  <div id="mark-help" class="hidden" data-i18n="markHelp"></div>
   <div id="log-body"></div>
 </div>
 
-<div id="modal" class="hidden">
+<div id="modal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="modal-body">
   <div class="modal-card">
     <div id="modal-body"></div>
     <div class="modal-actions" id="modal-actions"></div>

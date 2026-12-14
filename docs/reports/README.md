@@ -208,7 +208,9 @@
 <details>
 <summary>4. 出法、进贡与 Botzone</summary>
 
-先读专题页 [出法集合与 Botzone](../topics/action-set-and-botzone.md)。11 月 29 日五篇 play-* 依次纠正，**以 play-support-review 为准**；线上部署的版本看 [v8 上线记录](greedy-fresh-u27652-2026-12-04.md)，更早的看 [Botzone 搜索部署记录](botzone-search-2026-10-04.md)。
+先读专题页 [出法集合与 Botzone](../topics/action-set-and-botzone.md)，包括最近核对的上榜版本。11 月 29 日五篇 play-* 依次纠正，以 play-support-review 为准。
+
+- 2026-12-14 · [真人盲测牌桌和浏览器推理](table-trial-2026-12-14.md) · 〔现行〕 — 8 桌模拟玩家打完 57 局。浏览器中的 Sketch 复核 984 次出牌，首选全同。未开放公网，无真人样本。
 
 - 2026-12-08 · [计划（定稿）：进贡与还贡并入主线自博弈训练，以及双贡/双还贡同时机制修复（2026-12-08）](learned-tribute-plan-2026-12-08.md) · 〔计划·未执行〕 — 三方评审定稿：不动在跑的 Lemma 和 Theorem；下一轮从头训练将进贡与还贡并入主线 PPO（共用参数与打分头、不加权，单加监控），并从引擎、GAE 时间轴到评测/Botzone/网页全链路修复双贡/双还贡同时性与进贡 `to_partner` 标志。
 - 2026-11-29 · [复查后补上的四处：配子降报、抗贡亮王、不分哪一副牌、三带二对子只算一手（2026-11-29）](play-support-review-2026-11-29.md) · 〔现行〕 — 当天最后一版：配子单出或成对可报小、抗贡亮王可见、Botzone 一手牌只有一行、三带二配子对子去重；棋力未测，评旧权重要关掉配子报小（`pure_wild_declarations`）。

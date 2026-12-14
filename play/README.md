@@ -1,14 +1,14 @@
 # Play against Borel in a browser
 
 `play/server.py` serves a single-page Guandan table (`play/web/`) against
-the **Borel** model family. One person sits at the bottom seat; the
+the **Borel** model family. One person sits at the bottom seat. By default the
 partner and both opponents are the same history Transformer checkpoint (the
 table automatically labels `Borel 1 Sketch`, `Borel 1 Lemma` or `Borel 1
 Theorem` from the loaded checkpoint). A game is a full match from level 2
 through A, under the `house` rules. Model seats play greedily from their own
 observation plus the shared public stream, and use the engine tribute
 heuristic, as in evaluation, unless the checkpoint was trained with learned
-tribute (`--tribute-policy` overrides it); then the model also chooses the
+tribute (`--tribute-policy` overrides it). The model then also chooses the
 exchanges and 提示 works for the player's own tribute and return.
 
 The default checkpoint, in both `play/server.py` and `play/share.sh`, is
@@ -42,10 +42,50 @@ inference. Reading an unrelated table needs neither the first match's
 lock nor the model. The server keeps the deal seed and other seats'
 forced-pass flags private. Anti-tribute publicly reveals the red jokers.
 
-The server listens on all interfaces (`--host 0.0.0.0`) without a login, so
+The ordinary table listens on all interfaces (`--host 0.0.0.0`) without a login, so
 anyone who can reach the port can open a game. `play/share.sh` does not pass a
 host; run `python -m play.server --host 127.0.0.1` to keep it local. `--public`
 needs `cloudflared` installed and puts the table on the internet.
+
+## Blind evaluation on localhost
+
+Use three different checkpoints. The player keeps the same partner. A fair
+draw assigns **both** opposing seats to one of the two rivals for a whole match.
+The table omits model names, hints, predictions and remote fonts. All three
+models use the tribute heuristic.
+
+```sh
+export PYTHONPATH=python:oracle:.
+PY=.work/external/danlm-venv/bin/python
+"$PY" -m play.server --checkpoint "$PARTNER" --trial "$A" "$B" --records .work/play-trial
+```
+
+Open `http://127.0.0.1:18688`. Eight matches can stay open by default
+(`--tables`). Four seats at different tables can compute concurrently, with
+one CPU thread per decision. An idle match expires after 30 minutes. Full
+tables return HTTP 429. Restarting loses live games. This prototype accepts
+loopback requests only. Keep it off public tunnels and training machines.
+
+Saving is off at the start of each match. Opting in saves a hashed
+random browser ID, assignment, seed and moves to a private file at match
+start, each round end and every mark. In the play log, tap **?** next to an
+AI move to flag or unflag it. Records are for evaluation only. Use a separate
+directory for each model lineup and engine version.
+
+```sh
+"$PY" -m play.trial .work/play-trial             # counts and human win rates
+"$PY" -m play.trial .work/play-trial --marks     # each marked play, acting seat's view
+"$PY" -m play.trial "$FILE"                     # replay and verify one saved prefix
+```
+
+The summary shows starts, completed first rounds and full matches separately.
+Each browser counts equally within an arm. The paired difference subtracts
+the human win rate against B from that against A for browsers finishing both.
+A positive difference favors B. A browser is a proxy for a person. Voluntary
+participation and unfinished matches can bias the comparison. See the
+[local load test](../docs/reports/table-trial-2026-12-14.md).
+
+## Controls and display
 
 Controls: tap or swipe across cards to select; 理牌 puts the selection into
 its own column, 还原 restores the automatic order, 同花顺 cycles through
