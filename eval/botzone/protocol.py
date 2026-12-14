@@ -394,7 +394,9 @@ class RoundLog(object):
             self.my_return = int(response[0])
             self.return_cards.setdefault(self.me, self.my_return)
         elif stage == "play":
-            action, claim = response
+            # Public logs can retain [] for a pass, even though the judge
+            # sends [[], []] in the following player's history.
+            action, claim = ([], []) if response == [] else response
             self.moves.append(Move(self.me, action, claim))
 
     @staticmethod

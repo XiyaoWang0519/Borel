@@ -1,5 +1,5 @@
 # GuanZero bot on Botzone, last 20 ladder games read 2026-12-04 19:00 Toronto from the bot detail JSON (rank_matches, rank_trend_recent).
-# Each ladder match is two deals with the same four bots, same teams, cards swapped between teams (same create_time).
+# Correction 2026-12-14: the original "cards swapped between teams" was wrong. All 10 pairs reverse the same four bots and redeal. See replay-2026-12-14.json.
 # rating_before/after: our bot's score from rank_trend_recent; it changes once per pair, not per game.
 # opp_now: opponents' ratings at read time (not at match time).
 time_toronto,game1_match,game1_our_points,game2_match,game2_our_points,net_points,rating_before,rating_after,change,partner,opp_now

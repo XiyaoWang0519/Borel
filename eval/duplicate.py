@@ -40,8 +40,7 @@ class DuplicateScore:
 
     @property
     def pair_difference(self) -> int:
-        # Team 0 keeps exactly the same hand allocation in both legs. Only
-        # policy assignment changes. Positive values favour agent A.
+        # A sits on team 0 in the first leg and team 1 in the second.
         return self.first.net_gain(0) - self.swapped.net_gain(0)
 
     @property

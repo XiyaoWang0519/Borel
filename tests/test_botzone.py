@@ -157,6 +157,16 @@ def test_round_log_reads_both_history_formats():
         assert log.positional == (request is positional)
 
 
+def test_replay_accepts_a_raw_empty_list_for_own_pass():
+    # The judge expands this to [[], []] in the next player's history.
+    log = RoundLog()
+    log.feed({"stage": "deal", "your_id": 1}, [])
+    log.feed({"stage": "play", "history": [
+        {"player": 0, "response": [[53], [53]]},
+    ]}, [])
+    assert [(m.seat, m.is_pass) for m in log.moves] == [(0, False), (1, True)]
+
+
 @pytest.mark.parametrize("blank", [[], {}])
 def test_opening_lead_does_not_select_positional_history(blank):
     # No earlier play exists. Empty platform padding must not enable the

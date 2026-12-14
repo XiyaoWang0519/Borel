@@ -21,7 +21,7 @@ def test_pairs_score_the_sum_not_the_first_finisher():
 
 def test_ladder_seat_swap_and_pairing():
     def play(candidate, partner, first="greedy", second="greedy"):
-        return evaluate(candidate, partner, (first, second), deals=7, seed=13)
+        return evaluate(candidate, partner, (first, second), deals=7, seed=13, same_hands=True)
 
     tied = play("greedy", None)
     assert tied["pairs"]["draws"] == 7
@@ -43,6 +43,39 @@ def test_ladder_seat_swap_and_pairing():
     b["opponents"][0] = {"name": "weights.pt", "sha256": None}
     with pytest.raises(ValueError, match="weight digest"):
         deal_scores(b)
+
+
+def test_ladder_redeals_and_reverses_actual_seats(monkeypatch):
+    from eval import ladder
+    from eval.duplicate import play_round_seats
+
+    seen = []
+
+    def record(engine, state, players, seed):
+        assert state.to_move == 0 and state.level == 0
+        hands = [state.hand(seat) for seat in range(4)]
+        result = play_round_seats(engine, state, players, seed)
+        seen.append((hands, players, result))
+        return result
+
+    monkeypatch.setattr(ladder, "play_round_seats", record)
+    arms = evaluate("random", "greedy", ("greedy", "greedy"), deals=8, seed=13)
+    positions = []
+    for i, value in enumerate(arms["duplicates"]["pair_scores"]):
+        first, second = seen[2 * i:2 * i + 2]
+        assert first[0] != second[0] and first[1] == second[1][::-1]
+        seat, = [s for s, player in enumerate(first[1]) if player.name == "random"]
+        positions.append(seat)
+        assert (first[2].seat_return[seat] + second[2].seat_return[3 - seat]) / 2 == value
+    assert sorted(positions) == sorted(list(range(4)) * 2)
+    # Greedy vs itself is a guaranteed draw only under fixed hands.
+    report = evaluate("greedy", None, ("greedy", "greedy"), deals=7, seed=13)
+    assert report["pairing"] == "reverse_redeal"
+    assert report["pairs"]["draws"] < 7
+    scores = deal_scores(report)
+    assert compare(scores, scores)["pair_score_difference"]["mean"] == 0
+    with pytest.raises(ValueError, match="opponent"):
+        compare(scores, deal_scores({**report, "pairing": "same_hands"}))
 
 
 def test_mask_only_the_duplicate_plain_reading_of_a_natural_flush():

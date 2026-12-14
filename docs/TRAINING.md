@@ -76,7 +76,7 @@ Module maps: [train/README.md](../train/README.md), [eval/README.md](../eval/REA
 | `python -m eval.danlm.arena duplicate` | Same protocol, one decision at a time on CPU; any policy spec |
 | `python -m eval.lineage_eval` | One of our checkpoints against another |
 | `python -m eval.paired` | Deal-by-deal difference of two result files |
-| `python -m eval.ladder` | [Local ladder](../eval/README.md#local-ladder), same deals, optional fixed partner |
+| `python -m eval.ladder` | [Local ladder](../eval/README.md#local-ladder), redeal and reverse seats. Use `--same-hands` for duplicate controls |
 | `python -m eval.history_frozen` | Fixed history checkpoints listed in a `--freeze` JSON |
 | `python -m eval.search` | Test-time search probes |
 | `python -m eval.botzone.export`, `python -m eval.botzone.pack`, `python -m eval.botzone.judge` | Botzone weights, upload package, local referee |

@@ -35,13 +35,24 @@ comparison, the first 4,000 for a quick curve point.
 Run from the project root. Use a checkpoint path, `greedy`, `random`, `danlm`
 (DanLM v1 weights below) or `guandan-rl`. Omitting `--partner` gives the
 candidate both team seats. To isolate one seat, keep the other three fixed.
-The candidate sits at 0 then 1, partner at 2 then 3. Each leg starts fresh.
-The sign of the two legs' total levels determines one win (1), draw (0.5)
-or loss (0). Pair scores are not Elo ratings. A failed deal stops the run.
+Each unit of `--deals` is a pair of rounds. The second round gets fresh
+cards and the four players in reverse order starting at the opener, as in
+[20 public replays](../docs/reports/botzone-pairs-2026-12-14.md). Seat 0
+opens both rounds. Candidate seat `s = (seed + pair_index) % 4` becomes
+`3 - s` in the second round. Only the finished scores use normalized
+seats, with the candidate at 0 then 1 and partner at 2 then 3.
+Both rounds start without prior memory. A positive,
+zero or negative sum of net levels earns 1, 0.5 or 0 points. This estimates
+pair performance against the specified seats. It cannot predict Elo.
+
+Hold the seed and the other three seats fixed across candidates. Use
+`--same-hands` for a separate control that repeats the hands and leader
+while swapping teams. The comparison rejects mixed protocols. A failed
+round stops the run.
 
 ```sh
 for model in lemma theorem; do
-    "$PY" -m eval.ladder --deals 2048 --seed 2026121401 --workers 3 \
+    "$PY" -m eval.ladder --deals 2048 --seed 2026121801 --workers 3 \
         --candidate "$model.pt" --partner sketch.pt --opponents danlm guandan-rl \
         --output ".work/$model-pairs.json"
 done

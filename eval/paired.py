@@ -4,10 +4,10 @@
 
 Both inputs come from the same evaluator: ``eval.danlm.arena duplicate``
 (with ``per_deal``), ``eval.lineage_eval`` or ``eval.ladder``. The deal
-set, opponent and seed must match. Every deal score is the mean of its two
-legs, so the deal is the resampling unit: the difference A - B is taken deal
-by deal on the deals both runs scored, and its interval resamples whole
-deals. Deals excluded by either run (DanLM mirror failures) are reported
+set, opponent and seed must match. Each score averages the two legs of a
+pair. A ladder pair can contain two fresh deals. Subtract the scores pair
+by pair, then resample whole pairs for the interval.
+Deals excluded by either run (DanLM mirror failures) are reported
 with their reasons, and a worst-case bound shows how far they could move the
 difference had they been scored.
 """
@@ -75,6 +75,9 @@ def deal_scores(report: dict) -> DealScores:
         if ladder:
             identity = {key: report[key] for key in
                         (*common, "partner", "opponents", "rules", "level", "tribute")}
+            identity["pairing"] = report.get("pairing", "same_hands")
+            if identity["pairing"] not in ("same_hands", "reverse_redeal"):
+                raise ValueError("unknown ladder pairing")
             name = report["candidate"]["name"]
             fixed = list(identity["opponents"])
             if len(fixed) != 2 or not identity["engine_digest"]:

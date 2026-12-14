@@ -118,7 +118,7 @@ All names are `tests/<name>`.
 |---|---|
 | `test_evaluation.py`, `test_batched_evaluation.py` | Duplicate scoring, probes, scalar against batched |
 | `test_history_eval.py`, `test_lineage_eval.py`, `test_paired.py`, `test_checkpoint_average.py` | History-aware evaluators, head to head, paired differences, averaging |
-| `test_ladder.py` | Paired scoring, swaps, fixed teammate, illegal readings and input identity. Native replay and low declarations require the optional [guandan-rl build](../eval/README.md#local-ladder) |
+| `test_ladder.py` | Reverse seating with fresh cards, duplicate controls, pair scoring, fixed teammate, illegal readings and input identity. Native replay and low declarations require the optional [guandan-rl build](../eval/README.md#local-ladder) |
 | `test_actor_artifact.py` | Inference-only export, policy identity, prediction heads, lineage and invalid files |
 | `test_learned_tribute_eval.py` | Simultaneous exchange reveal in scalar/batched/DanLM/Botzone/play evaluators, `tribute_policy` override, same-checkpoint learned-vs-heuristic A/B and Botzone masking/export |
 | `test_history_pilot.py` ‡ | The frozen evaluator (`eval.history_frozen`): input hashes and seat pairs. Not a training pilot |
