@@ -17,6 +17,8 @@
 
 ## 现在的结论
 
+- **12 月 14 日，分组计算的显卡测试改为分两步核对。** 只改[测试](../../tests/test_history_snapshot_batch.py)，训练代码、精度和配置都没变。RTX 4090 上，两个实现把同一个点积算成 2.298283 和 2.298290，加上 −2.247225 后只剩约 0.051。原测试在相加后衡量相对误差，种子 412 的 42,924 个输出中有 1 个超限。用更高精度复算，差异来自累加。[输入要显式舍入](https://triton-lang.org/main/python-api/generated/triton.language.dot.html)，[累加顺序则可因实现而异](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#warp-level-matrix-instructions-mma)。现在先用原容差核对加偏置前的点积，再要求原输入和手工舍入输入在相同累加顺序下，加偏置和激活后结果完全相同。3 种形状各跑 128 个种子，每种检查两种权重排列，全部通过。再分别故意弄错输入舍入、权重舍入、偏置、负数斜率、末行、末列和转置布局，21 次都报错。只验证计算，不衡量训练速度或牌力。原始记录在本机 `.work/borel-review-2026-12-13/handover/` 的 `round_*.py` 和云端取回的 `gpu-round.log`、`gpu-oracle.log`、`gpu-parts.log`、`gpu-precheck.log`。
+
 - **12 月 14 日，清理前后能否重现同一局。** `f07d493` 移除旧模型和旧比赛工具，56 个文件净减 3,031 行，保留[复现入口](../../eval/README.md#historical-evaluations)。Sketch、Lemma、Theorem 分别用取最高分和按概率抽牌，在逐手、批量两种评测下各打 5 副换座，共 120 局，清理前后结果逐项相同。普通缓存、分页缓存和历史对手三种 CPU 测试各跑 4 次更新，存档再恢复，采样、损失和模型状态均一致。未改正式训练的加速实现，也没有另占显卡复测速度。对照数据在本机 `.work/borel-review-2026-12-13/repo/`。
 
 - **12 月 13 日，切换权重和续训的检查。** [回归测试](../../tests/test_history_rank_encoder.py)用一次真实更新和一次恢复，对照每次采样所用的出牌概率与从头读取历史算出的值。当前代码与 12 月 12 日训练版本均在本机 CPU 通过。隔离副本里分别故意漏掉旧权重刷新、漏清历史缓存、改变恢复后的权重、写错出牌概率，4 次均能抓到。恢复时牌桌重新发牌。未在训练服务器跑测试，显卡专用路径仍需有合适设备时核验。记录在 `.work/borel-review-2026-12-13/checks/`。

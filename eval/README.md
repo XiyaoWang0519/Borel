@@ -183,6 +183,36 @@ weights at half size; the actor widens each one to float32 when it is used. Sear
 actor sees an empty past (and, on a deal that opens with tribute, one empty summarized
 round, as the torch reference does). See [action set and Botzone](../docs/topics/action-set-and-botzone.en.md).
 
+Exports record the checkpoint filename and identity digest, omitting the local
+directory. For a traditional single turn, keep the `.npz` file in `data/` and pass its
+filename to `pack.py --weights-name`. The greedy player reads each tensor from
+the open archive on demand. This saves process memory without changing the
+export or the math. The file still counts against storage in full. Embedded
+weights, `--keep-running` and `--search` load all tensors into memory. Direct
+callers of `NumpyHistoryActor.load` own the lifetime of an open archive.
+
+For Theorem, use `python -m eval.botzone.export CHECKPOINT OUT.npz --compact`
+and build the bot from the same checkout. The export groups the four bytes of
+each FP32 matrix element by position before ZIP compression. The player
+restores the original bits one tensor at a time. Older players cannot read
+these archives. The default FP32 and `--dtype float16` exports stay unchanged.
+Check both the free space in Botzone user storage and the cold response
+time on the platform before changing the ranked bot.
+
+For unreliable uploads, `python -m eval.botzone.pack t36456.npz RELEASE/bot.py --split`
+writes the greedy bot and eight balanced files in `RELEASE/data/`. Use a fresh
+release directory. Upload those files individually under their original names
+to Botzone user storage, then submit `bot.py` in traditional JSON mode. Keep the
+same checkout and checkpoint for the whole set. The bot reads the files as one
+archive without joining them in memory. This path supports greedy play only.
+
+On Linux with Python 3.6 only, the single-file entry point selects the
+OpenBLAS Haswell or SkylakeX kernel when every CPU advertises the required
+instructions. Old wheels can otherwise select Prescott. Missing CPU flags
+leave autodetection in place. An existing `OPENBLAS_CORETYPE` takes priority.
+All products remain FP32. Different kernels may round differently, so check
+the chosen actions across runtimes and the exact scores within each one.
+
 | File | What it is |
 |---|---|
 | `botzone/__init__.py` | Package marker |

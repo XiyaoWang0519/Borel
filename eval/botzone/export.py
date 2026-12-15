@@ -5,7 +5,7 @@ auxiliary or response heads), in FP32 (``--dtype float16`` stores them at half
 size), with the architecture and the checkpoint's identity under
 ``__config__``. Usage::
 
-    python -m eval.botzone.export CHECKPOINT OUT.npz [--dtype float16]
+    python -m eval.botzone.export CHECKPOINT OUT.npz [--compact | --dtype float16]
 """
 from __future__ import annotations
 
@@ -42,24 +42,38 @@ def policy_weights(state_dict: dict, dtype: str = "float32") -> dict[str, np.nda
     return out
 
 
+def _byte_planes(a: np.ndarray) -> np.ndarray:
+    """Group bytes of like significance for ZIP without rounding FP32 weights."""
+    if a.ndim < 2:
+        return a
+    data = np.ascontiguousarray(a, dtype="<f4").view(np.uint8)
+    return data.reshape(-1, 4).T.copy().reshape((4,) + a.shape)
+
+
 def export(checkpoint: str | Path, out: str | Path, tribute_policy: str | None = None,
-           dtype: str = "float32") -> dict:
+           dtype: str = "float32", *, compact: bool = False) -> dict:
     """Write the actor; ``tribute_policy`` overrides the checkpoint's own setting."""
     from eval.history_policy import load_history_policy
 
+    if compact and dtype != "float32":
+        raise ValueError("compact storage requires float32 weights")
     policy = load_history_policy(checkpoint, device="cpu", tribute_policy=tribute_policy)
     actor = policy.actor
     config = dict(actor.config.__dict__)
     from eval.botzone.numpy_actor import validate_architecture
 
     validate_architecture(config)
-    config.update(checkpoint=str(checkpoint), checkpoint_id=policy.checkpoint_id,
+    config.update(checkpoint=Path(checkpoint).name, checkpoint_id=policy.checkpoint_id,
                   heuristic_tribute=policy.heuristic_tribute,
                   tribute_policy=policy.tribute_policy, weight_dtype=dtype)
     weights = policy_weights(actor.state_dict(), dtype)
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(out, __config__=np.array(json.dumps(config)), **weights)
+    if compact:
+        arrays = {k: _byte_planes(a) for k, a in weights.items()}
+        np.savez_compressed(out, __config__=np.array(json.dumps(config)), **arrays)
+    else:
+        np.savez(out, __config__=np.array(json.dumps(config)), **weights)
     return {"out": str(out), "bytes": out.stat().st_size, "tensors": len(weights),
             "parameters": int(sum(v.size for v in weights.values())),
             "checkpoint_id": policy.checkpoint_id, "tribute_policy": policy.tribute_policy,
@@ -75,8 +89,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--dtype", choices=WEIGHT_DTYPES, default="float32",
                         help="weight storage; float16 halves the file and the resident "
                              "weights, every product is still FP32")
+    parser.add_argument("--compact", action="store_true",
+                        help="Compress FP32 weights losslessly for Botzone storage. Repack the bot too.")
     args = parser.parse_args(argv)
-    print(json.dumps(export(args.checkpoint, args.out, args.tribute_policy, args.dtype),
+    print(json.dumps(export(args.checkpoint, args.out, args.tribute_policy, args.dtype,
+                            compact=args.compact),
                      indent=2))
 
 

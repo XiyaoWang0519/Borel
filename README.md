@@ -57,7 +57,7 @@ The final checkpoint won slightly fewer rounds. Its net level gain was indisting
 
 At 1.10B decisions, Sketch `u16740` also played [4,000 deals against our earlier model](docs/reports/h2h-u16740-u195450-2026-12-03.en.md) (`u195450`, 12.81B decisions). Sketch gained **+0.145** levels per round [0.109, 0.181].
 
-[Sketch evaluation](docs/reports/greedy-fresh-u33728-2026-12-05.en.md) · [All reports](docs/reports/README.en.md)
+[Sketch evaluation](docs/reports/greedy-fresh-u33728-2026-12-05.en.md) · [Playing with unfamiliar partners](docs/reports/local-ladder-2026-12-14.en.md) · [All reports](docs/reports/README.en.md)
 
 ## The Borel family
 
@@ -167,7 +167,7 @@ flowchart LR
 - **Fuzzing.** 10,000,008 rounds and 735,492,869 decisions with every invariant checked; 100,002 rounds clean under UBSan.
 - **External rules parity.** 70 rounds with zero tribute, finish-order, or reward mismatches against DanLM v1’s engine.
 - **External legal-play audit.** Training candidates match the engine's full legal set on 650 random hands (499,337 plays), and 39 complete rounds ran cleanly on an external platform's judge ([audit](docs/reports/play-information-2026-11-29.en.md)).
-- **Measured claims.** Strength numbers carry 95% confidence intervals on duplicate deals, A/B tests are paired, and negative results stay on record. Every experiment has a report in [`docs/reports/`](docs/reports/).
+- **Paired comparisons.** Candidates play the same deals with the same partners. We keep both rounds of a pair together when estimating uncertainty. [Topic notes and reports](docs/README.md) include negative results.
 
 <details>
 <summary><b>Engineering: making self-play fast</b></summary>
@@ -198,7 +198,7 @@ Rollout collection is bound by the Python host thread rather than the GPU, so mo
 
 1. **How far does self-play scale?** We compare Lemma and Theorem at equal training time and at equal numbers of decisions. Their eventual limits remain open.
 2. **Can an agent adapt to opponents within a match?** Some models condition on earlier rounds, though that has not yet been shown to win extra games ([topic page](docs/topics/history-use.en.md)).
-3. **How should search and learning combine?** Search adds less as the base policy strengthens ([plan](docs/reports/search-distillation-plan-2026-10-06.md)).
+3. **When is it worth looking ahead?** Once two players finish, the remaining opponent’s cards are known. [Endgame tests](docs/reports/endgame-2026-12-14.en.md) measure how often winning third place changes the result of a two-round match.
 
 ## Build and test
 

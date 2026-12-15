@@ -300,6 +300,26 @@ def test_botzone_tribute_deal_reads_an_empty_past(player):
     assert compared >= 10
 
 
+def test_compact_export_is_bit_exact(player, tmp_path):
+    _, checkpoint, weights = player
+    packed = tmp_path / "compact.npz"
+    export(checkpoint, packed, compact=True)
+    with np.load(weights, allow_pickle=False) as full, np.load(packed, allow_pickle=False) as archive:
+        assert full.files == archive.files
+        assert str(full["__config__"]) == str(archive["__config__"])
+        assert any(archive[k].dtype == np.uint8 for k in archive.files)
+        for source in (packed, archive):
+            actor = NumpyHistoryActor.load(source)
+            for k in full.files:
+                if k == "__config__":
+                    continue
+                want, got = full[k], actor.w[k]
+                assert got.dtype == want.dtype == np.float32
+                assert got.shape == want.shape and got.tobytes() == want.tobytes()
+    with pytest.raises(ValueError, match="float32"):
+        export(checkpoint, packed, dtype="float16", compact=True)
+
+
 def test_float16_weights_widen_to_float32(player, tmp_path):
     """FP16 storage: half the tensor bytes, FP32 arithmetic, the same greedy choices on
     the test actor."""
@@ -335,6 +355,12 @@ def test_float16_weights_widen_to_float32(player, tmp_path):
             b = half_actor.logits(tokens, rounds, phases, obs, seat, cand, 0)
             assert b.dtype == np.float32
             np.testing.assert_allclose(b, a, atol=0.05)
+            if compared == 0:
+                for path, expected in ((weights, a), (half, b)):
+                    with np.load(path, allow_pickle=False) as archive:
+                        actor = NumpyHistoryActor.load(archive)
+                        actual = actor.logits(tokens, rounds, phases, obs, seat, cand, 0)
+                        np.testing.assert_array_equal(actual, expected, strict=True)
             compared += 1
         apply_and_observe(engine, state, actions[rng.randrange(len(actions))], (Listener(),))
     assert compared >= 10
@@ -469,6 +495,58 @@ def test_packed_zip_runs_without_gd_or_torch(player, tmp_path):
     assert not any(key.startswith("note_") for key in report["counts"]), report
 
 
+def test_traditional_deal_leaves_model_tensors_on_disk(player, monkeypatch, capsys):
+    import io
+    import sys
+    from eval.botzone.bot import main
+
+    reads = set()
+    original = np.lib.npyio.NpzFile.__getitem__
+
+    def record(archive, name):
+        reads.add(name)
+        return original(archive, name)
+
+    monkeypatch.setattr(np.lib.npyio.NpzFile, "__getitem__", record)
+    deal = {"stage": "deal", "deliver": list(range(27)), "your_id": 0,
+            "global": {"level": "2", "tribute": 0, "first": -1, "last": -1}}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(deal) + "\n"))
+    main(["--weights", str(player[2])])
+    assert json.loads(capsys.readouterr().out)["response"] == []
+    assert "__config__" in reads
+    assert reads <= {"__config__", "obs_mask_prob"}
+
+
+def test_single_file_legacy_blas(monkeypatch):
+    """Only old Linux wheels on compatible CPUs should override autodetection."""
+    import os
+    import sys
+    from unittest.mock import mock_open
+    from eval.botzone.pack import SINGLE_RUNTIME
+
+    def target(flags, version=(3, 6), preset=None):
+        with monkeypatch.context() as patch:
+            env = {} if preset is None else {"OPENBLAS_CORETYPE": preset}
+            patch.setattr(os, "environ", env)
+            patch.setattr(sys, "version_info", version)
+            patch.setattr(sys, "platform", "linux")
+            reader = mock_open(read_data=flags or "")
+            if flags is None:
+                reader.side_effect = PermissionError
+            patch.setattr("builtins.open", reader)
+            exec(SINGLE_RUNTIME, {})
+            return env.get("OPENBLAS_CORETYPE")
+
+    common = "flags : avx2 fma"
+    wide = common + " avx512f avx512cd avx512bw avx512dq avx512vl"
+    assert target(wide) == "SkylakeX"
+    assert target(wide + "\n" + common) == "Haswell"
+    assert target(common + "\nflags : avx2") is None
+    assert target(None) is None and target("") is None
+    assert target(wide, version=(3, 12)) is None
+    assert target(wide, preset="user") == "user"
+
+
 def test_single_file_package_uses_versioned_weights(player, tmp_path):
     import shutil
     import subprocess
@@ -487,8 +565,46 @@ def test_single_file_package_uses_versioned_weights(player, tmp_path):
                             check=True, timeout=10)
     out = json.loads(result.stdout)
     assert out['response'] == []
-    expected = NumpyHistoryActor.load(player[2]).config['checkpoint_id'][:12]
-    assert json.loads(out['debug'])['checkpoint'] == expected
+    with np.load(player[2], allow_pickle=False) as archive:
+        config = json.loads(str(archive["__config__"]))
+    assert config["checkpoint"] == player[1].name
+    assert json.loads(out["debug"])["checkpoint"] == config["checkpoint_id"][:12]
+
+
+def test_split_upload_keeps_each_tensor_and_the_greedy_choice(player, tmp_path):
+    import subprocess
+    import sys
+    import zipfile
+    from eval.botzone.bot import answer
+    from eval.botzone.pack import main
+
+    _, checkpoint, weights = player
+    source = tmp_path / "release.npz"
+    script = tmp_path / "bot.py"
+    export(checkpoint, source, compact=True)
+    main([str(source), str(script), "--split"])
+    with zipfile.ZipFile(source) as original:
+        seen = []
+        for i in range(1, 9):
+            with zipfile.ZipFile(tmp_path / "data" / f"release-{i}.npz") as part:
+                assert part.namelist()
+                for name in part.namelist():
+                    assert part.read(name) == original.read(name)
+                    seen.append(name)
+        assert sorted(seen) == sorted(original.namelist())
+
+    deal = {"stage": "deal", "your_id": 0, "deliver": random.Random(17).sample(range(108), 27),
+            "global": {"level": "2", "tribute": 0, "first": -1, "last": -1}}
+    turns = [deal, {"stage": "play", "history": [{}] * 4, "pass_on": -1, "done": []}]
+    expected = answer(Bot(str(weights)), turns, [[]])
+    run = subprocess.run([sys.executable, "-I", str(script)], cwd=tmp_path, timeout=10,
+                         input=json.dumps({"requests": turns, "responses": [[]]}) + "\n",
+                         text=True, capture_output=True, check=True)
+    actual = json.loads(run.stdout)
+    debug = json.loads(actual["debug"])
+    assert not debug.get("notes") and not json.loads(expected["debug"]).get("notes")
+    assert debug["checkpoint"] == json.loads(expected["debug"])["checkpoint"]
+    assert actual["response"] == expected["response"]
 
 
 def test_export_rejects_unsupported_architecture(tmp_path):

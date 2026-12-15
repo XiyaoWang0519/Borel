@@ -251,7 +251,16 @@ def main(argv: Optional[List[str]] = None) -> None:
     search = "--search" in argv
     if search and keep_running:
         raise ValueError("search package requires traditional mode")
-    bot = Bot(find_weights(explicit))
+    weights = find_weights(explicit)
+    if isinstance(weights, str) and not keep_running and not search:
+        # A traditional greedy turn needs each layer briefly, even for a large actor.
+        with np.load(weights, allow_pickle=False) as archive:
+            _serve(Bot(archive), keep_running, search)
+    else:
+        _serve(Bot(weights), keep_running, search)
+
+
+def _serve(bot: Bot, keep_running: bool, search: bool) -> None:
     line = sys.stdin.readline()
     if not line:
         return

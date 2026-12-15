@@ -4,7 +4,7 @@
 
 **Try a small blind test first on a separate CPU machine.** This machine can run 8 tables at once and finish whole matches even at the busiest. Sketch can compute plays directly in a desktop browser, which suits offline practice. The blind test still keeps a server referee and server-side inference; otherwise the browser could see the other seats' hands and the opponent version, and players could tamper with results.
 
-December 14, Toronto. Tested only on the local loopback address, not exposed to the public internet, so the new server cost is 0. The following comes from simulated players. **The human sample is 0**, so we cannot yet answer which model plays better against humans.
+December 14, Toronto. The first test ran only on this machine's loopback address, with no server rented. The same day it was retested on an evaluation machine already rented, see below. Neither test was exposed to the public internet. **The human sample is 0**, so we cannot yet answer which model plays better against humans.
 
 ## What one match can test
 
@@ -28,6 +28,23 @@ This machine has 14 logical cores, and other local evaluations were also running
 The plays and settlements of each of the 8 full matches are identical. Raising the limit to 4 concurrent moves cut the whole batch from 88.21 seconds to 61.60 seconds, with total CPU time about 10% higher. Extrapolating from this batch, 1,000 matches take about 5.8 core-hours, and response bodies total about 177 MB. The core-hours include the simulated clients in the same process, saving, and replay verification. Idle time, boot time, static web files, and request and network overhead are not counted. A dedicated machine is billed by uptime, so core-hours cannot be converted directly into rent.
 
 Separately, 1, 2, 4, and 8 tables each ran three rounds of first deals; the 95% response times under the final settings were 150, 214, 407, and 921 milliseconds. Repeating 24 deals across different settings, 216 deals in all, gave identical record digests for the same deal. On the first attempt with 8 tables connecting at once, only 6 succeeded; after raising the connection queue capacity, repeats passed. When the number of tables hits the limit, newcomers get a table-full message. A table expires after 30 minutes without action, and a restart loses the state. Before a public-internet trial we still need a separate host, encrypted connections, request rate limiting, a data retention agreement, and a cost cap.
+
+## December 14 cloud retest
+
+**For the first opening, limit it to 4 tables.** While the evaluation machine was fairly idle, 4 tables of simulated players pausing 2 seconds per move never waited a full second. At 8 tables, with the machine busier, 14 moves waited more than 2 seconds. See how long real players wait on the target host before adding tables.
+
+The table process was pinned to 4 logical cores, 1 thread per inference, with at most 4 tables computing plays at once. The same Xeon Platinum 8352V virtual machine was also running other evaluations, so the cores were not dedicated. The seeds, models, actions and timing scope were the same as in the local trial. All 38 simulated game records from 6 batches were compared one by one; plays and settlements are identical to the local run.
+
+| Load from other jobs | Tables | Player pace | Actions | Median | 95% within | Over 2 s | Slowest |
+|---|---:|---|---:|---:|---:|---:|---:|
+| Lower | 2 | 2 s pause per move | 71 | 189 ms | 623 ms | 0 | 870 ms |
+| Lower | 4 | Same | 138 | 234 ms | 697 ms | 0 | 924 ms |
+| Lower | 8 | Same | 266 | 233 ms | 803 ms | 0 | 1,718 ms |
+| Higher | 8 | Same | 266 | 464 ms | 2,022 ms | 14 | 4,448 ms |
+| Lower | 8 | Play immediately | 862 | 801 ms | 2,065 ms | 49 | 5,206 ms |
+| Higher | 8 | Play immediately | 862 | 1,764 ms | 4,526 ms | 358 | 12,269 ms |
+
+Two complete 8-match runs of 57 deals each used 318 and 340 CPU seconds, with peak resident memory of 1,233 MiB. Each condition ran only one batch, reusing the same deals. The percentiles describe this observation and do not guarantee public-internet latency. 4 tables were tested only under lower load; it was not verified that they hold this level when the machine is busy. The [per-request records and recheck summary](data/table-cloud-2026-12-14.json.gz) include checksums of the service code, models, engine and run scripts.
 
 ## If it is open for only one evening
 
