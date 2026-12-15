@@ -1,3 +1,5 @@
+**中文** | [English](kaggle-continuation-plan-2026-09-24.en.md)
+
 # Kaggle 约 30 小时续训计划 — 2026-09-24
 
 > Historical record. The proposals, budgets and next steps below belong to

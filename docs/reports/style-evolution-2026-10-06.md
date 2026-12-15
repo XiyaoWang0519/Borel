@@ -1,3 +1,5 @@
+**中文** | [English](style-evolution-2026-10-06.en.md)
+
 # 主线 Transformer 打法演变（2026-10-06）
 
 问题：从最早的 Transformer checkpoint 到 m2，模型在牌面上学到了什么新打法？

@@ -1,3 +1,5 @@
+**中文** | [English](qknorm-cuda-gate-2026-10-16.en.md)
+
 # Q/K 范数 16：隔离 CUDA 与完整 actor loss 验证（2026-10-16）
 
 状态：**CPU 与 L40S CUDA 验证均通过，隔离作业 7937 已完成。**

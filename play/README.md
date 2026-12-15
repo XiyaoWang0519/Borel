@@ -14,7 +14,7 @@ exchanges and 提示 works for the player's own tribute and return.
 The default checkpoint, in both `play/server.py` and `play/share.sh`, is
 `.work/velocity-greedy-fresh-2026-11-30/eval/u36000.slim.pt`: **Borel 1
 Sketch**, the final checkpoint of the November 30 run, +0.200 levels per deal
-against DanLM ([evaluation](../docs/reports/greedy-fresh-u33728-2026-12-05.md)).
+against DanLM ([evaluation](../docs/reports/greedy-fresh-u33728-2026-12-05.en.md)).
 It is local evidence, not tracked in git. `CHECKPOINT` swaps it, for example
 for `u33728.slim.pt` from the
 [`models` release](https://github.com/XiyaoWang0519/Borel/releases/tag/models)
@@ -83,7 +83,7 @@ Each browser counts equally within an arm. The paired difference subtracts
 the human win rate against B from that against A for browsers finishing both.
 A positive difference favors B. A browser is a proxy for a person. Voluntary
 participation and unfinished matches can bias the comparison. See the
-[local load test](../docs/reports/table-trial-2026-12-14.md).
+[local load test](../docs/reports/table-trial-2026-12-14.en.md).
 
 ## Controls and display
 
@@ -278,5 +278,5 @@ consecutive verified games. Each game records its submitted and observed
 own moves, a positive end-of-hand or ranked settlement, any errors, and
 its resulting streak in `outcome.json` and `events.jsonl`.
 A match resumed by the series controller starts a new streak on the next deal.
-The [December 3 ranked trial](../docs/reports/ttigd-ranked-u18476-2026-12-03.md)
+The [December 3 ranked trial](../docs/reports/ttigd-ranked-u18476-2026-12-03.en.md)
 records ten consecutive settlements and the action-by-action verification.

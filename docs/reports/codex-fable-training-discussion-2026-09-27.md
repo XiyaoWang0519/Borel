@@ -1,3 +1,5 @@
+**中文** | [English](codex-fable-training-discussion-2026-09-27.en.md)
+
 # GuanZero：Codex 与 Fable 的训练方案讨论
 
 日期：2026-09-27，多伦多时间。

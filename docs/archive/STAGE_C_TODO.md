@@ -1,9 +1,9 @@
 # Stage C: Transformer self-play from scratch
 
-> Archived on 2026-11-29. Historical record, kept unchanged below; paths, commands and "pending" items may no longer exist (see [code cleanup](../reports/code-cleanup-2026-11-29.md)). Current state: [STATUS.md](../STATUS.md).
+> Archived on 2026-11-29. Historical record, kept unchanged below; paths, commands and "pending" items may no longer exist (see [code cleanup](../reports/code-cleanup-2026-11-29.en.md)). Current state: [STATUS.md](../STATUS.en.md).
 
 Baseline milestone plan, September 25, 2026. Navigation reviewed October 6.
-See [STATUS.md](../STATUS.md) for later directions and [TRAINING.md](../TRAINING.md)
+See [STATUS.md](../STATUS.en.md) for later directions and [TRAINING.md](../TRAINING.md)
 for operations. Detailed rows below retain their receipt dates. Source: [DESIGN.md](../DESIGN.md), especially
 sections 1, 7--9. This replaces the old C0--C8 execution order and G6--G12
 promotion gates; those labels in dated reports retain their historical meaning.
@@ -34,7 +34,7 @@ legacy MLP path. Neither is the new sequence trainer's launch command.
 
 ## Work queue
 
-Baseline milestone IDs and dated receipts; use [STATUS.md](../STATUS.md) for
+Baseline milestone IDs and dated receipts; use [STATUS.md](../STATUS.en.md) for
 later directions.
 
 | ID | Work | Depends on | Acceptance | Status |
@@ -81,7 +81,7 @@ of cold-start training. Investigate correctness and exploration before scaling.
 |---|---|---|
 | C0 / G6 DanLM calibration | [report](../reports/stage-c-danlm.md) | External evaluation infrastructure; no gate on whether history RL may start |
 | C1 pruning audit/union pilot | [audit](../reports/stage-c-pruning-audit.md), [pilot](../reports/candidate-union-pilot-2026-09-24.md) | Explains old MLP action support; no frozen-reference pruning in the new actor |
-| C2 and continuation experiments | [continuation](../reports/kaggle-campaign-results-2026-09-26.md) | Frozen evaluation candidates and engineering evidence; no warm start |
+| C2 and continuation experiments | [continuation](../reports/kaggle-campaign-results-2026-09-26.en.md) | Frozen evaluation candidates and engineering evidence; no warm start |
 | C3 search prototype | [prototype](../reports/stage-c-search-v0.md), [transfer](../reports/stage-c-search-transfer-2026-09-24.md) | Retained separately; search deferred |
 | Old belief/memory experiments | [M2 index](M2_TODO.md) | Historical supervised results; no history-policy gate |
 | Old C7 distillation proposal | Superseded by T6 | No action-ranking imitation prerequisite or MLP initialization |

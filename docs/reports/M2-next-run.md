@@ -1,3 +1,5 @@
+**中文** | [English](M2-next-run.en.md)
+
 # 修正后的猜牌与跨回合记忆实验
 
 > Historical record. The proposals, budgets and next steps below belong to

@@ -1,6 +1,6 @@
 # M2 historical implementation and evidence index
 
-> Archived on 2026-11-29. Historical record, kept unchanged below; paths, commands and "pending" items may no longer exist (see [code cleanup](../reports/code-cleanup-2026-11-29.md)). Current state: [STATUS.md](../STATUS.md).
+> Archived on 2026-11-29. Historical record, kept unchanged below; paths, commands and "pending" items may no longer exist (see [code cleanup](../reports/code-cleanup-2026-11-29.en.md)). Current state: [STATUS.md](../STATUS.en.md).
 
 Updated September 25, 2026. M2's completed work is retained here as evidence.
 The current work queue is [STAGE_C_TODO.md](STAGE_C_TODO.md): Transformer
@@ -21,7 +21,7 @@ steps no longer control future work.
 | Perfect-information critic and PPO | Historical G1/G2 passed under their protocols | [critic](../reports/stage-b-critic.md), [PPO](../reports/stage-b-ppo.md) |
 | League | Historical G3 passed as revised; active-model cap affected snapshot participation | [league](../reports/stage-b-league.md) |
 | Exploiters | G4 passed with the secondary clause at the margin; live-exploiter G5 not passed | [exploiter](../reports/stage-b-exploiter.md), [live exploiter](../reports/stage-b-live-exploiter.md) |
-| Artifact and rental lifecycle | Recorded checkpoint/archive verification and completed teardown for those runs | [run record](../reports/M2-next-run.md) |
+| Artifact and rental lifecycle | Recorded checkpoint/archive verification and completed teardown for those runs | [run record](../reports/M2-next-run.en.md) |
 
 ## Interpretation that remains valid
 

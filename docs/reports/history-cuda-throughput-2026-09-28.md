@@ -1,3 +1,5 @@
+**中文** | [English](history-cuda-throughput-2026-09-28.en.md)
+
 # History rollout：RTX 4090 吞吐优化（2026-09-28 UTC）
 
 状态：已完成。GPU 租用 1 小时 56 分 57 秒；800 个结果文件已校验回传，实例已销毁，Vast API 与控制台均确认剩余 0 台。

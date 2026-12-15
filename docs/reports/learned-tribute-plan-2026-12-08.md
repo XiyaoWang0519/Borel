@@ -1,3 +1,5 @@
+**中文** | [English](learned-tribute-plan-2026-12-08.en.md)
+
 # 计划（定稿）：进贡与还贡并入主线自博弈训练，以及双贡/双还贡同时机制修复（2026-12-08）
 
 写于 2026 年 12 月 8 日（多伦多时间）。状态：**〔计划·未执行〕——三方（Gemini 4 Neon、Claude Fable 5.2、GPT-6.2 Astra xhigh）评审定稿；全部工程代码（模块 A/B/C）与本机 CPU/C++ 全量验收已通过（待下一轮从头训练时开启 `--tribute-policy learned` 并在 CUDA 节点补跑显卡门禁）；不启动新训练，不触碰集群与 CloudRift 上在跑的 Borel 1 Lemma 与 Theorem。**

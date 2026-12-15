@@ -1,3 +1,5 @@
+**中文** | [English](history-habit-phase0-2026-09-30.en.md)
+
 # 植入习惯诊断，第 0 阶段：校准（2026-09-30）
 
 状态：已完成，只做测量。本地 CPU（Apple M4 Pro，10 个进程各 1 线程），没有训练，没有云实例，没有花费。计划见 [history-habit-diagnostic-plan-2026-09-29.md](history-habit-diagnostic-plan-2026-09-29.md)。本报告**不测试 Transformer 能否学会**，只回答：给对手植入一个固定的整场习惯后，之前各局是否提供额外的识别信息，以及对手是否因此变弱。

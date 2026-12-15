@@ -1,9 +1,9 @@
 # Performance backlog: Transformer self-play
 
-> Archived on 2026-11-29. Historical record, kept unchanged below; paths, commands and "pending" items may no longer exist (see [code cleanup](../reports/code-cleanup-2026-11-29.md)). Current state: [STATUS.md](../STATUS.md).
+> Archived on 2026-11-29. Historical record, kept unchanged below; paths, commands and "pending" items may no longer exist (see [code cleanup](../reports/code-cleanup-2026-11-29.en.md)). Current state: [STATUS.md](../STATUS.en.md).
 
 Status reconciliation: October 6, 2026. Baseline workload: the history
-Transformer in [DESIGN.md](../DESIGN.md). See [STATUS.md](../STATUS.md) for direction
+Transformer in [DESIGN.md](../DESIGN.md). See [STATUS.md](../STATUS.en.md) for direction
 and [TRAINING.md](../TRAINING.md) for operations. Old frozen-reference MLP
 optimizations are historical, not the current training route.
 
@@ -15,10 +15,10 @@ claim that every option is enabled by default or beneficial on every device.
 | Work | Recorded evidence | Remaining limit / follow-up |
 |---|---|---|
 | Batched public-prefix inference and versioned KV caches | [History stack](../reports/history-stack-2026-09-26.md), [CUDA comparison](../reports/history-stack-cuda-2026-09-26.md) | Preserve raw-history learner recomputation, weight invalidation and snapshot isolation; verify production workload |
-| CUDA Graphs and Triton rollout cache | [CUDA throughput](../reports/history-cuda-throughput-2026-09-28.md) | Frozen-replay parity and collection throughput do not establish full-PPO or strength gains |
-| Multi-process actors and snapshot batching | [Actor ranks](../reports/history-actor-ranks-2026-09-28.md), [snapshot batching](../reports/history-snapshot-batching-2026-09-28.md) | Check effective batch, population and allocator behavior before changing rank count |
+| CUDA Graphs and Triton rollout cache | [CUDA throughput](../reports/history-cuda-throughput-2026-09-28.en.md) | Frozen-replay parity and collection throughput do not establish full-PPO or strength gains |
+| Multi-process actors and snapshot batching | [Actor ranks](../reports/history-actor-ranks-2026-09-28.en.md), [snapshot batching](../reports/history-snapshot-batching-2026-09-28.en.md) | Check effective batch, population and allocator behavior before changing rank count |
 | Learner groups, page cache and attention layout | [Refactor](../reports/training-stack-refactor-2026-09-29.md), [learner CUDA](../reports/history-learner-cuda-2026-09-30.md) | Learner/component gains do not establish meaningful complete-PPO improvement |
-| Page-span complete PPO comparison (October 13) | [Isolated stack A/B](../reports/training-stack-ab-2026-10-13.md): 2 L40S / 8 ranks, throughput +10.28%; real-rollout parity passed | Reproduce on production's 4 GPU layout before adopting; main configuration unchanged. Learner rollout projection failed its numerical gate |
+| Page-span complete PPO comparison (October 13) | [Isolated stack A/B](../reports/training-stack-ab-2026-10-13.en.md): 2 L40S / 8 ranks, throughput +10.28%; real-rollout parity passed | Reproduce on production's 4 GPU layout before adopting; main configuration unchanged. Learner rollout projection failed its numerical gate |
 | Host-side training work | [October 1 training stack](../reports/training-stack-2026-10-01.md), [deep dive](../reports/speed-deep-dive-2026-10-01.md) | Host changes alone do not prove remote end-to-end speedup |
 | History-aware batched frozen evaluation | [Operator/evidence record](TRAINING_EVIDENCE.md#verified-bounded-t4-workload) | Recorded MPS parity is fixture-specific; validate a new backend/policy combination |
 
@@ -86,32 +86,32 @@ estimates, fixed-reference pruning tweaks and v3 supervised-collation tasks
 are removed from the active queue. New hardware and actor choices follow
 [COMPUTE_GUIDE.md](COMPUTE_GUIDE.md) and [TRAINING.md](../TRAINING.md).
 
-October 13 follow-up: [ECC diagnosis and three-GPU repeat](../reports/training-startup-ecc-2026-10-13.md)
+October 13 follow-up: [ECC diagnosis and three-GPU repeat](../reports/training-startup-ecc-2026-10-13.en.md)
 confirmed one allocated GPU fails CUDA initialization with uncorrectable ECC.
 On three healthy L40S / 8 ranks, page-span complete-PPO throughput improved
 8.50% (paired block interval +6.65% to +10.16%) with real-rollout parity passing.
 Four-GPU validation and main-lineage adoption remain outstanding.
 
-[Page-span baseline projection follow-up](../reports/training-stack-next-2026-10-13.md):
+[Page-span baseline projection follow-up](../reports/training-stack-next-2026-10-13.en.md):
 packed projection passed CUDA parity but the full-PPO run failed a gradient-norm
 check at index 97; the first four complete pairs showed no improvement (-1.08%,
 diagnostic interval -2.44% to +0.31%). Preserve this negative result. Cache
 collation/prefill and gradient-reduce/wait remain profiling targets; value-only
 folding was not evaluated on CUDA in this run.
 
-October 14 gradient diagnosis: [7220 results](../reports/training-gradient-diagnosis-2026-10-13.md)
+October 14 gradient diagnosis: [7220 results](../reports/training-gradient-diagnosis-2026-10-13.en.md)
 confirmed finite actor gradients overflowing the FP32 norm on the page-span base arm
 (3 healthy GPUs, 8 ranks, 94 completed updates). Rank 1 already had a huge local
 backward gradient; outcome-loss replay showed the largest component gradient.
 The operator-level cause remains unresolved; this is not a successful repair or
 throughput result. Main source/manifest unchanged; no new experiment submitted.
 
-October 14 follow-up: [rank 1 fixture replay](../reports/training-fixture-backward-2026-10-14.md)
+October 14 follow-up: [rank 1 fixture replay](../reports/training-fixture-backward-2026-10-14.en.md)
 reproduced the outcome loss on CPU with normal gradients, but device/version differ.
 Isolated job 7323 compares CUDA default/math SDPA and repeatability before any repair
 or cache/reduction benchmark. Main configuration remains unchanged.
 
-October 14 update: [7323/7324 fixture evidence](../reports/training-fixture-backward-2026-10-14.md)
+October 14 update: [7323/7324 fixture evidence](../reports/training-fixture-backward-2026-10-14.en.md)
 localized erroneous gradient amplification to masked efficient SDPA backward on
 PyTorch 2.11.0+cu128 / L40S. A grad-enabled private-attention math fallback passed
 fixture finite-gradient and 1e-4 candidate/chosen-logp gates. Job 7325 now tests
@@ -119,16 +119,16 @@ fixture finite-gradient and 1e-4 candidate/chosen-logp gates. Job 7325 now tests
 optimization; production remains unchanged and no new speedup is claimed.
 
 October 14 stability result (supersedes the pending 7325 status above):
-[7325](../reports/training-fixture-backward-2026-10-14.md) completed 120 full PPO
+[7325](../reports/training-fixture-backward-2026-10-14.en.md) completed 120 full PPO
 updates on every one of 8 ranks / 3 healthy L40S; gradient metrics were finite
 and per-update parameter checksums passed. This is bounded stability evidence.
-[7366 cache/reduction comparison](../reports/training-cache-reduce-2026-10-14.md)
+[7366 cache/reduction comparison](../reports/training-cache-reduce-2026-10-14.en.md)
 is submitted and pending resources. It gates real-rollout/cache parity and
 reduction equivalence before two separate full-PPO A/B tests against the repaired
 page-span baseline. No new speedup measured; production remains unchanged.
 
 October 14 final 7366 result (supersedes pending status above):
-[cache/reduction evidence](../reports/training-cache-reduce-2026-10-14.md) passed
+[cache/reduction evidence](../reports/training-cache-reduce-2026-10-14.en.md) passed
 rollout and reduction parity; both stages completed 8 ranks × 120 updates on
 3 healthy L40S. Against repaired page-span baselines, cache throughput +1.23%
 (paired block 95% interval +0.18% to +2.19%); pinned host reduction −1.02%
@@ -142,7 +142,7 @@ diagnosis](reports/training-encode-wait-2026-10-14.md) is submitted to the exist
 cluster, with passive arrival traces and a separate synchronized diagnostic.
 No new speedup claim and no main-lineage changes.
 
-October 14 evening: [7392 diagnosis](../reports/training-encode-wait-2026-10-14.md)
+October 14 evening: [7392 diagnosis](../reports/training-encode-wait-2026-10-14.en.md)
 completed on 3 healthy L40S; all 8 ranks finished passive 40 / sync 32 updates,
 119 files SHA-verified. Synchronized rollout cache/collation averages 0.997s,
 learner public forward 0.250s with 22.41% token-slot padding. Passive reduction
@@ -151,13 +151,13 @@ rank/GPU imbalance or a speedup. Next target is incremental cache internals;
 keep cache optimization, reject pinned reduction. Main identity/manifest unchanged;
 no new job, diagnostic monitor paused on closeout.
 
-October 14 follow-up: [7452 cache internals/reuse](../reports/training-cache-reuse-2026-10-14.md)
+October 14 follow-up: [7452 cache internals/reuse](../reports/training-cache-reuse-2026-10-14.en.md)
 is submitted under user authorization. It profiles append/gather/metadata and
 then gates exact append-row-index reuse within one encode call before full PPO
 ABBA. Local CPU coverage passed; CUDA parity and speed remain unmeasured.
 Main unchanged; rejected pinned reduction stays disabled.
 
-October 14 final [7452 result](../reports/training-cache-reuse-2026-10-14.md):
+October 14 final [7452 result](../reports/training-cache-reuse-2026-10-14.en.md):
 CUDA parity passed; all 8 ranks completed 120 PPO updates on 3 healthy L40S.
 Index reuse throughput −0.435% (paired 95% interval −1.301% to +0.369%), no
 proven gain despite 50.79% candidate gather hits. Do not adopt this candidate;
@@ -166,13 +166,13 @@ merged 0.408s inclusive) over final memory gather (0.086s), with nested timing
 and synchronization caveats. 113 files verified; local analysis matches remote;
 main identity/manifest unchanged. No new job; monitor paused on closeout.
 
-October 14 user-directed [append detail diagnosis](../reports/training-append-detail-2026-10-14.md):
+October 14 user-directed [append detail diagnosis](../reports/training-append-detail-2026-10-14.en.md):
 7457 submitted; retain index_select, reject row-index reuse and pinned reduction.
 Event and synchronized probes split event preparation/KV/attention/FFN. No new
 candidate yet. Stop if no clear actionable bottleneck; do not keep profiling.
 Main unchanged, existing cluster only.
 
-October 15 closeout: [7457 append detail](../reports/training-append-detail-2026-10-14.md)
+October 15 closeout: [7457 append detail](../reports/training-append-detail-2026-10-14.en.md)
 completed both 8×32 stages on 3 healthy L40S; 103 files verified. Attention is
 the largest measured leaf (~0.367s/rank/update in event and sync diagnostics),
 but no clear removable/reusable work supports a new optimization. Per user stop

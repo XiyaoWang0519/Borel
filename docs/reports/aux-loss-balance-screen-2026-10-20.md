@@ -13,7 +13,7 @@ training job, no main-lineage change.** Tooling lands in this PR; a train-time
 
 Campaign parallel screen (2026-10-20): does next dominate and/or conflict
 with PPO on real minibatches? Starting point:
-[history-training-audit-2026-10-17](history-training-audit-2026-10-17.md)
+[history-training-audit-2026-10-17](history-training-audit-2026-10-17.en.md)
 reported ≈53× next over PPO on one 328-row fixture and omitted belief.
 
 This round:

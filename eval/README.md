@@ -35,7 +35,7 @@ from the project root. Use a checkpoint path, `greedy`, `random`, `danlm`
 candidate both team seats. To isolate one seat, keep the other three fixed.
 Each unit of `--deals` is a pair of rounds. The second round gets fresh
 cards and the four players in reverse order starting at the opener, as in
-[20 public replays](../docs/reports/botzone-pairs-2026-12-14.md). Seat 0
+[20 public replays](../docs/reports/botzone-pairs-2026-12-14.en.md). Seat 0
 opens both rounds. Candidate seat `s = (seed + pair_index) % 4` becomes
 `3 - s` in the second round. Only the finished scores use normalized
 seats, with the candidate at 0 then 1 and partner at 2 then 3.
@@ -181,7 +181,7 @@ actor, across several rounds for summary actors. `export.py --dtype float16` sto
 weights at half size; the actor widens each one to float32 when it is used. Search and
 `IncrementalStream` refuse round-summary actors. A Botzone game is one deal, so a summary
 actor sees an empty past (and, on a deal that opens with tribute, one empty summarized
-round, as the torch reference does). See [action set and Botzone](../docs/topics/action-set-and-botzone.md).
+round, as the torch reference does). See [action set and Botzone](../docs/topics/action-set-and-botzone.en.md).
 
 Exports record the checkpoint filename and identity digest, omitting the local
 directory. For a traditional single turn, keep the `.npz` file in `data/` and pass its
@@ -248,7 +248,7 @@ Nothing from these projects is vendored.
 |---|---|
 | `tribute.py` | `--checkpoint` compares learned and heuristic exchanges for the same history checkpoint on matched deals. Reports the partner single-tribute subgroup separately |
 | `probes.py` | Small scripted legal-play scenarios used by `arena.py` |
-| `q_offline.py` | Offline check of Q-boosting against GAE on one checkpoint: `check` (reruns from a stored state change only the later draws; both teams' returns and the critic have the right sign), `collect` (rounds plus rerun truth points), `fit` (Q critic), `evaluate` (estimators against the truth). Port of the October scripts removed in `53f0030`; see [the critic topic](../docs/topics/critic-and-advantage.md) |
+| `q_offline.py` | Offline check of Q-boosting against GAE on one checkpoint: `check` (reruns from a stored state change only the later draws; both teams' returns and the critic have the right sign), `collect` (rounds plus rerun truth points), `fit` (Q critic), `evaluate` (estimators against the truth). Port of the October scripts removed in `53f0030`; see [the critic topic](../docs/topics/critic-and-advantage.en.md) |
 
 `elo.py`, `history_entropy.py`, `private_attention_audit.py`, `tribute_review.py`, the
 `danlm.arena diff` mode and the `arena.py --belief-logs` probe were removed on December 9,

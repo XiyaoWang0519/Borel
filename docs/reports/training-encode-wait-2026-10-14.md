@@ -1,3 +1,5 @@
+**中文** | [English](training-encode-wait-2026-10-14.en.md)
+
 # 公共历史编码与 rank 等待诊断（2026-10-14）
 
 用户决定保留 7366 的缓存 index_select 优化，不采用 pinned host 归约缓冲方案，

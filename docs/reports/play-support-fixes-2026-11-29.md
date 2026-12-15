@@ -1,3 +1,5 @@
+**中文** | [English](play-support-fixes-2026-11-29.en.md)
+
 # 同牌多报修复与实际入口复验（2026-11-29）
 
 训练默认保留同一组实体牌的全部合法牌型和报点。`prune_dominated_readings=true` 仍可显式复现只留最高点数的对照。花色去重继续开启，并保留涉及同花顺或已公开贡还牌的花色选择。本次沿用了并行工作区的 `wild_usage` 设置。[原始审计](play-support-audit-2026-11-29.md) · [规则和测试向量](../RULES.md)

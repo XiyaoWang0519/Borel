@@ -1,3 +1,5 @@
+**中文** | [English](velocity-rollout-optimizations-2026-11-18.en.md)
+
 # Velocity 三项采样优化的实现与验证（2026-11-18）
 
 以 22087 的初始化权重、128 桌和实际快照池回放。learner 解码器增量 K/V 和快照紧凑投影同时开启时，CPU 采样吞吐提高 **19.0%**。Triton 公共分页注意力已接入训练入口。这一版在 Velocity 双 L40S 上的完整 PPO 吞吐和显存峰值待测。[原始计时与回放结果](data/velocity-rollout-optimizations-2026-11-18.json)

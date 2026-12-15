@@ -1,3 +1,5 @@
+**中文** | [English](compute-cpu-isolation-2026-09-24.en.md)
+
 # 算力平台补充调研：CPU 隔离（2026-09-24）
 
 这份报告补充 [compute-options.md](compute-options.md)（09-22），只增加一个维度：分给我们的 CPU 是不是真的专属，会不会被别的租户抢。价格都是 09-24 在官网或公开 API 上查的，**都还没有实测吞吐**。

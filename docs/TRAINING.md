@@ -11,15 +11,15 @@ development machine. "(cluster only, not run here)" marks a command this rewrite
 
 - **Borel 1 Lemma** (43.3M parameters, `scale-bplus-2026-12-07`) runs on two L40S GPUs on Velocity.
   Its 24-hour Slurm slices continue until a stop request or an error. The
-  [launch record](reports/bplus-run-2026-12-07.md) describes the starting configuration.
+  [launch record](reports/bplus-run-2026-12-07.en.md) describes the starting configuration.
 - **Borel 1 Theorem** (92.2M parameters, `scale-c-2026-12-07`) runs on two RTX PRO 6000 Blackwell GPUs on
   CloudRift. Its remaining prepaid credit sets the training horizon. See section 7 for the final backup and release.
 - Both runs resumed on December 12, 2026 with the same optimizer and rollout changes, engine `83392eeff526` and source
-  `3b83aea95caf`. See section 3 for the effective settings and [the speed topic](topics/speed.md) for measurements.
+  `3b83aea95caf`. See section 3 for the effective settings and [the speed topic](topics/speed.en.md) for measurements.
   The release was built on each run's compatible engine. A current working-tree archive can have a different digest.
 - The completed **Borel 1 Sketch** (6.9M) reached `u36000` in `full-actions-greedy-fresh-2026-11-30`
-  ([launch](reports/greedy-fresh-run-2026-11-30.md), [evaluation](reports/greedy-fresh-u33728-2026-12-05.md)).
-- Use [STATUS.md](STATUS.md) for the latest dated observations. Check the scheduler and logs before intervening.
+  ([launch](reports/greedy-fresh-run-2026-11-30.en.md), [evaluation](reports/greedy-fresh-u33728-2026-12-05.en.md)).
+- Use [STATUS.md](STATUS.en.md) for the latest dated observations. Check the scheduler and logs before intervening.
 
 ## 1. Environment and local checks
 
@@ -149,7 +149,7 @@ The launcher fixes the layout at two GPUs and eight processes. The original `--m
 split eight matches into two passes. On December 9 the owner changed the archive age limit to
 `--resume-set population_archive_max_age_updates=4000` on Lemma after job 23919 and on Theorem
 from u7692. The previous limit of 40,000 had left 15 snapshots from the first 2,700 updates
-in the archive ([measurement](topics/history-use.md)). The job unsets `NVIDIA_TF32_OVERRIDE` and exports
+in the archive ([measurement](topics/history-use.en.md)). The job unsets `NVIDIA_TF32_OVERRIDE` and exports
 `OMP_NUM_THREADS=2`, `MKL_NUM_THREADS=2` and `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`.
 
 Relative to job 23860, the December 7 launch made these changes. the 15-rank frontend and candidate rank readout are on; private hidden 1024 instead of
@@ -161,25 +161,25 @@ The December 7 launch omitted learner prefill and used an open-ended update budg
 
 | Group | In plain words | Evidence |
 |---|---|---|
-| `--world-size` … `--ddp-global-minibatch` | 8 processes over 2 GPUs. `--num-envs`, `--num-threads`, `--minibatch-matches` are **per process**. One update is 8 × 128 × 64 = 65,536 decisions | [actor ranks](reports/history-actor-ranks-2026-09-28.md) |
+| `--world-size` … `--ddp-global-minibatch` | 8 processes over 2 GPUs. `--num-envs`, `--num-threads`, `--minibatch-matches` are **per process**. One update is 8 × 128 × 64 = 65,536 decisions | [actor ranks](reports/history-actor-ranks-2026-09-28.en.md) |
 | `--width` … `--max-rounds` | The public-history reader: full match history, no window | [DESIGN](DESIGN.md) |
 | `--response-*` | Training-only prediction of the next opponent's response | [results](reports/history-response-results-2026-09-27.md) |
-| `--aux-*` | Training-only predictions: next event, hidden cards, round result; `lead` (who leads the next trick) on resume. `lead` has no separate strength evidence | [aux heads](reports/aux-heads-2026-10-02.md), [lead](reports/from-scratch-run-2026-11-27.md) |
-| `--private-decoder-*`, `--private-query-slots` | Three attention layers with four queries read the history for the acting seat | [decoder](reports/sequence-decoder-nearest-pair-2026-11-17.md) |
-| `--round-summary-*` | The current round as raw events, every finished round as 4 per-seat summaries (section below) | [plan](reports/route-a-round-summary-plan-2026-12-06.md), [launch](reports/routea-run-2026-12-06.md) |
-| `--private-rank-*`, `--candidate-rank-readout` | The 15-rank frontend that reads the hand by rank, and each candidate's rank tokens fed to the router (section below) | [plan](reports/rank-field-frontend-plan-2026-12-06.md), [launch](reports/bplus-run-2026-12-07.md) |
-| `--private-obs-mode` | `full`: the actor sees the precomputed play summaries too (the November 30 run hid most of them with `card_counter_tribute`). The critic always sees everything | [unmasked comparison](reports/greedy-fresh-u33728-2026-12-05.md), [masking](reports/sequence-decoder-nearest-pair-2026-11-17.md) |
-| `--private-hidden` … `--critic-layers` | Wider decision network and critic | [plan and gate](reports/large-decision-trunk-plan-2026-11-18.md) |
+| `--aux-*` | Training-only predictions: next event, hidden cards, round result; `lead` (who leads the next trick) on resume. `lead` has no separate strength evidence | [aux heads](reports/aux-heads-2026-10-02.md), [lead](reports/from-scratch-run-2026-11-27.en.md) |
+| `--private-decoder-*`, `--private-query-slots` | Three attention layers with four queries read the history for the acting seat | [decoder](reports/sequence-decoder-nearest-pair-2026-11-17.en.md) |
+| `--round-summary-*` | The current round as raw events, every finished round as 4 per-seat summaries (section below) | [plan](reports/route-a-round-summary-plan-2026-12-06.en.md), [launch](reports/routea-run-2026-12-06.en.md) |
+| `--private-rank-*`, `--candidate-rank-readout` | The 15-rank frontend that reads the hand by rank, and each candidate's rank tokens fed to the router (section below) | [plan](reports/rank-field-frontend-plan-2026-12-06.en.md), [launch](reports/bplus-run-2026-12-07.en.md) |
+| `--private-obs-mode` | `full`: the actor sees the precomputed play summaries too (the November 30 run hid most of them with `card_counter_tribute`). The critic always sees everything | [unmasked comparison](reports/greedy-fresh-u33728-2026-12-05.en.md), [masking](reports/sequence-decoder-nearest-pair-2026-11-17.en.md) |
+| `--private-hidden` … `--critic-layers` | Wider decision network and critic | [plan and gate](reports/large-decision-trunk-plan-2026-11-18.en.md) |
 | `--negative-slope` … `--critic-seat-identity` | Dead-unit fix; the scorer sees the hand each play leaves; the critic knows which seats are old snapshots |
-| `--candidate-router-*`, `--learner-chosen-response` | In Lemma the candidates exchange information with 8 shared slots for 4 rounds (separate weights per round, width 384). The two attentions use Triton. The response head runs on the chosen play only | [plan](reports/loop-transformer-plan-2026-12-04.md), [speed](topics/speed.md), [run](reports/bplus-run-2026-12-07.md) |
-| `--num-envs` … `--checkpoint-updates` | PPO settings and save interval | [run](reports/from-scratch-run-2026-11-27.md) |
-| `--snapshot-*`, `--population-*` | Other seats are often past versions of this same run: 4 recent ones plus an archive of 16 chosen to differ | [archive](reports/sequence-decoder-nearest-pair-2026-11-17.md) |
-| `--snapshot-greedy` | Past-version seats play their highest-scored candidate, as in evaluation, instead of sampling (sampling measured 0.33 to 0.37 levels weaker). Seats held by the current model still sample: their plays are the training data. On average 1.5 of a table's 4 seats are past versions | [launch record](reports/greedy-fresh-run-2026-11-30.md), [gap checks](reports/gap-diagnostics-2026-11-27.md) |
-| `--causal-sdpa` … `--ddp-backend ipc` | Speed only; the same function up to FP32 summation order, except `--tf32` (TF32 matrix products, checked on a trained checkpoint, section 4) | [topics/speed.md](topics/speed.md) |
+| `--candidate-router-*`, `--learner-chosen-response` | In Lemma the candidates exchange information with 8 shared slots for 4 rounds (separate weights per round, width 384). The two attentions use Triton. The response head runs on the chosen play only | [plan](reports/loop-transformer-plan-2026-12-04.en.md), [speed](topics/speed.en.md), [run](reports/bplus-run-2026-12-07.en.md) |
+| `--num-envs` … `--checkpoint-updates` | PPO settings and save interval | [run](reports/from-scratch-run-2026-11-27.en.md) |
+| `--snapshot-*`, `--population-*` | Other seats are often past versions of this same run: 4 recent ones plus an archive of 16 chosen to differ | [archive](reports/sequence-decoder-nearest-pair-2026-11-17.en.md) |
+| `--snapshot-greedy` | Past-version seats play their highest-scored candidate, as in evaluation, instead of sampling (sampling measured 0.33 to 0.37 levels weaker). Seats held by the current model still sample: their plays are the training data. On average 1.5 of a table's 4 seats are past versions | [launch record](reports/greedy-fresh-run-2026-11-30.en.md), [gap checks](reports/gap-diagnostics-2026-11-27.en.md) |
+| `--causal-sdpa` … `--ddp-backend ipc` | Speed only; the same function up to FP32 summation order, except `--tf32` (TF32 matrix products, checked on a trained checkpoint, section 4) | [topics/speed.md](topics/speed.en.md) |
 
 The Lemma configuration above has **33,068,451** actor parameters and **10,195,969** critic parameters.
 The action set contains every distinguishable legal play (`full_face_multisets_v2`,
-[details](topics/action-set-and-botzone.md)). The November 30 run's actor had 6,879,339 and its critic 1,562,113.
+[details](topics/action-set-and-botzone.en.md)). The November 30 run's actor had 6,879,339 and its critic 1,562,113.
 
 ### Continuation settings from December 12
 
@@ -319,7 +319,7 @@ These options default to off. A checkpoint stores the chosen values. On a resume
   that machine supports a change.
 
 See the [benchmark procedure](../bench/README.md#comparing-training-options) and
-[measured results](topics/speed.md) before applying the settings to a long run.
+[measured results](topics/speed.en.md) before applying the settings to a long run.
 
 ### What a resume may change
 
@@ -356,7 +356,7 @@ See the [benchmark procedure](../bench/README.md#comparing-training-options) and
 
 `--round-summary-tokens 4 [--round-summary-layers 2]` with `--private-decoder-layers >= 1` makes the actor read the
 current round as raw events and every finished round as 4 per-seat summary vectors, instead of the whole match
-([design](reports/route-a-round-summary-plan-2026-12-06.md), [code map](../train/README.md#round-summaries)). It is an
+([design](reports/route-a-round-summary-plan-2026-12-06.en.md), [code map](../train/README.md#round-summaries)). It is an
 architecture choice: `--resume-set` refuses it, a resume keeps the checkpoint's value, and the default 0 leaves the model, its
 config record and old checkpoints unchanged. It runs with `--rollout-kv-cache`, `--rollout-paged-cache`, `--rollout-page-span`,
 `--rollout-decoder-kv-cache`, `--rollout-snapshot-decoder-kv-cache`, `--batch-snapshot-policies`, `--batch-snapshot-encoder`,
@@ -382,7 +382,7 @@ live (the CPU when fully merged), and the payload is dropped before the first up
 `--private-rank-layers L [--private-rank-width 192 --private-rank-heads 8]` with `--private-hidden > 0` replaces the private
 MLP with 16 x 16 attention over 15 rank drawers (2..A, two jokers) and one global drawer, built losslessly from the same
 observation; `--candidate-rank-readout` (with `--candidate-router-rounds`) adds each candidate's rank tokens to its router
-input ([plan](reports/rank-field-frontend-plan-2026-12-06.md), `train/history_rank_encoder.py`). Like round summaries, it is an
+input ([plan](reports/rank-field-frontend-plan-2026-12-06.en.md), `train/history_rank_encoder.py`). Like round summaries, it is an
 architecture choice: `--resume-set` refuses it and the defaults leave the model and old checkpoints unchanged. It runs with the
 paged cache, round summaries, the router (Triton included) and fully merged snapshots; the Botzone NumPy player implements it; the private attention audit refuses it.
 
@@ -393,7 +393,7 @@ paged cache, round summaries, the router (Triton included) and fully merged snap
   both GPUs and the MPS service, then starts eight processes. MPS lets several processes use
   one card concurrently. After a normal deadline it queues another two-GPU slice.
   Older runs used the 1/2/3-GPU layouts in `scripts/velocity/dynamic_gpu.py`. Those layouts
-  and their [queue limits](reports/from-scratch-run-2026-11-27.md) are historical context.
+  and their [queue limits](reports/from-scratch-run-2026-11-27.en.md) are historical context.
   The December 12 launcher keeps the tested layout fixed.
 - Theorem uses an existing prepaid two-GPU CloudRift instance. The December 11–12 temporary
   speed rentals were released. Further rentals require [explicit authorization](../AGENTS.md#authorization-and-live-status).
@@ -403,8 +403,8 @@ paged cache, round summaries, the router (Triton included) and fully merged snap
   model names predict little. CPU speed decides collection speed (the same GPU with a faster CPU was 1.61 times faster overall). Compare
   alternating warm runs on one host. Precision policy (updated December 5, 2026): **TF32 is permitted** once implemented as an explicit
   checkpoint-recorded flag and verified on a trained `router4` checkpoint (jobs 23810 and 23854 ran pure FP32; jobs 23860 and 23881 run `--tf32`); BF16/FP8 remain off.
-  Measurements and settled decisions are in [topics/speed.md](topics/speed.md) and
-  [speed-diag-router4-2026-12-05](reports/speed-diag-router4-2026-12-05.md).
+  Measurements and settled decisions are in [topics/speed.md](topics/speed.en.md) and
+  [speed-diag-router4-2026-12-05](reports/speed-diag-router4-2026-12-05.en.md).
 - `--tf32` (implemented December 6, 2026; default off, resume key `tf32`) sets `torch.backends.cuda.matmul.allow_tf32`,
   `torch.backends.cudnn.allow_tf32` and `torch.set_float32_matmul_precision("high")`; off sets them to IEEE (`"highest"`). The
   Triton attention kernels keep `input_precision="ieee"` either way. The opt-in grouped
@@ -414,7 +414,7 @@ paged cache, round summaries, the router (Triton included) and fully merged snap
   `--tf32` must drop `NVIDIA_TF32_OVERRIDE=0` from its environment. Data-parallel ranks must all report the same precision.
   The effective precision is printed at start, stored as `float32_precision` in `manifest.json` and the checkpoint, and logged per
   update. It passed its gate on a trained `router4` checkpoint on December 6, 2026 (0 non-tie first-choice flips; the
-  one-off checker `bench/tf32_check.py` was removed on December 9, 2026, see [speed](topics/speed.md)).
+  one-off checker `bench/tf32_check.py` was removed on December 9, 2026, see [speed](topics/speed.en.md)).
 - `--rollout-snapshot-decoder-kv-cache` (implemented December 6, 2026; default off, resume key) stores the private decoder's
   projected key/value in the snapshot seats' paged pool, as `--rollout-decoder-kv-cache` does for the learner. Requires
   `--rollout-paged-cache` and a private decoder; same function up to FP32 summation order; opponent sampling and population
@@ -496,7 +496,7 @@ not established) handle it, and every job must source `gz_job_env.sh` or its wra
   copies of old `update-*.pt` are pruned once home has them. Since December 6, 2026 each good sync also thins the home copies: an
   `update-*.pt` survives only if it is the first save past a multiple of 100M decisions or one of the two newest (`GZ_HOME_THIN_DECISIONS`,
   `0` turns it off; `archive/` and `latest.pt` are untouched). Runs that finished before that were thinned by hand to the save nearest each
-  100M (the November 30 cleanup and its script are in [the reorganization record](reports/repo-reorg-2026-11-29.md), section 11; the
+  100M (the November 30 cleanup and its script are in [the reorganization record](reports/repo-reorg-2026-11-29.en.md), section 11; the
   December 6 one, for the November 30 and router4 runs, used `.work/cluster-thin-2026-12-06/`).
 - Sync trouble stops the job: each rsync step is limited to 600 s (a stalled pass therefore lasts 1,200 s), and after
   `GZ_SHM_SYNC_MAX_FAILS` failures in a row (default 3) or `GZ_SHM_SYNC_MAX_AGE` seconds without success (default 5,400) the loop
@@ -508,7 +508,7 @@ not established) handle it, and every job must source `gz_job_env.sh` or its wra
   not slow. The current kit therefore sets `GZ_SHM_SYNC_MAX_AGE=14400`, `GZ_SHM_SYNC_MAX_FAILS=12` and
   `GZ_SHM_SYNC_RANK_LOGS_EVERY=6` (per-rank logs on every 6th pass, so a pass opens 3 log files instead of 17). To test a node, time
   `open()` on home against `/dev/shm`; scripts and numbers are in `.work/velocity-full-actions-2026-11-29/nfs-probe-2026-11-30/` and
-  the [run record](reports/full-actions-run-2026-11-29.md).
+  the [run record](reports/full-actions-run-2026-11-29.en.md).
 - Only the GPUs SLURM allocated are visible, matched by UUID. An unallocated card may look free; never use it.
 - A job exits 2 if Python, torch or native libraries resolve under `/home`. `infra/node_local.py` repeats the check in every rank.
 
@@ -538,11 +538,11 @@ state before taking actions that depend on it, including manual resubmission.
 | non-finite rows | None. The trainer raises `FloatingPointError` before stepping on a non-finite gradient |
 | allocated memory | About 1.6 GiB per process early, 2.4 GiB later |
 
-Values: [run record](reports/from-scratch-run-2026-11-27.md), sections 7, 8 and 11, and the [launch
-record](reports/full-actions-run-2026-11-29.md). For the December 6 recipe, the first reading (u1965, December 6) was 5.0 + 5.8 s
-per update, entropy 0.69, explained variance 0.65 and 3.7 GiB allocated per process ([launch record](reports/routea-run-2026-12-06.md)). For the original Lemma
+Values: [run record](reports/from-scratch-run-2026-11-27.en.md), sections 7, 8 and 11, and the [launch
+record](reports/full-actions-run-2026-11-29.en.md). For the December 6 recipe, the first reading (u1965, December 6) was 5.0 + 5.8 s
+per update, entropy 0.69, explained variance 0.65 and 3.7 GiB allocated per process ([launch record](reports/routea-run-2026-12-06.en.md)). For the original Lemma
 recipe, the median of u22–u71 (December 7) was 4.7 + 10.6 s per update (14.8 s), entropy 1.13, explained variance 0.62 and 3.1 GiB
-allocated per process, 0 retries ([launch record](reports/bplus-run-2026-12-07.md)). For sustained speed, take the difference in `global_decisions` divided by the difference in
+allocated per process, 0 retries ([launch record](reports/bplus-run-2026-12-07.en.md)). For sustained speed, take the difference in `global_decisions` divided by the difference in
 `elapsed_seconds` between two rank-zero records from the same uninterrupted segment. Keep the last complete
 record per update. This includes periodic saves. The `global_decisions_per_sec` field times collection alone,
 and the slowest collection and learning times can come from different workers. Use a separate wall clock
@@ -559,7 +559,7 @@ to include queuing and startup delays.
 - Stop: create an empty file `STOP` in `~/guanzero/runs/<run>/`. It is checked every 15 s, the trainer saves and exits, and later jobs
   exit at once while it exists. Remove it to resume.
 - Afterwards: record update, decisions, medians, job ids, checkpoint SHA-256 and Toronto times in the run's report, and the state in
-  [STATUS.md](STATUS.md).
+  [STATUS.md](STATUS.en.md).
 
 ## 7. Resume and recover
 
@@ -578,7 +578,7 @@ to include queuing and startup delays.
   differ, and its exit sync then publishes the unchecked node copy. Use a one-off copy like `train-recover-23275.sbatch` in
   `.work/velocity-large-fix-2026-11-27/`: it disables sync, validates both copies, accepts the node copy only if strictly newer, syncs,
   compares byte for byte, then trains, and refuses a random start. It was prepared but its job was cancelled, so it has not been run.
-  [Record](reports/from-scratch-run-2026-11-27.md), section 11.
+  [Record](reports/from-scratch-run-2026-11-27.en.md), section 11.
 - **Loss bound:** 124 updates (about 18 minutes) plus a sync interval while sync works. During a stall nothing reaches home, so if
   the node is also lost the loss is the length of the stall, at most `GZ_SHM_SYNC_MAX_AGE` plus one stalled pass (4 h plus about
   26 minutes in the current kit).
@@ -643,7 +643,7 @@ lines**: u35588 exists in two, so always name the line.
 
 The large line's final u36000 was archived on the cluster (not checked); no local copy was found. `.work/lineage/main/` holds the **old
 main line only**, 75 files up to u99200 (October 17); its `archive.py` is hard-coded to that line. Cleanup must not touch it. Scores:
-[strength summary](reports/strength-summary-2026-11-29.md).
+[strength summary](reports/strength-summary-2026-11-29.en.md).
 
 ## 9. Evaluate
 
@@ -731,7 +731,7 @@ must agree on their inputs, engine, referee and source. Use `compare` to diagnos
 
 The `danlm-eval-linux` workflow splits the deals over GitHub-hosted Linux runners (4 cores each) and merges the shards; every runner
 first replays recorded decisions of the compiled agent (`tests/test_danlm_pure.py`). Measured December 3, 2026
-([report](reports/danlm-on-linux-2026-12-03.md)): on a Mac the rebuilt player chose the compiled agent's play at 50,579 of 50,579
+([report](reports/danlm-on-linux-2026-12-03.en.md)): on a Mac the rebuilt player chose the compiled agent's play at 50,579 of 50,579
 decisions over 600 rounds; on u16740's 4,000 standard deals the Linux run gave −0.055875 [−0.091, −0.018], and no leg of the 8,000
 differed in reward from the lockstep evaluation or from the same arena on the Mac. Four runners took 19.5 minutes from start to
 result (8–10.5 minutes of play each; about 1.1 s per round per runner core against 0.26 s on the Mac).
@@ -803,7 +803,7 @@ have only `--wild-usage all|minimal`, which restores one of three old action red
 have no flag) and not the rule `pure_wild_declarations`; `lineage_eval` has neither. Those fields can be set from Python, but no command
 does so; the red-joker observation has no switch at all. Reproducing an old number means building and running the older commit in a
 separate directory, as `.work/game-reading-2026-11-29/src-0fe5b3d` did. The launch record's 300M plan (each model under its own rules)
-therefore still needs that setup or new code. Background: [play-support review](reports/play-support-review-2026-11-29.md).
+therefore still needs that setup or new code. Background: [play-support review](reports/play-support-review-2026-11-29.en.md).
 
 ## 10. Other
 
@@ -815,7 +815,7 @@ therefore still needs that setup or new code. Background: [play-support review](
   against torch on Lemma u7688 and Theorem u5828 (1,000 decisions each, all argmaxes equal). Export with
   `python -m eval.botzone.export CHECKPOINT OUT.npz` (`--dtype float16` halves the file; Theorem fits Botzone's 256 MB only
   that way), package with `python -m eval.botzone.pack --single-file`. See
-  [action-set-and-botzone](topics/action-set-and-botzone.md).
+  [action-set-and-botzone](topics/action-set-and-botzone.en.md).
 - **Play server.** [play/README.md](../play/README.md). It binds `0.0.0.0` unless `--host` is given, and its default checkpoint is an
   October one; pass `--checkpoint`.
 - **Profiling.** `--profile-collection` and `--profile-learn` (also settable with `--resume-set`) log phase times;

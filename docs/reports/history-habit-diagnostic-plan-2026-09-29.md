@@ -6,7 +6,7 @@ exceptions listed below.
 
 ## Why
 
-The [history ablation](history-ablation-2026-09-29.md) found that u2623 barely
+The [history ablation](history-ablation-2026-09-29.en.md) found that u2623 barely
 relies on earlier rounds (SWAP of earlier rounds changes 0.08% of greedy
 choices on 6,122 decisions; FULL vs ROUND strength −0.010 [−0.071, +0.053]).
 Two explanations are confounded:

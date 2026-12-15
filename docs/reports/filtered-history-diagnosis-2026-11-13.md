@@ -1,3 +1,5 @@
+**中文** | [English](filtered-history-diagnosis-2026-11-13.en.md)
+
 # u195450 / 当前 filtered 池：历史信息与分层利用诊断 — 2026-11-13
 
 状态：两步冻结诊断已完成；结论有明确的统计和任务范围限制。用户授权用 u195450 和当前 filtered 池检查历史额外价值、定位利用环节，并要求不动主线训练。全部模拟、探针拟合和 activation 干预在本地 CPU 完成；未运行 PPO、optimizer step、GPU 作业或主线配置修改。

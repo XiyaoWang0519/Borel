@@ -1,3 +1,5 @@
+**中文** | [English](field-time-transformer-paper-2026-12-02.en.md)
+
 # 论文阅读：Field-Time Transformers 与我们的模型（2026-12-02）
 
 > **2026-12-13 更正比较范围。** 下文“明显比我们现在强”指 12 月 2 日的 Sketch u8809 和论文作者分别打 DanZero 的成绩。双方没有直接交手。后来的 [Sketch u36000](greedy-fresh-u33728-2026-12-05.md) 在本项目的标准评测击败了曾排 Botzone 第一的 [DanLM](https://github.com/dashidhy/DanLM#updates)。这两项结果用的存档、对手和协议各不相同，无法给终版 Sketch 和论文模型排先后。

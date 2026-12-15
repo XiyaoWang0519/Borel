@@ -1,10 +1,10 @@
 # History trainer refactor and speed options — September 29, 2026
 
-> Archived on 2026-11-29. Historical record, kept unchanged below; paths, commands and "pending" items may no longer exist (see [code cleanup](../reports/code-cleanup-2026-11-29.md)). Current state: [STATUS.md](../STATUS.md).
+> Archived on 2026-11-29. Historical record, kept unchanged below; paths, commands and "pending" items may no longer exist (see [code cleanup](../reports/code-cleanup-2026-11-29.en.md)). Current state: [STATUS.md](../STATUS.en.md).
 
 Historical development log; entries end September 26, 2026. For current
-orientation use [docs/STATUS.md](../STATUS.md) and the
-[report index](../reports/README.md).
+orientation use [docs/STATUS.md](../STATUS.en.md) and the
+[report index](../reports/README.en.md).
 
 - Refactored the history trainer on top of the production branch: contiguous
   public streams, one PPO loop for base and DDP trainers, one packed upload
@@ -24,7 +24,7 @@ orientation use [docs/STATUS.md](../STATUS.md) and the
   `--ddp-global-minibatch` (same batch, tier 2): 3,324 vs 1,871 decisions/s
   (1.78x), GPU 82% vs 55%, 21.5 GB. Snapshot cadence 8 (tier 3, separate
   branch to update 919): +13% more, residents 5-6 vs 14-17. No strength
-  evaluation yet. [Report](../reports/history-actor-ranks-2026-09-28.md).
+  evaluation yet. [Report](../reports/history-actor-ranks-2026-09-28.en.md).
 
 # Overnight large-model run, 1,024 envs — September 28, 2026
 
@@ -33,7 +33,7 @@ orientation use [docs/STATUS.md](../STATUS.md) and the
   Endpoint on 256 duplicate deals: vs B11 -0.36 [-0.53, -0.20] (22% match
   wins), vs segment-2 -0.70, vs M1 +0.87 (89%). Curve flattens near -0.55
   after ~20M decisions. $6.00 (night total ~$6.56, including the failed
-  sweep). [Report](../reports/history-overnight-large-2026-09-28.md).
+  sweep). [Report](../reports/history-overnight-large-2026-09-28.en.md).
 
 # RTX 4090 throughput optimization completed — September 28, 2026 UTC
 
@@ -53,7 +53,7 @@ orientation use [docs/STATUS.md](../STATUS.md) and the
 - Wide-pool batches remain fragmented (556 policy calls vs 64 for current
   over 2,048 decisions). Prioritize batch sizing/cross-policy attention and
   public-cache validation overhead next; final large-model matrix remains open.
-- [Report, evidence and usage](../reports/history-cuda-throughput-2026-09-28.md).
+- [Report, evidence and usage](../reports/history-cuda-throughput-2026-09-28.en.md).
   Changes retained uncommitted in this worktree; main checkout untouched.
 
 # Local history-collector throughput, rounds 2–3 — September 27, 2026
@@ -70,7 +70,7 @@ orientation use [docs/STATUS.md](../STATUS.md) and the
 - Frozen source, baseline and prototype GPU kit prepared. CUDA equality,
   transfer/synchronization profiling and graph work require a NVIDIA GPU;
   no cloud instance started. The 5–10x host-overhead target remains open.
-- [Current report](../reports/history-host-throughput-round3-2026-09-27.md).
+- [Current report](../reports/history-host-throughput-round3-2026-09-27.en.md).
 
 # Local history-collector throughput — September 27, 2026
 
@@ -86,7 +86,7 @@ orientation use [docs/STATUS.md](../STATUS.md) and the
   open; CUDA equality and throughput still require the fixed Vast host.
 - Python suite: 803 passed, 33 skipped, including 13 process/IPC cases that
   passed after retrying outside the restrictive sandbox. No engine changes.
-- [Report and reproduction](../reports/history-host-throughput-2026-09-27.md);
+- [Report and reproduction](../reports/history-host-throughput-2026-09-27.en.md);
   raw artifacts in `.work/throughput-2026-09-27/`.
 
 # Capacity x opponent-pool 2x2 results — September 27, 2026
@@ -95,7 +95,7 @@ orientation use [docs/STATUS.md](../STATUS.md) and the
   [−0.202, +0.041], archive pool −0.095 [−0.210, +0.020]; vs segment-2 both ≈ 0.
   No gain from a 3.7x larger encoder or the historical opponent archive at this
   budget; the large model's late slope is not steeper. Training $9.52 (cap $12);
-  RunPod retired afterwards; Vast.ai chosen. [Report](../reports/history-factorial-2026-09-27.md).
+  RunPod retired afterwards; Vast.ai chosen. [Report](../reports/history-factorial-2026-09-27.en.md).
 
 # History-budget screen results — September 27, 2026
 
@@ -107,7 +107,7 @@ orientation use [docs/STATUS.md](../STATUS.md) and the
   and the only arm with PPO ratio spikes → drop this recipe. Continuation:
   +0.115, inconclusive. Control @1024 replicates the T7 B endpoints.
 - Health gate revised twice during the run (Claude's call, flagged for review).
-  [Results](../reports/history-budget-results-2026-09-27.md).
+  [Results](../reports/history-budget-results-2026-09-27.en.md).
 
 # History-budget formal run launched — September 27, 2026
 
@@ -133,7 +133,7 @@ orientation use [docs/STATUS.md](../STATUS.md) and the
   decisions/s, as T7); GPU resume of fresh arms and of all three T7 lineages
   (old CUDA sampler state, source change recorded) passed.
 - Estimate for the formal run ≈$7.6 (screen 3 pods ≈3 h each, continuation
-  ≈1.45 h); not yet approved. [Protocol](../reports/history-budget-protocol-2026-09-27.md).
+  ≈1.45 h); not yet approved. [Protocol](../reports/history-budget-protocol-2026-09-27.en.md).
 
 # Fixed-budget screen: source integration and frozen protocol — September 27, 2026
 
@@ -147,14 +147,14 @@ orientation use [docs/STATUS.md](../STATUS.md) and the
   exactly 2,048 updates (4,194,304 all-seat decisions), `final.pt` endpoint;
   continuation +1,024 updates per T7 B lineage. Kits and preflight in
   `.work/history-budget-2026-09-27/`, runner `infra/history_budget_experiment.py`,
-  [protocol](../reports/history-budget-protocol-2026-09-27.md).
+  [protocol](../reports/history-budget-protocol-2026-09-27.en.md).
 - No cloud resources used. Estimate ≈$8.5 (suggested cap $12) pending the
   preflight; needs a new budget approval. Runner and test not yet committed.
 
 # Codex/Fable training discussion archived — September 27, 2026 Toronto
 
-- Saved the [three-round transcript](../reports/codex-fable-training-discussion-2026-09-27.md)
-  and [decisions with next steps](../reports/training-next-steps-2026-09-27.md).
+- Saved the [three-round transcript](../reports/codex-fable-training-discussion-2026-09-27.en.md)
+  and [decisions with next steps](../reports/training-next-steps-2026-09-27.en.md).
   Claude Code used Fable 5.1 at high effort; both participants stayed read-only.
 - Recommended B control / entropy coefficient 0.03 / epsilon 0.02, three new
   paired seeds each. Optional fourth experiment: extend all three existing B

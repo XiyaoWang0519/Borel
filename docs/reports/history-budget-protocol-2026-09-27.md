@@ -1,3 +1,5 @@
+**中文** | [English](history-budget-protocol-2026-09-27.en.md)
+
 # 固定预算探索筛查与 B 谱系续训：源码核对与冻结方案
 
 记录日期：2026-09-27。对应[下一步清单](training-next-steps-2026-09-27.md)的第 1–3 步。

@@ -1,3 +1,5 @@
+**中文** | [English](model-research-2026-09-23.en.md)
+
 # GuanZero 模型路线研究：Transformer、推断与搜索
 
 > Historical record. The proposals, budgets and next steps below belong to

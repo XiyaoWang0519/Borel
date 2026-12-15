@@ -1,3 +1,5 @@
+**中文** | [English](history-host-throughput-round3-2026-09-27.en.md)
+
 # 本地吞吐优化：第二、三轮与 CUDA 接续
 
 日期：2026-09-27。工作区：`GuanZero-throughput`，分支 `throughput-2026-09-27`。

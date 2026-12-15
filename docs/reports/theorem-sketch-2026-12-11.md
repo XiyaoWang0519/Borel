@@ -1,3 +1,5 @@
+**中文** | [English](theorem-sketch-2026-12-11.en.md)
+
 # Theorem 和 Sketch 在哪些牌上会做不同选择
 
 2026 年 12 月 11 日，多伦多。Botzone 上的 Theorem v0（u21700）与 Sketch v9（u36000），本机打 2，无进贡。起因是[这场排位](https://botzone.org.cn/match/6b1c50bf7c4b853066bcf6de)开头 Theorem 连过 11 手，发布包重放全都一致，Sketch 在这 11 手也全过。

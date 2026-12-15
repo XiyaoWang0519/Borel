@@ -1,3 +1,5 @@
+**中文** | [English](history-budget-results-2026-09-27.en.md)
+
 # 固定预算探索筛查与 B 谱系续训：结果
 
 日期：2026-09-27。方案和运行记录见[冻结方案](history-budget-protocol-2026-09-27.md)。

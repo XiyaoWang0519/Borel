@@ -1,3 +1,5 @@
+**中文** | [English](longrun-segment2-2026-09-25.en.md)
+
 # 长跑第二段：续跑、EMA 与候选扩展（2026-09-25）
 
 接着[第一段](longrun-segment1-2026-09-25.md)，从第一段 lr1e-5 的终点出发，在一张

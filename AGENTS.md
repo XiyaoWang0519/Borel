@@ -2,7 +2,7 @@
 
 Shared instructions for Codex and Claude Code. Codex reads this file directly;
 Claude Code imports it from `CLAUDE.md`. Maintain project instructions here,
-not in two independent copies. Updated December 12, 2026.
+not in two independent copies. Updated December 14, 2026.
 
 ## Start here
 
@@ -78,9 +78,15 @@ within its recorded scope.
 - The owner directs the project through agents and reads Chinese. Explain in
   plain words; define a term the first time or use
   [GLOSSARY.md](docs/GLOSSARY.md). Report times in America/Toronto.
-- `docs/STATUS.md`, `docs/GLOSSARY.md`, `docs/topics/` and the report index
-  are plain Chinese. Technical guides, code comments and directory READMEs
-  are English.
+- Every document written in Chinese has a complete English translation
+  beside it: `NAME.md` (Chinese) and `NAME.en.md` (English), each opening
+  with a language switch line. This covers `docs/STATUS.md`,
+  `docs/GLOSSARY.md`, `docs/topics/`, the report index, reports and the
+  archive. When you create or edit a Chinese document, write or update its
+  English twin in the same change; `scripts/check_docs.py` fails if a mostly
+  Chinese Markdown file has no `.en.md` twin. In an English twin, link to
+  other English twins where they exist. Technical guides, code comments and
+  directory READMEs stay English only.
 - In reports and when quoting a result, state what was measured, with its
   interval, separately from what is inferred. Do not call a curve flat or
   rising unless the measurement error allows it.
@@ -217,7 +223,9 @@ standard: if the engine and that document disagree, one of them has a bug.
 - Write a dated report only for a result that changes a decision, the
   direction, or what a topic page concludes, and for a plan the owner will
   act on. It goes in `docs/reports/<topic>-YYYY-MM-DD.md`, with one tagged
-  line added to `docs/reports/README.md` under its topic. Data files go in
+  line added to `docs/reports/README.md` under its topic (and its
+  translation to `docs/reports/README.en.md`); a Chinese report gets its
+  `.en.md` twin in the same change. Data files go in
   `docs/reports/data/`, figures in `docs/reports/assets/`. Record scope,
   configuration/source identity, results, limitations and artifact pointers.
   Label plans explicitly, and update the subject's page in `docs/topics/`.

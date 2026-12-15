@@ -1,3 +1,5 @@
+**中文** | [English](speed-diag-router4-2026-12-05.en.md)
+
 # 四轮军师训练栈提速摸底、`u36000` 跨局历史对照与最终工程决策（2026-12-05）
 
 时间均为多伦多时间（America/Toronto）。看不懂的词查 [GLOSSARY.md](../GLOSSARY.md)。

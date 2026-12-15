@@ -1,3 +1,5 @@
+**中文** | [English](training-stack-next-2026-10-13.en.md)
+
 # Page-span 基线上的投影优化（2026-10-13）
 
 状态：作业 7215 已结束（exit 1）。packed 通过 CUDA 数值 gate，但完整 PPO

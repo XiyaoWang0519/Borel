@@ -1,3 +1,5 @@
+**中文** | [English](history-habit-phase1a-2026-09-30.en.md)
+
 # 植入习惯诊断，第 1a 阶段：ORACLE 与 ROUND（2026-09-30）
 
 状态：已完成两组训练和本地评估。FULL 组没有跑。计划见 [plan](history-habit-diagnostic-plan-2026-09-29.md)，校准见 [phase 0](history-habit-phase0-2026-09-30.md)。三项例外（固定的只读风格对手包、从 u2623 续训、ORACLE 读真实 z）由用户在 9 月 30 日批准；两组的权重和轨迹不进入主线。

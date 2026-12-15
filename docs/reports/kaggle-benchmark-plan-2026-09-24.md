@@ -1,3 +1,5 @@
+**中文** | [English](kaggle-benchmark-plan-2026-09-24.en.md)
+
 # Kaggle 免费 GPU 测速：已完成
 
 > Historical record. The proposals, budgets and next steps below belong to

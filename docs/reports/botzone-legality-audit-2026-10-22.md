@@ -1,3 +1,5 @@
+**中文** | [English](botzone-legality-audit-2026-10-22.en.md)
+
 # Botzone 计分与动作合法性复核（2026-10-22）
 
 ## 范围与来源

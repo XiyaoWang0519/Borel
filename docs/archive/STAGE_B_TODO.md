@@ -1,6 +1,6 @@
 # Stage B historical record: MLP critic, PPO and league
 
-> Archived on 2026-11-29. Historical record, kept unchanged below; paths, commands and "pending" items may no longer exist (see [code cleanup](../reports/code-cleanup-2026-11-29.md)). Current state: [STATUS.md](../STATUS.md).
+> Archived on 2026-11-29. Historical record, kept unchanged below; paths, commands and "pending" items may no longer exist (see [code cleanup](../reports/code-cleanup-2026-11-29.en.md)). Current state: [STATUS.md](../STATUS.en.md).
 
 This records the September 23, 2026 MLP experiments and their original gates.
 Current work follows [DESIGN.md](../DESIGN.md) v0.6 and
@@ -128,4 +128,4 @@ exploitability fell with strength. The active-model cap of 4 starved new
 entries in that workload. These remain useful observations, not a statement
 about today's default checkpoint or a recommendation to resume those arms.
 Later MLP continuation results are indexed in
-[the campaign report](../reports/kaggle-campaign-results-2026-09-26.md).
+[the campaign report](../reports/kaggle-campaign-results-2026-09-26.en.md).

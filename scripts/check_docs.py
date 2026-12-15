@@ -109,11 +109,25 @@ def targets(line):
         yield ref.group(1) or ref.group(2)
 
 
+HAN = re.compile(r'[一-鿿]')
+WORD = re.compile(r'[A-Za-z]{3,}')
+
+
+def mostly_chinese(text):
+    """At least 50 Han characters and more of them than English words."""
+    han = len(HAN.findall(text))
+    if han < 50:
+        return False
+    prose = re.sub(r'\([^)]*\)|`[^`]*`', '', text)  # Skip link targets and code.
+    return han > len(WORD.findall(prose))
+
+
 def main():
     paths = files()
     markdown = [p for p in paths if p.endswith('.md')]
+    # English twins (NAME.en.md) share their Chinese original's index entry.
     reports = {p for p in markdown if re.fullmatch(r'docs/reports/[^/]+\.md', p)
-               and p != INDEX}
+               and p != INDEX and not p.endswith('.en.md')}
     if INDEX not in markdown or not reports:
         print(f'{INDEX}:1: no report index or no reports found; nothing was checked')
         return 1
@@ -161,6 +175,20 @@ def main():
                     if unquote(url.fragment) not in anchors[resolved]:
                         report(p, i, f'missing heading anchor: {target}')
 
+    # Bilingual rule: a mostly Chinese document needs an English twin, and a
+    # twin needs its original.
+    present = set(markdown)
+    for p in markdown:
+        if p.endswith('.en.md'):
+            if p[:-len('.en.md')] + '.md' not in present:
+                report(p, 1, 'English twin without its Chinese original')
+            continue
+        if p == 'README.zh-CN.md':
+            continue  # The README pairs as README.md / README.zh-CN.md.
+        if mostly_chinese((ROOT / p).read_text(encoding='utf-8')):
+            twin = p[:-len('.md')] + '.en.md'
+            if twin not in present:
+                report(p, 1, f'mostly Chinese document without English twin {twin}')
     for p in sorted(reports):
         if listed[p] != 1:
             report(INDEX, 1, f'{p} occurs in {listed[p]} list entries (expected 1)')

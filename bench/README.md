@@ -2,7 +2,7 @@
 
 All of these are diagnostic tools; none trains a lineage. Run Python tools from the repo
 root as `PYTHONPATH=python:oracle:. python -m bench.<name> --help`. A CPU result says
-nothing about GPU speed. Topic page: [docs/topics/speed.md](../docs/topics/speed.md).
+nothing about GPU speed. Topic page: [docs/topics/speed.md](../docs/topics/speed.en.md).
 Files here are part of the [source identity](../train/README.md#source-identity).
 
 | File | Measures | Invoke |
