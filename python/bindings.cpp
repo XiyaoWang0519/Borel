@@ -4,10 +4,12 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <algorithm>
 #include <cstring>
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gd/bots.h"
@@ -106,6 +108,52 @@ py::array_t<T> view_of(const std::span<const T>& s, const DecisionBatch& batch) 
                          py::cast(&batch, py::return_value_policy::reference));
   a.attr("setflags")(false);
   return a;
+}
+
+// ---- Borel 2 can_beat labels (train/history_aux.py) -------------------------
+
+// The action an encoded candidate row (encode_action, kActDim floats) stands
+// for: cards, type, key, bomb size and wilds. fh_pair_rank and the tribute
+// flags are not encoded and not needed to compare plays.
+Action action_from_encoded(const float* row) {
+  Action a;
+  for (int c = 0; c < kNumCardIds; ++c) {
+    const uint64_t bit = uint64_t{1} << c;
+    if (row[kActCards1 + c] > 0.5f) a.cards.has1 |= bit;
+    if (row[kActCards2 + c] > 0.5f) a.cards.has2 |= bit;
+  }
+  auto argmax = [row](int offset, int width) {
+    int best = -1;
+    for (int i = 0; i < width; ++i)
+      if (row[offset + i] > 0.5f) best = i;
+    return best;
+  };
+  const int type = argmax(kActType, static_cast<int>(Type::kNumTypes));
+  if (type < 0) throw py::value_error("encoded candidate without a type");
+  a.type = static_cast<Type>(type);
+  a.key = static_cast<int8_t>(std::max(0, argmax(kActKey, kNumPowers)));
+  if (a.type == Type::Bomb) a.bomb_size = static_cast<int8_t>(argmax(kActBombSize, 7) + 4);
+  a.wilds = static_cast<int8_t>(std::max(0, argmax(kActWilds, 3)));
+  return a;
+}
+
+// Whether `hand` can answer `top` at `level`: 0 not at all, 1 only with a
+// bomb-class play, 2 with an ordinary play; and whether one legal answer
+// empties the hand. Every legal reading counts (ActionConfig{}: no pruning,
+// no suit dedup, every use of the wild cards).
+std::pair<int, int> can_beat_label(const Hand& hand, int level, const Action& top,
+                                   const RuleConfig& rules, std::vector<Action>& scratch) {
+  scratch.clear();
+  generate_moves(hand, level, top, ActionConfig{}, rules, scratch);
+  int cls = 0;
+  int finish = 0;
+  const int size = hand.size();
+  for (const Action& a : scratch) {
+    if (a.is_pass()) continue;
+    cls = std::max(cls, is_bomb_class(a.type) ? 1 : 2);
+    if (a.cards.size() == size) finish = 1;
+  }
+  return {cls, finish};
 }
 
 }  // namespace
@@ -386,6 +434,54 @@ PYBIND11_MODULE(_gd_core, m) {
   }, py::arg("action"));
 
   // ---- move generation ----------------------------------------------------
+  m.def("can_beat_labels", [](py::array_t<float, py::array::c_style | py::array::forcecast> cand,
+                              py::array_t<uint8_t, py::array::c_style | py::array::forcecast> hands,
+                              py::array_t<int32_t, py::array::c_style | py::array::forcecast> levels,
+                              const RuleConfig& rules) {
+    // One label per item: candidate row i (as the new top) against hand i.
+    if (cand.ndim() != 2 || cand.shape(1) != kActDim)
+      throw py::value_error("cand must be [items, ACT_DIM]");
+    const py::ssize_t n = cand.shape(0);
+    if (hands.ndim() != 2 || hands.shape(0) != n || hands.shape(1) != kNumCardIds)
+      throw py::value_error("hands must be [items, 54] card counts");
+    if (levels.ndim() != 1 || levels.shape(0) != n)
+      throw py::value_error("levels must be [items]");
+    std::vector<Action> tops(static_cast<size_t>(n));
+    std::vector<Hand> held(static_cast<size_t>(n));
+    const float* c = cand.data();
+    const uint8_t* h = hands.data();
+    const int32_t* lv = levels.data();
+    for (py::ssize_t i = 0; i < n; ++i) {
+      tops[i] = action_from_encoded(c + i * kActDim);
+      if (tops[i].is_pass() || tops[i].type == Type::Tribute || tops[i].type == Type::BackTribute)
+        throw py::value_error("can_beat labels need a played candidate, not a pass or exchange");
+      require_range(lv[i], 0, 12, "level");
+      for (int card = 0; card < kNumCardIds; ++card) {
+        const int k = h[i * kNumCardIds + card];
+        require_range(k, 0, 2, "card count");
+        held[i].add_n(static_cast<CardId>(card), k);
+      }
+    }
+    py::array_t<int8_t> out({n, py::ssize_t(2)});
+    int8_t* o = out.mutable_data();
+    {
+      py::gil_scoped_release release;
+      std::vector<Action> scratch;
+      for (py::ssize_t i = 0; i < n; ++i) {
+        const auto [cls, finish] = held[i].empty()
+            ? std::pair<int, int>{0, 0}
+            : can_beat_label(held[i], lv[i], tops[i], rules, scratch);
+        o[2 * i] = static_cast<int8_t>(cls);
+        o[2 * i + 1] = static_cast<int8_t>(finish);
+      }
+    }
+    return out;
+  }, py::arg("cand"), py::arg("hands"), py::arg("levels"),
+     py::arg("rules") = RuleConfig::house(),
+     "Borel 2 can_beat labels: per item [class, finish]; class 0 cannot answer the "
+     "candidate, 1 only with a bomb, 2 with an ordinary play; finish 1 if one answer "
+     "empties the hand.");
+
   m.def("legal_actions", [](const std::vector<int>& hand, int level, const py::object& top) {
     std::vector<Action> out;
     generate_moves(hand_from(hand), level, action_from_reading(top), ActionConfig{},

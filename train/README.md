@@ -118,6 +118,11 @@ are). The option then matters in three places:
 `tests/test_history_config.py` pins the generated flags, resume keys and the live recipe's
 `config_record`.
 
+`quiet=True` (Borel 2 options, December 2026) keeps an option out of the stored `config`
+of checkpoints and manifests while it holds its default (`config_dict`), so a run with
+every Borel 2 switch off writes the same records as before they existed. Loading fills
+absent keys with today's default as for any option.
+
 Removing an option: list its stored key and the value it always had in `RETIRED_OPTIONS`
 (`history_config.py`) or `RETIRED_POLICY_KEYS` (`history_model.py`). A stored config with
 that value loads with the key dropped; any other value is refused with an error naming the
@@ -279,6 +284,45 @@ Round summaries are fixed at initialization. A value of 0 omits them from `confi
 and preserves old checkpoints. The forked search cache rejects summaries. The NumPy
 Botzone player supports them on decoder actors, and the DanLM arena serves round 0 only
 (a DanLM game is one round). Acceptance is `tests/test_history_round_summary.py`.
+
+## Borel 2 training aids (default off)
+
+Additions from the Borel 2 component brief
+([docs/reports/borel2-components-brief-2026-12-16.md](../docs/reports/borel2-components-brief-2026-12-16.md)).
+Every switch is off by default; with all of them off, initial weights, rollouts, RNG
+consumption, losses, updated weights, `config_record` and stored configs are unchanged
+(`tests/test_history_borel2_heads.py`). None of them has training evidence yet.
+
+### Card-count and can-beat heads (`--aux-heads ...,rank_count,can_beat`)
+
+Two more training-only heads in `history_aux.py`, enabled through `--aux-heads` like the
+others and weighted by the shared `--aux-coef` / `--aux-warmup-updates`:
+
+- `rank_count` reads the decision state and predicts, for each other seat, how many cards of
+  each of the 13 ranks (0-8), each joker (0-2) and the wild heart card (0-2, also counted in
+  its rank) it holds. Targets come from the stored hidden hands (`row["hidden"]`). Counts
+  that the public totals rule out (more than the seat holds, more than are unseen, fewer than
+  forced) are masked out of the softmax. `rank_count_baseline` is the loss of guessing from
+  those totals alone (hypergeometric), the number to beat.
+- `can_beat` reads the scorer input of a few candidates and predicts, per other seat, whether
+  that seat could answer the candidate on top of the trick: no answer / bomb only / an
+  ordinary answer, plus whether some answer empties the seat's hand. Labels come from the
+  engine's legal moves on the hidden hand (`gd.can_beat_labels`, `python/bindings.cpp`:
+  wild cards, straight flushes and bomb sizes as the rules generate them). Finished seats
+  are left out; pass candidates and tribute decisions are never labelled. The labelled
+  candidates are the executed one plus the highest-probability others, `--can-beat-candidates`
+  in total per decision (default 4, resumable). `can_beat_baseline` is the share of the
+  majority class.
+
+Both heads are stripped from snapshots and the Botzone export like the other auxiliary heads,
+so evaluation and inference load such checkpoints with unchanged scoring. Heads can be added on
+resume (`extend_actor`); new heads are registered after the existing ones, so a lineage can
+gain heads that come later in `AUX_HEADS` order (`next, belief, outcome, lead, rank_count,
+can_beat`) but not earlier ones.
+
+Cost: the can-beat labels are computed on the host, one copy of the picked candidates and
+hidden hands per microbatch. On a 4-core cloud CPU the labels took about 11 ms per 1000
+decisions (four candidates each); the GPU path, including learner CUDA graphs, has not been run.
 
 ## Source identity
 

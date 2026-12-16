@@ -30,7 +30,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field, fields, replace
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import gd
 import numpy as np
@@ -48,8 +48,8 @@ from train.history_candidates import (AFTERSTATE_DIM, SEAT_FEATURES, afterstate_
 from train.history_candidate_router import CandidateBoardRouter
 from train.history_response import LEAD_CLASSES, RESPONSE_CLASSES
 from train.history_config import check_architecture
-from train.history_aux import (HIDDEN_SEATS, NEXT_LOGITS, NUM_CARDS, canonical_aux_heads,
-                               parse_aux_heads)
+from train.history_aux import (CAN_BEAT_LOGITS, HIDDEN_SEATS, NEXT_LOGITS, NUM_CARDS,
+                               RANK_COUNT_LOGITS, canonical_aux_heads, parse_aux_heads)
 from train.history_attention import private_sdpa
 from train.history_decoder import (PrivateCrossDecoder, extract_stream_pos,
                                    infer_decision_rounds, mask_public_obs)
@@ -540,6 +540,19 @@ class HistoryActor(nn.Module):
                 torch.manual_seed(0x4C454144)
                 self.lead_head = nn.Sequential(mlp(scorer_width, width, 2, slope),
                                                nn.Linear(width, LEAD_CLASSES))
+        # Borel 2 heads (December 2026), after the lead head in AUX_HEADS order for
+        # the same reason, each from its own seed. Adding ``lead`` to an actor that
+        # already has one of them is refused by the optimizer remap.
+        if "rank_count" in heads:
+            with torch.random.fork_rng(devices=[]):
+                torch.manual_seed(0x524B4354)
+                self.rank_count_head = nn.Sequential(mlp(state_width, width, 1, slope),
+                                                     nn.Linear(width, RANK_COUNT_LOGITS))
+        if "can_beat" in heads:
+            with torch.random.fork_rng(devices=[]):
+                torch.manual_seed(0x43424541)
+                self.can_beat_head = nn.Sequential(mlp(scorer_width, width, 2, slope),
+                                                   nn.Linear(width, CAN_BEAT_LOGITS))
 
     # -- auxiliary heads --------------------------------------------------------
 
@@ -563,6 +576,11 @@ class HistoryActor(nn.Module):
     def outcome_value(self, state: Tensor) -> Tensor:
         """``[n]`` predicted round return of the acting team."""
         return self.outcome_head(state).squeeze(-1)
+
+    def rank_count_logits(self, state: Tensor) -> Tensor:
+        """``[n, RANK_COUNT_LOGITS]``: per hidden seat, the count of each rank
+        (``train.history_aux.rank_count_loss`` lays them out)."""
+        return self.rank_count_head(state)
 
     # -- public side ----------------------------------------------------------
 
@@ -899,7 +917,9 @@ class HistoryActor(nn.Module):
                           *, predict: bool = False, rows: Tensor | None = None,
                           response_rows: Tensor | None = None, obs: Tensor | None = None,
                           lead_rows: Tensor | None = None, lead_out: list | None = None,
-                          rank_tokens: Tensor | None = None
+                          rank_tokens: Tensor | None = None,
+                          beat_select: Callable[[Tensor], Tensor] | None = None,
+                          beat_out: list | None = None
                           ) -> tuple[Tensor, Tensor | None]:
         """Policy logits and optional response logits for every legal candidate.
 
@@ -917,6 +937,10 @@ class HistoryActor(nn.Module):
         ``rank_tokens`` (``decision_states(rank_out=...)``, one row per decision) is
         required by an actor with ``candidate_rank_readout`` (fail closed) and
         ignored otherwise.
+        ``beat_select`` with ``beat_out`` (an actor with the ``can_beat`` head):
+        ``beat_select(logits)`` names candidates from the policy logits (detached
+        by the caller's selection), and ``(indices, can_beat logits)`` is appended
+        to ``beat_out``; the policy logits are the same with or without it.
         """
         if self.config.candidate_rank_readout and rank_tokens is None:
             raise ValueError("candidate_rank_readout requires rank_tokens")
@@ -929,6 +953,8 @@ class HistoryActor(nn.Module):
             raise ValueError("response_rows needs the auxiliary response mode")
         if lead_rows is not None and (lead_out is None or "lead" not in self.aux_head_names):
             raise ValueError("lead_rows needs the lead head and a lead_out list")
+        if beat_select is not None and (beat_out is None or "can_beat" not in self.aux_head_names):
+            raise ValueError("beat_select needs the can_beat head and a beat_out list")
         if self.candidate_router is not None:
             if self.factor_scorer_input:
                 raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
@@ -938,7 +964,7 @@ class HistoryActor(nn.Module):
                                           self.cand_rank_norm, self.cand_rank_gate)
                      if self.config.candidate_rank_readout else None)
             need_response = mode != "none" and predict
-            need_features = lead_rows is not None or need_response
+            need_features = lead_rows is not None or need_response or beat_select is not None
             if need_features:
                 logits, x_out = self.candidate_router(
                     state, actions, rows, return_features=True,
@@ -952,6 +978,9 @@ class HistoryActor(nn.Module):
                 x_out = None
             if lead_rows is not None:
                 lead_out.append(self.lead_head(x_out[lead_rows]))
+            if beat_select is not None:
+                picked = beat_select(logits)
+                beat_out.append((picked, self.can_beat_head(x_out[picked])))
             response = None
             if need_response:
                 response = self.response_head(x_out if response_rows is None else x_out[response_rows])
@@ -1007,6 +1036,9 @@ class HistoryActor(nn.Module):
                 else:
                     response = self.response_head(assemble_fused(response_rows))
             logits = self.fusion[1](factored_stack(self.fusion[0])).squeeze(-1)
+            if beat_select is not None:
+                picked = beat_select(logits)
+                beat_out.append((picked, self.can_beat_head(assemble_fused(picked))))
         else:
             fused = assemble_fused()
             if lead_rows is not None:
@@ -1016,6 +1048,9 @@ class HistoryActor(nn.Module):
                     fused if response_rows is None else fused[response_rows]
                 )
             logits = self.fusion(fused).squeeze(-1)
+            if beat_select is not None:
+                picked = beat_select(logits)
+                beat_out.append((picked, self.can_beat_head(fused[picked])))
         if mode == "auxiliary" and torch.is_grad_enabled():
             # Matched bridge shape/parameter count without response information:
             # keep response_bridge.weight's (zero) gradient without running a

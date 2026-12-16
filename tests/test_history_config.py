@@ -351,6 +351,8 @@ RESUME_KEYS = {
     "rollout_prefill_learner_cache", "rollout_snapshot_decoder_kv_cache",
     "rollout_trim_cuda_cache", "rollout_triton_paged_attention", "snapshot_greedy",
     "snapshot_probability", "snapshot_updates", "tf32", "torch_threads", "wild_usage"}
+# Borel 2 options (December 2026, quiet: stored only when changed from the default).
+BOREL2_RESUME_KEYS = {"can_beat_candidates"}
 
 
 def test_grouped_router_requires_explicit_tf32_and_merged_triton():
@@ -383,7 +385,7 @@ def test_parser_resume_keys_and_policy_fields_follow_the_declarations():
     from train import history_ddp
     from train.history_model import HistoryPolicyConfig
 
-    assert RESUME_OVERRIDES == RESUME_KEYS
+    assert RESUME_OVERRIDES == RESUME_KEYS | BOREL2_RESUME_KEYS
     base = {a.dest: a for a in build_parser()._actions}
     ddp = {a.dest: a for a in history_ddp.build_parser()._actions}
     for f in fields(HistoryPPOConfig):

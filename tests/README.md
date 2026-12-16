@@ -72,6 +72,7 @@ All names are `tests/<name>`.
 | `test_history_candidate_features.py` §, `test_history_negative_slope.py` § | Opt-in scorer inputs, leaky unit and norms (the patterns for a new option) |
 | `test_history_candidate_router.py`, `test_history_candidate_router_integration.py` | `CandidateBoardRouter` core math, `segment_softmax_nd`, unpadded snapshots, PPO parity and resume, rejections |
 | `test_history_aux.py`, `test_history_lead_head.py` §, `test_history_response.py` | Auxiliary heads and their labels |
+| `test_history_borel2_heads.py` | Card-count and can-beat heads: `can_beat_labels` against the oracle (wild cards, four jokers, straight flushes, one-play finish), count targets, bounds and baseline, candidate selection, heads off change nothing, privacy (hidden cards swapped keep the policy), length groups, microbatches, resume adding heads, two-rank DDP, label timing |
 | `test_history_private_sdpa.py` | Private attention dispatch and its CUDA workaround |
 | `test_history_sequence_decoder.py` | The decoder through caches, masking, PPO and evaluation together |
 | `test_history_large_trunk.py` ‡ | The wider private decision path on CPU: CLI, checkpoint, rejected paths, 2-rank run |

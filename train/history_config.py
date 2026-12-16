@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from train.history_model import HistoryPolicyConfig
 
 
-_AUX_HEADS = ("next", "belief", "outcome", "lead")
+_AUX_HEADS = ("next", "belief", "outcome", "lead", "rank_count", "can_beat")
 _PRIVATE_OBS_MODES = ("full", "card_counter", "card_counter_tribute")
 _WILD_USAGES = ("all", "minimal")
 # Who chooses Tribute/BackTribute cards: the engine's fixed rule (greedy_choice,
@@ -151,16 +151,32 @@ def check_architecture(c: Any) -> None:
 
 
 def _opt(default: Any, help: str | None = None, *, resume: bool = False,
-         policy: bool | str = False, choices: tuple | None = None, cli: bool = True) -> Any:
+         policy: bool | str = False, choices: tuple | None = None, cli: bool = True,
+         quiet: bool = False) -> Any:
     """Declare a ``HistoryPPOConfig`` option.
 
     ``resume``: ``--resume-set`` may change it on a resumed run.
     ``policy``: copied into ``policy_config()``; a field name instead of True
     copies it only while that field is nonzero.
     ``cli``: False when another parser adds the flag (``history_ddp``).
+    ``quiet``: left out of the stored configuration (``config_dict``) while at
+    its default, so a run that does not use it stores exactly the keys it stored
+    before the option existed. Borel 2 options (December 2026) are quiet.
     """
     return field(default=default, metadata=dict(help=help, resume=resume, policy=policy,
-                                                 choices=choices, cli=cli))
+                                                 choices=choices, cli=cli, quiet=quiet))
+
+
+def config_dict(config: Any) -> dict[str, Any]:
+    """``asdict(config)`` without the quiet options that are at their default
+    (``from_payload`` fills them back in)."""
+    from dataclasses import asdict
+
+    record = asdict(config)
+    for f in fields(config):
+        if f.metadata.get("quiet") and record[f.name] == f.default:
+            del record[f.name]
+    return record
 
 
 # Notes on numerics in the help texts. "Tier 2": FP32 throughout, but the
@@ -185,6 +201,9 @@ class HistoryPPOConfig:
     aux_warmup_updates: int = _opt(
         0, "ramp the auxiliary weight linearly over this many updates from the heads' "
            "insertion (0: full weight at once)", resume=True)
+    can_beat_candidates: int = _opt(
+        4, "can_beat head: candidates labelled per Play row, the executed one and the "
+           "most probable others (passes never)", resume=True, quiet=True)
     private_decoder_layers: int = _opt(
         0, "layers in the relative-position private cross-decoder (0: legacy)", policy=True)
     private_query_slots: int = _opt(
@@ -498,6 +517,8 @@ class HistoryPPOConfig:
             raise ValueError("aux_coef must be finite and nonnegative; aux_warmup_updates >= 0")
         if self.aux_heads and self.aux_coef == 0:
             raise ValueError("auxiliary heads require a positive aux_coef")
+        if self.can_beat_candidates < 1:
+            raise ValueError("can_beat_candidates must be positive")
 
     def policy_config(self) -> HistoryPolicyConfig:
         """The stored architecture: the fields declared with ``policy``."""

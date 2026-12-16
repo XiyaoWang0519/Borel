@@ -53,7 +53,7 @@ from infra.history_artifacts import engine_compatible, engine_digest, source_ide
 
 from train.ckpt import restore_rng, rng_state
 from train.history_config import (REWARD_SEMANTICS, RESUME_OVERRIDES, HistoryPPOConfig,  # noqa: F401
-                                  reward_semantics,
+                                  config_dict, reward_semantics,
                                   build_parser, config_from_args, optional_bool,  # noqa: F401 - compatibility export
                                   parse_resume_overrides)
 from train.history_model import (extend_actor, with_negative_slope, STAGE, TOKEN_SCHEMA_VERSION,
@@ -69,8 +69,9 @@ from train.history_population import (HOUSE_ACTION_SET, HistoryPopulation, behav
                                       population_config_from_state, probe_matches)
 from train.history_response import (LEAD_SCHEMA, RESPONSE_SCHEMA, next_leader_labels,
                                     opponent_response_labels)
-from train.history_aux import (belief_loss, lead_loss, next_token_loss, outcome_loss,
-                               round_outcomes)
+from train.history_aux import (belief_loss, can_beat_loss, can_beat_targets, lead_loss,
+                               next_token_loss, outcome_loss, rank_count_loss, round_outcomes,
+                               select_label_candidates)
 from train.history_transfers import configure_float32_precision, runtime_settings
 from train.public_history import TOKEN_DIM
 
@@ -141,6 +142,18 @@ def load_extended_optimizers(trainer: "HistoryTrainer", payload: dict[str, Any],
         if keep_lr:
             optimizer.param_groups[0]["lr"] = lr
 
+def borel2_stat_keys(config: HistoryPPOConfig) -> tuple[str, ...]:
+    """Statistics of the Borel 2 options that are on (none when all are off)."""
+    heads = config.policy_config().aux_head_names
+    keys: tuple[str, ...] = ()
+    if "rank_count" in heads:
+        keys += ("rank_count_loss", "rank_count_baseline", "rank_count_accuracy")
+    if "can_beat" in heads:
+        keys += ("can_beat_loss", "can_beat_class_loss", "can_beat_finish_loss",
+                 "can_beat_accuracy", "can_beat_baseline", "can_beat_labels_per_row")
+    return keys
+
+
 def segment_entropy(log_probs: torch.Tensor, rows: torch.Tensor, count: int) -> torch.Tensor:
     """Entropy of each decision's full candidate distribution, ``[count]``."""
     terms = -(log_probs.exp() * log_probs)
@@ -207,6 +220,8 @@ class HistoryTrainer:
             actor, critic = fresh_player(config.policy_config(), config.seed)
             self.lineage = f"{STAGE}-{config.seed}-{uuid.uuid4().hex[:8]}"
         self.config = config
+        # Borel 2 diagnostics join the logged statistics only when switched on.
+        self.STAT_KEYS = HistoryTrainer.STAT_KEYS + borel2_stat_keys(config)
         # Process-wide FP32 precision from the explicit (possibly resumed) flag,
         # before any model computation; fails closed on NVIDIA_TF32_OVERRIDE
         # conflicts. Recorded in the manifest, every checkpoint and the log.
@@ -535,7 +550,7 @@ class HistoryTrainer:
     def write_manifest(self, *, distributed: dict[str, Any] | None = None) -> None:
         manifest = {
             "stage": STAGE, "lineage": self.lineage, "init": "random", "teacher": None,
-            "config": asdict(self.config), "model_config": config_record(self.actor.config),
+            "config": config_dict(self.config), "model_config": config_record(self.actor.config),
             "engine_digest": self.run_identity["engine_digest"],
             "source": self.run_identity["source"],
             "source_changes": self.source_changes,
@@ -562,6 +577,13 @@ class HistoryTrainer:
                 "lead_schema": LEAD_SCHEMA,
                 "policy_input": "none: heads read the encoder/decision state only "
                                 "(lead: the executed candidate's scorer input)",
+                **({"borel2": {
+                    "rank_count": "per hidden seat, count of each rank, each joker and the "
+                                  "wild heart card (stored hidden counts; public masks)",
+                    "can_beat": "per labelled candidate and hidden seat: cannot / bomb only / "
+                                "ordinary answer and one-play finish (engine legal moves)",
+                    "can_beat_candidates": self.config.can_beat_candidates}}
+                   if {"rank_count", "can_beat"} & set(self.actor.aux_head_names) else {}),
             },
             "candidates": "full canonical set in engine order; every candidate selectable",
             "wild_usage": self.config.wild_usage,
@@ -756,11 +778,15 @@ class HistoryTrainer:
                                                rank_out=rank_out)
             chosen_only = cfg.learner_chosen_response
             lead_logits: list = []
+            beat_out: list = []
+            beat_select = (self.can_beat_selector(inputs, chosen, None if all_play else play)
+                           if "can_beat" in heads else None)
             logits, response = self.actor.candidate_outputs(
                 state, inputs.cand, inputs.offsets, predict=predict,
                 response_rows=chosen if (predict and chosen_only) else None, rows=inputs.rows,
                 obs=inputs.obs, lead_rows=chosen if "lead" in heads else None,
-                lead_out=lead_logits, rank_tokens=self.actor.rank_tokens(rank_out))
+                lead_out=lead_logits, rank_tokens=self.actor.rank_tokens(rank_out),
+                beat_select=beat_select, beat_out=beat_out if beat_select else None)
             all_log_probs = segment_log_softmax(logits, inputs.rows, inputs.decisions)
             if predict:
                 targets = row["response_target"]
@@ -783,7 +809,11 @@ class HistoryTrainer:
                 if lead is not None and play_mask is not None:
                     lead = lead[play_mask]
                     row = {**row, "lead_target": row["lead_target"][play_mask]}
-                aux_stats = self.auxiliary_losses(state, inputs, row, encoded_streams, lead)
+                beat = None
+                if beat_out:
+                    picked, beat_logits = beat_out[0]
+                    beat = (beat_logits, self.can_beat_labels(inputs, row, picked))
+                aux_stats = self.auxiliary_losses(state, inputs, row, encoded_streams, lead, beat)
         log_prob = all_log_probs[chosen]
         entropy = segment_entropy(all_log_probs, inputs.rows, inputs.decisions)
         old = row["logp"]
@@ -826,8 +856,37 @@ class HistoryTrainer:
         since = int(self.progress["updates"]) - int(self.progress.get("aux_start_update", 0)) + 1
         return cfg.aux_coef * min(1.0, since / cfg.aux_warmup_updates)
 
+    def can_beat_selector(self, inputs, chosen: torch.Tensor, play: np.ndarray | None):
+        """``beat_select`` for ``candidate_outputs``: the executed and most probable
+        candidates of the Play rows (``play`` None: every row is Play)."""
+        is_pass = inputs.cand[:, int(gd.ACT_TYPE)] > 0.5      # type 0 is Pass
+        decisions = (None if play is None else
+                     torch.as_tensor(np.flatnonzero(play), device=inputs.cand.device))
+
+        def select(logits: torch.Tensor) -> torch.Tensor:
+            return select_label_candidates(logits, inputs.rows, inputs.offsets, chosen, is_pass,
+                                           self.config.can_beat_candidates, decisions)
+        return select
+
+    def can_beat_labels(self, inputs, row: dict[str, torch.Tensor], picked: torch.Tensor
+                        ) -> torch.Tensor:
+        """``[k, 3, 2]`` labels of the picked candidates from the engine (on the host)."""
+        decision = inputs.rows[picked]
+        levels = self.round_levels(inputs.obs[decision])
+        labels = can_beat_targets(inputs.cand[picked].float().cpu().numpy(),
+                                  row["hidden"][decision].cpu().numpy(),
+                                  levels.cpu().numpy())
+        return torch.as_tensor(labels, device=picked.device)
+
+    @staticmethod
+    def round_levels(obs: torch.Tensor) -> torch.Tensor:
+        """The round's level rank of each observation (public)."""
+        start = int(gd.OBS_LEVELS)
+        return obs[:, start:start + 13].argmax(-1)
+
     def auxiliary_losses(self, state: torch.Tensor, inputs, row: dict[str, torch.Tensor],
-                         encoded_streams: list, lead_logits: torch.Tensor | None = None
+                         encoded_streams: list, lead_logits: torch.Tensor | None = None,
+                         beat: tuple[torch.Tensor, torch.Tensor] | None = None
                          ) -> dict[str, torch.Tensor]:
         """The configured heads' losses and diagnostics (train/history_aux.py);
         ``aux_loss`` is their sum and ``aux_coefficient`` this update's weight."""
@@ -887,6 +946,17 @@ class HistoryTrainer:
                 raise RuntimeError("the lead head needs the executed candidates' logits")
             stats.update(lead_loss(lead_logits, row["lead_target"]))
             total = total + stats["lead_loss"]
+        if "rank_count" in heads:
+            stats.update(rank_count_loss(self.actor.rank_count_logits(state), row["hidden"],
+                                         self.round_levels(inputs.obs)))
+            total = total + stats["rank_count_loss"]
+        if "can_beat" in heads:
+            if beat is None:
+                raise RuntimeError("the can_beat head needs the picked candidates' logits")
+            stats.update(can_beat_loss(*beat))
+            labelled = (beat[1][..., 0] >= 0).sum().to(state.dtype)
+            stats["can_beat_labels_per_row"] = labelled / max(len(state), 1)
+            total = total + stats["can_beat_loss"]
         stats["aux_loss"] = total
         stats["aux_coefficient"] = state.new_tensor(self.aux_coefficient())
         return stats
@@ -1317,7 +1387,7 @@ class HistoryTrainer:
             self.actor, self.critic, lineage=self.lineage, seed=self.config.seed,
             optimizer={"actor": self.actor_optimizer.state_dict(),
                        "critic": self.critic_optimizer.state_dict()},
-            config=asdict(self.config), progress=dict(self.progress), rng=rng)
+            config=config_dict(self.config), progress=dict(self.progress), rng=rng)
         payload.update(population=self.population.state_dict(), run_identity=self.run_identity,
                        resume_count=self.resume_count, source_changes=self.source_changes,
                        config_changes=self.config_changes,
