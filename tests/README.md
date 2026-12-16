@@ -125,6 +125,7 @@ All names are `tests/<name>`.
 | `test_search.py` | Search |
 | `test_q_offline.py` | Q-boosting estimator, four-seat chain signs, reruns that differ only through their draws, `eval.q_offline check` on a tiny actor |
 | `test_rerun.py` | `eval.rerun`: replay from a point with the original draws, point state equal to the original, order- and batch-independent expansions, seat-model swaps, the old `Rerunner`'s choices with one model, later rounds, tribute and finished seats, round summaries, save and load, CLI |
+| `test_exploration_audit.py` | `eval.exploration_audit`: deal-resampled intervals, grouping and statistics on hand-made data, suit-variant merging, transform inverses and transformed deals, symmetry self-checks with a double tribute and on broken replays, critic inputs, smoke tests of all four subcommands |
 
 ### External opponents, Botzone and play
 
