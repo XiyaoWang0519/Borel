@@ -10,9 +10,14 @@
   <a href="https://github.com/XiyaoWang0519/Borel/releases/tag/models"><img src="docs/assets/badge-models.svg" alt="Download models"></a>
 </p>
 
-<p align="center"><b>Borel</b> learns Guandan, a four-player partnership card game, from self-play alone.<br>
-Its smallest model, Sketch, beat DanLM v1 over 20,000 deals with the teams swapping seats.<br>
-<a href="#play-against-it">Play a full match in your browser</a> · <a href="docs/STATUS.md">Training status</a></p>
+<p align="center"><b>Borel is an open-source platform for multi-agent reinforcement learning in Guandan.</b><br>
+Four players compete in teams of two. Can an agent learn to cooperate through self-play alone when it can't see its partner's cards?</p>
+
+The repository includes a C++20 rules engine, a PPO trainer for Transformer agents, downloadable checkpoints, and tools for comparing agents on the same deals. Use the trained models to study how agents infer hidden cards or adapt to different partners, or train your own from scratch.
+
+**Sketch**, the smallest Borel model, beat DanLM v1 on [20,000 deals with the teams swapping seats](#results).
+
+<p align="center"><a href="#play-against-it">Play in your browser</a> · <a href="#compare-two-checkpoints">Compare two checkpoints</a> · <a href="docs/TRAINING.md#2-entry-points">Train an agent</a> · <a href="docs/STATUS.md">Training status</a></p>
 
 <h3 align="center">Thank you to our compute sponsors</h3>
 
@@ -96,6 +101,21 @@ Open <http://localhost:18688> in your browser. The table has:
 - shortcuts: `H` hint, `Enter` play, `Space` pass.
 
 To share a match over the internet, see [play/README.md](play/README.md).
+
+## Compare two checkpoints
+
+What changes with more self-play? After [building the project and downloading Sketch](#play-against-it), run these commands from the repository root to play it against an earlier version on CPU.
+
+```sh
+curl -fLO https://github.com/XiyaoWang0519/Borel/releases/download/models/u16740.slim.pt
+PYTHONPATH=python:oracle:. python -m eval.lineage_eval \
+  --candidate u33728.slim.pt --baseline u16740.slim.pt \
+  --deals 8 --seed 42 --output sketch.json
+```
+
+Each deal is played twice, with the teams swapping seats to reduce the effect of card luck. The terminal shows the newer model’s average net levels per round and a 95% confidence interval. The report in `sketch.json` includes hashes of the checkpoints, code, and deal set.
+
+Eight deals are enough to check the setup. Increase `--deals` before drawing conclusions about strength. To study teamwork, [hold the partner and opponents fixed](eval/README.md#local-ladder) and change the model in just one seat.
 
 ## Why Guandan is hard
 

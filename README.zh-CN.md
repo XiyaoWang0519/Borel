@@ -12,9 +12,14 @@
   <a href="https://github.com/XiyaoWang0519/Borel/releases/tag/models"><img src="docs/assets/badge-models.svg" alt="Download models"></a>
 </p>
 
-<p align="center"><b>Borel</b> 是从零开始、只靠自我对弈学会出牌的开源掼蛋 AI。<br>
-最小的模型 Sketch 在 20,000 副换座评测中击败了 DanLM v1。<br>
-<a href="#上手对局">在浏览器里打掼蛋</a> · <a href="docs/STATUS.md">训练进度</a></p>
+<p align="center"><b>Borel 是研究多智能体强化学习的开源掼蛋平台。</b><br>
+四名玩家两两组队。看不到队友的手牌，模型能否只靠自我对弈学会配合？</p>
+
+仓库提供 C++20 规则引擎、基于 PPO 的 Transformer 自我对弈训练代码、可下载的模型权重和换座评测工具。你可以直接用训练好的模型研究它如何猜牌、如何配合不同的队友，也可以从零训练自己的模型。
+
+最小的模型 **Sketch** 在 [20,000 副牌的换座评测](#评测结果)中击败了 DanLM v1。
+
+<p align="center"><a href="#上手对局">在浏览器里打牌</a> · <a href="#比较两个模型版本">比较两个模型版本</a> · <a href="docs/TRAINING.md#2-entry-points">训练模型</a> · <a href="docs/STATUS.md">训练进度</a></p>
 
 <h3 align="center">感谢我们的算力赞助方</h3>
 
@@ -98,6 +103,21 @@ PYTHONPATH=python:oracle:. python -m play.server --host 127.0.0.1 --checkpoint u
 - 快捷键：`H` 提示、`Enter` 出牌、`Space` 过牌。
 
 想在公网上和朋友对局，见 [play/README.md](play/README.md)。
+
+## 比较两个模型版本
+
+想看看多练一段时间有什么变化？完成[上手对局](#上手对局)中的构建并下载 Sketch 后，在仓库根目录再下载一个较早的版本，让两队在 CPU 上交手。
+
+```sh
+curl -fLO https://github.com/XiyaoWang0519/Borel/releases/download/models/u16740.slim.pt
+PYTHONPATH=python:oracle:. python -m eval.lineage_eval \
+  --candidate u33728.slim.pt --baseline u16740.slim.pt \
+  --deals 8 --seed 42 --output sketch.json
+```
+
+每副牌打两局，第二局双方交换座位，减少发牌运气的影响。终端会显示较新版本平均每局比旧版多升了几级，以及 95% 置信区间。`sketch.json` 记录了模型、代码和牌组的校验值，便于复核。
+
+8 副牌只够检查流程。要判断实力差距，请增大 `--deals`。想单独考察配合能力，可以[固定队友和对手](eval/README.md#local-ladder)，只换一个座位上的模型。
 
 ## 掼蛋为什么难
 
