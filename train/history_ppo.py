@@ -33,7 +33,6 @@ from __future__ import annotations
 from contextlib import contextmanager
 import copy
 import gc
-from dataclasses import asdict
 from functools import partial
 import json
 import math
@@ -73,6 +72,7 @@ from train.history_aux import (belief_loss, lead_loss, next_token_loss, outcome_
                                round_outcomes)
 from train.history_transfers import configure_float32_precision, runtime_settings
 from train.public_history import TOKEN_DIM
+from train.muon import Muon, split_actor_parameters
 
 
 def _move_optimizer_steps_to_cpu(optimizer: torch.optim.Optimizer) -> None:
@@ -115,12 +115,19 @@ def _restore_adam(optimizer: torch.optim.Adam, saved: dict[str, Any]) -> None:
     _own_optimizer_state(optimizer)
 
 
+def _restore_optimizer(optimizer: torch.optim.Optimizer, saved: dict[str, Any]) -> None:
+    if isinstance(optimizer, Muon):
+        optimizer.load_state_dict(saved)
+        _own_optimizer_state(optimizer)
+    else:
+        _restore_adam(optimizer, saved)
+
+
 def load_extended_optimizers(trainer: "HistoryTrainer", payload: dict[str, Any], *,
                              keep_lr: bool) -> None:
-    """Adam moments of a checkpoint whose actor had fewer parameters: the extra
+    """Optimizer moments of a checkpoint whose actor had fewer parameters: the extra
     ones (auxiliary heads) are registered last and start fresh. ``keep_lr`` keeps the configured learning rates instead of the saved."""
-    for name, optimizer in (("actor", trainer.actor_optimizer),
-                            ("critic", trainer.critic_optimizer)):
+    for name, optimizer in trainer.optimizers.items():
         saved = copy.deepcopy(payload["optimizer"][name])
         count = len(list(optimizer.param_groups[0]["params"]))
         known = saved["param_groups"][0]["params"]
@@ -132,12 +139,12 @@ def load_extended_optimizers(trainer: "HistoryTrainer", payload: dict[str, Any],
         # existing one would hand its neighbours the wrong moments: refuse.
         params = optimizer.param_groups[0]["params"]
         for index, entry in saved.get("state", {}).items():
-            for key in ("exp_avg", "exp_avg_sq"):
+            for key in ("exp_avg", "exp_avg_sq", "momentum_buffer"):
                 if key in entry and tuple(entry[key].shape) != tuple(params[index].shape):
                     raise ValueError("saved optimizer state does not line up with the extended "
                                      f"{name} (parameter {index}): new parameters must come last")
         lr = optimizer.param_groups[0]["lr"]
-        _restore_adam(optimizer, saved)
+        _restore_optimizer(optimizer, saved)
         if keep_lr:
             optimizer.param_groups[0]["lr"] = lr
 
@@ -271,8 +278,15 @@ class HistoryTrainer:
         if config.fused_adam and self.device.type != "cuda":
             raise ValueError("fused_adam requires a CUDA training device")
         fused = True if config.fused_adam else None
-        self.actor_optimizer = torch.optim.Adam(self.actor.parameters(), lr=config.lr, fused=fused)
+        actor_params = self.actor.parameters()
+        if config.muon_lr:
+            muon_params, actor_params = split_actor_parameters(self.actor)
+            self.muon_optimizer = Muon(muon_params, config.muon_lr)
+        self.actor_optimizer = torch.optim.Adam(actor_params, lr=config.lr, fused=fused)
         self.critic_optimizer = torch.optim.Adam(self.critic.parameters(), lr=critic_lr, fused=fused)
+        self.optimizers = {"actor": self.actor_optimizer, "critic": self.critic_optimizer}
+        if config.muon_lr:
+            self.optimizers["muon"] = self.muon_optimizer
         self.rng = np.random.default_rng(config.seed)
         self.generator = torch.Generator(device=self.device)
         self.generator.manual_seed(config.seed)
@@ -298,8 +312,8 @@ class HistoryTrainer:
             if extended:
                 load_extended_optimizers(self, payload, keep_lr=False)
             else:
-                _restore_adam(self.actor_optimizer, payload["optimizer"]["actor"])
-                _restore_adam(self.critic_optimizer, payload["optimizer"]["critic"])
+                for name, optimizer in self.optimizers.items():
+                    _restore_optimizer(optimizer, payload["optimizer"][name])
             self.progress.update(payload["progress"])
             if extended or (config.aux_heads and "aux_start_update" not in self.progress):
                 self.progress["aux_start_update"] = int(self.progress["updates"])
@@ -535,7 +549,7 @@ class HistoryTrainer:
     def write_manifest(self, *, distributed: dict[str, Any] | None = None) -> None:
         manifest = {
             "stage": STAGE, "lineage": self.lineage, "init": "random", "teacher": None,
-            "config": asdict(self.config), "model_config": config_record(self.actor.config),
+            "config": self.config.record(), "model_config": config_record(self.actor.config),
             "engine_digest": self.run_identity["engine_digest"],
             "source": self.run_identity["source"],
             "source_changes": self.source_changes,
@@ -891,6 +905,23 @@ class HistoryTrainer:
         stats["aux_coefficient"] = state.new_tensor(self.aux_coefficient())
         return stats
 
+    def critic_calibration(self, values: np.ndarray) -> dict[str, dict[str, Any]]:
+        """Pre-update critic vs. the GAE value target, one observation per Play row."""
+        data = self.buffer.compact()
+        rows = self.buffer.samples
+        rows = rows[~np.isin(data["phase"][rows], EXCHANGE_PHASES)]
+        start = int(gd.OBS_OWN_HAND)
+        sizes = data["obs"][rows, start:int(gd.OBS_UNSEEN)].sum(axis=1)
+        errors = values[rows] - self.buffer.returns[rows]
+        result = {}
+        for low, high in ((20, 27), (10, 19), (4, 9), (1, 3)):
+            e = errors[(sizes >= low) & (sizes <= high)]
+            result[f"{low}-{high}"] = {
+                "count": len(e), "mse": float(np.square(e).mean()) if len(e) else None,
+                "signed_error": float(e.mean()) if len(e) else None,
+            }
+        return result
+
     def learn_summary(self) -> tuple[dict[str, Any], int]:
         """Values, GAE and the update's data statistics; returns ``(stats, samples)``.
 
@@ -904,6 +935,8 @@ class HistoryTrainer:
         stats.update({key: None for key in self.STAT_KEYS})
         stats.update({"mean_reward": None, "mean_abs_reward": None, "mean_return": None,
                       "explained_variance": None})
+        if cfg.critic_calibration:
+            stats["critic_calibration"] = self.critic_calibration(values)
         if cfg.tribute_policy == "learned":
             stats["exchange"] = None    # filled below (all buckets empty without samples)
         if samples == 0:
@@ -1076,8 +1109,8 @@ class HistoryTrainer:
         clip_actor = ActorGradientClipper(self.actor.parameters(), self.actor.stream.parameters())
         for _ in range(cfg.epochs):
             for rows, moments in self.epoch_batches(samples):
-                self.actor_optimizer.zero_grad(set_to_none=True)
-                self.critic_optimizer.zero_grad(set_to_none=True)
+                for optimizer in self.optimizers.values():
+                    optimizer.zero_grad(set_to_none=True)
                 mark("minibatch_setup")
                 terms = self.backward_minibatch(rows, moments)
                 reduced = self.reduce_gradients(terms is not None)
@@ -1097,8 +1130,8 @@ class HistoryTrainer:
                 if not (math.isfinite(actor) and math.isfinite(critic)):
                     raise FloatingPointError("non-finite gradient; stopping before the step")
                 mark("norms_clip_and_stats")
-                self.actor_optimizer.step()
-                self.critic_optimizer.step()
+                for optimizer in self.optimizers.values():
+                    optimizer.step()
                 mark("optimizer")
                 steps += 1
                 if terms is None:
@@ -1315,9 +1348,8 @@ class HistoryTrainer:
         rng["sampler_device"] = self.device.type
         payload = checkpoint_payload(
             self.actor, self.critic, lineage=self.lineage, seed=self.config.seed,
-            optimizer={"actor": self.actor_optimizer.state_dict(),
-                       "critic": self.critic_optimizer.state_dict()},
-            config=asdict(self.config), progress=dict(self.progress), rng=rng)
+            optimizer={name: optimizer.state_dict() for name, optimizer in self.optimizers.items()},
+            config=self.config.record(), progress=dict(self.progress), rng=rng)
         payload.update(population=self.population.state_dict(), run_identity=self.run_identity,
                        resume_count=self.resume_count, source_changes=self.source_changes,
                        config_changes=self.config_changes,
