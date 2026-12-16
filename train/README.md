@@ -19,7 +19,7 @@ not rename or move them. See also [eval/](../eval/README.md),
 | File | Status | What it is |
 |---|---|---|
 | `__init__.py` | - | Package marker |
-| `history_ddp.py` | prod | `python -m train.history_ddp`: one trainer per rank, gradients averaged over ranks |
+| `history_ddp.py` | prod | `python -m train.history_ddp`: one trainer per rank, gradients averaged over ranks. At startup and after each update a single Gloo MAX over signed pairs checks the minimum and maximum FP64 sum of each parameter tensor. Nonfinite or unequal sums fail on all ranks |
 | `history_shared_reduce.py` | prod | `--ddp-backend ipc` packs gradients into per-rank CUDA buffers. Leaders sum locally in rank order and use NCCL between cards. Each peer owns one IPC handle per shared allocation. Release borrowed tensors before the owners exit |
 | `history_ppo.py` | prod | `HistoryTrainer`: PPO update, checkpoint, resume; also a one-process CLI |
 | `history_config.py` | prod | `HistoryPPOConfig` (one declaration per option, from which the CLI flags, `RESUME_OVERRIDES` and `policy_config` are generated), validation |

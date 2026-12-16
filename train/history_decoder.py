@@ -279,6 +279,8 @@ class PrivateDecoderLayer(nn.Module):
         self.rel_seat_proj = nn.Linear(width, heads * REL_SEAT_BUCKETS)
         self.rel_round_proj = nn.Linear(width, heads * (max_rounds + 1))
         self.rel_step_proj = nn.Linear(width, heads * step_buckets)
+        self._query_widths = (width, self.rel_seat_proj.out_features,
+                              self.rel_round_proj.out_features, self.rel_step_proj.out_features)
         self.out_proj = nn.Linear(width, width)
         self.ffn_ln = nn.LayerNorm(width)
         self.ffn = nn.Sequential(
@@ -295,24 +297,30 @@ class PrivateDecoderLayer(nn.Module):
         v = values.view(batches, seq_len, self.heads, self.depth).transpose(1, 2)
         return k, v
 
+    def combined_query_projection(self) -> tuple[Tensor, Tensor]:
+        """Pack queries and their relative biases for this forward only."""
+        layers = self.q_proj, self.rel_seat_proj, self.rel_round_proj, self.rel_step_proj
+        return (torch.cat([layer.weight for layer in layers]),
+                torch.cat([layer.bias for layer in layers]))
+
     def project_queries(
         self,
         z: Tensor,
         project: Callable[[nn.Linear, Tensor], Tensor],
+        combined: tuple[Tensor, Tensor] | None = None,
     ) -> tuple[Tensor, Tensor, Tensor, Tensor]:
         """Project ``z [n, K, width]`` into normalized queries and relative bias tables."""
         n, k_slots, _ = z.shape
         q_in = self.q_ln(z)
-        layers = self.q_proj, self.rel_seat_proj, self.rel_round_proj, self.rel_step_proj
         if project is _wide_project:
-            combined = F.linear(q_in, torch.cat([layer.weight for layer in layers]),
-                                torch.cat([layer.bias for layer in layers]))
-            projections = combined.split([layer.out_features for layer in layers], dim=-1)
+            weight, bias = self.combined_query_projection() if combined is None else combined
+            projections = F.linear(q_in, weight, bias).split(self._query_widths, dim=-1)
         else:
+            layers = self.q_proj, self.rel_seat_proj, self.rel_round_proj, self.rel_step_proj
             projections = [project(layer, q_in) for layer in layers]
         q, rel_seat, rel_round, rel_step = [
-            x.view(n, k_slots, self.heads, layer.out_features // self.heads)
-            for x, layer in zip(projections, layers)]
+            x.view(n, k_slots, self.heads, width // self.heads)
+            for x, width in zip(projections, self._query_widths)]
         q = self.q_norm(q)
         return q, rel_seat, rel_round, rel_step
 
@@ -613,7 +621,9 @@ class PrivateCrossDecoder(nn.Module):
         batches, seq_len, _ = encoded.shape
         if one_decision_per_stream and batches != len(z):
             raise ValueError("one_decision_per_stream requires one stream per decision")
-        layers_kv = list(self._layer_projections(encoded, cached_kv))
+        # Share the projections across matches, never across optimizer steps.
+        projections = [(layer, kv, layer.combined_query_projection())
+                       for layer, kv in self._layer_projections(encoded, cached_kv)]
         k_slots = self.query_slots
         parts: list[Tensor] = []
         row_indices: list[Tensor] = []
@@ -654,8 +664,9 @@ class PrivateCrossDecoder(nn.Module):
             )
 
             indices = _bias_indices(allowed_q, seat_q, round_q, step_q, self.heads)
-            for layer, (k_all, v_all) in layers_kv:
-                q, r_seat, r_round, r_step = layer.project_queries(zb, _wide_project)
+            for layer, (k_all, v_all), combined in projections:
+                q, r_seat, r_round, r_step = layer.project_queries(
+                    zb, _wide_project, combined=combined)
                 q_sdpa = q.reshape(1, q_rows, self.heads, self.depth).transpose(1, 2)
                 rs = r_seat.reshape(1, q_rows, self.heads, REL_SEAT_BUCKETS).transpose(1, 2)
                 rr = r_round.reshape(1, q_rows, self.heads, self.max_rounds + 1).transpose(1, 2)

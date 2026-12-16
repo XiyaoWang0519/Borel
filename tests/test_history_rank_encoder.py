@@ -25,7 +25,7 @@ from eval.tribute import generate_tribute_deals
 from eval.history_policy import HistoryPolicy
 from eval.steering import steer_actor
 from test_history_candidate_router_integration import position, real_step
-from test_history_snapshot_batch import _merged_decoder
+from test_history_snapshot_batch import _DecoderStep, _merged_decoder
 from test_history_snapshot_offload import MERGED, comparable, device_of, run_collector
 from train import history_rank_encoder as hre
 from train.history_config import RESUME_OVERRIDES, build_parser, config_from_args
@@ -363,6 +363,29 @@ def test_zero_gate_is_exactly_the_plain_router():
                                                                   inputs.obs))
             plain = actor.candidate_router(state, actions, inputs.rows, offsets=inputs.offsets)
             assert torch.equal(gated, plain)
+
+
+@torch.no_grad()
+def test_uint8_candidates_are_converted_once_per_forward(monkeypatch):
+    actor = rank_actor().eval()
+    step = _DecoderStep([(1, 4, 2)], seed=91)
+    inputs = step.inputs_with_round(step.groups()[0], "cpu")
+    assert len(step.cand) > len(step.obs)
+    original = torch.Tensor.float
+    calls = []
+
+    def tracked(tensor, *args, **kwargs):
+        # Include card and wild-count slices, which retain the candidate row count.
+        if tensor.dtype == torch.uint8 and tensor.ndim == 2 and len(tensor) == len(step.cand):
+            calls.append(tensor.shape)
+        return original(tensor, *args, **kwargs)
+
+    monkeypatch.setattr(torch.Tensor, "float", tracked)
+    scored(actor, inputs)
+    assert calls == [step.cand.shape]
+    calls.clear()
+    _merged_decoder(step, {1: actor}, "cpu")
+    assert calls == [step.cand.shape]
 
 
 def test_scorer_fails_closed_without_rank_tokens():

@@ -152,10 +152,12 @@ class HistoryDDPTrainer(HistoryTrainer):
 
     def check_synchronized(self) -> None:
         local = torch.stack([p.detach().sum(dtype=torch.float64) for p in self.parameters_all()]).cpu()
-        high, low = local.clone(), local.clone()
-        dist.all_reduce(high, op=dist.ReduceOp.MAX)
-        dist.all_reduce(low, op=dist.ReduceOp.MIN)
-        if not torch.equal(high, low):
+        # max(-x) = -min(x). Send both bounds in a single Gloo collective.
+        # A nonfinite sum must fail on every rank, even if MAX would ignore a NaN.
+        bounds = torch.stack((local, -local))
+        bounds.masked_fill_(~torch.isfinite(bounds), torch.inf)
+        dist.all_reduce(bounds, op=dist.ReduceOp.MAX)
+        if not torch.equal(bounds[0], -bounds[1]):
             raise RuntimeError("data-parallel ranks diverged: parameter checksum mismatch")
 
     def close_reducer(self) -> None:

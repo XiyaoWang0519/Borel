@@ -17,6 +17,7 @@ from train.history_decoder import (
     REL_STEP_BUCKETS,
     REL_STEP_EXACT,
     PrivateCrossDecoder,
+    PrivateDecoderLayer,
     _compute_rel_buckets,
     compute_stream_pos_arrays,
     extract_stream_pos,
@@ -457,6 +458,45 @@ def test_decoder_dispatch_parity_causality_and_gradients(
                 assert param.grad is not None, f"missing grad for {name} in {mode_kwargs}"
                 assert torch.isfinite(param.grad).all(), f"non-finite grad for {name}"
                 assert param.grad.abs().sum().item() > 0, f"zero grad for {name} in {mode_kwargs}"
+
+
+def test_per_match_query_projection_is_shared_only_within_one_forward(monkeypatch):
+    torch.manual_seed(42)
+    dec = PrivateCrossDecoder(16, 4, 2, max_rounds=8, query_slots=2)
+    norm = nn.LayerNorm(16)
+    streams, _, _ = _make_synthetic_streams([12, 9, 15], max_rounds=8)
+    pos = extract_stream_pos(streams, 16, 8, torch.device("cpu"))
+    query = torch.randn(4, 16, requires_grad=True)
+    encoded = torch.randn(3, 16, 16, requires_grad=True)
+    args = (query, norm, encoded, *pos, torch.tensor([0, 0, 1, 2]), torch.tensor([0, 4, 5, 7]),
+            torch.arange(4), torch.tensor([0, 1, 0, 1]))
+    upstream = torch.randn_like(query)
+    calls = []
+    pack = PrivateDecoderLayer.combined_query_projection
+    project = PrivateDecoderLayer.project_queries
+
+    def counted(layer):
+        calls.append(layer)
+        return pack(layer)
+
+    def run():
+        out = dec(*args)
+        grads = torch.autograd.grad(out, (query, encoded, *dec.parameters()), upstream)
+        return (out, *grads)
+
+    monkeypatch.setattr(PrivateDecoderLayer, "combined_query_projection", counted)
+    for _ in range(2):
+        calls.clear()
+        actual = run()
+        assert calls == list(dec.layers)
+        # Reproduce the original per-match packing with identical matrix shapes.
+        with monkeypatch.context() as patch:
+            patch.setattr(PrivateDecoderLayer, "project_queries",
+                          lambda layer, z, fn, combined: project(layer, z, fn))
+            expected = run()
+        assert all(torch.equal(a, b) for a, b in zip(actual, expected, strict=True))
+        with torch.no_grad():
+            dec.layers[0].q_proj.weight.add_(0.125 * torch.randn_like(dec.layers[0].q_proj.weight))
 
 
 def test_batched_match_padding_slot_safety() -> None:

@@ -1408,19 +1408,20 @@ def _merged_candidate_router(
 
 
 def _merged_rank_addon(heads: SnapshotHeads, layout: MergedLayout, fields: dict[str, Tensor],
-                       rank_tokens: Tensor) -> Tensor:
+                       rank_tokens: Tensor, cand: Tensor) -> Tensor:
     """``HistoryActor``'s candidate rank readout over stacked weights, ``[sum_k, router]``.
 
     ``rank_tokens [S, M, 15, width]`` are the padded decisions' rank tokens; each
     real candidate reads its own decision's (``row_pad[cand_row]``). The pass mask
-    follows the LayerNorm, as in ``train.history_rank_encoder.candidate_rank_addon``."""
+    follows the LayerNorm, as in ``train.history_rank_encoder.candidate_rank_addon``.
+    ``cand`` is the shared FP32 candidate tensor."""
     tensors = heads.by_span[layout.slots]
     S, M = layout.slots, layout.rows_per_slot
     row_pad, cand_row = fields["row_pad"], fields["cand_row"]
     projected = torch.baddbmm(tensors["rr.proj_b"], rank_tokens.reshape(S, -1, rank_tokens.shape[-1]),
                               tensors["rr.proj_w"])
     projected = projected.view(S * M, rank_tokens.shape[2], -1)
-    top_idx, w, has_cards = extract_cand_rank_weights(fields["cand"])
+    top_idx, w, has_cards = extract_cand_rank_weights(cand)
     cand_pad_row = row_pad[cand_row]
     context = (projected[cand_pad_row[:, None], top_idx] * w[..., None]).sum(dim=1)
     cand_slots = cand_pad_row // M
@@ -1525,13 +1526,14 @@ def merged_log_probs(
         hidden = _linear(activate(_linear(state, heads, "f0", S), slope), heads, "f1", S)
         state = _norm(state + hidden, heads, "n2", S, heads.eps)
     # Real candidate features, shared by both scorer paths.
-    actions = fields["cand"].float()
+    cand_float = fields["cand"].float()
+    actions = cand_float
     if cfg.candidate_afterstate:
         # The same exact-integer features as HistoryActor.candidate_features.
-        actions = torch.cat((actions, afterstate_features(fields["obs"], fields["cand"],
+        actions = torch.cat((actions, afterstate_features(fields["obs"], cand_float,
                                                           fields["cand_row"])), dim=-1)
     if cfg.candidate_router_rounds > 0:
-        addon = (_merged_rank_addon(heads, layout, fields, rank_tokens)
+        addon = (_merged_rank_addon(heads, layout, fields, rank_tokens, cand_float)
                  if cfg.candidate_rank_readout else None)
         if grouped_router:
             from train.history_grouped_router import grouped_logits

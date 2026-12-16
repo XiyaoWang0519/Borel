@@ -2,7 +2,7 @@
 
 Shared instructions for Codex and Claude Code. Codex reads this file directly;
 Claude Code imports it from `CLAUDE.md`. Maintain project instructions here,
-not in two independent copies. Updated December 12, 2026.
+not in two independent copies. Updated December 16, 2026.
 
 ## Start here
 
@@ -61,6 +61,11 @@ within its recorded scope.
 - Keep checks on the owner's Mac short and light across all concurrent jobs.
   Run bulk evaluations on separate approved compute. Ask before borrowing
   training credit, even when the account has a positive balance.
+- On the owner's Mac, limit local evaluations to **2 CPU workers and 1 MPS
+  worker** in total across all concurrent jobs, worktrees, and sessions of
+  Codex and Claude Code. Before starting or expanding an evaluation, check
+  active workers and use only the remaining capacity. Queue excess work until
+  slots are free. Count subprocesses launched by scripts toward these limits.
 - Get explicit authorization for a new cluster submission outside an approved
   run, a new long training run, a new rental, an increase in resources or
   budget beyond the approved scope, a change to the research boundary, or a
@@ -89,6 +94,13 @@ within its recorded scope.
   conversation, give a recommendation and act on it; do not attach "this is
   inferred, not measured" or a list of small risks to every step. Mention a
   risk only when it would change the decision.
+- When the owner asks to analyze a model's playing ability or what a checkpoint
+  learned, still do the quantitative and causal analysis behind the scenes (and
+  record exact figures and intervals in reports or data files), but in
+  conversation do not dump walls of win rates, level deltas, percentages, or
+  confidence intervals. Explain in plain Guandan terms what playing habits
+  changed relative to earlier checkpoints and why those changes work better (or
+  where they fall short); bring up raw numbers only if the owner asks for them.
 
 ## Layout
 

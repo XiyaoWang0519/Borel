@@ -238,3 +238,45 @@ def test_reruns_differ_only_through_their_draws(tiny_checkpoint) -> None:
     runner.run([*same, other])
     assert same[0].choices == same[1].choices and same[0].result == same[1].result
     assert other.choices != same[0].choices
+
+
+def test_forced_branches_match_both_orders_and_leave_the_round_untouched(tiny_checkpoint) -> None:
+    import copy
+    import random
+
+    from eval.q_offline import Rerunner, make_deal, stream_equal
+
+    runner = Rerunner(tiny_checkpoint)
+    deal = make_deal(random.Random(3), 0.5)
+    original = runner.new_round(deal, (False,) * 4, np.random.default_rng(1))
+    assert runner._advance(original)
+    runner.force(original, 0)  # Lead, then pause the original at a real follow decision.
+    assert runner._advance(original)
+    actions = runner.engine.legal_actions(original.state)
+    forced = (next(i for i, a in enumerate(actions) if a.is_pass),
+              next(i for i, a in enumerate(actions) if not a.is_pass))
+    state_bytes = original.state.serialize()
+    stream_before = copy.deepcopy(original.stream)
+    original_draws = original.rng.bit_generator.state
+
+    def fresh(choice: int):
+        # Share the original RNG deliberately so even one unintended draw is observable.
+        branch = runner.branch(state_bytes, original.stream, (True,) * 4, rng=original.rng)
+        runner.force(branch, choice)
+        assert branch.choices == [choice]
+        return branch
+
+    solo = {choice: fresh(choice) for choice in forced}
+    for ref in solo.values():
+        runner.run([ref])
+        assert len(ref.choices) > 1 and ref.result is not None
+    assert solo[forced[0]].choices[1:] != solo[forced[1]].choices[1:]
+    for order in (forced, forced[::-1]):
+        group = [fresh(choice) for choice in order]
+        runner.run(group)
+        for choice, branch in zip(order, group, strict=True):
+            assert branch.choices == solo[choice].choices
+            assert branch.result == solo[choice].result
+    assert original.state.serialize() == state_bytes
+    assert stream_equal(original.stream, stream_before)
+    assert original.rng.bit_generator.state == original_draws

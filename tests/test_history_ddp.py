@@ -79,6 +79,12 @@ def _worker(rank, world, port, root, queue):
                        global_update_seconds=lines[-1]["global_update_seconds"],
                        global_update_dps=lines[-1]["global_update_decisions_per_sec"],
                        ddp_backend=lines[-1]["ddp_backend"], **_resume_one_lineage(trainer, rank, root)))
+        # Both ranks must detect divergence in either direction and invalid sums.
+        with torch.no_grad():
+            for value in (float(rank), -float(rank), float("nan") if rank else 0.0, float("inf")):
+                params[-1].fill_(value)
+                with pytest.raises(RuntimeError, match="parameter checksum mismatch"):
+                    trainer.check_synchronized()
     finally:
         dist.destroy_process_group()
 
@@ -116,6 +122,21 @@ def test_two_ranks_stay_synchronized_learn_and_resume_one_lineage(tmp_path):
     assert a["update_after"] == b["update_after"] == 3
     assert a["resumed_checksum"] == b["resumed_checksum"]
     assert a["resumed_snapshots"] == b["resumed_snapshots"] and a["resumed_snapshots"]
+
+
+def test_parameter_checksums_use_one_fp64_collective(tmp_path, monkeypatch):
+    trainer = HistoryDDPTrainer(small_config(), tmp_path)
+    sums = torch.stack([p.detach().double().sum() for p in trainer.parameters_all()])
+    calls = []
+
+    def reduce(bounds, op):
+        assert op == dist.ReduceOp.MAX and bounds.dtype == torch.float64
+        calls.append(bounds.clone())
+
+    monkeypatch.setattr(dist, "all_reduce", reduce)
+    trainer.check_synchronized()
+    assert len(calls) == 1
+    assert torch.equal(calls[0], torch.stack((sums, -sums)))
 
 
 def test_cuda_index_accepts_bare_cuda():

@@ -893,7 +893,7 @@ class HistoryActor(nn.Module):
         if obs is None:
             raise ValueError("candidate_afterstate scores a candidate with the hand it leaves: "
                              "pass the decisions' observations (obs=inputs.obs)")
-        return torch.cat((features, afterstate_features(obs, cand, rows)), dim=-1)
+        return torch.cat((features, afterstate_features(obs, features, rows)), dim=-1)
 
     def candidate_outputs(self, state: Tensor, cand: Tensor, offsets: Tensor,
                           *, predict: bool = False, rows: Tensor | None = None,
@@ -932,6 +932,7 @@ class HistoryActor(nn.Module):
         if self.candidate_router is not None:
             if self.factor_scorer_input:
                 raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
+            cand = cand.float()
             actions = self.action_tower(self.candidate_features(cand, rows, obs))
             addon = (candidate_rank_addon(self.cand_rank_proj(rank_tokens), rows, cand,
                                           self.cand_rank_norm, self.cand_rank_gate)
