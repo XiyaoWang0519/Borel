@@ -254,6 +254,9 @@ class SequenceRolloutBuffer:
         self.done = np.zeros(0, bool)
         self.advantage = np.zeros(0, np.float32)
         self.returns = np.zeros(0, np.float32)
+        # Branch learning (train/history_branch.py): row -> (candidates, net-level
+        # differences to the first), carried with rows of rounds in progress.
+        self.branch_labels: dict[int, tuple[np.ndarray, np.ndarray]] = {}
 
     # -- collection -----------------------------------------------------------
 
@@ -518,6 +521,9 @@ class SequenceRolloutBuffer:
                                    [row_remap[r] for r in t.rows], False, 0.0))
         self.trajectories = kept
         self.open = {key: remap[t] for key, t in self.open.items()}
+        if self.branch_labels:
+            self.branch_labels = {row_remap[row]: label for row, label in self.branch_labels.items()
+                                  if row in row_remap}
         if rows.size:
             counts = data["cand_count"][rows]
             src = ragged_index(data["cand_start"][rows], counts)
@@ -708,6 +714,7 @@ class _StepRows:
     policy: np.ndarray | None = None   # rows a policy chooses (all identities)
     rule_choice: np.ndarray | None = None   # learned tribute: greedy_choice before replacement
     effective_prefix: np.ndarray | None = None  # length of the compact round context
+    top_log_probs: np.ndarray | None = None  # branch points: learner rows' two best [n, 2]
 
 
 @dataclass
@@ -905,6 +912,9 @@ class HistoryCollector:
         self.choice_log: list[np.ndarray] | None = [] if record_choices else None
         self.started = False
         self.version = 0
+        # Branch learning: ``observe(collector, rows, first_buffer_row)`` sees every
+        # step's rows before env.step (train.history_branch.BranchSampler); None is off.
+        self.branch_sampler = None
 
     def cache_metrics(self) -> dict:
         metrics = dict(bytes=sum(c.bytes for c in self.caches.values()),
@@ -1380,10 +1390,17 @@ class HistoryCollector:
             round_index=fields[7])
         # The learner's seats sample (their rows are the training data); snapshot
         # seats sample too, or take the argmax with ``snapshot_greedy``.
+        tables = [] if self.branch_sampler is not None and identity == LEARNER else None
         choice, chosen_logp = actor.act(inputs, self.generator,
                                         self.snapshot_greedy and identity != LEARNER,
-                                        encoded=encoded, max_candidates=group.max_candidates)
+                                        encoded=encoded, max_candidates=group.max_candidates,
+                                        table_out=tables)
         downloads = (choice, chosen_logp.float())
+        if tables:
+            table = tables[0]
+            if table.shape[1] < 2:
+                table = torch.nn.functional.pad(table, (0, 2 - table.shape[1]), value=float("-inf"))
+            downloads += (table.topk(2, dim=1).values.float(),)
         mark("actor_and_sampling", label)
         self._count_call(stats, label, [group])
         return downloads
@@ -1413,6 +1430,10 @@ class HistoryCollector:
                 raise FloatingPointError("non-finite behaviour probability")
             r.choices[rows] = picked_choice.astype(np.int32)
             r.logp[rows] = picked_logp
+            if len(values) > 2:     # branch points: the learner's two best log-probabilities
+                if r.top_log_probs is None:
+                    r.top_log_probs = np.full((len(r.choices), 2), -np.inf, np.float32)
+                r.top_log_probs[rows] = values[2]
 
     def _store(self, r: _StepRows, stats: CollectStats) -> None:
         if ((r.choices < 0) | (r.choices >= r.counts)).any():
@@ -1505,11 +1526,15 @@ class HistoryCollector:
             self._count_call(stats, "snapshot", plan.merged)
         self._apply_downloads(pending, rows, stats)
         mark("decision_download")
+        first_row = len(self.buffer)
         self._store(rows, stats)
         if self.profile:
             # Before the mark, so its cost is counted in a phase.
             self._record_candidate_stats(stats, rows, plan)
         mark("buffer_and_counters")
+        if self.branch_sampler is not None:
+            self.branch_sampler.observe(self, rows, first_row)
+            mark("branch_points")
         self.env.step(rows.choices)
         mark("env_step")
         stats.steps += 1

@@ -324,6 +324,46 @@ Cost: the can-beat labels are computed on the host, one copy of the picked candi
 hidden hands per microbatch. On a 4-core cloud CPU the labels took about 11 ms per 1000
 decisions (four candidates each); the GPU path, including learner CUDA graphs, has not been run.
 
+### Branch learning (`--branch-points N`, with `--aux-heads ...,branch`)
+
+`train/history_branch.py`, after the first version in
+[docs/reports/borel2-exploration-2026-12-14.md](../docs/reports/borel2-exploration-2026-12-14.md).
+The original matches are collected and trained exactly as before; a few learner decisions per
+update are also played on from several candidates, and a separate head learns from those results.
+
+1. **Points.** `BranchSampler` (on the collector) sees each step's learner Play rows with two or
+   more candidates and their two best sampling probabilities (`HistoryActor.act(table_out=...)`).
+   Hesitant rows (top two within `HESITANT_MARGIN` = 0.2) and confident rows (top at least
+   `CONFIDENT_TOP` = 0.9) each keep a uniform reservoir sample over the update;
+   `--branch-confident-share` (0.2) of the `--branch-points` are confident. A kept row copies its
+   state with `VecEnv.row_state(row)` (a read-only engine accessor added for this). The sampler's
+   generator is seeded by (seed, rank, update) and is separate from the rollout's.
+2. **Candidates.** After collection and before learning, `eval.rerun.SeatRerunner(prepare=False)`
+   recomputes each point's probabilities with the reference forward. Candidates: the
+   highest-scored, the executed one, then the most probable, up to `--branch-candidates` (4); with
+   probability `RARE_PROBABILITY` = 0.25 the last place is a uniformly drawn candidate outside
+   that list.
+3. **Branches.** `SeatRerunner.expand`: each candidate is forced once, then all four seats play
+   greedily with the point's models (learner with its collection weights, snapshot seats with
+   theirs) to the end of the round. Label: the mover's team net levels minus those of the
+   highest-scored candidate.
+4. **Learning.** Labels live in `SequenceRolloutBuffer.branch_labels` by buffer row and move with
+   rows carried in `next_iteration`. The `branch` head reads each labelled candidate's scorer input;
+   `value(c) - value(top)` is fitted to the label by mean squared error with weight `--branch-coef`
+   (0.05), ramped over `--branch-warmup-updates` (20) from the update branching started
+   (`progress["branch_start_update"]`). Branch results never enter rewards, advantages, returns or
+   PPO samples. With `--branch-coef 0` the branches are played and logged, and training is
+   bit-identical to a run without them (`tests/test_history_branch.py`, single thread).
+
+Metrics: `branch` in each line (points per kind, eligible and seen rows, branches, continuation
+steps, labels, seconds, labelled rows held) and `branch_loss`, `branch_zero_loss` (predicting no
+difference), `branch_pairs_per_row`, `branch_coefficient`. Refused: `tribute_policy=learned` and
+`rollout_joint_learner` (the learner must have its own actor call). The branches use the reference
+forward only (no KV cache, no merged inference); merged snapshot inference still serves the
+collection itself. Cost on a 4-core cloud CPU with the tiny test model: about 0.6 to 1.1 s per
+update for 5 points, 16 to 17 branches and about 1000 to 1200 continuation steps; not measured on
+a GPU.
+
 ## Source identity
 
 `infra/history_artifacts.py` hashes every `.py`, `.cpp`, `.h`, `.sh` and

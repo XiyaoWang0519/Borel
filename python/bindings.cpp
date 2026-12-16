@@ -685,6 +685,8 @@ PYBIND11_MODULE(_gd_core, m) {
         batch["tokens"] = std::move(tokens);
         return batch;
       })
+      .def("row_state", &VecEnv::row_state, py::arg("row"),
+           "Copy of the MatchState behind pending row `row` (privileged: all hands).")
       .def("row_actions", [](const VecEnv& e, int row) {
         const auto& actions = e.row_actions(row);
         return std::vector<Action>(actions.begin(), actions.end());

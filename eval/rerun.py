@@ -165,15 +165,19 @@ class SeatRerunner:
     ``actors`` maps a model key to a ``HistoryActor``; ``identities`` (optional)
     records each key's identity (checkpoint path, model digest) in points.
     ``action_config`` is the lineage's action set (``HistoryPPOConfig.action_config``).
+    ``prepare=False`` uses the actors as given (no device move, no mode switch;
+    each runs on its own device): the trainer's branches (``train.history_branch``)
+    share the live learner and the population's snapshots this way.
     """
 
     def __init__(self, actors: Mapping[str, Any], action_config=None, device: str = "cpu",
-                 identities: Mapping[str, dict] | None = None) -> None:
+                 identities: Mapping[str, dict] | None = None, prepare: bool = True) -> None:
         import torch
 
         self.torch = torch
         self.device = torch.device(device)
-        self.actors = {str(k): a.to(self.device).eval() for k, a in actors.items()}
+        self.actors = ({str(k): a.to(self.device).eval() for k, a in actors.items()} if prepare
+                       else {str(k): a for k, a in actors.items()})
         self.identities = {k: dict((identities or {}).get(k, {"model": k})) for k in self.actors}
         self.engine = gd.Engine(gd.RuleConfig.house(),
                                 action_config if action_config is not None else gd.ActionConfig.full())
@@ -229,7 +233,7 @@ class SeatRerunner:
             cand.append(np.asarray([engine.encode_action(a, b.state, seat) for a in actions],
                                    np.float32))
             offsets.append(offsets[-1] + len(actions))
-        device = self.device
+        device = actor.bos.device
         inputs = DecisionInputs(
             streams=StreamBatch.from_streams([b.stream for b in branches], device),
             match_index=torch.arange(len(branches), device=device),

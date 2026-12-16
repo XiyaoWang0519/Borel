@@ -405,4 +405,11 @@ const std::vector<Action>& VecEnv::row_actions(int row) const {
   return impl_->cands[impl_->rows_env[row]];
 }
 
+MatchState VecEnv::row_state(int row) const {
+  if (!impl_->batch_ready) throw std::logic_error("pending() must precede row_state()");
+  if (row < 0 || size_t(row) >= impl_->rows_env.size())
+    throw std::out_of_range("row outside pending batch");
+  return impl_->states[impl_->rows_env[row]];
+}
+
 }  // namespace gd

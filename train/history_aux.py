@@ -43,6 +43,9 @@ which enters the actor's inputs or scoring path (``aux_heads`` in
   response head's record of what it did. Finished seats, pass candidates and
   exchange rows carry no label. Like ``lead`` the head reads the scorer input
   of those candidates.
+* ``branch`` (Borel 2): one value per candidate from the scorer input, trained
+  by ``train.history_branch`` on the results of branches played from a few
+  training decisions, with its own weight (``branch_coef``), not ``aux_coef``.
 
 Exchange rows (``tribute_policy="learned"``): ``next`` reads the public stream
 and does not depend on the decision row. ``belief`` and ``outcome`` are
@@ -68,7 +71,7 @@ from torch import Tensor
 
 from train.public_history import TOKEN_DIM
 
-AUX_HEADS = ("next", "belief", "outcome", "lead", "rank_count", "can_beat")
+AUX_HEADS = ("next", "belief", "outcome", "lead", "rank_count", "can_beat", "branch")
 
 # Public token layout (train/public_history.py public_token, cpp/include/gd/encoder.h).
 SEAT = slice(0, 4)

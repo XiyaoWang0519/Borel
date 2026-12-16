@@ -553,6 +553,12 @@ class HistoryActor(nn.Module):
                 torch.manual_seed(0x43424541)
                 self.can_beat_head = nn.Sequential(mlp(scorer_width, width, 2, slope),
                                                    nn.Linear(width, CAN_BEAT_LOGITS))
+        if "branch" in heads:
+            # Candidate value for the branch targets (train/history_branch.py).
+            with torch.random.fork_rng(devices=[]):
+                torch.manual_seed(0x4252414E)
+                self.branch_head = nn.Sequential(mlp(scorer_width, width, 2, slope),
+                                                 nn.Linear(width, 1))
 
     # -- auxiliary heads --------------------------------------------------------
 
@@ -919,7 +925,8 @@ class HistoryActor(nn.Module):
                           lead_rows: Tensor | None = None, lead_out: list | None = None,
                           rank_tokens: Tensor | None = None,
                           beat_select: Callable[[Tensor], Tensor] | None = None,
-                          beat_out: list | None = None
+                          beat_out: list | None = None,
+                          value_rows: Tensor | None = None, value_out: list | None = None
                           ) -> tuple[Tensor, Tensor | None]:
         """Policy logits and optional response logits for every legal candidate.
 
@@ -941,6 +948,9 @@ class HistoryActor(nn.Module):
         ``beat_select(logits)`` names candidates from the policy logits (detached
         by the caller's selection), and ``(indices, can_beat logits)`` is appended
         to ``beat_out``; the policy logits are the same with or without it.
+        ``value_rows`` with ``value_out`` (an actor with the ``branch`` head)
+        appends that head's value ``[len(value_rows)]`` of those candidates to
+        ``value_out``; the policy logits are the same with or without it.
         """
         if self.config.candidate_rank_readout and rank_tokens is None:
             raise ValueError("candidate_rank_readout requires rank_tokens")
@@ -955,6 +965,8 @@ class HistoryActor(nn.Module):
             raise ValueError("lead_rows needs the lead head and a lead_out list")
         if beat_select is not None and (beat_out is None or "can_beat" not in self.aux_head_names):
             raise ValueError("beat_select needs the can_beat head and a beat_out list")
+        if value_rows is not None and (value_out is None or "branch" not in self.aux_head_names):
+            raise ValueError("value_rows needs the branch head and a value_out list")
         if self.candidate_router is not None:
             if self.factor_scorer_input:
                 raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
@@ -964,7 +976,8 @@ class HistoryActor(nn.Module):
                                           self.cand_rank_norm, self.cand_rank_gate)
                      if self.config.candidate_rank_readout else None)
             need_response = mode != "none" and predict
-            need_features = lead_rows is not None or need_response or beat_select is not None
+            need_features = (lead_rows is not None or need_response or beat_select is not None
+                             or value_rows is not None)
             if need_features:
                 logits, x_out = self.candidate_router(
                     state, actions, rows, return_features=True,
@@ -981,6 +994,8 @@ class HistoryActor(nn.Module):
             if beat_select is not None:
                 picked = beat_select(logits)
                 beat_out.append((picked, self.can_beat_head(x_out[picked])))
+            if value_rows is not None:
+                value_out.append(self.branch_head(x_out[value_rows]).squeeze(-1))
             response = None
             if need_response:
                 response = self.response_head(x_out if response_rows is None else x_out[response_rows])
@@ -1039,6 +1054,8 @@ class HistoryActor(nn.Module):
             if beat_select is not None:
                 picked = beat_select(logits)
                 beat_out.append((picked, self.can_beat_head(assemble_fused(picked))))
+            if value_rows is not None:
+                value_out.append(self.branch_head(assemble_fused(value_rows)).squeeze(-1))
         else:
             fused = assemble_fused()
             if lead_rows is not None:
@@ -1051,6 +1068,8 @@ class HistoryActor(nn.Module):
             if beat_select is not None:
                 picked = beat_select(logits)
                 beat_out.append((picked, self.can_beat_head(fused[picked])))
+            if value_rows is not None:
+                value_out.append(self.branch_head(fused[value_rows]).squeeze(-1))
         if mode == "auxiliary" and torch.is_grad_enabled():
             # Matched bridge shape/parameter count without response information:
             # keep response_bridge.weight's (zero) gradient without running a
@@ -1082,13 +1101,15 @@ class HistoryActor(nn.Module):
     def act(self, inputs: DecisionInputs, generator: torch.Generator | None = None,
             greedy: bool = False, *, encoded: Tensor | None = None,
             max_candidates: int | None = None,
-            inference_log_probs: Tensor | None = None) -> tuple[Tensor, Tensor]:
+            inference_log_probs: Tensor | None = None,
+            table_out: list | None = None) -> tuple[Tensor, Tensor]:
         """Sample (or take the argmax of) one candidate per decision.
 
         Returns ``(choice, log_prob)``: ``choice[i]`` is relative to the
         decision's own candidate range, so the engine choice index is exactly
         ``choice[i]``; ``log_prob[i]`` is the behaviour log-probability under
-        this actor, which PPO stores.
+        this actor, which PPO stores. ``table_out`` (sampling only) receives the
+        ``[n, width]`` log-probability table the draw used; nothing else changes.
         """
         if ((self.config.private_hidden or self.config.candidate_router_rounds > 0)
                 and greedy and inference_log_probs is None):
@@ -1104,6 +1125,8 @@ class HistoryActor(nn.Module):
             log_probs = segment_log_softmax(logits, rows, inputs.decisions)
             return choice, log_probs[inputs.offsets[:-1] + choice]
         table = self._log_prob_table(inputs, encoded, max_candidates, inference_log_probs)
+        if table_out is not None:
+            table_out.append(table)
         choice = table.argmax(1) if greedy else _gumbel_argmax(table, generator)
         chosen = table.gather(1, choice[:, None])[:, 0]
         return choice, chosen

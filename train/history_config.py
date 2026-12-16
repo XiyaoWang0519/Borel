@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from train.history_model import HistoryPolicyConfig
 
 
-_AUX_HEADS = ("next", "belief", "outcome", "lead", "rank_count", "can_beat")
+_AUX_HEADS = ("next", "belief", "outcome", "lead", "rank_count", "can_beat", "branch")
 _PRIVATE_OBS_MODES = ("full", "card_counter", "card_counter_tribute")
 _WILD_USAGES = ("all", "minimal")
 # Who chooses Tribute/BackTribute cards: the engine's fixed rule (greedy_choice,
@@ -201,6 +201,25 @@ class HistoryPPOConfig:
     aux_warmup_updates: int = _opt(
         0, "ramp the auxiliary weight linearly over this many updates from the heads' "
            "insertion (0: full weight at once)", resume=True)
+    branch_points: int = _opt(
+        0, "branch learning (train/history_branch.py): learner Play decisions per update "
+           "played on from a few candidates, all four seats greedy to the round end; "
+           "0 is off. Needs the branch head (--aux-heads ...,branch)",
+        resume=True, quiet=True)
+    branch_candidates: int = _opt(
+        4, "branch learning: candidates per point, the highest-scored and the executed one "
+           "included", resume=True, quiet=True)
+    branch_confident_share: float = _opt(
+        0.2, "branch learning: share of the points drawn among confident decisions (top "
+             "probability at least 0.9); the rest among hesitant ones (top two within 0.2)",
+        resume=True, quiet=True)
+    branch_coef: float = _opt(
+        0.05, "branch learning: weight of the branch value loss in the actor loss (0: the "
+              "branches are played and recorded, nothing is learned from them)",
+        resume=True, quiet=True)
+    branch_warmup_updates: int = _opt(
+        20, "branch learning: ramp branch_coef linearly over this many updates from the "
+            "update branching started", resume=True, quiet=True)
     can_beat_candidates: int = _opt(
         4, "can_beat head: candidates labelled per Play row, the executed one and the "
            "most probable others (passes never)", resume=True, quiet=True)
@@ -519,6 +538,20 @@ class HistoryPPOConfig:
             raise ValueError("auxiliary heads require a positive aux_coef")
         if self.can_beat_candidates < 1:
             raise ValueError("can_beat_candidates must be positive")
+        if self.branch_points < 0 or self.branch_candidates < 2:
+            raise ValueError("branch_points must not be negative; branch_candidates >= 2")
+        if not 0.0 <= self.branch_confident_share <= 1.0:
+            raise ValueError("branch_confident_share must lie in [0, 1]")
+        if not math.isfinite(self.branch_coef) or self.branch_coef < 0 or self.branch_warmup_updates < 0:
+            raise ValueError("branch_coef must be finite and nonnegative; branch_warmup_updates >= 0")
+        if self.branch_points:
+            if "branch" not in [part.strip() for part in str(self.aux_heads).split(",")]:
+                raise ValueError("branch_points needs the branch head (--aux-heads ...,branch)")
+            if self.tribute_policy != "heuristic":
+                raise ValueError("branch learning does not support tribute_policy=learned yet")
+            if self.rollout_joint_learner:
+                raise ValueError("branch learning needs the learner's own actor call; "
+                                 "rollout_joint_learner is not supported")
 
     def policy_config(self) -> HistoryPolicyConfig:
         """The stored architecture: the fields declared with ``policy``."""
