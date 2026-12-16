@@ -1,6 +1,8 @@
 # 交接清单：Borel 2 组件准备（2026-12-16）
 
-〔进行中〕按[云端任务说明](borel2-components-brief-2026-12-16.md)在 `borel2-components` 分支上写代码和测试。没有训练、没有评测牌力、没有租算力、没有连学校集群，也没有合并进 `main`。每做完一个组件就更新本页。
+〔现行〕按[云端任务说明](borel2-components-brief-2026-12-16.md)在 `borel2-components` 分支上写代码和测试，2026 年 12 月 16 日（多伦多时间）完成。组件一到五做完，6a、6b 没做（第 1 节）。没有训练、没有评测牌力、没有租算力、没有连学校集群，也没有合并进 `main`。所有新开关默认关闭；全部关闭时与改动前逐位相同（第 3 节）。
+
+**回来后第一步：** 在显卡机上做第 5 节的短检查。
 
 ## 1. 各组件进度
 
@@ -11,8 +13,10 @@
 | 3 | 张数和接牌预测 | 做完 | 见第 9 节 |
 | 4 | 多候选学习 | 做完 | 见第 9 节 |
 | 5 | 探索调度 | 做完 | 见第 9 节 |
-| 6a | 新结构 Critic | 未开始 | |
-| 6b | VRPO 接入训练 | 未开始 | |
+| 6a | 新结构 Critic | 没做 | |
+| 6b | VRPO 接入训练 | 没做 | |
+
+**6a、6b 为什么没做：** 说明里这两项可以留下，并且要求“宁可少做一项，也不要留下几个半成品”。我把时间用在把一到五做完整：组件三到五各有“关闭时不变”的测试，最后又直接对改动前的代码做了三套配置的逐位对照（第 3 节）。6b 要在 6a 之后，而 6a 需要先设计四家、各点数组织的 Critic 输入，再用组件一的续局数据做离线对比；没有真实存档，离线对比在云端也做不出有意义的结果。两项都没有留下半成品代码。
 
 ### 组件一：重打工具（`eval/rerun.py`）
 
@@ -106,7 +110,7 @@
 | 开关 | 作用 | 默认值 | 需要你定的 | 我的建议和理由 |
 |---|---|---|---|---|
 | `--aux-heads` 加 `branch` | 建出 `branch` 输出头 | 不加 | 要不要加 | 只有要做分支学习时才加。 |
-| `--branch-points` | 每次更新（每个进程）挑多少个起点；0 关闭 | 0 | 数值 | 阶段 0 先用 8 左右：在这台 CPU 上分支比采集还慢，起点多了会明显拖慢训练；先在显卡机上量出每个起点的耗时再加。 |
+| `--branch-points` | 每次更新（每个进程）挑多少个起点；0 关闭 | 0 | 数值 | 阶段 0 先用 8 左右：在这台 CPU 上分支比采集还慢，起点多了会明显拖慢训练；先在显卡机上量出每个起点的耗时再加。打开时必须关掉 `rollout_joint_learner`（现行续训设置开着它，见第 4 节）。 |
 | `--branch-candidates` | 每个起点最多试几手 | 4 | 数值 | 说明里给的数。少于 2 报错（至少要有最高分那手和另一手）。 |
 | `--branch-confident-share` | 起点里“自信局面”占多少 | 0.2 | 数值 | 计划要“少量抽查高度自信的局面”。五分之一够看出被低估的好牌，又不挤占犹豫局面。随机初始化的模型几乎没有自信局面，这部分名额在早期会空着。 |
 | `--branch-coef` | 分支损失的系数 | 0.05 | 数值 | 比现有辅助头的 0.1 再小一半：级数差的平方误差起步约 1 到 4，乘 0.05 后和其他辅助损失同一量级。设为 0 时照样打分支、记指标，但不学。 |
@@ -145,29 +149,216 @@
 
 组件五之后的完整检查：全部通过。C++ 85 个用例全过；pytest 1305 通过，276 跳过，0 失败；文档检查 0 个问题。`BOREL2_RESUME_KEYS` 又加了八个探索调度参数。
 
+**全部关闭时与改动前逐位相同（直接对照改动前的代码）。** 收尾时写了对照脚本 `scripts/borel2_off_equivalence.py`（测试 `tests/test_borel2_off_equivalence.py`）。把改动前的提交 `bcc0c5b` 单独放在一个目录、编译它自己的引擎扩展，和本分支各跑一次同一个脚本，再比较两份结果。三套小配置，各从头训练 3 次更新，单线程、确定性算法、CPU：
+
+- `tiny`：最简单的模型；
+- `live_like`：现行配方的辅助头（`next`、`belief`、`outcome`、`lead`）、回应预测、私有解码器、采集缓存、候选路由器、Critic 的座位身份、分微批、历史版本对手；
+- `live_full`：在 `live_like` 上再加每局摘要、私有主干、15 级前端和候选点数读出、按出牌后的手牌打分、历史版本取最高分。
+
+比较的内容：初始和更新后的全部权重（出牌网络和 Critic）；每次更新采集到的观察、候选、实际出牌、概率、暗牌、座位、牌桌号、比赛号、优势和回报；日志里所有不是计时的项；存档里的配置、模型配置、进度、对手池和存档的字段名；两个随机数状态。存下的决策行数 `tiny` 1263、`live_like` 1290、`live_full` 1261，**差异 0 项，最大差值 0**。脚本只排除计时和源码身份类字段，这些每次运行都不同，和训练无关。
+
+**全部打开时在 CPU 上能跑通。** 用 `live_full` 同样的小模型从头训练 3 次更新，张数、接牌、多候选、探索调度（含单席牌桌和周期性放宽）全部打开：正常结束，新指标都在日志里。随机初始化的模型没有自信局面，每次只选到 3 个犹豫起点（4 个名额里留给自信局面的 1 个空着），和设计一致。
+
+**收尾时的完整检查（最后一次，包含对照脚本和本页）：全部通过。** C++ 85 个用例全过（14 组）；pytest 1306 通过，276 跳过，0 失败；两种模糊测试各 2 万局，0 失败；文档检查 0 个问题。和开工基线比：多出的 65 项通过都是新测试；跳过数从 272 变成 276，是卸掉 Triton 后那 4 项 Triton 显卡用例从失败变成跳过（第 8 节第一条），不是新代码跳过了什么。没有跳过、放宽或删除任何已有测试。
+
 ## 4. 没有验证的路径
 
-云端没有显卡。CUDA、Triton、合并推理的显卡路径和训练速度都没有在这里跑过。
+云端没有显卡，也没有 `.work/` 和任何真实存档。下面这些都没有跑过：
+
+- **显卡（CUDA）。** 所有新测试只在 CPU 上跑过。云端的 PyTorch 当 CPU 版用（卸掉了 Triton），pytest 里需要显卡或 macOS 的 276 项都跳过了。
+- **Triton。** 候选路由器和分页缓存的 Triton 注意力。新辅助头读的是这些路径算出的表示，没在 Triton 下验证。
+- **合并推理和分页缓存的显卡路径**（`--batch-snapshot-policies`、`--batch-snapshot-encoder`、`--rollout-paged-cache`、`--rollout-grouped-router`、解码器 KV 缓存、`--rollout-prefill-learner-cache`）。组件三、五不改采集。组件四开着时，学习者那次调用要多取出两个最高概率，这一段在显卡分页缓存下没跑过。分支续局本身只走参考实现，不碰这些路径。
+- **`--rollout-joint-learner`。** 现行续训设置开着它。多候选学习明确拒绝它（学习者没有单独的调用，拿不到自己的概率表），所以开 `--branch-points` 时必须同时 `--resume-set rollout_joint_learner=false`。关掉它会让采集慢多少没量过。张数、接牌预测和探索调度可以和它一起开（配置检查通过）。
+- **学习阶段的 CUDA 图（`--learner-cuda-graphs`，现行配方没开）。** 它只把 15 级前端和每局摘要两块录成图，新加的头在图外照常计算，没验证。
+- **融合 Adam（`--fused-adam`）加上续训时新加的头。** 显卡上的相关测试（`test_history_fused_adam.py`）在云端跳过。
+- **`ipc` 多进程后端。** 新功能的双进程测试都用 `gloo`；现行配方用 `ipc`。
+- **TF32。** 逐位对照都是 FP32，没在 `--tf32` 下对照过。
+- **真实存档。** 组件一、二的工具和组件三到五的续训只在随机初始化的小模型上测过，没加载过 Lemma 或 Theorem 的存档。小模型覆盖了这些结构（每局摘要、15 级前端、路由器等），但没覆盖真实尺寸下的内存和耗时。
+- **训练速度。** 接牌标签和分支的耗时只在云端 4 核 CPU 上量过（第 1 节），显卡机上的额外耗时、对每小时有效训练量的影响都不知道。分支续局用参考实现，每走一步都把整局公开记录重新编码一遍，没有缓存，很可能是最大的开销。
 
 ## 5. 回来后第一次显卡短检查
 
-（全部组件完成后填写。）
+在一台有显卡的 Linux 机器上做；Mac 上没有 CUDA 路径。三步都是检查代码，不训练有用的模型；第 2、3 步要占用显卡，用已经批准的机器。下面 `$PY` 是那台机器的 Python，`$OUT` 是一个空目录的绝对路径。
+
+**第 1 步：取分支、编译、跑完整检查。**
+
+```sh
+git fetch origin borel2-components && git checkout borel2-components
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE=$PY
+cmake --build build -j
+PY=$PY ./scripts/check.sh
+```
+
+要看到：全部通过，跳过的项数比云端的 276 少（显卡用例这次会跑）。重点看 `test_history_fused_adam.py`、`test_history_shared_reduce.py`、`test_history_candidate_router.py`，以及这次新加的 `test_rerun.py`、`test_exploration_audit.py`、`test_history_borel2_heads.py`、`test_history_branch.py`、`test_history_exploration.py`、`test_borel2_off_equivalence.py`。
+
+**第 2 步：显卡上全部关闭时与改动前对照。** 改动前的提交 `bcc0c5b` 放在另一个目录，编译它自己的扩展；两边都用本分支的对照脚本。`tiny` 配置没有路由器，不能加这些显卡选项，所以只跑另外两套。
+
+```sh
+git worktree add ../borel-base bcc0c5b
+(cd ../borel-base && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE=$PY && cmake --build build -j)
+EQ=$PWD/scripts/borel2_off_equivalence.py
+GPU=(--configs live_like,live_full --device cuda
+  --set causal_sdpa=true --set rollout_paged_cache=true --set rollout_page_span=true
+  --set rollout_batched_attention=true --set rollout_wide_projection=true
+  --set batch_snapshot_policies=true --set batch_snapshot_encoder=true
+  --set learner_batched_attention=true --set learner_length_groups=2
+  --set rollout_triton_paged_attention=true --set rollout_decoder_kv_cache=true
+  --set rollout_compact_snapshot_kv=true --set rollout_snapshot_decoder_kv_cache=true
+  --set candidate_router_triton=true --set rollout_joint_learner=true
+  --set rollout_grouped_router=true --set rollout_prefill_learner_cache=true
+  --set fused_adam=true --set tf32=true)
+(cd ../borel-base && PYTHONPATH=python:oracle:. $PY $EQ dump $OUT/old.pkl --run-dir $OUT/runs-old "${GPU[@]}")
+PYTHONPATH=python:oracle:. $PY $EQ dump $OUT/new.pkl --run-dir $OUT/runs-new "${GPU[@]}"
+PYTHONPATH=python:oracle:. $PY $EQ dump $OUT/new2.pkl --run-dir $OUT/runs-new2 "${GPU[@]}"
+$PY $EQ compare $OUT/new.pkl $OUT/new2.pkl
+$PY $EQ compare $OUT/old.pkl $OUT/new.pkl
+```
+
+怎么看：第一个 `compare` 是同一份代码跑两次。它的 `differences` 为空，说明这些显卡路径可以逐位复现；这时第二个 `compare`（改动前对本分支）也必须为空，不为空就说明本分支在全部关闭时改变了显卡上的行为，先不要用这个分支续训。若第一个已经不为空（有的显卡算子不保证逐位相同），就看两次输出的 `largest_gaps`：第二个的最大差应与第一个在同一量级。若脚本因为某个算子没有确定性实现而停下，去掉相关的 `--set` 再跑，记下去掉了哪项。这组显卡选项在云端只过了配置检查。
+
+**第 3 步：新开关在显卡上的冒烟。** 同样的小模型从头训练 3 次更新，一次全部新开关关闭、一次全部打开，其余选项和现行配方一样（只把 `rollout_joint_learner` 去掉，因为多候选学习不支持它）。参数已在云端 CPU 上验证过能跑通（不含显卡选项）。
+
+```sh
+SMOKE=(--device cuda --updates 3 --seed 7 --width 32 --layers 1 --heads 4 --num-envs 4
+  --steps-per-update 90 --epochs 2 --minibatch-matches 2 --microbatch-matches 1 --snapshot-updates 1
+  --aux-coef 0.1 --response-mode auxiliary --response-coef 0.1 --private-decoder-layers 1
+  --round-summary-tokens 4 --round-summary-layers 1 --private-obs-mode full
+  --private-hidden 64 --private-layers 1 --trunk-hidden 64
+  --private-rank-layers 1 --private-rank-width 32 --private-rank-heads 4 --candidate-rank-readout
+  --negative-slope 0.01 --hidden-norm --candidate-afterstate --critic-seat-identity
+  --candidate-router-rounds 1 --candidate-router-width 32 --candidate-router-heads 4
+  --candidate-router-slots 4 --learner-chosen-response --snapshot-greedy --rollout-kv-cache
+  --causal-sdpa --rollout-paged-cache --rollout-page-span --rollout-batched-attention
+  --rollout-wide-projection --batch-snapshot-policies --batch-snapshot-encoder
+  --learner-batched-attention --learner-length-groups 2 --rollout-triton-paged-attention
+  --rollout-decoder-kv-cache --rollout-compact-snapshot-kv --rollout-snapshot-decoder-kv-cache
+  --candidate-router-triton --rollout-grouped-router --rollout-prefill-learner-cache
+  --fused-adam --tf32)
+NEW=(--aux-heads next,belief,outcome,lead,rank_count,can_beat,branch --can-beat-candidates 4
+  --branch-points 4 --branch-warmup-updates 1
+  --entropy-floor 0.5 --entropy-tighten-start 0 --entropy-tighten-end 1000
+  --entropy-relax-period 2 --solo-learner-share 0.1)
+PYTHONPATH=python:oracle:. $PY -m train.history_ppo --output $OUT/smoke-off "${SMOKE[@]}" --aux-heads next,belief,outcome,lead
+PYTHONPATH=python:oracle:. $PY -m train.history_ppo --output $OUT/smoke-on "${SMOKE[@]}" "${NEW[@]}"
+```
+
+要看到：两次都正常结束。`smoke-on/metrics.jsonl` 里有 `rank_count_*`、`can_beat_*`、`branch_*`、`entropy_weighted`、`entropy_stage`，以及每次更新的 `branch`（起点数、分支数、续局步数、秒数）。耗时对比看两次的 `collect_seconds`、`learn_seconds` 和 `branch.seconds`；这么小的模型只能说明路径通不通，不能代表真实尺寸的开销。
+
+接着做一次真实尺寸的耗时测量，再决定阶段 0 的短对照怎么开（第 6 节第 7 步）。这需要占用训练显卡，要你另外批准。
 
 ## 6. 阶段 0 的建议顺序和命令
 
-（全部组件完成后填写。）
+〔计划·未执行〕顺序按 [12 月 14 日的优先级](borel2-exploration-2026-12-14.md)：先在已有存档上体检，再存重打起点、比较两类续局，最后才是短对照训练。下面的命令一条都没有执行过；存档路径是占位，耗时没有写，因为没有在真实存档上量过。“续局”指从某个起点打到本局结束的一次重打。
+
+第 1 到 6 步只读存档、不训练。先在 Mac 上把每条命令的场数改小（例如 `--matches 4`、`--deals 4`）各跑一次，确认能读存档、输出正常；正式数量放到批准的算力上跑。Mac 上用 `--device cpu --threads 2`，并且遵守 2 个 CPU 进程加 1 个 MPS 进程的总上限。第 7 步是训练，要你另外批准算力。
+
+```sh
+export PY=<Python> PYTHONPATH=python:oracle:.
+LEMMA_EARLY=<早期 Lemma 精简存档>    # 用 scripts/make_slim.py 做的精简副本，保留了 Critic
+LEMMA_MID=<中期 Lemma 精简存档>
+LEMMA_LATE=<最新 Lemma 精简存档>
+OUT=<输出目录>
+DEV=(--device cuda --threads 2)     # Mac 上改成 --device cpu --threads 2
+```
+
+**第 1 步：概率分布，早、中、晚三个存档。** 不续局。每个存档最多 600 局（200 场，每场最多 3 局）。
+
+```sh
+for pair in early:$LEMMA_EARLY mid:$LEMMA_MID late:$LEMMA_LATE; do
+  tag=${pair%%:*}; ckpt=${pair#*:}
+  $PY -m eval.exploration_audit distribution "${DEV[@]}" --output $OUT/distribution-$tag.json \
+    --seat $ckpt:sample --seat $ckpt:sample --seat $ckpt:sample --seat $ckpt:sample \
+    --matches 200 --max-rounds 3
+done
+```
+
+**第 2 步：对称性，最新存档。** 不续局。64 副牌，每副 1 次原局、1 次恒等重放、6 种变换重放，共 512 局整局重放。退出码 1 表示变换自检没过，这时先查原因，不看结果。
+
+```sh
+$PY -m eval.exploration_audit symmetry "${DEV[@]}" --checkpoint $LEMMA_LATE --deals 64 \
+  --output $OUT/symmetry-late.json
+```
+
+**第 3 步：Critic 准不准，早、中、晚三个存档。** 不续局。每个存档最多 600 局。
+
+```sh
+for pair in early:$LEMMA_EARLY mid:$LEMMA_MID late:$LEMMA_LATE; do
+  tag=${pair%%:*}; ckpt=${pair#*:}
+  $PY -m eval.exploration_audit critic "${DEV[@]}" --checkpoint $ckpt --matches 200 --max-rounds 3 \
+    --output $OUT/critic-$tag.json
+done
+```
+
+**第 4 步：存重打起点。** 按训练时的座位规则：当前模型按概率抽，历史版本取最高分；这里让 0、2 座是最新存档，1、3 座是中期存档。目标约 2,000 个起点。起点数约等于 `--point-rate` 乘以模型决策数；先跑 4 场，看输出里的 `points`，再按比例定正式场数 `M`。`record` 只打原局，不续局；`check` 把每个起点用原来的随机数重打到本局结束，核对和原局一致，约 2,000 次续局，退出码 1 表示有起点对不上。
+
+```sh
+SEATS=(--seat $LEMMA_LATE:sample --seat $LEMMA_MID:greedy --seat $LEMMA_LATE:sample --seat $LEMMA_MID:greedy)
+$PY -m eval.rerun record "${DEV[@]}" "${SEATS[@]}" --matches 4 --max-rounds 3 --output $OUT/points-probe.pkl
+$PY -m eval.rerun record "${DEV[@]}" "${SEATS[@]}" --matches M --max-rounds 3 --output $OUT/points.pkl
+$PY -m eval.rerun check "${DEV[@]}" --points $OUT/points.pkl --output $OUT/points-check.json
+```
+
+**第 5 步：抽样的代价。** 犹豫、确定、随机三类各最多 200 个起点（只取按概率抽的座位），每个起点抽中那手和最高分那手各打一次，两手相同时只打一次：最多 1,200 次续局。
+
+```sh
+$PY -m eval.exploration_audit cost "${DEV[@]}" --points $OUT/points.pkl --output $OUT/cost.json
+```
+
+**第 6 步：两类续局，分开存。**
+
+- 换几种出法、各确定性打完一次（字段以 `greedy_` 开头）：2,000 个起点，每个最多 4 手，最多 8,000 次续局。
+- 固定一手、按原座位规则反复抽样（字段以 `resample_` 开头）：另存一份约 500 个起点的文件（换个种子，场数按第 4 步的比例取四分之一，记作 `M4`），实际出的那手和最高分那手各重打 16 次，共 16,000 次续局。
+
+```sh
+$PY -m eval.rerun expand "${DEV[@]}" --points $OUT/points.pkl --candidates 4 --output $OUT/expand.json
+$PY -m eval.rerun record "${DEV[@]}" "${SEATS[@]}" --matches M4 --max-rounds 3 --seed 20261217 \
+  --output $OUT/points-resample.pkl
+$PY -m eval.rerun resample "${DEV[@]}" --points $OUT/points-resample.pkl --choice chosen --reruns 16 \
+  --output $OUT/resample-chosen.json
+$PY -m eval.rerun resample "${DEV[@]}" --points $OUT/points-resample.pkl --choice top --reruns 16 \
+  --output $OUT/resample-top.json
+```
+
+第 1 到 6 步合计：约 2,000 + 1,200 + 8,000 + 16,000 = 27,200 次续局，另外第 1、3 步各打最多 1,800 局原局，第 2 步 512 局整局重放，这些都不是续局。
+
+**第 7 步：短对照训练（要你另外批准算力）。** 从 Lemma 完整存档的一份副本续训到新目录，不碰正在训练的目录。每条臂都在现有续训启动参数（[TRAINING.md](../TRAINING.md#continuation-settings-from-december-12) 的 `resume_speed`）后面加下列参数。`N` 是短对照的更新次数，由你定。
+
+```sh
+LEMMA_FULL=<Lemma 完整存档副本>
+U0=<该存档的更新号>
+D0=$($PY -c "import sys; from train.ckpt import load_checkpoint; print(load_checkpoint(sys.argv[1], 'cpu')['progress']['decisions'])" $LEMMA_FULL)
+BASE=(--resume $LEMMA_FULL --allow-engine-change --updates $((U0 + N)))
+arm0=("${BASE[@]}" --output <新目录>/arm0)                      # 对照：不开新开关
+armA=("${BASE[@]}" --output <新目录>/armA                       # 张数和接牌预测
+  --resume-set aux_heads=next,belief,outcome,lead,rank_count,can_beat)
+armB=("${BASE[@]}" --output <新目录>/armB                       # 多候选学习
+  --resume-set aux_heads=next,belief,outcome,lead,branch
+  --resume-set branch_points=8 --resume-set rollout_joint_learner=false)
+armC=("${BASE[@]}" --output <新目录>/armC                       # 探索调度：N 次更新内从不收紧到收紧到位
+  --resume-set entropy_floor=0.5
+  --resume-set entropy_tighten_start=$D0 --resume-set entropy_tighten_end=$((D0 + N * 65536)))
+```
+
+注意：
+
+- 只有臂 B 产生续局：每次更新 8 个进程各 8 个起点、每点最多 4 手，最多 256 次续局，`N` 次更新最多 `256 × N` 次。
+- 臂 B 同时关掉了 `rollout_joint_learner`，比速度时要把这一项算进去；需要分开的话，再加一条只关它的对照臂。
+- 臂 C 必须像上面那样按存档里已有的决策数设收紧区间。Lemma 已经训练了二十多亿个决策，超过默认的 10 亿，不改的话从第一次更新起就收紧到位。
+- 新头只能按 `next, belief, outcome, lead, rank_count, can_beat, branch` 的顺序往后加。臂 B 跳过了张数和接牌两个头，那条线以后就不能再加它们，所以短对照只用副本。
+- 阶段 0 用什么门槛判断能不能进下一步，12 月 14 日的计划没有定，这里也没有编。
 
 ## 7. 引擎指纹
 
 **引擎指纹变了。** 组件四在 `cpp/include/gd/env.h` 和 `cpp/src/env.cpp` 里给 `VecEnv` 加了只读接口 `row_state`（返回待决策牌局的副本），这两个文件在引擎指纹里，所以从这个分支起引擎指纹和 Borel 1 存档记录的不同。组件一到三没有改引擎文件；组件三的接牌标签写在 `python/bindings.cpp`，它不在引擎指纹里，只改源码身份。
 
-**续训 Borel 1 的存档要加：** `--allow-engine-change`（引擎指纹不同）和 `--allow-source-change`（源码身份不同）。存档会记下用过这两个参数。
+**续训 Borel 1 的存档要加：** `--allow-engine-change`。引擎指纹不同要它；它已经包含 `--allow-source-change`，源码身份不同也一并放行，不用再写一遍。续训后的存档会记下这次放行（`engine_changed`）。只读存档的评测和第 6 节的体检工具不需要这个参数。
 
 **为什么规则没变：** 新接口只读，返回一份拷贝，不改任何牌局状态、随机数或缓冲区；出牌、进贡、计分、发牌的代码一行没动。验证：C++ 引擎测试、与独立 Python 规则实现的交叉检查都通过；`tests/test_history_branch.py` 里同种子的两个环境一个每步都导出、一个不导出，150 步内观察、候选、暗牌、公开事件和每局结果完全相同。
 
 ## 8. 发现的现有缺陷
 
 - Triton 测试的跳过条件只看 Triton 是否已安装，不看显卡是否可用（见第 3 节）。没有改，只记录。
+- CPU 多线程训练不能逐位复现。这台 4 核 CPU 上，同一份代码、同一种子连跑两次，第一次更新后权重的最后几位就不同；单线程加确定性算法才逐位一致。原因是多线程归约的先后顺序，改动前就这样，和本分支无关。所有逐位测试和第 3 节的对照都在单线程下做；显卡上能不能逐位复现，要先用第 5 节第 2 步的同代码对照确认。没有改。
 - `MatchState.serialize()` 是把整个结构体按字节拷出来，结构体里的填充字节也带上了。两个内容完全相同的局面，序列化出来的字节可能在填充处不同（组件二实测碰到过）。现有测试只拿同一个对象前后比，不受影响；体检工具改成逐项比较（局面指纹、手牌、已出的牌、名次、进贡记录）。引擎没有改。
 
 ## 9. 提交记录
@@ -177,4 +368,5 @@
 | 一 | `ed32cf0` | 重打工具；CI 通过 |
 | 二 | `46e6f6a` | 体检工具；CI 通过 |
 | 三 | `ecba824` | 张数和接牌预测；CI 通过 |
-| 四 | `345e8ae` | 多候选学习 |
+| 四 | `345e8ae` | 多候选学习；CI 通过 |
+| 五 | `eec1cf9` | 探索调度；CI 通过 |
