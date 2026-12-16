@@ -74,6 +74,7 @@ from train.history_aux import (belief_loss, can_beat_loss, can_beat_targets, lea
                                select_label_candidates)
 from train.history_transfers import configure_float32_precision, runtime_settings
 from train.history_branch import BranchSampler, branch_batch, branch_loss, run_branches
+from train import history_exploration as exploration
 from train.public_history import TOKEN_DIM
 
 
@@ -154,6 +155,8 @@ def borel2_stat_keys(config: HistoryPPOConfig) -> tuple[str, ...]:
                  "can_beat_accuracy", "can_beat_baseline", "can_beat_labels_per_row")
     if branch_learning(config):
         keys += ("branch_loss", "branch_zero_loss", "branch_pairs_per_row", "branch_coefficient")
+    if exploration.weighting(config):
+        keys += ("entropy_weighted", "entropy_weight_mean", "entropy_tightened_fraction")
     return keys
 
 
@@ -314,6 +317,7 @@ class HistoryTrainer:
             archive_max_age_updates=config.population_archive_max_age_updates,
             snapshot_device=self.stacked_snapshot_device(),
         )
+        self.population.solo_share = config.solo_learner_share
         self._probe_source_obj = None
         self._probe_device_inputs = None
         self.resume_count = int(payload.get("resume_count", 0)) + 1 if payload else 0
@@ -782,6 +786,11 @@ class HistoryTrainer:
         seats = self.critic_seats(rows)
         if seats is not None:
             extra["critic_seats"] = seats
+        if exploration.weighting(cfg) and cfg.entropy_relax_period:
+            data = self.buffer.compact()
+            extra["entropy_relaxed"] = exploration.relaxed_rows(
+                cfg, getattr(self, "rank", 0), data["env"][rows], data["version"][rows]
+            ).astype(np.int64)
         # Actor inputs, stored row data and response targets: one packed upload.
         summary = (cfg.round_summary_tokens, cfg.max_rounds) if cfg.round_summary_tokens else None
         batch = self.buffer.training_batch(rows, self.store, self.device, extra=extra or None,
@@ -867,7 +876,14 @@ class HistoryTrainer:
                                 ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * advantage)
         surrogate = -clipped.mean()
         mean_entropy = entropy.mean()
-        policy_total = surrogate - cfg.entropy * mean_entropy
+        explore = {}
+        if exploration.weighting(cfg):
+            weight = exploration.entropy_weights(all_log_probs, inputs.rows, inputs.decisions, cfg,
+                                                 self.entropy_stage(), row.get("entropy_relaxed"))
+            explore = exploration.weighted_entropy(entropy, weight)
+            policy_total = surrogate - cfg.entropy * explore["entropy_weighted"]
+        else:
+            policy_total = surrogate - cfg.entropy * mean_entropy
         if response_stats:
             policy_total = policy_total + cfg.response_coef * response_stats["response_loss"]
         if aux_stats:
@@ -886,7 +902,8 @@ class HistoryTrainer:
         return {"policy_total": policy_total, "value_total": cfg.value_coef * value_loss,
                 "policy_loss": surrogate, "value_loss": value_loss, "entropy": mean_entropy,
                 "approx_kl": approx_kl, "clip_fraction": clip_fraction,
-                "ratio_deviation": ratio_deviation, **response_stats, **aux_stats, **aux_branch}
+                "ratio_deviation": ratio_deviation, **response_stats, **aux_stats, **aux_branch,
+                **explore}
 
     def aux_coefficient(self) -> float:
         """This update's auxiliary-loss weight: ``aux_coef`` ramped linearly over
@@ -896,6 +913,12 @@ class HistoryTrainer:
             return cfg.aux_coef
         since = int(self.progress["updates"]) - int(self.progress.get("aux_start_update", 0)) + 1
         return cfg.aux_coef * min(1.0, since / cfg.aux_warmup_updates)
+
+    def entropy_stage(self) -> float:
+        """Tightening progress of the exploration schedule at this update: the lineage's
+        decisions before its collection (``progress["decisions"]`` counts every
+        process under DDP; train/history_exploration.py)."""
+        return exploration.stage(self.config, int(self.progress["decisions"]))
 
     def branch_coefficient(self) -> float:
         """``branch_coef`` ramped over ``branch_warmup_updates`` from the update
@@ -1362,6 +1385,7 @@ class HistoryTrainer:
         if trim:
             self.trim_cuda_cache("after_collect", trims)
         branch = self.play_branches() if self.collector.branch_sampler is not None else None
+        stage_used = self.entropy_stage() if exploration.weighting(self.config) else None
         t1_learn = time.perf_counter()
         with self.torch_profile("learn"):
             stats = self.learn()
@@ -1436,6 +1460,14 @@ class HistoryTrainer:
         line.update(stats)
         if branch is not None:
             line["branch"] = branch
+        if exploration.weighting(self.config):
+            line["entropy_stage"] = stage_used
+        if self.config.solo_learner_share > 0:
+            pop = self.population
+            line["tables_assigned"] = pop.tables_assigned
+            line["solo_learner_table_share"] = (pop.solo_tables / pop.tables_assigned
+                                                if pop.tables_assigned else None)
+            pop.tables_assigned = pop.solo_tables = 0
         if self.critic.config.critic_seat_identity:
             # Rows whose match the collector no longer knew (read as all-learner); expected 0.
             line["critic_seat_lookup_misses"] = self.collector.seat_lookup_misses

@@ -364,6 +364,36 @@ collection itself. Cost on a 4-core cloud CPU with the tiny test model: about 0.
 update for 5 points, 16 to 17 branches and about 1000 to 1200 continuation steps; not measured on
 a GPU.
 
+### Exploration schedule (`--entropy-floor` below 1)
+
+`train/history_exploration.py`. The owner's decision: adjust how strongly training rewards trying
+alternatives per decision, never the sampling law, so the stored `logp` still is the probability
+of the executed draw and the PPO ratio does not depend on the weights. Everything is off by
+default; with every weight 1 the loss is the global `--entropy` term exactly (the code keeps the
+old expression when off; `tests/test_history_exploration.py` checks unit weights bit for bit).
+
+- **By decision.** From the current policy's own probabilities, detached: a decision whose top
+  probability is at most `--entropy-clear-low` (0.5) keeps weight 1; at `--entropy-clear-high`
+  (0.9) or above it takes the floor; linear in between. The actor loss uses
+  `-entropy * mean(weight * entropy(d))`; the logged `entropy` stays unweighted.
+- **By stage.** The tightening scales with `progress["decisions"]` (the lineage's total; every
+  process under DDP; saved in checkpoints, so a resume continues it): none before
+  `--entropy-tighten-start` (200,000,000 decisions), full at `--entropy-tighten-end`
+  (1,000,000,000). The live recipe collects 65,536 decisions per update, so these are about
+  3,000 and 15,000 updates. `--entropy-floor` (in (0, 1], 1 = off) is the weight of a clear
+  decision at full tightening.
+- **By table.** `--solo-learner-share` puts the current model in one seat and snapshots in the
+  other three for that share of new tables (`HistoryPopulation.solo_share`, a run setting, not
+  population state). At 0 it draws nothing extra; with no snapshots the assignment is unchanged.
+- **Periodic relaxation.** `--entropy-relax-period N` (0 = off; needs `--entropy-floor` below 1)
+  cuts updates into windows of N; in window `k` the tables with
+  `uniform(seed, rank, k, table) < --entropy-relax-share` (0.2) keep weight 1. A row's window is
+  that of the update that collected it.
+
+Metrics: `entropy_weighted`, `entropy_weight_mean`, `entropy_tightened_fraction` and
+`entropy_stage` while weighting is on; `tables_assigned` and `solo_learner_table_share` while the
+solo share is positive. `update_samples` already gives the trainable samples per update.
+
 ## Source identity
 
 `infra/history_artifacts.py` hashes every `.py`, `.cpp`, `.h`, `.sh` and

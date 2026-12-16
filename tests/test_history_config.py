@@ -353,7 +353,10 @@ RESUME_KEYS = {
     "snapshot_probability", "snapshot_updates", "tf32", "torch_threads", "wild_usage"}
 # Borel 2 options (December 2026, quiet: stored only when changed from the default).
 BOREL2_RESUME_KEYS = {"can_beat_candidates", "branch_points", "branch_candidates",
-                      "branch_confident_share", "branch_coef", "branch_warmup_updates"}
+                      "branch_confident_share", "branch_coef", "branch_warmup_updates",
+                      "entropy_floor", "entropy_clear_low", "entropy_clear_high",
+                      "entropy_tighten_start", "entropy_tighten_end", "entropy_relax_period",
+                      "entropy_relax_share", "solo_learner_share"}
 
 
 def test_grouped_router_requires_explicit_tf32_and_merged_triton():

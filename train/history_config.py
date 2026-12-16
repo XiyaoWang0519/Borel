@@ -223,6 +223,36 @@ class HistoryPPOConfig:
     can_beat_candidates: int = _opt(
         4, "can_beat head: candidates labelled per Play row, the executed one and the "
            "most probable others (passes never)", resume=True, quiet=True)
+    # Exploration schedule (Borel 2 component 5, train/history_exploration.py): the
+    # entropy bonus weighted per decision; the stored logp stays the sampling law's.
+    entropy_floor: float = _opt(
+        1.0, "exploration schedule: lowest per-decision weight of the entropy bonus, for a "
+             "decision whose top probability reaches entropy_clear_high at the end of the "
+             "tightening (in (0, 1]; 1 is off: every weight is 1, the global --entropy)",
+        resume=True, quiet=True)
+    entropy_clear_low: float = _opt(
+        0.5, "exploration schedule: top probability up to which a decision keeps weight 1",
+        resume=True, quiet=True)
+    entropy_clear_high: float = _opt(
+        0.9, "exploration schedule: top probability from which a decision takes the floor",
+        resume=True, quiet=True)
+    entropy_tighten_start: int = _opt(
+        200_000_000, "exploration schedule: decisions (all processes, checkpoint total) before "
+                     "the tightening starts", resume=True, quiet=True)
+    entropy_tighten_end: int = _opt(
+        1_000_000_000, "exploration schedule: decisions at which the tightening is complete",
+        resume=True, quiet=True)
+    entropy_relax_period: int = _opt(
+        0, "exploration schedule: updates per relaxation window; in each window a share of "
+           "the tables (entropy_relax_share, drawn from seed, rank, window and table) keep "
+           "weight 1 (0: off)", resume=True, quiet=True)
+    entropy_relax_share: float = _opt(
+        0.2, "exploration schedule: share of tables relaxed in each window", resume=True,
+        quiet=True)
+    solo_learner_share: float = _opt(
+        0.0, "exploration schedule: share of new tables with one current-model seat and "
+             "three snapshot seats (when snapshots exist; 0 draws nothing extra)",
+        resume=True, quiet=True)
     private_decoder_layers: int = _opt(
         0, "layers in the relative-position private cross-decoder (0: legacy)", policy=True)
     private_query_slots: int = _opt(
@@ -538,6 +568,19 @@ class HistoryPPOConfig:
             raise ValueError("auxiliary heads require a positive aux_coef")
         if self.can_beat_candidates < 1:
             raise ValueError("can_beat_candidates must be positive")
+        if not (0.0 < self.entropy_floor <= 1.0):
+            raise ValueError("entropy_floor must lie in (0, 1] (1 is off)")
+        if not (0.0 <= self.entropy_clear_low < self.entropy_clear_high <= 1.0):
+            raise ValueError("entropy_clear_low < entropy_clear_high, both in [0, 1], required")
+        if not (0 <= self.entropy_tighten_start <= self.entropy_tighten_end):
+            raise ValueError("0 <= entropy_tighten_start <= entropy_tighten_end required")
+        if self.entropy_relax_period < 0 or not 0.0 <= self.entropy_relax_share <= 1.0:
+            raise ValueError("entropy_relax_period >= 0 and entropy_relax_share in [0, 1] required")
+        if self.entropy_relax_period and self.entropy_floor == 1.0:
+            raise ValueError("entropy_relax_period relaxes a tightened entropy weight: it needs "
+                             "entropy_floor < 1")
+        if not 0.0 <= self.solo_learner_share <= 1.0:
+            raise ValueError("solo_learner_share must lie in [0, 1]")
         if self.branch_points < 0 or self.branch_candidates < 2:
             raise ValueError("branch_points must not be negative; branch_candidates >= 2")
         if not 0.0 <= self.branch_confident_share <= 1.0:

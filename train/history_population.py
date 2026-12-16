@@ -433,6 +433,12 @@ class HistoryPopulation:
         self.archive_filter = archive_filter
         self.archive_min_tv = float(archive_min_tv)
         self.archive_max_age_updates = int(archive_max_age_updates)
+        # Exploration schedule (train/history_exploration.py): share of new tables with
+        # one learner seat and three snapshots. A run setting, not population state:
+        # the trainer sets it from its config; 0 draws nothing extra.
+        self.solo_share = 0.0
+        self.tables_assigned = 0    # tables assigned since the counters were last read
+        self.solo_tables = 0        # of those, tables with exactly one learner seat
         self.archive: list[int] = []
         self.behaviors: dict[int, np.ndarray] = {}
         self.behavior_decisions: int = 0
@@ -666,13 +672,16 @@ class HistoryPopulation:
         eligible = sorted(self.models)[-self.recent:]
         if eligible:
             anchor = int(self.rng.integers(4))
+            solo = self.solo_share > 0 and self.rng.random() < self.solo_share
             for seat in range(4):
-                if seat != anchor and self.rng.random() < self.probability:
+                if seat != anchor and (solo or self.rng.random() < self.probability):
                     pool = eligible
                     if self.archive and self.rng.random() < self.archive_share:
                         pool = self.archive
                     seats[seat] = self.rng.choice(pool)
         self.seat_matches.update(seats.tolist())
+        self.tables_assigned += 1
+        self.solo_tables += int((seats == 0).sum() == 1)
         return seats.tolist()
 
     def resolve(self, identity: int) -> HistoryActor:
