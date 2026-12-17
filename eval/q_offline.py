@@ -738,6 +738,281 @@ def fit(args: argparse.Namespace) -> None:
 ESTIMATORS = ("mc", "gae_own", "gae_four", "qboost_own", "qboost_four")
 
 
+def _average_ranks(values: np.ndarray) -> np.ndarray:
+    """Average ranks (1-based) with exact tie handling, pure NumPy."""
+    x = np.asarray(values, np.float64)
+    n = len(x)
+    order = np.argsort(x, kind="mergesort")
+    sorted_x = x[order]
+    ranks = np.empty(n, np.float64)
+    i = 0
+    while i < n:
+        j = i + 1
+        while j < n and sorted_x[j] == sorted_x[i]:
+            j += 1
+        avg = 0.5 * (i + 1 + j)
+        ranks[order[i:j]] = avg
+        i = j
+    return ranks
+
+
+def spearman_corr(x: np.ndarray, y: np.ndarray) -> float:
+    """Spearman rank correlation of two 1-D arrays (nan if either is constant)."""
+    x = np.asarray(x, np.float64)
+    y = np.asarray(y, np.float64)
+    if len(x) < 2 or np.all(x == x[0]) or np.all(y == y[0]):
+        return float("nan")
+    rx, ry = _average_ranks(x), _average_ranks(y)
+    return float(np.corrcoef(rx, ry)[0, 1])
+
+
+def regression_slope(estimate: np.ndarray, truth: np.ndarray) -> float:
+    """OLS slope of ``truth`` on ``estimate`` (1: calibrated; >1: shrunk; <1: over-spread)."""
+    est = np.asarray(estimate, np.float64)
+    tgt = np.asarray(truth, np.float64)
+    if len(est) < 2:
+        return float("nan")
+    var = float(est.var(ddof=1))
+    if var <= 1e-12:
+        return float("nan")
+    return float(np.cov(est, tgt)[0, 1] / var)
+
+
+def predict_v_round(critic, round_: dict, torch, chunk: int = 4096) -> np.ndarray:
+    """V critic's value of every decision in ``round_`` (works for flat MLP and rank critics)."""
+    n = len(round_["seat"])
+    values = np.zeros(n, np.float64)
+    with torch.no_grad():
+        for begin in range(0, n, chunk):
+            end = min(begin + chunk, n)
+            obs = torch.as_tensor(unpack(round_["obs"][begin:end], OBS_DIM))
+            hidden = torch.as_tensor(round_["hidden"][begin:end])
+            values[begin:end] = critic(obs.float(), hidden.float()).double().numpy()
+    return values
+
+
+def fit_v_critic(critic, train_rounds: list[dict], val_rounds: list[dict], *,
+                 epochs: int, lr: float, batch: int, seed: int, torch) -> dict[str, Any]:
+    """Fit a V critic to realized round returns; returns best state dict and history."""
+    torch.manual_seed(seed)
+    obs = np.concatenate([r["obs"] for r in train_rounds])
+    hidden = torch.as_tensor(np.concatenate([r["hidden"] for r in train_rounds]))
+    targets = np.concatenate([
+        np.asarray([r["team_return"][int(s) % 2] for s in r["seat"]], np.float32)
+        for r in train_rounds])
+    target_t = torch.as_tensor(targets)
+    total = len(targets)
+    optimizer = torch.optim.Adam(critic.parameters(), lr=lr)
+
+    def val_mse() -> float:
+        errs = []
+        for r in val_rounds:
+            pred = predict_v_round(critic, r, torch)
+            ret = np.asarray([r["team_return"][int(s) % 2] for s in r["seat"]], np.float64)
+            errs.append((pred - ret) ** 2)
+        return float(np.concatenate(errs).mean()) if errs else float("nan")
+
+    critic.eval()
+    best = (val_mse(), copy.deepcopy(critic.state_dict()), 0)
+    history = [{"epoch": 0, "train_loss": float("nan"), "val_mse": best[0]}]
+    for epoch in range(1, epochs + 1):
+        critic.train()
+        order = torch.randperm(total)
+        running = 0.0
+        for begin in range(0, total, batch):
+            idx = order[begin:begin + batch]
+            rows = idx.numpy()
+            pred = critic(torch.as_tensor(unpack(obs[rows], OBS_DIM)).float(), hidden[idx].float())
+            loss = ((pred - target_t[idx]) ** 2).mean()
+            optimizer.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(critic.parameters(), 10.0)
+            optimizer.step()
+            running += float(loss.detach()) * len(idx)
+        critic.eval()
+        vmse = val_mse()
+        history.append({"epoch": epoch, "train_loss": running / max(total, 1), "val_mse": vmse})
+        if vmse < best[0]:
+            best = (vmse, copy.deepcopy(critic.state_dict()), epoch)
+    critic.load_state_dict(best[1])
+    critic.eval()
+    return {"best_epoch": best[2], "best_val_mse": best[0], "history": history,
+            "parameters": int(sum(p.numel() for p in critic.parameters()))}
+
+
+def evaluate_critics(critics: dict[str, Any], test_rounds: list[dict], lambdas: list[float], *,
+                     bootstrap: int, seed: int, torch) -> dict[str, Any]:
+    """Compare several V critics and GAE lambdas on the same test rounds with rerun truth.
+
+    Reports within-state sampling variance, debiased MSE, OLS regression slope of the
+    rerun mean on the estimate, Pearson and Spearman rank correlations, with 95%
+    bootstrap intervals resampled by whole round (deal).
+    """
+    round_rows: list[list[dict[str, Any]]] = []
+    for r in test_rounds:
+        if not r["points"]:
+            continue
+        preds = {name: predict_v_round(model, r, torch) for name, model in critics.items()}
+        gae_by = {
+            (name, lam): round_estimates(r, v, v, v, lam)
+            for name, v in preds.items() for lam in lambdas
+        }
+        items = []
+        for p in r["points"]:
+            t = p["index"]
+            entry: dict[str, Any] = {
+                "mean_v": float(p["mean_v"]), "var_v": float(p["var_v"]),
+                "mean_q": float(p["mean_q"]), "var_q": float(p["var_q"]),
+                "k": int(p["k"]),
+                "truth_adv": float(p["mean_q"] - p["mean_v"]),
+                "truth_v_noise": float(p["var_v"] / p["k"]),
+                "truth_adv_noise": float((p["var_q"] + p["var_v"]) / p["k"]),
+            }
+            for name, v in preds.items():
+                entry[f"{name}:v"] = float(v[t])
+                for lam in lambdas:
+                    est = gae_by[(name, lam)]
+                    entry[f"{name}:gae_own:{lam:g}"] = float(est["gae_own"][t])
+                    entry[f"{name}:gae_four:{lam:g}"] = float(est["gae_four"][t])
+            items.append(entry)
+        if items:
+            round_rows.append(items)
+    if sum(len(x) for x in round_rows) < 3:
+        raise SystemExit("fewer than three truth points in the test data")
+
+    def summarize(selected_rounds: list[list[dict[str, Any]]]) -> dict[str, Any]:
+        flat = [row for grp in selected_rounds for row in grp]
+        col = lambda key: np.asarray([row[key] for row in flat], np.float64)
+        mean_v, var_v, var_q = col("mean_v"), col("var_v"), col("var_q")
+        v_noise = col("truth_v_noise")
+        truth_adv, adv_noise = col("truth_adv"), col("truth_adv_noise")
+        out: dict[str, Any] = {
+            "rounds": len(selected_rounds), "points": len(flat),
+            "within_state_var_v": float(var_v.mean()),
+            "within_state_var_q": float(var_q.mean()),
+            "truth_adv_rms": float(np.sqrt(max(((truth_adv ** 2) - adv_noise).mean(), 0.0))),
+            "critics": {},
+        }
+        for name in critics:
+            pred = col(f"{name}:v")
+            v_mse_raw = float(np.mean((pred - mean_v) ** 2))
+            v_mse = float(np.mean((pred - mean_v) ** 2 - v_noise))
+            by_lam = {}
+            for lam in lambdas:
+                tag = f"{lam:g}"
+                lam_block = {}
+                for chain in ("gae_own", "gae_four"):
+                    est = col(f"{name}:{chain}:{tag}")
+                    lam_block[chain] = {
+                        "mse": float(np.mean((est - truth_adv) ** 2 - adv_noise)),
+                        "slope": regression_slope(est, truth_adv),
+                        "pearson": (float(np.corrcoef(est, truth_adv)[0, 1])
+                                    if len(est) >= 2 and est.std() > 0 and truth_adv.std() > 0
+                                    else float("nan")),
+                        "spearman": spearman_corr(est, truth_adv),
+                    }
+                by_lam[tag] = lam_block
+            out["critics"][name] = {
+                "v_mse_raw": v_mse_raw,
+                "v_mse": v_mse,
+                "v_rms": float(np.sqrt(max(v_mse, 0.0))),
+                "v_slope": regression_slope(pred, mean_v),
+                "v_pearson": (float(np.corrcoef(pred, mean_v)[0, 1])
+                              if len(pred) >= 2 and pred.std() > 0 and mean_v.std() > 0
+                              else float("nan")),
+                "v_spearman": spearman_corr(pred, mean_v),
+                "by_lambda": by_lam,
+            }
+        return out
+
+    point = summarize(round_rows)
+    rng = np.random.default_rng(seed)
+    n_rounds = len(round_rows)
+    boots = [summarize([round_rows[i] for i in rng.integers(0, n_rounds, n_rounds)])
+             for _ in range(bootstrap)]
+
+    def ci_of(fn) -> list[float]:
+        if not boots:
+            return [float("nan"), float("nan")]
+        vals = [fn(b) for b in boots]
+        return [float(np.nanpercentile(vals, 2.5)), float(np.nanpercentile(vals, 97.5))]
+
+    ci: dict[str, Any] = {
+        "within_state_var_v": ci_of(lambda b: b["within_state_var_v"]),
+        "within_state_var_q": ci_of(lambda b: b["within_state_var_q"]),
+        "critics": {},
+    }
+    for name in critics:
+        ci["critics"][name] = {
+            metric: ci_of(lambda b, n=name, m=metric: b["critics"][n][m])
+            for metric in ("v_mse", "v_slope", "v_pearson", "v_spearman")
+        }
+        ci["critics"][name]["by_lambda"] = {
+            f"{lam:g}": {
+                chain: {
+                    metric: ci_of(lambda b, n=name, t=f"{lam:g}", c=chain, m=metric:
+                                  b["critics"][n]["by_lambda"][t][c][m])
+                    for metric in ("mse", "slope", "pearson", "spearman")
+                }
+                for chain in ("gae_own", "gae_four")
+            }
+            for lam in lambdas
+        }
+    return {"point": point, "ci95": ci, "lambdas": [float(x) for x in lambdas]}
+
+
+def compare(args: argparse.Namespace) -> None:
+    """Compare existing, fresh MLP, and 16-slot structured Critics across GAE lambdas."""
+    from dataclasses import replace
+    import torch
+    from train.history_model import HistoryCritic, count_parameters
+
+    torch.set_num_threads(args.threads)
+    lambdas = [float(x.strip()) for x in args.lambdas.split(",") if x.strip()]
+    if not lambdas or any(not 0.0 <= lam <= 1.0 for lam in lambdas):
+        raise ValueError("--lambdas must be a non-empty comma-separated list in [0, 1]")
+    test_rounds, checkpoint = load_rounds(args.test)
+    checkpoint_critic = load_critic(checkpoint)
+    critics: dict[str, Any] = {"checkpoint_v": checkpoint_critic}
+    fit_info: dict[str, Any] = {
+        "checkpoint_v": {"parameters": int(count_parameters(checkpoint_critic))}
+    }
+    if args.train:
+        train_rounds, tr_ckpt = load_rounds(args.train)
+        val_rounds, va_ckpt = load_rounds(args.val) if args.val else (test_rounds, checkpoint)
+        if tr_ckpt != checkpoint or va_ckpt != checkpoint:
+            raise ValueError("train, val and test data must come from the same checkpoint")
+        if not args.no_fit_mlp:
+            mlp_cfg = replace(checkpoint_critic.config, critic_rank_layers=0, vrpo=False)
+            torch.manual_seed(args.seed)
+            mlp_critic = HistoryCritic(mlp_cfg)
+            fit_info["mlp_v"] = fit_v_critic(
+                mlp_critic, train_rounds, val_rounds, epochs=args.epochs, lr=args.lr,
+                batch=args.batch, seed=args.seed, torch=torch)
+            critics["mlp_v"] = mlp_critic
+        rank_cfg = replace(
+            checkpoint_critic.config,
+            critic_rank_layers=args.critic_rank_layers,
+            critic_rank_width=args.critic_rank_width,
+            critic_rank_heads=args.critic_rank_heads,
+            vrpo=False,
+        )
+        torch.manual_seed(args.seed + 1)
+        rank_critic = HistoryCritic(rank_cfg)
+        fit_info["rank_v"] = fit_v_critic(
+            rank_critic, train_rounds, val_rounds, epochs=args.epochs, lr=args.lr,
+            batch=args.batch, seed=args.seed + 1, torch=torch)
+        critics["rank_v"] = rank_critic
+    result = evaluate_critics(critics, test_rounds, lambdas, bootstrap=args.bootstrap,
+                              seed=args.seed, torch=torch)
+    report = {"args": vars(args), "checkpoint": checkpoint, "fit": fit_info, **result}
+    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.output).write_text(json.dumps(report, indent=1) + "\n")
+    print(json.dumps({"fit": {k: {fk: fv for fk, fv in v.items() if fk != "history"}
+                              for k, v in fit_info.items()},
+                      "point": result["point"]}, indent=1))
+
+
 def evaluate(args: argparse.Namespace) -> None:
     import torch
     from train.q_critic import QCritic
@@ -763,6 +1038,7 @@ def evaluate(args: argparse.Namespace) -> None:
             rows.append({"truth": p["mean_q"] - p["mean_v"],
                          "truth_noise": (p["var_q"] + p["var_v"]) / p["k"],
                          "truth_q_noise": p["var_q"] / p["k"], "truth_v_noise": p["var_v"] / p["k"],
+                         "var_q": p["var_q"], "var_v": p["var_v"],
                          "q_err": q[t] - p["mean_q"], "vbase_err": vb[t] - p["mean_v"],
                          "vpi_err": vpi[t] - p["mean_v"], "cards_left": int(r["cards_left"][t]),
                          **{name: float(est[name][t]) for name in est}})
@@ -775,11 +1051,14 @@ def evaluate(args: argparse.Namespace) -> None:
     def stats(idx: np.ndarray) -> dict:
         truth, noise = column("truth", idx), column("truth_noise", idx)
         out = {"points": int(len(idx)),
+               "within_state_var_v": float(column("var_v", idx).mean()),
+               "within_state_var_q": float(column("var_q", idx).mean()),
                "truth_rms": float(np.sqrt(max((truth ** 2 - noise).mean(), 0)))}
         for name in ESTIMATORS:
             diff = column(name, idx) - truth
             out[f"{name}_mse"] = float((diff ** 2 - noise).mean())
             out[f"{name}_corr"] = float(np.corrcoef(column(name, idx), truth)[0, 1])
+            out[f"{name}_spearman"] = spearman_corr(column(name, idx), truth)
             # slope of truth on the estimate: below 1 means the estimate is too spread,
             # above 1 that it is shrunk (the October Q critic gained mostly by shrinking)
             est = column(name, idx)
@@ -868,10 +1147,28 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--bootstrap", type=int, default=500)
     e.add_argument("--seed", type=int, default=0)
     e.add_argument("--output", required=True)
+    m = sub.add_parser("compare")
+    m.add_argument("--train", nargs="+", help="training rounds to fit fresh MLP and structured critics")
+    m.add_argument("--val", nargs="+", help="validation rounds for early stopping (default: --test)")
+    m.add_argument("--test", nargs="+", required=True, help="test rounds with rerun truth points")
+    m.add_argument("--lambdas", default="0.5,0.8,0.9,0.95,1.0",
+                   help="comma-separated GAE lambdas to evaluate on the same data")
+    m.add_argument("--critic-rank-layers", type=int, default=4)
+    m.add_argument("--critic-rank-width", type=int, default=256)
+    m.add_argument("--critic-rank-heads", type=int, default=8)
+    m.add_argument("--no-fit-mlp", action="store_true",
+                   help="skip fitting a fresh flat MLP critic (compare checkpoint_v and rank_v only)")
+    m.add_argument("--epochs", type=int, default=10)
+    m.add_argument("--lr", type=float, default=3e-4)
+    m.add_argument("--batch", type=int, default=1024)
+    m.add_argument("--threads", type=int, default=8)
+    m.add_argument("--bootstrap", type=int, default=500)
+    m.add_argument("--seed", type=int, default=0)
+    m.add_argument("--output", required=True)
     args = parser.parse_args(argv)
     if args.command == "check":
         return check(args)
-    {"collect": collect, "fit": fit, "evaluate": evaluate}[args.command](args)
+    {"collect": collect, "fit": fit, "evaluate": evaluate, "compare": compare}[args.command](args)
     return 0
 
 

@@ -131,6 +131,13 @@ class HistoryPolicyConfig:
     private_rank_width: int = _arch(192, "private_rank_layers")
     private_rank_heads: int = _arch(8, "private_rank_layers")
     candidate_rank_readout: bool = _arch(False)
+    # 16-slot four-hand structured critic (train/history_critic.py) and VRPO Q-head;
+    # training-only, never read by the actor or any inference path.
+    critic_rank_layers: int = _arch(0)
+    critic_rank_width: int = _arch(256, "critic_rank_layers")
+    critic_rank_heads: int = _arch(8, "critic_rank_layers")
+    vrpo: bool = _arch(False)
+    vrpo_q_width: int = _arch(256, "vrpo")
 
     def __post_init__(self) -> None:
         check_slope(self.negative_slope)
@@ -1168,27 +1175,85 @@ def _gumbel_argmax(table: Tensor, generator: torch.Generator | None) -> Tensor:
 class HistoryCritic(nn.Module):
     """Separate value network over the privileged training state.
 
-    Input is the acting seat's observation concatenated with the three hidden
-    hands' per-card counts (training-time information the actor never sees).
-    Randomly initialised; shares nothing with the actor or any old critic.
+    Input is the acting seat's observation and the three hidden hands' per-card
+    counts (training-time information the actor never sees). Uses the flat MLP
+    tower by default, or ``RankFieldCriticEncoder`` when ``critic_rank_layers > 0``.
+    With ``vrpo=True``, adds a zero-initialised candidate Q-head so ``Q(s, c) == V(s)``
+    at initialisation. Randomly initialised; shares nothing with the actor or any
+    old critic.
     """
 
     def __init__(self, config: HistoryPolicyConfig = HistoryPolicyConfig()) -> None:
         super().__init__()
         self.config = config
-        self.tower = mlp(config.critic_inputs, config.critic_width, config.critic_layers,
-                         config.negative_slope, norm=config.hidden_norm)
-        self.head = nn.Linear(config.critic_width, 1)
+        if config.critic_rank_layers > 0:
+            from train.history_critic import RankFieldCriticEncoder
+            self.rank_encoder = RankFieldCriticEncoder(
+                width=config.critic_rank_width, layers=config.critic_rank_layers,
+                heads=config.critic_rank_heads, negative_slope=config.negative_slope,
+                seat_identity=config.critic_seat_identity)
+            feature_width = config.critic_rank_width
+        else:
+            self.tower = mlp(config.critic_inputs, config.critic_width, config.critic_layers,
+                             config.negative_slope, norm=config.hidden_norm)
+            feature_width = config.critic_width
+        self.head = nn.Linear(feature_width, 1)
+        if config.vrpo:
+            q_width = config.vrpo_q_width
+            with torch.random.fork_rng(devices=[]):
+                torch.manual_seed(0x5652504F)
+                self.q_project = nn.Linear(feature_width, q_width)
+                self.q_candidate = nn.Sequential(
+                    nn.Linear(config.act_dim, q_width),
+                    activation_module(config.negative_slope, inplace=True),
+                    nn.Linear(q_width, q_width))
+                nn.init.zeros_(self.q_candidate[2].weight)
+                nn.init.zeros_(self.q_candidate[2].bias)
+            self.q_scale = q_width ** -0.5
+
+    @property
+    def is_structured(self) -> bool:
+        return self.config.critic_rank_layers > 0
+
+    @property
+    def feature_width(self) -> int:
+        return self.config.critic_rank_width if self.is_structured else self.config.critic_width
+
+    def features(self, obs: Tensor, hidden: Tensor, seats: Tensor | None = None) -> Tensor:
+        """``[n, feature_width]`` privileged state representation."""
+        if self.is_structured:
+            return self.rank_encoder(obs, hidden, seats)
+        parts = [obs.float(), hidden.float().reshape(len(obs), -1)]
+        if self.config.critic_seat_identity:
+            parts.append(obs.new_zeros((len(obs), SEAT_FEATURES), dtype=torch.float32)
+                         if seats is None else seats.float().reshape(len(obs), SEAT_FEATURES))
+        return self.tower(torch.cat(parts, dim=-1))
 
     def forward(self, obs: Tensor, hidden: Tensor, seats: Tensor | None = None) -> Tensor:
         """``seats`` (``train.history_candidates.seat_features``) is read only with
         ``critic_seat_identity``; omitted, every other seat counts as the current
         weights, which is what evaluation of one model in all seats means."""
-        parts = [obs.float(), hidden.float().reshape(len(obs), -1)]
-        if self.config.critic_seat_identity:
-            parts.append(obs.new_zeros((len(obs), SEAT_FEATURES), dtype=torch.float32)
-                         if seats is None else seats.float().reshape(len(obs), SEAT_FEATURES))
-        return self.head(self.tower(torch.cat(parts, dim=-1))).squeeze(-1)
+        return self.head(self.features(obs, hidden, seats)).squeeze(-1)
+
+    def forward_chosen(self, obs: Tensor, hidden: Tensor, chosen_cand: Tensor,
+                       seats: Tensor | None = None) -> Tensor:
+        """``[n]`` Q(s, a_chosen) for one candidate per decision (``vrpo=True``)."""
+        if not self.config.vrpo:
+            raise ValueError("forward_chosen requires a VRPO critic (vrpo=True)")
+        feature = self.features(obs, hidden, seats)
+        base = self.head(feature).squeeze(-1)
+        return base + (self.q_project(feature) * self.q_candidate(chosen_cand.float())).sum(-1) * self.q_scale
+
+    def forward_all(self, obs: Tensor, hidden: Tensor, cand: Tensor, counts: Tensor,
+                    seats: Tensor | None = None) -> Tensor:
+        """``[sum_k]`` Q(s, c) for every legal candidate in decision order (``vrpo=True``)."""
+        if not self.config.vrpo:
+            raise ValueError("forward_all requires a VRPO critic (vrpo=True)")
+        feature = self.features(obs, hidden, seats)
+        base = self.head(feature).squeeze(-1)
+        projected = self.q_project(feature)
+        rows = torch.repeat_interleave(torch.arange(len(counts), device=counts.device), counts)
+        return base[rows] + (projected[rows] * self.q_candidate(cand.float())).sum(-1) * self.q_scale
 
 
 # ---- checkpoints -------------------------------------------------------------

@@ -36,6 +36,7 @@ not rename or move them. See also [eval/](../eval/README.md),
 | `history_activation.py` | prod | ReLU or leaky ReLU, shared by actor, critic and fast paths |
 | `history_candidates.py` | prod | Extra candidate-scorer inputs (afterstate, context) and the critic's seat inputs |
 | `history_rank_encoder.py` | prod | 15-rank structured private frontend (`--private-rank-layers`): the lossless 16-drawer split of the observation, `RankFieldPrivateEncoder`, the candidate rank readout (`--candidate-rank-readout`) and the stacked forward for merged snapshots |
+| `history_critic.py` | opt-in | 16-slot four-hand rank-field critic (`--critic-rank-layers`, Borel 2 component 6a): organizes the observation and three hidden hands into 15 rank drawers plus one global drawer (training-only) |
 | `history_candidate_router.py` | prod | Multi-round ISAB candidate/board interaction head (`--candidate-router-rounds`), one independent module per round |
 | `history_candidate_router_kernel.py` | prod | Pure-FP32 Triton report/feedback forward and backward kernels (`--candidate-router-triton`, CUDA only) |
 | `history_aux.py` | prod | Auxiliary prediction heads and their labels and losses |
@@ -49,8 +50,8 @@ not rename or move them. See also [eval/](../eval/README.md),
 | `history_rollout.py` | prod | `MatchEventStore`, `SequenceRolloutBuffer` (learner batches), `HistoryCollector` |
 | `history_population.py` | prod | Past snapshots of this lineage used as partners and opponents; archive and its behaviour probe |
 | `advantages.py` | prod | NumPy advantage estimation |
-| `q_boost.py` | diag | Q-boosting advantages and critic targets (Fan and Farina 2026), used only by `eval/q_offline.py` |
-| `q_critic.py` | diag | Candidate-scoring Q critic warm-started from the V critic, for `eval/q_offline.py` |
+| `q_boost.py` | opt-in | Q-boosting advantages and critic targets (Fan and Farina 2026), used by `eval/q_offline.py` and online `--vrpo` (`SequenceRolloutBuffer.finalize_vrpo`) |
+| `q_critic.py` | diag | Candidate-scoring Q critic warm-started from the V critic (flat MLP or structured rank critic) and `expected_value`, used by `eval/q_offline.py` and online `--vrpo` |
 | `history_gradients.py` | prod | Gradient clipping that reuses the norms for logged metrics |
 
 ### Inference caches and speed paths
@@ -393,6 +394,35 @@ old expression when off; `tests/test_history_exploration.py` checks unit weights
 Metrics: `entropy_weighted`, `entropy_weight_mean`, `entropy_tightened_fraction` and
 `entropy_stage` while weighting is on; `tables_assigned` and `solo_learner_table_share` while the
 solo share is positive. `update_samples` already gives the trainable samples per update.
+
+### Structured 16-slot critic (`--critic-rank-layers N`) and online calibration (`--critic-calibration`)
+
+`train/history_critic.py` (Borel 2 component 6a, default off). `--critic-rank-layers N` (> 0,
+fresh lineages only) replaces the flat MLP `HistoryCritic.tower` with `RankFieldCriticEncoder`:
+the acting seat's observation and the three hidden hands (encoded losslessly as 6 binary card
+planes) are split into 15 rank drawers (2..A, small joker, big joker) plus one global drawer
+(which carries `critic_seat_identity` when enabled), processed by `N` pre-LN QK-normalized
+16 x 16 Transformer layers reusing `RankFieldLayer`. Training-only: never enters actor inference,
+caches, merged snapshots or Botzone exports. Recommended ~4.5M configuration:
+`--critic-rank-layers 4 --critic-rank-width 256 --critic-rank-heads 8` (4,389,313 parameters
+with `critic_seat_identity`, 4,387,777 without). Works with checkpoints, resume,
+`scripts/make_slim.py`, `eval/q_offline.py` and `eval/exploration_audit.py critic`.
+
+`--critic-calibration` (default off, resumable) logs pre-update critic MSE and signed error
+against returns bucketed by own hand size (`20-27`, `10-19`, `4-9`, `1-3`), aggregated across
+DDP ranks in `HistoryDDPTrainer.extend_metrics`.
+
+### Online VRPO / Q-boosting (`--vrpo`)
+
+Borel 2 component 6b (default off, fresh lineages only). Adds a zero-initialised candidate
+Q-head (`--vrpo-q-width`, default 256) to `HistoryCritic` (flat MLP or 16-slot structured), so
+`Q(s, c) == V(s)` at initialisation; stores every learner row's full candidate probability table
+during collection (`SequenceRolloutBuffer` `cand_probs`, carried across `next_iteration`); and
+computes advantages and Q-critic regression targets via `SequenceRolloutBuffer.finalize_vrpo`
+(reusing `train/q_boost.py`), chaining both teams' learner rows of each completed round in
+chronological order with team sign flips. Leaves the existing GAE path (`finalize`) untouched.
+Requires `--snapshot-greedy` and `--tribute-policy heuristic`, and refuses
+`--rollout-joint-learner`. Logs `vrpo_q_v_abs_diff`.
 
 ## Source identity
 

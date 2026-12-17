@@ -356,7 +356,7 @@ BOREL2_RESUME_KEYS = {"can_beat_candidates", "branch_points", "branch_candidates
                       "branch_confident_share", "branch_coef", "branch_warmup_updates",
                       "entropy_floor", "entropy_clear_low", "entropy_clear_high",
                       "entropy_tighten_start", "entropy_tighten_end", "entropy_relax_period",
-                      "entropy_relax_share", "solo_learner_share"}
+                      "entropy_relax_share", "solo_learner_share", "critic_calibration"}
 
 
 def test_grouped_router_requires_explicit_tf32_and_merged_triton():

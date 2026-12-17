@@ -300,6 +300,26 @@ class HistoryDDPTrainer(HistoryTrainer):
         line["global_update_decisions_per_sec"] = float(totals[1]) / max(float(slowest[2]), 1e-9)
         line["world_size"] = self.world_size
         line["ddp_backend"] = self.ddp_backend
+        if self.config.critic_calibration and "critic_calibration" in line:
+            cal = line["critic_calibration"]
+            cal_totals = torch.zeros((len(self.CALIBRATION_BUCKETS), 3), dtype=torch.float64)
+            for i, (label, _, _) in enumerate(self.CALIBRATION_BUCKETS):
+                bucket = cal[label]
+                n = int(bucket["count"])
+                if n:
+                    cal_totals[i, 0] = n
+                    cal_totals[i, 1] = float(bucket["mse"]) * n
+                    cal_totals[i, 2] = float(bucket["signed_error"]) * n
+            dist.all_reduce(cal_totals)
+            merged: dict[str, dict[str, Any]] = {}
+            for i, (label, _, _) in enumerate(self.CALIBRATION_BUCKETS):
+                n = int(round(float(cal_totals[i, 0])))
+                merged[label] = {
+                    "count": n,
+                    "mse": float(cal_totals[i, 1] / n) if n else None,
+                    "signed_error": float(cal_totals[i, 2] / n) if n else None,
+                }
+            line["critic_calibration"] = merged
 
     def run(self) -> None:
         if self.world_size == 1:

@@ -264,13 +264,16 @@ class SequenceRolloutBuffer:
                  round_index: np.ndarray, seat: np.ndarray, phase: np.ndarray,
                  obs: np.ndarray, hidden: np.ndarray, cand: np.ndarray, offsets: np.ndarray,
                  chosen: np.ndarray, logp: np.ndarray, prefix: np.ndarray,
-                 version: int, rule_choice: np.ndarray | None = None) -> int:
+                 version: int, rule_choice: np.ndarray | None = None,
+                 cand_probs: np.ndarray | None = None) -> int:
         """Store the batch rows where ``keep`` is true. ``obs``/``cand`` are the
         batch's arrays (uint8 or the engine's binary float32), ``offsets`` the
         batch's ragged candidate offsets, ``chosen`` the local candidate index
         of every batch row and ``prefix`` the history length each row read.
         Optional ``rule_choice`` records the engine's ``greedy_choice`` of every
-        row (learned tribute: agreement of the policy with the fixed rule)."""
+        row (learned tribute: agreement of the policy with the fixed rule).
+        Optional ``cand_probs`` records the behaviour probability of every
+        candidate in ``cand`` (VRPO: float32 aligned with ``cand``)."""
         rows = np.flatnonzero(np.asarray(keep, bool))
         if rows.size == 0:
             return 0
@@ -313,6 +316,11 @@ class SequenceRolloutBuffer:
             if ((rule_choice < 0) | (rule_choice >= counts)).any():
                 raise ValueError("rule choice outside the row's candidate set")
             chunk["rule_choice"] = rule_choice.astype(np.int32)
+        if cand_probs is not None:
+            probs = np.asarray(cand_probs, np.float32)[src]
+            if not np.isfinite(probs).all():
+                raise FloatingPointError("non-finite candidate probability")
+            chunk["cand_probs"] = probs.copy()
         self.chunks.append(chunk)
         self.n_rows += rows.size
         self.data = None
@@ -349,6 +357,10 @@ class SequenceRolloutBuffer:
                     if not all("rule_choice" in c for c in self.chunks):
                         raise ValueError("cannot mix rows with and without rule_choice")
                     data["rule_choice"] = np.concatenate([c["rule_choice"] for c in self.chunks])
+                if any("cand_probs" in c for c in self.chunks):
+                    if not all("cand_probs" in c for c in self.chunks):
+                        raise ValueError("cannot mix rows with and without cand_probs")
+                    data["cand_probs"] = np.concatenate([c["cand_probs"] for c in self.chunks])
             else:
                 data = {name: np.zeros(0, np.int64) for name in ROW_FIELDS}
                 data["logp"] = np.zeros(0, np.float32)
@@ -433,6 +445,72 @@ class SequenceRolloutBuffer:
             rows = np.asarray(t.rows, np.int64)
             self.advantage[rows] = adv[i, :rows.size]
             self.returns[rows] = ret[i, :rows.size]
+        return int(self.samples.size)
+
+    def finalize_vrpo(self, q_chosen: np.ndarray, v_pi: np.ndarray,
+                      gamma: float = 1.0, lam: float = 0.95) -> int:
+        """VRPO / Q-boosting over completed rounds, chaining both teams' learner rows
+        in chronological order (``train.q_boost.q_boost_advantages``).
+
+        ``q_chosen`` and ``v_pi`` are per stored row, each in its acting team's view.
+        Leaves the existing GAE path (``finalize``) untouched. Returns the number of
+        trainable samples.
+        """
+        from train.q_boost import q_boost_advantages
+
+        q_chosen = np.asarray(q_chosen, np.float32)
+        v_pi = np.asarray(v_pi, np.float32)
+        if q_chosen.shape != (self.n_rows,) or v_pi.shape != (self.n_rows,):
+            raise ValueError("one q_chosen and v_pi value per stored row is required")
+        data = self.compact()
+        self.value = q_chosen
+        self.reward = np.zeros(self.n_rows, np.float32)
+        self.done = np.zeros(self.n_rows, bool)
+        self.advantage = np.zeros(self.n_rows, np.float32)
+        self.returns = np.zeros(self.n_rows, np.float32)
+        complete = [t for t in self.trajectories if t.complete]
+        for t in complete:
+            last = t.rows[-1]
+            self.reward[last] = t.reward
+            self.done[last] = True
+        self.samples = self.completed_rows()
+        if not complete:
+            return 0
+        by_round: dict[tuple[int, int, int], list[Trajectory]] = {}
+        for t in complete:
+            by_round.setdefault((t.env, t.match, t.round), []).append(t)
+        for key, trajs in by_round.items():
+            rewards_by_team: dict[int, float] = {}
+            for t in trajs:
+                if t.team in rewards_by_team:
+                    raise ValueError(f"duplicate completed trajectory for {key} team {t.team}")
+                rewards_by_team[t.team] = float(t.reward)
+            if 0 in rewards_by_team and 1 in rewards_by_team:
+                if abs(rewards_by_team[0] + rewards_by_team[1]) > 1e-6:
+                    raise ValueError(f"round {key} returns are not zero-sum: {rewards_by_team}")
+            team_reward = {
+                0: rewards_by_team[0] if 0 in rewards_by_team else -rewards_by_team[1],
+                1: rewards_by_team[1] if 1 in rewards_by_team else -rewards_by_team[0],
+            }
+            # Buffer row indices are strictly chronological within one env/round.
+            rows = np.sort(np.asarray([r for t in trajs for r in t.rows], np.int64))
+            teams = data["seat"][rows] % 2
+            q_r = q_chosen[rows].astype(np.float64)
+            v_r = v_pi[rows].astype(np.float64)
+            n = rows.size
+            dones = np.zeros((1, n), bool)
+            dones[0, -1] = True
+            for team in (0, 1):
+                mine = teams == team
+                if not mine.any():
+                    continue
+                sign = np.where(mine, 1.0, -1.0)
+                rew = np.zeros((1, n), np.float64)
+                rew[0, -1] = team_reward[team]
+                adv, tgt = q_boost_advantages(
+                    (sign * q_r)[None], (sign * v_r)[None], rew, dones, gamma, lam)
+                self.advantage[rows[mine]] = adv[0, mine]
+                self.returns[rows[mine]] = tgt[0, mine]
         return int(self.samples.size)
 
     def match_groups(self) -> dict[tuple[int, int], np.ndarray]:
@@ -532,6 +610,8 @@ class SequenceRolloutBuffer:
             chunk["cand"] = data["cand"][src]
             if "rule_choice" in data:
                 chunk["rule_choice"] = data["rule_choice"][rows]
+            if "cand_probs" in data:
+                chunk["cand_probs"] = data["cand_probs"][src]
             self.chunks = [chunk]
         else:
             self.chunks = []
@@ -715,6 +795,7 @@ class _StepRows:
     rule_choice: np.ndarray | None = None   # learned tribute: greedy_choice before replacement
     effective_prefix: np.ndarray | None = None  # length of the compact round context
     top_log_probs: np.ndarray | None = None  # branch points: learner rows' two best [n, 2]
+    cand_probs: np.ndarray | None = None     # VRPO: learner rows' full candidate probabilities [sum_k]
 
 
 @dataclass
@@ -915,6 +996,8 @@ class HistoryCollector:
         # Branch learning: ``observe(collector, rows, first_buffer_row)`` sees every
         # step's rows before env.step (train.history_branch.BranchSampler); None is off.
         self.branch_sampler = None
+        # Online VRPO: store every learner row's full candidate probability table.
+        self.store_cand_probs = False
 
     def cache_metrics(self) -> dict:
         metrics = dict(bytes=sum(c.bytes for c in self.caches.values()),
@@ -1390,7 +1473,8 @@ class HistoryCollector:
             round_index=fields[7])
         # The learner's seats sample (their rows are the training data); snapshot
         # seats sample too, or take the argmax with ``snapshot_greedy``.
-        tables = [] if self.branch_sampler is not None and identity == LEARNER else None
+        need_table = identity == LEARNER and (self.branch_sampler is not None or self.store_cand_probs)
+        tables = [] if need_table else None
         choice, chosen_logp = actor.act(inputs, self.generator,
                                         self.snapshot_greedy and identity != LEARNER,
                                         encoded=encoded, max_candidates=group.max_candidates,
@@ -1398,9 +1482,14 @@ class HistoryCollector:
         downloads = (choice, chosen_logp.float())
         if tables:
             table = tables[0]
-            if table.shape[1] < 2:
-                table = torch.nn.functional.pad(table, (0, 2 - table.shape[1]), value=float("-inf"))
-            downloads += (table.topk(2, dim=1).values.float(),)
+            if self.branch_sampler is not None:
+                t2 = (torch.nn.functional.pad(table, (0, 2 - table.shape[1]), value=float("-inf"))
+                      if table.shape[1] < 2 else table)
+                downloads += (t2.topk(2, dim=1).values.float(),)
+            if self.store_cand_probs:
+                local = (torch.arange(len(inputs.cand), device=table.device)
+                         - inputs.offsets[:-1][inputs.rows])
+                downloads += (table[inputs.rows, local].exp().float(),)
         mark("actor_and_sampling", label)
         self._count_call(stats, label, [group])
         return downloads
@@ -1430,10 +1519,20 @@ class HistoryCollector:
                 raise FloatingPointError("non-finite behaviour probability")
             r.choices[rows] = picked_choice.astype(np.int32)
             r.logp[rows] = picked_logp
-            if len(values) > 2:     # branch points: the learner's two best log-probabilities
+            extra_i = 2
+            if identity == LEARNER and self.branch_sampler is not None:
                 if r.top_log_probs is None:
                     r.top_log_probs = np.full((len(r.choices), 2), -np.inf, np.float32)
-                r.top_log_probs[rows] = values[2]
+                r.top_log_probs[rows] = values[extra_i]
+                extra_i += 1
+            if identity == LEARNER and self.store_cand_probs:
+                probs = values[extra_i]
+                if not np.isfinite(probs).all():
+                    raise FloatingPointError("non-finite behaviour candidate probability")
+                if r.cand_probs is None:
+                    r.cand_probs = np.zeros(len(r.cand), np.float32)
+                dst = ragged_index(r.offsets[rows], r.counts[rows])
+                r.cand_probs[dst] = probs
 
     def _store(self, r: _StepRows, stats: CollectStats) -> None:
         if ((r.choices < 0) | (r.choices >= r.counts)).any():
@@ -1442,7 +1541,7 @@ class HistoryCollector:
             keep=r.acting, env_id=r.env_id, match_id=r.match_id, round_index=r.round_index,
             seat=r.seat, phase=r.phase, obs=r.obs, hidden=r.hidden, cand=r.cand,
             offsets=r.offsets, chosen=r.choices, logp=r.logp, prefix=r.prefix,
-            version=self.version, rule_choice=r.rule_choice)
+            version=self.version, rule_choice=r.rule_choice, cand_probs=r.cand_probs)
         if stored:
             rows = np.flatnonzero(r.acting)
             stats.learner_rows += stored

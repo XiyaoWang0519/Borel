@@ -1,6 +1,6 @@
 # 交接清单：Borel 2 组件准备（2026-12-16）
 
-〔现行〕按[云端任务说明](borel2-components-brief-2026-12-16.md)在 `borel2-components` 分支上写代码和测试，2026 年 12 月 16 日（多伦多时间）完成。组件一到五做完，6a、6b 没做（第 1 节）。没有训练、没有评测牌力、没有租算力、没有连学校集群，也没有合并进 `main`。所有新开关默认关闭；全部关闭时与改动前逐位相同（第 3 节）。
+〔现行〕按[云端任务说明](borel2-components-brief-2026-12-16.md)在 `borel2-components` 分支上写代码和测试。2026 年 12 月 16 日（多伦多时间）完成组件一到五；2026 年 12 月 17 日在同分支补完组件 6a（16 槽结构化 Critic + `eval/q_offline.py compare`）、组件 6b（VRPO 接入在线训练）以及训练期在线 `--critic-calibration`。至此全部组件做完，没有训练、没有评测牌力、没有租算力、没有连学校集群，也没有合并进 `main`。所有新开关默认关闭；全部关闭时与改动前（`bcc0c5b`）逐位相同（第 3 节）。
 
 **回来后第一步：** 在显卡机上做第 5 节的短检查。
 
@@ -13,10 +13,10 @@
 | 3 | 张数和接牌预测 | 做完 | 见第 9 节 |
 | 4 | 多候选学习 | 做完 | 见第 9 节 |
 | 5 | 探索调度 | 做完 | 见第 9 节 |
-| 6a | 新结构 Critic | 没做 | |
-| 6b | VRPO 接入训练 | 没做 | |
+| 6a | 新结构 Critic + `q_offline` 离线对比 | 做完（12 月 17 日补齐） | 见第 9 节 |
+| 6b | VRPO 接入训练 + 在线 Critic 校准 | 做完（12 月 17 日补齐） | 见第 9 节 |
 
-**6a、6b 为什么没做：** 说明里这两项可以留下，并且要求“宁可少做一项，也不要留下几个半成品”。我把时间用在把一到五做完整：组件三到五各有“关闭时不变”的测试，最后又直接对改动前的代码做了三套配置的逐位对照（第 3 节）。6b 要在 6a 之后，而 6a 需要先设计四家、各点数组织的 Critic 输入，再用组件一的续局数据做离线对比；没有真实存档，离线对比在云端也做不出有意义的结果。两项都没有留下半成品代码。
+*注：12 月 16 日云端首轮先交付了组件一到五；12 月 17 日在本机补齐了 6a、6b 与在线 `--critic-calibration`，并在全部关闭状态下重新对照 `bcc0c5b` 验证逐位一致。*
 
 ### 组件一：重打工具（`eval/rerun.py`）
 
@@ -80,6 +80,24 @@
 
 测试（`tests/test_history_exploration.py`，11 项全过，约 16 秒）：阶段和权重按手算；训练器里的加权熵和按手逐个候选算的一致；PPO 概率比、近似 KL、截断比例与权重无关（逐位相同）；权重全为 1 时两次更新的损失和全部权重与不开逐位相同（单线程）；分微批与整批的加权熵和梯度一致；放宽的牌桌由种子、周期、牌桌号决定，被放宽的行权重确实是 1；单席牌桌比例为 0 时与改动前分座逐位一致，为 1 时每桌恰好一席当前模型；存档续训后阶段值和连续训练相同；关闭时配置、存档、种群存档、日志都不多字段；非法参数报错；双进程的权重一致、阶段值按所有进程的总决策数算。
 
+### 组件 6a：16 槽四家 15 点数结构化 Critic 与离线对比（`train/history_critic.py`、`eval/q_offline.py`）
+
+- **结构化 Critic。** 参考 `train/history_rank_encoder.py`，把本家观察和另外三家暗牌（按每家 `>= 1`、`== 2` 两层二值平面无损编码为 6 个牌面）拆成 15 个点数槽（2 到 A 各 168 维、大小王各 33 维）加 1 个全局槽（391 维，开 `critic_seat_identity` 时拼入 6 维座位身份），经可调层数的 16 × 16 预归一化 QK-Norm 注意力层（复用 `RankFieldLayer`）输出局面特征，再接标量头。只在训练端运行，不进出牌推理、缓存、合并快照或 Botzone 导出。
+- **约 450 万参数的建议配置（代码实测参数量）：** `--critic-rank-layers 4 --critic-rank-width 256 --critic-rank-heads 8`，含标量头共 **4,389,313** 参数（开 `critic_seat_identity`）或 **4,387,777** 参数（不开）。
+- **兼容性。** 训练、存档、续训、`with_negative_slope`、`scripts/make_slim.py`、`train/q_critic.py`、`eval/q_offline.py` 和 `eval/exploration_audit.py critic` 全部打通。
+- **离线对比（`eval/q_offline.py compare`）。** 保留原 `check`、`collect`、`fit`、`evaluate` 子命令；新增 `compare` 子命令在同一批续局数据上对比存档原 Critic（`checkpoint_v`）、同批重训的平铺 MLP Critic（`mlp_v`）和 16 槽结构化 Critic（`rank_v`），以及多个 GAE $\lambda$（默认 `0.5,0.8,0.9,0.95,1.0`）。报告后续抽样的组内方差（`within_state_var_v` / `within_state_var_q`）、扣噪均方误差、对重打均值的 OLS 回归斜率（防收缩假象）和 Spearman 排序相关性 / Pearson 相关性，按整局重抽给出 95% 区间。
+- **训练期在线 Critic 校准（`--critic-calibration`）。** 默认关闭，支持 `--resume-set`。训练每次更新前按自己剩余手牌（20–27、10–19、4–9、1–3 张）记录 Critic 相对回报的均方误差和带符号偏差，多进程 DDP 自动跨进程汇总。
+
+测试（`tests/test_history_critic_rank.py`，7 项全过）：建议配置参数量核对、参数校验与关闭时零新增字段、三家暗牌无损拆解且出牌网络不读暗牌、训练/续训/`make_slim.py`/`q_offline check`/`exploration_audit critic` 端到端、`q_offline compare` 及手算 Spearman/斜率核对、在线 `--critic-calibration` 单进程与双进程 DDP。
+
+### 组件 6b：VRPO（Q-Boosting）接入在线训练（`train/history_model.py`、`train/history_rollout.py`、`train/history_ppo.py`）
+
+- **架构与初始化。** `--vrpo` 在 `HistoryCritic`（平铺 MLP 或 16 槽结构化皆可）上增加候选 Q 头（`--vrpo-q-width`，默认 256），末层零初始化，保证初始时 $Q(s, c) \equiv V(s)$。仅限新开训练线，不影响出牌网络与快照/Botzone 导出。
+- **采集与轨迹。** 采集时保存每个学习者决策的全候选行为概率（`cand_probs`，跨更新未完成局自动随行保留，且可与组件四分支学习共存共享概率表）。新增 `SequenceRolloutBuffer.finalize_vrpo`，完全不改现有 GAE 路径（`finalize`）；按局将两队学习者决策按时间先后串成一条轨迹，复用 `train/q_boost.py` 的 `q_boost_advantages`，对对手步自动翻符号并校对两队回报零和。
+- **限制与指标。** 只支持 `--snapshot-greedy` 且 `--tribute-policy heuristic`，并拒绝 `--rollout-joint-learner`，其余组合明确报错。打开时额外记录 `vrpo_q_v_abs_diff`。
+
+测试（`tests/test_history_vrpo.py`，10 项全过）：非法配置报错、平铺与结构化 Critic 上初始 $Q \equiv V$、Q 不随动作变化时 `finalize_vrpo` 与同轨迹 GAE 逐项一致、手算同队/对手/终局多步符号（$\lambda = 0$ 与 $\lambda = 1$）、非零和回报报错、概率存储与跨更新保留及与分支学习共存、平铺与结构化 Critic 端到端训练/续训/`make_slim.py`、双进程 DDP 参数同步。
+
 ## 2. 新开关一览
 
 ### 体检工具的命令行默认值（组件二）
@@ -132,6 +150,17 @@
 | `--entropy-relax-period` | 周期性放宽的周期（更新次数）；0 关闭 | 0（关） | 要不要开 | 先不开。要开的话必须同时把 `--entropy-floor` 设到 1 以下，否则报错。 |
 | `--entropy-relax-share` | 每个周期放宽的牌桌比例 | 0.2 | 数值 | 五分之一的牌桌保持原强度，足够让被收紧的打法偶尔被重新尝试。 |
 
+### 结构化 Critic、在线校准与 VRPO（组件 6a、6b）
+
+| 开关 | 作用 | 默认值 | 需要你定的 | 我的建议和理由 |
+|---|---|---|---|---|
+| `--critic-rank-layers` | 16 槽四家 15 点数结构化 Critic 的层数；0 为关闭（沿用平铺 MLP） | 0（关） | 要不要开、层数 | 阶段 0 先用 `eval/q_offline.py compare` 离线对比，过线后再进新线；建议 4 层。 |
+| `--critic-rank-width` | 结构化 Critic 每个槽的宽度 | 256 | 数值 | 4 层 × 256 宽 × 8 头约 439 万参数，刚好落在约 450 万参数目标区间。 |
+| `--critic-rank-heads` | 结构化 Critic 的注意力头数 | 8 | 数值 | 256 / 8 = 32 维每头，与出牌网络 15 级前端一致。 |
+| `--critic-calibration` | 训练每次更新前按剩余手牌分桶记录 Critic 误差（可续训切换） | 关 | 要不要开 | 建议 Borel 2 从第一天就打开，几乎零开销，便于持续观察半残局估值准度。 |
+| `--vrpo` | 在线 VRPO（Q-Boosting），加候选 Q 头并按局跨队串链；仅支持 `--snapshot-greedy` 与固定进贡 | 关 | 要不要开 | 先看阶段 0 离线排序相关性与回归斜率，离线过线再开；接好代码不代表默认启用。 |
+| `--vrpo-q-width` | VRPO 候选 Q 头的投影宽度 | 256 | 数值 | 保持轻量，避免在数百候选上拖慢学习步。 |
+
 ## 3. 实际跑过的检查
 
 开工基线（未改代码，`origin/main` 的 `bcc0c5b`，云端 4 核 Linux，Python 3.13，PyTorch 2.15 CPU 运行）：
@@ -159,7 +188,13 @@
 
 **全部打开时在 CPU 上能跑通。** 用 `live_full` 同样的小模型从头训练 3 次更新，张数、接牌、多候选、探索调度（含单席牌桌和周期性放宽）全部打开：正常结束，新指标都在日志里。随机初始化的模型没有自信局面，每次只选到 3 个犹豫起点（4 个名额里留给自信局面的 1 个空着），和设计一致。
 
-**收尾时的完整检查（最后一次，包含对照脚本和本页）：全部通过。** C++ 85 个用例全过（14 组）；pytest 1306 通过，276 跳过，0 失败；两种模糊测试各 2 万局，0 失败；文档检查 0 个问题。和开工基线比：多出的 65 项通过都是新测试；跳过数从 272 变成 276，是卸掉 Triton 后那 4 项 Triton 显卡用例从失败变成跳过（第 8 节第一条），不是新代码跳过了什么。没有跳过、放宽或删除任何已有测试。
+**收尾时的完整检查（12 月 16 日，包含组件一到五）：全部通过。** C++ 85 个用例全过（14 组）；pytest 1306 通过，276 跳过，0 失败；两种模糊测试各 2 万局，0 失败；文档检查 0 个问题。和开工基线比：多出的 65 项通过都是新测试；跳过数从 272 变成 276，是卸掉 Triton 后那 4 项 Triton 显卡用例从失败变成跳过（第 8 节第一条），不是新代码跳过了什么。没有跳过、放宽或删除任何已有测试。
+
+**2026 年 12 月 17 日补齐 6a、6b 与在线 `--critic-calibration` 后的完整检查（本机 macOS ARM64，Python 3.12）：**
+
+- **全部关闭逐位对照（对照改动前 `bcc0c5b`）：** 重新用 `scripts/borel2_off_equivalence.py` 对照 `tiny`（1263 行）、`live_like`（1290 行）、`live_full`（1261 行），**差异 0 项，最大差值 0**。
+- **全部打开冒烟：** 用 `live_full` 小模型把张数、接牌、多候选、探索调度、16 槽结构化 Critic、在线 VRPO 和在线 `--critic-calibration` 同时全部打开跑 3 次更新，正常结束，所有新指标均为有限值。
+- **完整 `./scripts/check.sh`：** C++ 85 个用例全过（0 失败）；独立 Python 规则实现 14 组全过；pytest **1347 通过，253 跳过，0 失败**（含新增的 `test_history_critic_rank.py` 7 项与 `test_history_vrpo.py` 10 项）；两种模糊测试各 2 万局 0 失败；文档检查 285 个 Markdown 文件、247 份报告，0 个问题。`BOREL2_RESUME_KEYS` 新增 `critic_calibration`（`critic_rank_*` 与 `vrpo*` 属架构项，仅新线可用，不进续训改参白名单）。
 
 ## 4. 没有验证的路径
 
@@ -168,7 +203,7 @@
 - **显卡（CUDA）。** 所有新测试只在 CPU 上跑过。云端的 PyTorch 当 CPU 版用（卸掉了 Triton），pytest 里需要显卡或 macOS 的 276 项都跳过了。
 - **Triton。** 候选路由器和分页缓存的 Triton 注意力。新辅助头读的是这些路径算出的表示，没在 Triton 下验证。
 - **合并推理和分页缓存的显卡路径**（`--batch-snapshot-policies`、`--batch-snapshot-encoder`、`--rollout-paged-cache`、`--rollout-grouped-router`、解码器 KV 缓存、`--rollout-prefill-learner-cache`）。组件三、五不改采集。组件四开着时，学习者那次调用要多取出两个最高概率，这一段在显卡分页缓存下没跑过。分支续局本身只走参考实现，不碰这些路径。
-- **`--rollout-joint-learner`。** 现行续训设置开着它。多候选学习明确拒绝它（学习者没有单独的调用，拿不到自己的概率表），所以开 `--branch-points` 时必须同时 `--resume-set rollout_joint_learner=false`。关掉它会让采集慢多少没量过。张数、接牌预测和探索调度可以和它一起开（配置检查通过）。
+- **`--rollout-joint-learner`。** 现行续训设置开着它。多候选学习（`--branch-points`）与在线 VRPO（`--vrpo`）均明确拒绝它（学习者没有单独的调用，拿不到自己的概率表），所以开其中任一项时必须关掉它。关掉它会让采集慢多少没量过。张数、接牌预测、探索调度、16 槽结构化 Critic 与在线 `--critic-calibration` 可以和它一起开（配置检查通过）。
 - **学习阶段的 CUDA 图（`--learner-cuda-graphs`，现行配方没开）。** 它只把 15 级前端和每局摘要两块录成图，新加的头在图外照常计算，没验证。
 - **融合 Adam（`--fused-adam`）加上续训时新加的头。** 显卡上的相关测试（`test_history_fused_adam.py`）在云端跳过。
 - **`ipc` 多进程后端。** 新功能的双进程测试都用 `gloo`；现行配方用 `ipc`。
@@ -189,7 +224,7 @@ cmake --build build -j
 PY=$PY ./scripts/check.sh
 ```
 
-要看到：全部通过，跳过的项数比云端的 276 少（显卡用例这次会跑）。重点看 `test_history_fused_adam.py`、`test_history_shared_reduce.py`、`test_history_candidate_router.py`，以及这次新加的 `test_rerun.py`、`test_exploration_audit.py`、`test_history_borel2_heads.py`、`test_history_branch.py`、`test_history_exploration.py`、`test_borel2_off_equivalence.py`。
+要看到：全部通过，跳过的项数比云端的 276 少（显卡用例这次会跑）。重点看 `test_history_fused_adam.py`、`test_history_shared_reduce.py`、`test_history_candidate_router.py`，以及这次新加的 `test_rerun.py`、`test_exploration_audit.py`、`test_history_borel2_heads.py`、`test_history_branch.py`、`test_history_exploration.py`、`test_history_critic_rank.py`、`test_history_vrpo.py`、`test_borel2_off_equivalence.py`。
 
 **第 2 步：显卡上全部关闭时与改动前对照。** 改动前的提交 `bcc0c5b` 放在另一个目录，编译它自己的扩展；两边都用本分支的对照脚本。`tiny` 配置没有路由器，不能加这些显卡选项，所以只跑另外两套。
 
@@ -237,12 +272,14 @@ SMOKE=(--device cuda --updates 3 --seed 7 --width 32 --layers 1 --heads 4 --num-
 NEW=(--aux-heads next,belief,outcome,lead,rank_count,can_beat,branch --can-beat-candidates 4
   --branch-points 4 --branch-warmup-updates 1
   --entropy-floor 0.5 --entropy-tighten-start 0 --entropy-tighten-end 1000
-  --entropy-relax-period 2 --solo-learner-share 0.1)
+  --entropy-relax-period 2 --solo-learner-share 0.1
+  --critic-rank-layers 1 --critic-rank-width 32 --critic-rank-heads 4
+  --vrpo --vrpo-q-width 32 --critic-calibration)
 PYTHONPATH=python:oracle:. $PY -m train.history_ppo --output $OUT/smoke-off "${SMOKE[@]}" --aux-heads next,belief,outcome,lead
 PYTHONPATH=python:oracle:. $PY -m train.history_ppo --output $OUT/smoke-on "${SMOKE[@]}" "${NEW[@]}"
 ```
 
-要看到：两次都正常结束。`smoke-on/metrics.jsonl` 里有 `rank_count_*`、`can_beat_*`、`branch_*`、`entropy_weighted`、`entropy_stage`，以及每次更新的 `branch`（起点数、分支数、续局步数、秒数）。耗时对比看两次的 `collect_seconds`、`learn_seconds` 和 `branch.seconds`；这么小的模型只能说明路径通不通，不能代表真实尺寸的开销。
+要看到：两次都正常结束。`smoke-on/metrics.jsonl` 里有 `rank_count_*`、`can_beat_*`、`branch_*`、`entropy_weighted`、`entropy_stage`、`vrpo_q_v_abs_diff`、`critic_calibration`，以及每次更新的 `branch`（起点数、分支数、续局步数、秒数）。耗时对比看两次的 `collect_seconds`、`learn_seconds` 和 `branch.seconds`；这么小的模型只能说明路径通不通，不能代表真实尺寸的开销。
 
 接着做一次真实尺寸的耗时测量，再决定阶段 0 的短对照怎么开（第 6 节第 7 步）。这需要占用训练显卡，要你另外批准。
 
@@ -321,6 +358,20 @@ $PY -m eval.rerun resample "${DEV[@]}" --points $OUT/points-resample.pkl --choic
 
 第 1 到 6 步合计：约 2,000 + 1,200 + 8,000 + 16,000 = 27,200 次续局，另外第 1、3 步各打最多 1,800 局原局，第 2 步 512 局整局重放，这些都不是续局。
 
+**第 6b 步：离线对比新旧 Critic 与不同 GAE λ（组件 6a）。** 用 `eval/q_offline.py collect` 采集训练/验证/带重打真值的测试集（`--greedy-probability 0.5` 对应现行训练座位规则），再在同一批数据上用 `compare` 同时对比存档原 Critic、重训平铺 MLP 和 16 槽结构化 Critic（4 层 × 256 宽 × 8 头，约 439 万参数）以及不同 GAE λ，核对组内方差、对重打均值的回归斜率和 Spearman 排序相关性：
+
+```sh
+$PY -m eval.q_offline collect "${DEV[@]}" --checkpoint $LEMMA_LATE --split train \
+  --greedy-probability 0.5 --rounds 4000 --point-rate 0.0 --output $OUT/q-train.pkl
+$PY -m eval.q_offline collect "${DEV[@]}" --checkpoint $LEMMA_LATE --split val \
+  --greedy-probability 0.5 --rounds 400 --point-rate 0.0 --output $OUT/q-val.pkl
+$PY -m eval.q_offline collect "${DEV[@]}" --checkpoint $LEMMA_LATE --split test \
+  --greedy-probability 0.5 --rounds 400 --point-rate 0.1 --truth-rollouts 48 --output $OUT/q-test.pkl
+$PY -m eval.q_offline compare --train $OUT/q-train.pkl --val $OUT/q-val.pkl --test $OUT/q-test.pkl \
+  --lambdas 0.5,0.8,0.9,0.95,1.0 --critic-rank-layers 4 --critic-rank-width 256 --critic-rank-heads 8 \
+  --output $OUT/critic-compare.json
+```
+
 **第 7 步：短对照训练（要你另外批准算力）。** 从 Lemma 完整存档的一份副本续训到新目录，不碰正在训练的目录。每条臂都在现有续训启动参数（[TRAINING.md](../TRAINING.md#continuation-settings-from-december-12) 的 `resume_speed`）后面加下列参数。`N` 是短对照的更新次数，由你定。
 
 ```sh
@@ -370,6 +421,7 @@ armC=("${BASE[@]}" --output <新目录>/armC                       # 探索调�
 | 三 | `ecba824` | 张数和接牌预测；CI 通过 |
 | 四 | `345e8ae` | 多候选学习；CI 通过 |
 | 五 | `eec1cf9` | 探索调度；CI 通过 |
-| 收尾 | `5e3ed86` | 全部关闭的逐位对照脚本、本页第 3 到 8 节；CI 通过 |
+| 收尾（12 月 16 日） | `5e3ed86`、`7b2edff` | 全部关闭的逐位对照脚本、组件一到五交接清单；CI 通过 |
+| 6a、6b 与在线校准（12 月 17 日） | 本次提交 | 16 槽结构化 Critic + `q_offline compare`、在线 VRPO、在线 `--critic-calibration`、测试与文档更新 |
 
-本表之后只有一个只改本页的提交，补上面这一行。CI 结果都在 GitHub 的 Actions 页面（分支 `borel2-components`）。
+CI 结果都在 GitHub 的 Actions 页面（分支 `borel2-components`）。

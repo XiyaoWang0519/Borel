@@ -148,6 +148,15 @@ def check_architecture(c: Any) -> None:
     if c.candidate_rank_readout and (c.private_rank_layers < 1 or c.candidate_router_rounds < 1):
         raise ValueError("candidate_rank_readout requires private_rank_layers > 0 and "
                          "candidate_router_rounds > 0")
+    if c.critic_rank_layers < 0:
+        raise ValueError("critic_rank_layers must not be negative")
+    if c.critic_rank_layers > 0:
+        if c.critic_rank_width < 1 or c.critic_rank_heads < 1:
+            raise ValueError("critic_rank_width and critic_rank_heads must be positive")
+        if c.critic_rank_width % c.critic_rank_heads:
+            raise ValueError("critic_rank_width must be divisible by critic_rank_heads")
+    if c.vrpo and c.vrpo_q_width < 1:
+        raise ValueError("vrpo_q_width must be positive")
 
 
 def _opt(default: Any, help: str | None = None, *, resume: bool = False,
@@ -277,6 +286,27 @@ class HistoryPPOConfig:
         False, "add each candidate's rank tokens (weighted by its cards' ranks) to its router "
                "input; needs --private-rank-layers and --candidate-router-rounds",
         policy="private_rank_layers")
+    critic_rank_layers: int = _opt(
+        0, "16-slot four-hand rank-field critic (train/history_critic.py): layers of "
+           "16 x 16 attention over 15 rank drawers and one global drawer (0: flat MLP critic); "
+           "training-only, fresh lineages only", policy="critic_rank_layers", quiet=True)
+    critic_rank_width: int = _opt(
+        256, "drawer width of the 16-slot rank-field critic (recommended: 256 with 4 layers, "
+             "~4.4M params)", policy="critic_rank_layers", quiet=True)
+    critic_rank_heads: int = _opt(
+        8, "attention heads of the 16-slot rank-field critic",
+        policy="critic_rank_layers", quiet=True)
+    vrpo: bool = _opt(
+        False, "online VRPO / Q-boosting (train/q_boost.py): add a candidate Q-head to the "
+               "critic, store learner candidate probabilities and back up over both teams' "
+               "learner rows per round; requires --snapshot-greedy and heuristic tribute; "
+               "fresh lineages only", policy="vrpo", quiet=True)
+    vrpo_q_width: int = _opt(
+        256, "candidate Q-head projection width when --vrpo is on",
+        policy="vrpo", quiet=True)
+    critic_calibration: bool = _opt(
+        False, "log pre-update critic errors against returns by own hand size",
+        resume=True, quiet=True)
     private_obs_mode: str = _opt(
         "full", "actor observation mode: 'full' (legacy), 'card_counter', or "
                 "'card_counter_tribute' (card_counter plus the public tribute exchanges and "
@@ -594,6 +624,14 @@ class HistoryPPOConfig:
                 raise ValueError("branch learning does not support tribute_policy=learned yet")
             if self.rollout_joint_learner:
                 raise ValueError("branch learning needs the learner's own actor call; "
+                                 "rollout_joint_learner is not supported")
+        if self.vrpo:
+            if not self.snapshot_greedy:
+                raise ValueError("vrpo requires --snapshot-greedy")
+            if self.tribute_policy != "heuristic":
+                raise ValueError("vrpo requires tribute_policy=heuristic")
+            if self.rollout_joint_learner:
+                raise ValueError("vrpo needs the learner's own actor call; "
                                  "rollout_joint_learner is not supported")
 
     def policy_config(self) -> HistoryPolicyConfig:

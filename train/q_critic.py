@@ -26,11 +26,13 @@ from train.history_model import HistoryCritic
 class QCritic(nn.Module):
     def __init__(self, critic: HistoryCritic, act_dim: int, width: int | None = None) -> None:
         super().__init__()
-        width = width or critic.config.critic_width
+        feature_width = critic.feature_width
+        width = width or feature_width
         self.seat_identity = bool(critic.config.critic_seat_identity)
-        self.tower = copy.deepcopy(critic.tower)
+        self.is_structured = bool(critic.is_structured)
+        self.tower = copy.deepcopy(critic.rank_encoder if self.is_structured else critic.tower)
         self.head = copy.deepcopy(critic.head)
-        self.project = nn.Linear(critic.config.critic_width, width)
+        self.project = nn.Linear(feature_width, width)
         self.candidate = nn.Sequential(nn.Linear(act_dim, width), nn.ReLU(), nn.Linear(width, width))
         nn.init.zeros_(self.candidate[2].weight)
         nn.init.zeros_(self.candidate[2].bias)
@@ -38,10 +40,13 @@ class QCritic(nn.Module):
 
     def state_features(self, obs: Tensor, hidden: Tensor) -> tuple[Tensor, Tensor]:
         """``(base value [n], projected feature [n, width])``."""
-        parts = [obs.float(), hidden.float().reshape(len(obs), -1)]
-        if self.seat_identity:
-            parts.append(obs.new_zeros((len(obs), SEAT_FEATURES), dtype=torch.float32))
-        feature = self.tower(torch.cat(parts, dim=-1))
+        if self.is_structured:
+            feature = self.tower(obs, hidden)
+        else:
+            parts = [obs.float(), hidden.float().reshape(len(obs), -1)]
+            if self.seat_identity:
+                parts.append(obs.new_zeros((len(obs), SEAT_FEATURES), dtype=torch.float32))
+            feature = self.tower(torch.cat(parts, dim=-1))
         return self.head(feature).squeeze(-1), self.project(feature)
 
     def forward_chosen(self, obs: Tensor, hidden: Tensor, chosen_cand: Tensor) -> Tensor:

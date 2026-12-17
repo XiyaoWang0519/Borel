@@ -453,6 +453,8 @@ class HistoryTrainer:
         if config.branch_points:
             collector.branch_sampler = BranchSampler(config.branch_points,
                                                      config.branch_confident_share, (config.seed,))
+        if config.vrpo:
+            collector.store_cand_probs = True
         return collector
 
     def cuda_cache_trimmed(self) -> bool:
@@ -742,6 +744,40 @@ class HistoryTrainer:
             values[begin:begin + chunk] = self.critic(obs, hidden, seats).float().cpu().numpy()
         return values
 
+    @torch.no_grad()
+    def refresh_vrpo_values(self, chunk: int = 4096) -> tuple[np.ndarray, np.ndarray]:
+        """Current VRPO critic ``(Q(s, a_chosen), V^pi(s))`` of every stored row."""
+        from train.q_critic import expected_value
+
+        data = self.buffer.compact()
+        n = len(self.buffer)
+        q_chosen = np.zeros(n, np.float32)
+        v_pi = np.zeros(n, np.float32)
+        if n == 0:
+            return q_chosen, v_pi
+        if "cand_probs" not in data:
+            raise RuntimeError("VRPO requires stored learner candidate probabilities")
+        starts = data["cand_start"]
+        counts_all = data["cand_count"]
+        for begin in range(0, n, chunk):
+            end = min(begin + chunk, n)
+            obs = torch.as_tensor(data["obs"][begin:end], device=self.device)
+            hidden = torch.as_tensor(data["hidden"][begin:end], device=self.device)
+            seats = self.critic_seats(slice(begin, end))
+            if seats is not None:
+                seats = torch.as_tensor(seats, device=self.device)
+            counts = torch.as_tensor(counts_all[begin:end], dtype=torch.long, device=self.device)
+            lo = int(starts[begin])
+            hi = int(starts[end - 1] + counts_all[end - 1])
+            cand = torch.as_tensor(data["cand"][lo:hi], device=self.device)
+            probs = torch.as_tensor(data["cand_probs"][lo:hi], dtype=torch.float32, device=self.device)
+            q_flat = self.critic.forward_all(obs, hidden, cand, counts, seats)
+            v_pi[begin:end] = expected_value(q_flat, probs.to(q_flat.dtype), counts).float().cpu().numpy()
+            picks = torch.as_tensor(starts[begin:end] - lo + data["chosen"][begin:end],
+                                    dtype=torch.long, device=self.device)
+            q_chosen[begin:end] = q_flat[picks].float().cpu().numpy()
+        return q_chosen, v_pi
+
     def recompute_log_probs(self, rows: np.ndarray, streams=None
                             ) -> tuple[torch.Tensor, torch.Tensor]:
         """Current-actor log-probability of each stored row's chosen candidate
@@ -890,8 +926,12 @@ class HistoryTrainer:
             policy_total = policy_total + aux_stats["aux_coefficient"] * aux_stats["aux_loss"]
         if aux_branch:
             policy_total = policy_total + aux_branch["branch_coefficient"] * aux_branch["branch_loss"]
-        value_loss = F.mse_loss(self.critic(inputs.obs, row["hidden"], row.get("critic_seats")),
-                                returns)
+        if cfg.vrpo:
+            value_pred = self.critic.forward_chosen(inputs.obs, row["hidden"],
+                                                    inputs.cand[chosen], row.get("critic_seats"))
+        else:
+            value_pred = self.critic(inputs.obs, row["hidden"], row.get("critic_seats"))
+        value_loss = F.mse_loss(value_pred, returns)
         with torch.no_grad():
             delta = ratio - 1
             approx_kl = (delta - log_ratio).mean()
@@ -1055,19 +1095,49 @@ class HistoryTrainer:
         stats["aux_coefficient"] = state.new_tensor(self.aux_coefficient())
         return stats
 
+    CALIBRATION_BUCKETS = (("20-27", 20, 27), ("10-19", 10, 19), ("4-9", 4, 9), ("1-3", 1, 3))
+
+    def critic_calibration(self, values: np.ndarray) -> dict[str, dict[str, Any]]:
+        """Pre-update critic vs. the value target, one observation per completed Play row."""
+        data = self.buffer.compact()
+        rows = self.buffer.samples
+        rows = rows[~np.isin(data["phase"][rows], EXCHANGE_PHASES)]
+        start = int(gd.OBS_OWN_HAND)
+        sizes = data["obs"][rows, start:int(gd.OBS_UNSEEN)].sum(axis=1)
+        errors = (values[rows] - self.buffer.returns[rows]).astype(np.float64)
+        result: dict[str, dict[str, Any]] = {}
+        for label, low, high in self.CALIBRATION_BUCKETS:
+            e = errors[(sizes >= low) & (sizes <= high)]
+            result[label] = {
+                "count": int(len(e)),
+                "mse": float(np.square(e).mean()) if len(e) else None,
+                "signed_error": float(e.mean()) if len(e) else None,
+            }
+        return result
+
     def learn_summary(self) -> tuple[dict[str, Any], int]:
-        """Values, GAE and the update's data statistics; returns ``(stats, samples)``.
+        """Values, GAE (or VRPO) and the update's data statistics; returns ``(stats, samples)``.
 
         ``stats`` holds every learning key (``None`` until ``learn`` fills it).
         """
         cfg = self.config
         self.collector.invalidate_learner_cache()
-        values = self.refresh_values()
-        samples = self.buffer.finalize(values, cfg.gamma, cfg.gae_lambda)
+        if cfg.vrpo:
+            q_chosen, v_pi = self.refresh_vrpo_values()
+            values = q_chosen
+            samples = self.buffer.finalize_vrpo(q_chosen, v_pi, cfg.gamma, cfg.gae_lambda)
+        else:
+            v_pi = None
+            values = self.refresh_values()
+            samples = self.buffer.finalize(values, cfg.gamma, cfg.gae_lambda)
         stats: dict[str, Any] = {"update_samples": samples, "minibatches": 0, "microbatches": 0}
         stats.update({key: None for key in self.STAT_KEYS})
         stats.update({"mean_reward": None, "mean_abs_reward": None, "mean_return": None,
                       "explained_variance": None})
+        if cfg.vrpo:
+            stats["vrpo_q_v_abs_diff"] = None
+        if cfg.critic_calibration:
+            stats["critic_calibration"] = self.critic_calibration(values)
         if cfg.tribute_policy == "learned":
             stats["exchange"] = None    # filled below (all buckets empty without samples)
         if samples == 0:
@@ -1075,6 +1145,8 @@ class HistoryTrainer:
                 stats["exchange"] = self.exchange_metrics()
             return stats, samples
         rows = self.buffer.samples
+        if cfg.vrpo:
+            stats["vrpo_q_v_abs_diff"] = float(np.abs(values[rows] - v_pi[rows]).mean())
         returns = self.buffer.returns[rows]
         variance = float(np.var(returns))
         stats["explained_variance"] = (1.0 - float(np.var(returns - values[rows])) / variance
