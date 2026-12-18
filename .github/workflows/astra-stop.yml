@@ -1,13 +1,13 @@
 name: One-time test lease limit
 on:
   push:
-    branches: [codex/finish-1217-49d4e6]
+    branches: [codex/diagnostic-1218-d51afb]
 permissions: {}
 jobs:
   timer:
     if: github.run_attempt == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 195
+    timeout-minutes: 135
     steps:
       - name: Validate lease scope
         env:
@@ -16,8 +16,8 @@ jobs:
         run: |
           cat > "$RUNNER_TEMP/single-lease.py" <<'EOF'
           import hashlib, json, os, time, urllib.request, uuid
-          expires = 1797567997
-          digest = "62920a4f181657efdb06569cb019587328c1f36de196bf023c7c0c39da0a288f"
+          expires = 1797584804
+          digest = "ed61f2530c7f451632e6e7c877223749a7059b94368606f13a5fa53d4d883abb"
 
           def api(action, body):
               req = urllib.request.Request("https://api.cloudrift.ai/api/v1/instances/" + action,
@@ -39,7 +39,7 @@ jobs:
               return row
 
           if os.environ.get("CHECK") == "1":
-              assert 9900 < expires - time.time() < 10860
+              assert 6300 < expires - time.time() < 7260
               assert match() is None
               print("Fresh lease scope verified")
           else:
