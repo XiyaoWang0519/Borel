@@ -41,8 +41,8 @@ loss, never through its inputs.
 """
 from __future__ import annotations
 
+from copy import copy
 from dataclasses import dataclass, field
-import time
 from typing import Any, Mapping, Sequence
 
 import gd
@@ -188,12 +188,20 @@ def run_branches(points: Sequence[BranchPoint], actors: Mapping[int, Any], store
     points to its ``HistoryActor`` (used as is)."""
     from eval.rerun import RerunBranch, RerunPoint, SeatRerunner, seat_specs, stream_from_record
 
-    started = time.perf_counter()
-    stats = {"points": len(points), "branches": 0, "steps": 0, "labels": 0, "seconds": 0.0}
+    stats = {"points": len(points), "branches": 0, "steps": 0, "labels": 0}
     if not points:
         return {}, [], [], stats
     modes = seat_modes or {}
-    runner = SeatRerunner({str(k): a for k, a in actors.items()}, action_config, prepare=False)
+    # Offloaded snapshots inherit the learner's CUDA router flag. The branch
+    # runs the module directly on CPU, outside the merged GPU forward. Share
+    # weights but keep the backend override local to this rerun.
+    branch_actors = {}
+    for identity, actor in actors.items():
+        if actor.candidate_router_triton and actor.bos.device.type == "cpu":
+            actor = copy(actor)
+            actor.candidate_router_triton = False
+        branch_actors[str(identity)] = actor
+    runner = SeatRerunner(branch_actors, action_config, prepare=False)
     records, branches = [], []
     for p in points:
         stream = stream_prefix_record(store.stream(p.env, p.match), p.prefix)
@@ -224,7 +232,6 @@ def run_branches(points: Sequence[BranchPoint], actors: Mapping[int, Any], store
         stats["branches"] += len(cands)
         stats["steps"] += int(result["greedy_steps"])
         stats["labels"] += len(cands) - 1
-    stats["seconds"] = time.perf_counter() - started
     return labels, rerun_points, results, stats
 
 
@@ -261,7 +268,7 @@ def branch_batch(rows: np.ndarray, cand_count: np.ndarray,
 
 
 def branch_loss(values: Tensor, candidate: Tensor, reference: Tensor, target: Tensor,
-                rows: int) -> dict[str, Tensor]:
+                rows: int, *, pairs_per_row: float | None = None) -> dict[str, Tensor]:
     """Mean squared error of ``values[candidate] - values[reference]`` against
     ``target``. ``branch_zero_loss`` is the error of predicting no difference.
     No pair: a zero loss that keeps the head in the graph."""
@@ -271,6 +278,9 @@ def branch_loss(values: Tensor, candidate: Tensor, reference: Tensor, target: Te
                 "branch_pairs_per_row": zero.detach()}
     predicted = values[candidate] - values[reference]
     target = target.to(predicted.dtype)
-    return {"branch_loss": (predicted - target).square().mean(),
-            "branch_zero_loss": target.square().mean().detach(),
+    # The outer PPO reduction weights chunks by row count. Use the whole
+    # optimizer step's pair density so each pair has the same final weight.
+    divisor = len(target) if pairs_per_row is None else rows * pairs_per_row
+    return {"branch_loss": (predicted - target).square().sum() / divisor,
+            "branch_zero_loss": target.square().sum().detach() / divisor,
             "branch_pairs_per_row": predicted.new_tensor(len(target) / max(rows, 1))}

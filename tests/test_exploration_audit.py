@@ -315,6 +315,7 @@ def test_critic_rows_feed_the_critic_the_movers_view(checkpoint, runner) -> None
         def __init__(self, inner) -> None:
             super().__init__()
             self.inner = inner
+            self.config = inner.config
 
         def forward(self, obs, hidden):
             calls.append((obs.clone(), hidden.clone()))

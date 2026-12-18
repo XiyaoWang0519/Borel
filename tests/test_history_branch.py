@@ -298,6 +298,72 @@ def test_snapshot_seats_play_their_own_models(tmp_path) -> None:
     assert line["branch"]["labels"] > 0 and np.isfinite(line["branch_loss"])
 
 
+def test_branch_replays_offloaded_triton_snapshot_without_changing_it(tmp_path, device) -> None:
+    if device == "cuda":
+        pytest.importorskip("triton")
+    cfg = small_trainer(**BRANCH, candidate_router_rounds=1, candidate_router_width=32,
+                        candidate_router_heads=4, candidate_router_slots=4,
+                        rollout_kv_cache=True, rollout_paged_cache=True,
+                        batch_snapshot_policies=True, batch_snapshot_encoder=True,
+                        candidate_router_triton=device == "cuda",
+                        snapshot_updates=1, snapshot_probability=1.0, snapshot_greedy=True)
+    trainer = HistoryTrainer(cfg, tmp_path, device=device)
+    identity = trainer._snapshot_population()
+    trainer.collect()
+    snapshot = trainer.population.resolve(identity)
+    assert snapshot.bos.device.type == "cpu"
+    if device == "cpu":
+        # Reproduce the flag inherited by the CPU copy on a CUDA host.
+        snapshot.candidate_router_triton = True
+    assert trainer.play_branches()["labels"] > 0
+    assert all(identity in point.seats for point in trainer.branch_last[0])
+    assert snapshot.candidate_router_triton
+    assert trainer.actor.candidate_router_triton == cfg.candidate_router_triton
+
+
+@pytest.mark.parametrize("global_batch", [False, True])
+def test_sparse_branch_pairs_have_equal_weight_across_chunks_and_ranks(
+        tmp_path, monkeypatch, global_batch) -> None:
+    from train.history_ddp import HistoryDDPTrainer
+
+    cfg = small_trainer(**BRANCH, ddp_global_minibatch=global_batch, branch_warmup_updates=0)
+    trainer = HistoryDDPTrainer(cfg, tmp_path)
+    trainer.collect()
+    trainer.learn_summary()
+    rows = trainer.buffer.samples
+    data = trainer.buffer.compact()
+    chunks = trainer.buffer.match_chunks(rows, 1)
+    assert len(chunks) >= 3
+    # One labelled match, several unlabelled ones, and unequal rank sizes.
+    row = int(chunks[0][data["cand_count"][chunks[0]] >= 3][0])
+    trainer.buffer.branch_labels[row] = (np.arange(3), np.array([0., 1., -3.], np.float32))
+    head = trainer.actor.branch_head
+
+    def gradients():
+        return torch.cat([p.grad.flatten() for p in head.parameters()]).clone()
+
+    full = trainer._accumulate_chunks(rows)
+    expected = gradients()
+    assert expected.norm() > 0 and full["branch_zero_loss"].item() == pytest.approx(5.)
+    cfg.microbatch_matches = 1
+    trainer.actor.zero_grad()
+    split = trainer._accumulate_chunks(rows)
+    for key in ("branch_loss", "branch_zero_loss", "branch_pairs_per_row"):
+        torch.testing.assert_close(split[key], full[key])
+    torch.testing.assert_close(gradients(), expected, atol=1e-6, rtol=1e-4)
+
+    # Emulate a collective for two real ranks, plus an empty padded rank.
+    trainer.world_size = 3
+    parts = [np.concatenate(chunks[:2]), np.concatenate(chunks[2:]), None]
+    monkeypatch.setattr(torch.distributed, "all_reduce", lambda tensor: None)
+    totals = trainer._advantage_totals(parts).sum(0)
+    assert totals[3:].tolist() == [2, 2]
+    trainer.actor.zero_grad()
+    for part in parts:
+        trainer.backward_minibatch(part, totals)
+    torch.testing.assert_close(gradients() / 2, expected, atol=1e-6, rtol=1e-4)
+
+
 def test_switched_off_records_gain_no_fields(tmp_path) -> None:
     config = HistoryPPOConfig()
     assert not any(k.startswith("branch") for k in config_dict(config))
@@ -371,6 +437,11 @@ def _ddp_worker(rank, world, port, root, queue):
         lines = [trainer.update() for _ in range(2)]
         checksum = float(sum(p.detach().double().sum() for p in trainer.parameters_all()))
         queue.put(dict(rank=rank, checksum=checksum,
+                       global_time=lines[-1]["global_update_seconds"],
+                       local_time=(lines[-1]["collect_seconds"] + lines[-1]["learn_seconds"]
+                                   + lines[-1]["branch"]["seconds"]),
+                       speed=lines[-1]["global_update_decisions_per_sec"],
+                       decisions=lines[-1]["global_step_decisions"],
                        rows=sorted(trainer.branch_last[0][i].row for i in range(len(trainer.branch_last[0]))),
                        finite=all(np.isfinite(l["branch_loss"]) for l in lines),
                        points=[l["branch"]["points"] for l in lines]))
@@ -396,6 +467,10 @@ def test_two_processes_learn_from_their_own_branches(tmp_path) -> None:
         assert p.exitcode == 0
     assert results[0]["checksum"] == results[1]["checksum"]
     assert all(r["finite"] and all(n > 0 for n in r["points"]) for r in results)
+    slowest = max(r["local_time"] for r in results)
+    for r in results:
+        assert r["global_time"] == pytest.approx(slowest)
+        assert r["speed"] == pytest.approx(r["decisions"] / slowest)
 
 
 def test_point_selection_reads_no_hidden_hand() -> None:

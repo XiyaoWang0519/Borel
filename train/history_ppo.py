@@ -791,7 +791,13 @@ class HistoryTrainer:
         return self.buffer.minibatches(cfg.minibatch_matches, self.rng,
                                        cfg.microbatch_candidates if cfg.balance_candidates else 0)
 
-    def minibatch_loss(self, rows: np.ndarray, *, graphs: LearnerGraphs | None = None
+    def branch_pairs(self, rows: np.ndarray) -> int:
+        """Count each labelled candidate paired with the highest-scored play."""
+        labels = self.buffer.branch_labels
+        return sum(len(labels[r][0]) - 1 for r in rows.tolist() if r in labels)
+
+    def minibatch_loss(self, rows: np.ndarray, *, graphs: LearnerGraphs | None = None,
+                       branch_pairs_per_row: float | None = None
                        ) -> dict[str, torch.Tensor]:
         cfg = self.config
         predict = cfg.response_mode != "none"
@@ -869,7 +875,8 @@ class HistoryTrainer:
                 value_rows=value_rows, value_out=value_out if value_rows is not None else None)
             all_log_probs = segment_log_softmax(logits, inputs.rows, inputs.decisions)
             if value_rows is not None:
-                aux_branch = branch_loss(value_out[0], *pairs, len(rows))
+                aux_branch = branch_loss(value_out[0], *pairs, len(rows),
+                                         pairs_per_row=branch_pairs_per_row)
                 aux_branch["branch_coefficient"] = aux_branch["branch_loss"].new_tensor(
                     self.branch_coefficient()).detach()
             if predict:
@@ -973,6 +980,7 @@ class HistoryTrainer:
     def play_branches(self) -> dict[str, Any]:
         """Branches from this collection's points (train.history_branch); the
         labels join ``buffer.branch_labels``. Returns the update's statistics."""
+        started = time.perf_counter()
         sampler = self.collector.branch_sampler
         points = sampler.points()
         identities = sorted({int(x) for p in points for x in p.seats})
@@ -987,7 +995,8 @@ class HistoryTrainer:
         stats.update(eligible=sampler.eligible,
                      **{f"{kind}_points": len(r.items) for kind, r in sampler.reservoirs.items()},
                      **{f"{kind}_seen": r.seen for kind, r in sampler.reservoirs.items()},
-                     labelled_rows=len(self.buffer.branch_labels))
+                     labelled_rows=len(self.buffer.branch_labels),
+                     seconds=time.perf_counter() - started)
         return stats
 
     def can_beat_selector(self, inputs, chosen: torch.Tensor, play: np.ndarray | None):
@@ -1098,13 +1107,13 @@ class HistoryTrainer:
     CALIBRATION_BUCKETS = (("20-27", 20, 27), ("10-19", 10, 19), ("4-9", 4, 9), ("1-3", 1, 3))
 
     def critic_calibration(self, values: np.ndarray) -> dict[str, dict[str, Any]]:
-        """Pre-update critic vs. the value target, one observation per completed Play row."""
+        """Pre-update state value vs. realized team net levels on completed Play rows."""
         data = self.buffer.compact()
         rows = self.buffer.samples
         rows = rows[~np.isin(data["phase"][rows], EXCHANGE_PHASES)]
         start = int(gd.OBS_OWN_HAND)
         sizes = data["obs"][rows, start:int(gd.OBS_UNSEEN)].sum(axis=1)
-        errors = (values[rows] - self.buffer.returns[rows]).astype(np.float64)
+        errors = (values[rows] - round_outcomes(self.buffer, rows)).astype(np.float64)
         result: dict[str, dict[str, Any]] = {}
         for label, low, high in self.CALIBRATION_BUCKETS:
             e = errors[(sizes >= low) & (sizes <= high)]
@@ -1137,7 +1146,7 @@ class HistoryTrainer:
         if cfg.vrpo:
             stats["vrpo_q_v_abs_diff"] = None
         if cfg.critic_calibration:
-            stats["critic_calibration"] = self.critic_calibration(values)
+            stats["critic_calibration"] = self.critic_calibration(v_pi if cfg.vrpo else values)
         if cfg.tribute_policy == "learned":
             stats["exchange"] = None    # filled below (all buckets empty without samples)
         if samples == 0:
@@ -1223,7 +1232,8 @@ class HistoryTrainer:
         """Yield minibatch rows and optional global advantage statistics for this epoch."""
         return ((rows, None) for rows in self.minibatches())
 
-    def _accumulate_chunks(self, rows: np.ndarray, scale: float = 1.0) -> dict[str, torch.Tensor]:
+    def _accumulate_chunks(self, rows: np.ndarray, scale: float = 1.0, *,
+                           branch_pairs_per_row: float | None = None) -> dict[str, torch.Tensor]:
         """Forward and backward over ``rows``, splitting into match microbatches when configured."""
         # A replay reuses its output storage. Restrict it to the path where
         # backward finishes before the next forward, including across chunks.
@@ -1232,6 +1242,10 @@ class HistoryTrainer:
             loss = partial(loss, graphs=self.learner_graphs)
         chunks = self.buffer.match_chunks(rows, self.config.microbatch_matches,
                                           self.config.microbatch_candidates)
+        if branch_learning(self.config):
+            if branch_pairs_per_row is None:
+                branch_pairs_per_row = self.branch_pairs(rows) / len(rows)
+            loss = partial(loss, branch_pairs_per_row=branch_pairs_per_row)
         self.microbatches += len(chunks)
         if len(chunks) == 1:
             terms = loss(rows)

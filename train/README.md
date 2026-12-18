@@ -352,7 +352,9 @@ update are also played on from several candidates, and a separate head learns fr
    rows carried in `next_iteration`. The `branch` head reads each labelled candidate's scorer input;
    `value(c) - value(top)` is fitted to the label by mean squared error with weight `--branch-coef`
    (0.05), ramped over `--branch-warmup-updates` (20) from the update branching started
-   (`progress["branch_start_update"]`). Branch results never enter rewards, advantages, returns or
+   (`progress["branch_start_update"]`). Each labelled pair has equal weight across all microbatches
+   and active ranks in an optimizer step. Ranks share the pair count in the same collective as the
+   advantage statistics. Branch results never enter rewards, advantages, returns or
    PPO samples. With `--branch-coef 0` the branches are played and logged, and training is
    bit-identical to a run without them (`tests/test_history_branch.py`, single thread).
 
@@ -360,8 +362,10 @@ Metrics: `branch` in each line (points per kind, eligible and seen rows, branche
 steps, labels, seconds, labelled rows held) and `branch_loss`, `branch_zero_loss` (predicting no
 difference), `branch_pairs_per_row`, `branch_coefficient`. Refused: `tribute_policy=learned` and
 `rollout_joint_learner` (the learner must have its own actor call). The branches use the reference
-forward only (no KV cache, no merged inference); merged snapshot inference still serves the
-collection itself. Cost on a 4-core cloud CPU with the tiny test model: about 0.6 to 1.1 s per
+forward only (no KV cache, no merged inference). Offloaded CPU snapshots use the PyTorch router for
+branches while merged collection keeps its configured GPU backend. DDP includes `branch.seconds`
+in `global_update_seconds` and `global_update_decisions_per_sec`. On a 4-core cloud CPU the tiny
+test model took about 0.6 to 1.1 s per
 update for 5 points, 16 to 17 branches and about 1000 to 1200 continuation steps; not measured on
 a GPU.
 
@@ -408,9 +412,11 @@ caches, merged snapshots or Botzone exports. Recommended ~4.5M configuration:
 with `critic_seat_identity`, 4,387,777 without). Works with checkpoints, resume,
 `scripts/make_slim.py`, `eval/q_offline.py` and `eval/exploration_audit.py critic`.
 
-`--critic-calibration` (default off, resumable) logs pre-update critic MSE and signed error
-against returns bucketed by own hand size (`20-27`, `10-19`, `4-9`, `1-3`), aggregated across
-DDP ranks in `HistoryDDPTrainer.extend_metrics`.
+`--critic-calibration` (default off, resumable) compares the pre-update state value with
+the acting team's realized net levels on completed Play rows. With VRPO the state value is the
+mean of candidate Q values weighted by the stored behavior probabilities. MSE and signed error
+are bucketed by own hand size (`20-27`, `10-19`, `4-9`, `1-3`) and aggregated across DDP ranks
+in `HistoryDDPTrainer.extend_metrics`.
 
 ### Online VRPO / Q-boosting (`--vrpo`)
 

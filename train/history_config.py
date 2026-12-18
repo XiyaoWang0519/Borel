@@ -305,7 +305,7 @@ class HistoryPPOConfig:
         256, "candidate Q-head projection width when --vrpo is on",
         policy="vrpo", quiet=True)
     critic_calibration: bool = _opt(
-        False, "log pre-update critic errors against returns by own hand size",
+        False, "log pre-update state value errors against realized team net levels by own hand size",
         resume=True, quiet=True)
     private_obs_mode: str = _opt(
         "full", "actor observation mode: 'full' (legacy), 'card_counter', or "

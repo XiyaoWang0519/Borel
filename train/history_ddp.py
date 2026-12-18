@@ -202,11 +202,14 @@ class HistoryDDPTrainer(HistoryTrainer):
         The buffer's advantages are fixed throughout learning. One CPU collective
         can normalize all the minibatches in this epoch before the first backward.
         """
-        totals = np.zeros((len(batches), 4), np.float64)
+        branches = history_ppo.branch_learning(self.config)
+        totals = np.zeros((len(batches), 5 if branches else 4), np.float64)
         for i, rows in enumerate(batches):
             if rows is not None:
                 advantage = self.buffer.advantage[rows].astype(np.float64)
-                totals[i] = len(advantage), advantage.sum(), np.square(advantage).sum(), 1.0
+                totals[i, :4] = len(advantage), advantage.sum(), np.square(advantage).sum(), 1.0
+                if branches:
+                    totals[i, 4] = self.branch_pairs(rows)
         if len(batches):
             dist.all_reduce(torch.from_numpy(totals))
         return totals
@@ -223,7 +226,7 @@ class HistoryDDPTrainer(HistoryTrainer):
             return 1.0
         if total is None:
             total = self._advantage_totals([rows])[0]
-        n, first, second, ranks = (float(x) for x in total)
+        n, first, second, ranks = (float(x) for x in total[:4])
         if rows is None or n == 0:
             return 1.0
         if n > 1:
@@ -246,7 +249,7 @@ class HistoryDDPTrainer(HistoryTrainer):
         longest = torch.tensor([len(batches)], dtype=torch.long)
         dist.all_reduce(longest, op=dist.ReduceOp.MAX)
         batches.extend([None] * (int(longest) - len(batches)))
-        if not self.config.ddp_global_minibatch:
+        if not self.config.ddp_global_minibatch and not history_ppo.branch_learning(self.config):
             return ((rows, None) for rows in batches)
         totals = self._advantage_totals(batches)
         self.learn_mark("advantage_reduce")
@@ -256,11 +259,21 @@ class HistoryDDPTrainer(HistoryTrainer):
                            ) -> dict[str, torch.Tensor] | None:
         if self.world_size == 1:
             return super().backward_minibatch(rows)
+        branches = history_ppo.branch_learning(self.config)
+        if branches and totals is None:
+            totals = self._advantage_totals([rows])[0]
         scale = self.global_minibatch(rows, totals)
         if rows is None:
             return None
         try:
-            return self._accumulate_chunks(rows, scale=scale)
+            # Row scaling multiplies this rank's gradient by scale, then
+            # reduce_gradients divides by the number of non-padding ranks.
+            # Cancel both factors for the sum over sparse branch pairs.
+            density = None
+            if branches:
+                ranks, pairs = totals[3:5]
+                density = float(pairs * scale / (ranks * len(rows)))
+            return self._accumulate_chunks(rows, scale=scale, branch_pairs_per_row=density)
         finally:
             self.advantage_moments = None
 
@@ -286,6 +299,8 @@ class HistoryDDPTrainer(HistoryTrainer):
         line.update(decisions=self.progress["decisions"], rounds=self.progress["rounds"],
                     matches=self.progress["matches"])
         local_update = float(line["collect_seconds"]) + float(line["learn_seconds"])
+        if "branch" in line:
+            local_update += line["branch"]["seconds"]
         slowest = torch.tensor([line["collect_seconds"], line["learn_seconds"], local_update],
                                dtype=torch.float64)
         dist.all_reduce(slowest, op=dist.ReduceOp.MAX)

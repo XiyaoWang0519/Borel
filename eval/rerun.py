@@ -192,23 +192,22 @@ class SeatRerunner:
                          threads: int = 1) -> "SeatRerunner":
         """Load each distinct checkpoint once (training checkpoints or Borel actor files)."""
         import torch
-        from infra.model_identity import model_digest
-        from train.ckpt import load_checkpoint
+        from eval.history_policy import load_history_policy_payload, read_policy_payload
         from train.history_config import HistoryPPOConfig
-        from train.history_model import history_actor_from_payload
 
         torch.set_num_threads(threads)
         actors, identities, action_sets = {}, {}, set()
         for key, path in paths.items():
-            payload = load_checkpoint(path, "cpu")
-            stored = payload.get("config") or {}
-            if stored.get("tribute_policy", "heuristic") not in (None, "heuristic"):
+            payload = read_policy_payload(Path(path))
+            policy = load_history_policy_payload(path, payload)
+            if not policy.heuristic_tribute:
                 raise ValueError("learned-tribute checkpoints are not supported here yet")
-            actor = history_actor_from_payload(payload)
-            actors[key] = actor
+            wild = payload["config"].get("wild_usage", "all")
+            actors[key] = policy.actor
             identities[key] = {"model": key, "checkpoint": str(path),
-                               "model_digest": model_digest(actor.state_dict())}
-            action_sets.add(stored.get("wild_usage", "all"))
+                               "model_digest": policy.checkpoint_id,
+                               "policy_id": policy.policy_id, "wild_usage": wild}
+            action_sets.add(wild)
         if len(action_sets) > 1:
             raise ValueError("all seats must share one action set (wild_usage)")
         wild = action_sets.pop() if action_sets else "all"
@@ -299,7 +298,19 @@ class SeatRerunner:
     def branch(self, point: "RerunPoint", seats: Sequence[SeatSpec] | None = None,
                **kwargs) -> RerunBranch:
         """A fresh branch at ``point`` (its own state and stream copies)."""
-        return RerunBranch(gd.MatchState.deserialize(point.state),
+        state = point.match_state()
+        # The caller can override how a seat chooses, but the saved root
+        # probabilities and action indices belong to these exact policies.
+        for i, saved in enumerate(point.seats):
+            identity = self.identities[saved["model"]]
+            for field in ("model_digest", "policy_id", "wild_usage"):
+                if field in saved and saved[field] != identity.get(field):
+                    raise ValueError(f"point {point.key} seat {i}: {field} mismatch")
+        # Older disk points only recorded the weights. Check the engine order
+        # before interpreting their saved indices, too.
+        if [a.as_tuple() for a in self.engine.legal_actions(state)] != point.candidates:
+            raise ValueError(f"point {point.key}: legal candidates differ from the recording")
+        return RerunBranch(state,
                            stream_from_record(point.stream),
                            tuple(seats) if seats is not None else point.seat_specs(),
                            match_seed=point.match_seed, **kwargs)

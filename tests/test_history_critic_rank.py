@@ -181,10 +181,15 @@ def test_q_offline_compare_critics_and_lambdas(tmp_path) -> None:
     save_history_checkpoint(ckpt, checkpoint_payload(actor, critic, lineage="cmp", seed=3))
 
     train_pkl = tmp_path / "train.pkl"
+    val_pkl = tmp_path / "val.pkl"
     test_pkl = tmp_path / "test.pkl"
     assert q_offline.main([
         "collect", "--checkpoint", str(ckpt), "--split", "train", "--rounds", "3",
         "--point-rate", "0.0", "--threads", "1", "--output", str(train_pkl),
+    ]) == 0
+    assert q_offline.main([
+        "collect", "--checkpoint", str(ckpt), "--split", "val", "--rounds", "2",
+        "--point-rate", "0.0", "--threads", "1", "--output", str(val_pkl),
     ]) == 0
     assert q_offline.main([
         "collect", "--checkpoint", str(ckpt), "--split", "test", "--rounds", "4",
@@ -192,12 +197,19 @@ def test_q_offline_compare_critics_and_lambdas(tmp_path) -> None:
     ]) == 0
 
     out = tmp_path / "compare.json"
+    command = ["compare", "--train", str(train_pkl), "--test", str(test_pkl),
+               "--threads", "1", "--output", str(out)]
+    with pytest.raises(ValueError, match="--val"):
+        q_offline.main(command)
+    duplicate = tmp_path / "copy.pkl"
+    duplicate.write_bytes(test_pkl.read_bytes())
+    with pytest.raises(ValueError, match="disjoint"):
+        q_offline.main([*command, "--val", str(duplicate)])
     assert q_offline.main([
-        "compare", "--train", str(train_pkl), "--test", str(test_pkl),
+        *command, "--val", str(val_pkl),
         "--lambdas", "0.5,0.95,1.0",
         "--critic-rank-layers", "1", "--critic-rank-width", "32", "--critic-rank-heads", "4",
-        "--epochs", "2", "--batch", "32", "--threads", "1", "--bootstrap", "20",
-        "--output", str(out),
+        "--epochs", "2", "--batch", "32", "--bootstrap", "20",
     ]) == 0
     report = json.loads(out.read_text())
     assert set(report["fit"]) == {"checkpoint_v", "mlp_v", "rank_v"}
@@ -213,6 +225,34 @@ def test_q_offline_compare_critics_and_lambdas(tmp_path) -> None:
             for chain in ("gae_own", "gae_four"):
                 for metric in ("mse", "slope", "pearson", "spearman"):
                     assert metric in c["by_lambda"][lam_tag][chain]
+
+
+@pytest.mark.parametrize("vrpo", [False, True])
+def test_calibration_uses_realized_team_return_and_policy_value(tmp_path, monkeypatch, vrpo) -> None:
+    cfg = _small_rank_critic_cfg(critic_calibration=True, vrpo=vrpo, snapshot_greedy=True,
+                                 gae_lambda=0.0, steps_per_update=120)
+    trainer = HistoryTrainer(cfg, tmp_path)
+    trainer.collect()
+    buf = trainer.buffer
+    values = np.full(len(buf), 0.75, np.float32)
+    if vrpo:
+        monkeypatch.setattr(trainer, "refresh_vrpo_values", lambda: (-values, values))
+    else:
+        monkeypatch.setattr(trainer, "refresh_values", lambda: values)
+    stats, n = trainer.learn_summary()
+    assert n > 0
+    data = buf.compact()
+    rows = buf.samples
+    outcomes = np.array([buf.trajectories[i].reward for i in data["traj"][rows]])
+    assert not np.allclose(outcomes, buf.returns[rows])
+    sizes = data["obs"][rows, int(gd.OBS_OWN_HAND):int(gd.OBS_UNSEEN)].sum(1)
+    for label, low, high in trainer.CALIBRATION_BUCKETS:
+        errors = (0.75 - outcomes)[(sizes >= low) & (sizes <= high)]
+        bucket = stats["critic_calibration"][label]
+        assert bucket["count"] == len(errors)
+        if len(errors):
+            assert bucket["signed_error"] == pytest.approx(errors.mean())
+            assert bucket["mse"] == pytest.approx(np.square(errors).mean())
 
 
 def test_critic_calibration_buckets_and_resume(tmp_path) -> None:

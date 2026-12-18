@@ -74,6 +74,59 @@ def test_vrpo_q_head_init_equals_v(critic_rank_layers: int) -> None:
     assert torch.equal(q_all, torch.repeat_interleave(v, counts))
 
 
+def test_offline_values_include_the_trained_candidate_term(tmp_path) -> None:
+    from eval import exploration_audit, q_offline
+    from eval.rerun import SeatRerunner, seat_specs
+    from train.q_critic import QCritic
+
+    # A base of 2 and a bonus of 4 for singles make the expectation checkable.
+    trainer = HistoryTrainer(_vrpo_cfg(vrpo_q_width=1), tmp_path)
+    single = int(gd.ACT_TYPE) + 1  # Type::Single in the action encoding
+    with torch.no_grad():
+        critic = trainer.critic
+        for p in critic.parameters():
+            p.zero_()
+        critic.head.bias.fill_(2)
+        critic.q_project.bias.fill_(1)
+        critic.q_candidate[0].weight[0, single] = 1
+        critic.q_candidate[2].weight.fill_(4)
+    checkpoint = tmp_path / "vrpo.pt"
+    trainer.save(checkpoint)
+    critic = q_offline.load_critic(str(checkpoint))
+    cand = np.zeros((5, int(gd.ACT_DIM)), np.uint8)
+    cand[[0, 3], single] = 1
+    r = dict(seat=[0, 1], obs=np.zeros((2, int(gd.OBS_DIM)), np.uint8),
+             hidden=np.zeros((2, 162), np.uint8), counts=np.array([2, 3]),
+             cand=np.packbits(cand, axis=1), chosen=np.array([1, 1]),
+             probs=np.array([0.25, 0.75, 0., 1., 0.]))
+    np.testing.assert_allclose(q_offline.predict_v_round(critic, r, torch, chunk=1), [3., 6.])
+    for model in (critic, QCritic(critic, int(gd.ACT_DIM))):
+        q, v, base = q_offline.forward_round(model, critic, r, torch, chunk=1)
+        np.testing.assert_allclose(q, [2., 6.])
+        np.testing.assert_allclose(v, [3., 6.])
+        np.testing.assert_allclose(base, [3., 6.])
+
+    runner = SeatRerunner.from_checkpoints({"M": str(checkpoint)})
+    for mode in ("sample", "greedy"):
+        seats = seat_specs(["M"] * 4, [mode] * 4)
+        b = runner.new_match(5, seats)
+        table = runner.tables([b])[0]
+        singles = np.array([a.type == "Single" for a in runner.engine.legal_actions(b.state)])
+        mass = table.probs[singles].sum() if mode == "sample" else float(singles[table.top])
+        if mode == "sample":
+            assert 0 < mass < 1
+        rows = exploration_audit.critic_rows(runner, critic, seats, 1, 5, 1)
+        assert rows[0]["value"] == pytest.approx(2 + 4 * mass, abs=1e-5)
+
+    # A non-moving seat has no candidate distribution for the sign check.
+    out = tmp_path / "check.json"
+    command = ["check", "--checkpoint", str(checkpoint), "--deals", "1",
+               "--points-per-deal", "1", "--reruns", "2", "--threads", "1", "--output", str(out)]
+    assert q_offline.main(command) == 1
+    assert "--no-critic-sign" in json.loads(out.read_text())["checks"]["failures"][0]
+    assert q_offline.main([*command, "--no-critic-sign"]) == 0
+
+
 def _synthetic_round_buffer(seats: list[int], team0_reward: float) -> SequenceRolloutBuffer:
     """Build a buffer with one completed round whose chronological steps are ``seats``."""
     buf = SequenceRolloutBuffer()

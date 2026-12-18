@@ -5,7 +5,8 @@
 ``g`` a candidate MLP whose last layer starts at zero. At initialisation
 ``Q(s, c) = V(s)`` for every candidate, so Q-boosting with this critic starts
 exactly at GAE with the V critic and departs from it only as the candidate
-term is learned. Rows are ragged: ``counts[i]`` candidates per decision,
+term is learned. A VRPO checkpoint already has a trained candidate term,
+which is copied along with the state tower. Rows are ragged: ``counts[i]`` candidates per decision,
 ``cand`` their stacked features.
 
 Offline use only (``eval/q_offline.py``). A critic trained with
@@ -32,6 +33,11 @@ class QCritic(nn.Module):
         self.is_structured = bool(critic.is_structured)
         self.tower = copy.deepcopy(critic.rank_encoder if self.is_structured else critic.tower)
         self.head = copy.deepcopy(critic.head)
+        if critic.config.vrpo:
+            self.project = copy.deepcopy(critic.q_project)
+            self.candidate = copy.deepcopy(critic.q_candidate)
+            self.scale = critic.q_scale
+            return
         self.project = nn.Linear(feature_width, width)
         self.candidate = nn.Sequential(nn.Linear(act_dim, width), nn.ReLU(), nn.Linear(width, width))
         nn.init.zeros_(self.candidate[2].weight)

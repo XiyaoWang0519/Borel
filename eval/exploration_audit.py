@@ -65,7 +65,7 @@ import numpy as np
 
 from eval.history_events import apply_and_observe
 from eval.q_offline import (MAX_STEPS, PLAY, ROUND_END, _Listener, hidden_counts, inverse_cdf,
-                            make_deal, team_return)
+                            make_deal, predict_v_round, team_return)
 from eval.rerun import (RerunBranch, SeatRerunner, _Table, _parse_seats, _runner_for,
                         load_points, seat_specs, stream_record)
 from train.public_history import PublicStream
@@ -661,28 +661,45 @@ def critic_rows(runner: SeatRerunner, critic, seats, matches: int, seed: int, ma
     import torch
 
     pending: list[dict] = []
+    scored = []
+
+    def flush():
+        if not pending:
+            return
+        batch = {key: np.stack([r[key] for r in pending]) for key in ("obs", "hidden")}
+        if critic.config.vrpo:
+            batch.update(counts=np.asarray([len(r["probs"]) for r in pending]),
+                         cand=np.concatenate([r["cand"] for r in pending]),
+                         probs=np.concatenate([r["probs"] for r in pending]))
+        values = predict_v_round(critic, batch, torch)
+        for r, v in zip(pending, values):
+            scored.append((r["branch"], r["round"], r["deal"], r["seat"], r["cards_left"], float(v)))
+        pending.clear()
 
     def observe(branch, table, choice, deal):
         state = branch.state
         seat = int(state.to_move)
-        pending.append({"branch": branch, "round": len(branch.rounds), "deal": deal,
-                        "seat": seat, "cards_left": len(state.hand(seat)),
-                        "obs": np.asarray(state.observation(seat), np.float32),
-                        "hidden": hidden_counts(state, seat).astype(np.float32).reshape(-1)})
+        row = {"branch": branch, "round": len(branch.rounds), "deal": deal,
+               "seat": seat, "cards_left": len(state.hand(seat)),
+               "obs": np.asarray(state.observation(seat), np.uint8),
+               "hidden": hidden_counts(state, seat).reshape(-1)}
+        if critic.config.vrpo:
+            row["cand"] = np.asarray([runner.engine.encode_action(a, state, seat)
+                                      for a in runner.engine.legal_actions(state)], np.uint8)
+            probs = table.probs
+            if branch.seats[seat].greedy:
+                probs = np.zeros_like(probs)
+                probs[choice] = 1.
+            row["probs"] = probs
+        pending.append(row)
+        if len(pending) == 4096:
+            flush()
 
     play_observed(runner, seats, matches, seed, max_rounds, observe)
-    device = next(critic.parameters()).device
-    rows = []
-    with torch.inference_mode():
-        for begin in range(0, len(pending), 4096):
-            part = pending[begin:begin + 4096]
-            values = critic(torch.as_tensor(np.stack([r["obs"] for r in part]), device=device),
-                            torch.as_tensor(np.stack([r["hidden"] for r in part]), device=device))
-            for r, v in zip(part, values.double().cpu().numpy()):
-                result = r["branch"].rounds[r["round"]]["seat_return"]
-                rows.append({"deal": r["deal"], "cards_left": r["cards_left"],
-                             "value": float(v), "return": team_return(result, r["seat"])})
-    return rows
+    flush()
+    return [{"deal": deal, "cards_left": size, "value": v,
+             "return": team_return(branch.rounds[index]["seat_return"], seat)}
+            for branch, index, deal, seat, size, v in scored]
 
 
 def critic_report(rows: Sequence[dict], seed: int = 0, samples: int = 500) -> dict:

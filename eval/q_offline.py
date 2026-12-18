@@ -215,6 +215,8 @@ class Rerunner:
 
     def values(self, states: list[gd.MatchState], seats: list[int]) -> np.ndarray:
         """V critic from ``seats[i]``'s view of ``states[i]`` (all seats current weights)."""
+        if self.critic.config.vrpo:
+            raise ValueError("VRPO state values require the mover's candidates and probabilities")
         torch = self.torch
         obs = np.stack([np.asarray(s.observation(seat), np.float32) for s, seat in zip(states, seats)])
         hidden = np.stack([hidden_counts(s, seat).astype(np.float32).reshape(-1)
@@ -440,7 +442,12 @@ def check(args: argparse.Namespace) -> int:
                 fail(f"deal {d}: with zero critics and lambda 1, {name} is not the own team's return")
 
     # critic sign: the same state valued from the mover's and from the next seat's view
-    if sign_rows:
+    if sign_rows and runner.critic.config.vrpo:
+        # Only the mover has an action distribution at this decision.
+        checks["critic_views"] = {"skipped": "VRPO has no off-turn candidate distribution"}
+        if not args.no_critic_sign:
+            fail("VRPO cannot check off-turn critic signs; use --no-critic-sign for replay checks")
+    elif sign_rows:
         states = [s for s, _ in sign_rows]
         v_mover = runner.values(states, [m for _, m in sign_rows])
         v_next = runner.values(states, [(m + 1) % 4 for _, m in sign_rows])
@@ -651,7 +658,13 @@ def forward_round(model, critic, round_: dict, torch, chunk: int = 4096):
             v_pi[begin:end] = expected_value(q_flat, probs.to(q_flat.dtype), counts).double().numpy()
             picks = torch.as_tensor(starts[begin:end] - lo + round_["chosen"][begin:end])
             q_chosen[begin:end] = q_flat[picks].double().numpy()
-            v_base[begin:end] = critic(obs.float(), hidden.float()).double().numpy()
+            if model is critic:
+                v_base[begin:end] = v_pi[begin:end]
+            elif critic.config.vrpo:
+                base_q = critic.forward_all(obs, hidden, cand, counts)
+                v_base[begin:end] = expected_value(base_q, probs.to(base_q.dtype), counts).double().numpy()
+            else:
+                v_base[begin:end] = critic(obs.float(), hidden.float()).double().numpy()
     return q_chosen, v_pi, v_base
 
 
@@ -779,15 +792,29 @@ def regression_slope(estimate: np.ndarray, truth: np.ndarray) -> float:
 
 
 def predict_v_round(critic, round_: dict, torch, chunk: int = 4096) -> np.ndarray:
-    """V critic's value of every decision in ``round_`` (works for flat MLP and rank critics)."""
-    n = len(round_["seat"])
+    """State values under the recorded policy, including the full VRPO candidate term."""
+    from train.q_critic import expected_value
+
+    n = len(round_["obs"])
+    device = next(critic.parameters()).device
+    if critic.config.vrpo:
+        starts = np.concatenate(([0], np.cumsum(round_["counts"])))
     values = np.zeros(n, np.float64)
     with torch.no_grad():
         for begin in range(0, n, chunk):
             end = min(begin + chunk, n)
-            obs = torch.as_tensor(unpack(round_["obs"][begin:end], OBS_DIM))
-            hidden = torch.as_tensor(round_["hidden"][begin:end])
-            values[begin:end] = critic(obs.float(), hidden.float()).double().numpy()
+            obs = torch.as_tensor(unpack(round_["obs"][begin:end], OBS_DIM), device=device)
+            hidden = torch.as_tensor(round_["hidden"][begin:end], device=device)
+            if critic.config.vrpo:
+                lo, hi = starts[begin], starts[end]
+                cand = torch.as_tensor(unpack(round_["cand"][lo:hi], ACT_DIM), device=device)
+                counts = torch.as_tensor(round_["counts"][begin:end], device=device, dtype=torch.long)
+                q = critic.forward_all(obs, hidden, cand, counts)
+                probs = torch.as_tensor(round_["probs"][lo:hi], device=device, dtype=q.dtype)
+                pred = expected_value(q, probs, counts)
+            else:
+                pred = critic(obs.float(), hidden.float())
+            values[begin:end] = pred.cpu().double().numpy()
     return values
 
 
@@ -971,6 +998,8 @@ def compare(args: argparse.Namespace) -> None:
     lambdas = [float(x.strip()) for x in args.lambdas.split(",") if x.strip()]
     if not lambdas or any(not 0.0 <= lam <= 1.0 for lam in lambdas):
         raise ValueError("--lambdas must be a non-empty comma-separated list in [0, 1]")
+    if args.train and not args.val:
+        raise ValueError("compare --train requires a separate --val split for early stopping")
     test_rounds, checkpoint = load_rounds(args.test)
     checkpoint_critic = load_critic(checkpoint)
     critics: dict[str, Any] = {"checkpoint_v": checkpoint_critic}
@@ -979,9 +1008,15 @@ def compare(args: argparse.Namespace) -> None:
     }
     if args.train:
         train_rounds, tr_ckpt = load_rounds(args.train)
-        val_rounds, va_ckpt = load_rounds(args.val) if args.val else (test_rounds, checkpoint)
+        val_rounds, va_ckpt = load_rounds(args.val)
         if tr_ckpt != checkpoint or va_ckpt != checkpoint:
             raise ValueError("train, val and test data must come from the same checkpoint")
+        # collect seeds identify deals even when a split is copied or resharded.
+        train_seeds = {r["seed"] for r in train_rounds}
+        val_seeds = {r["seed"] for r in val_rounds}
+        test_seeds = {r["seed"] for r in test_rounds}
+        if not val_seeds or train_seeds & val_seeds or test_seeds & (train_seeds | val_seeds):
+            raise ValueError("train, val and test need disjoint deals and a nonempty validation set")
         if not args.no_fit_mlp:
             mlp_cfg = replace(checkpoint_critic.config, critic_rank_layers=0, vrpo=False)
             torch.manual_seed(args.seed)
@@ -1020,7 +1055,7 @@ def evaluate(args: argparse.Namespace) -> None:
     torch.set_num_threads(args.threads)
     test_rounds, checkpoint = load_rounds(args.test)
     critic = load_critic(checkpoint)
-    model = QCritic(critic, ACT_DIM)
+    model = critic if critic.config.vrpo and not args.qcritic else QCritic(critic, ACT_DIM)
     saved = torch.load(args.qcritic, map_location="cpu") if args.qcritic else None
     if saved:
         if saved["checkpoint"] != checkpoint:
@@ -1149,7 +1184,7 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--output", required=True)
     m = sub.add_parser("compare")
     m.add_argument("--train", nargs="+", help="training rounds to fit fresh MLP and structured critics")
-    m.add_argument("--val", nargs="+", help="validation rounds for early stopping (default: --test)")
+    m.add_argument("--val", nargs="+", help="independent early-stopping rounds (required with --train)")
     m.add_argument("--test", nargs="+", required=True, help="test rounds with rerun truth points")
     m.add_argument("--lambdas", default="0.5,0.8,0.9,0.95,1.0",
                    help="comma-separated GAE lambdas to evaluate on the same data")

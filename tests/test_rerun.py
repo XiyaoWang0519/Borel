@@ -169,6 +169,58 @@ def test_points_survive_disk_and_continue(runner, recorded, tmp_path) -> None:
         RerunPoint.from_record({"schema": "other"})
 
 
+def test_rerun_accepts_verified_actor_export_and_preserves_actions(checkpoints, tmp_path) -> None:
+    import torch
+    from eval.export_actor import export_actor
+    from train.ckpt import load_checkpoint, save_checkpoint
+
+    source, artifact = tmp_path / "source.pt", tmp_path / "model.actor.pt"
+    payload = load_checkpoint(checkpoints["A"])
+    payload["config"]["wild_usage"] = "minimal"
+    save_checkpoint(source, payload)
+    export_actor(source, artifact)
+    full = SeatRerunner.from_checkpoints({"A": str(source)})
+    exported = SeatRerunner.from_checkpoints({"A": str(artifact)})
+    assert exported.identities["A"]["wild_usage"] == "minimal"
+    seats = seat_specs(["A"] * 4, ["sample"] * 4)
+    b = full.new_match(5, seats, rng=np.random.default_rng(3), max_rounds=1,
+                       point_rng=random.Random(1), point_rate=1.0)
+    full.run([b])
+    assert replay_matches_original(exported, points_of(b)[0])
+    edited = torch.load(artifact, weights_only=True)
+    edited["model"]["bos"] += 1
+    torch.save(edited, artifact)
+    with pytest.raises(ValueError, match="identity"):
+        SeatRerunner.from_checkpoints({"A": str(artifact)})
+
+
+@pytest.mark.parametrize("change", ["model_digest", "policy_id", "wild_usage"])
+def test_rerun_rejects_replaced_checkpoint(checkpoints, tmp_path, change) -> None:
+    from eval.rerun import main
+    from train.ckpt import load_checkpoint, save_checkpoint
+
+    path = tmp_path / "latest.pt"
+    payload = load_checkpoint(checkpoints["A"])
+    save_checkpoint(path, payload)
+    runner = SeatRerunner.from_checkpoints({"M": str(path)})
+    seats = seat_specs(["M"] * 4, ["sample"] * 4)
+    b = runner.new_match(7, seats, rng=np.random.default_rng(7), max_rounds=1,
+                         point_rng=random.Random(1), point_rate=1.0)
+    runner.run([b])
+    points = tmp_path / "saved.pkl"
+    save_points(points, points_of(b)[:1])
+    if change == "model_digest":
+        payload = load_checkpoint(checkpoints["B"])
+    elif change == "policy_id":
+        payload["model_config"]["negative_slope"] = 0.1
+    else:
+        payload["config"]["wild_usage"] = "minimal"
+    save_checkpoint(path, payload)
+    with pytest.raises(ValueError, match=change):
+        main(["expand", "--points", str(points), "--threads", "1",
+              "--output", str(tmp_path / "bad.json")])
+
+
 def test_round_summary_points_replay(tmp_path_factory) -> None:
     path = _checkpoint(tmp_path_factory, "summary", 9, private_decoder_layers=1,
                        round_summary_tokens=4)

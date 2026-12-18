@@ -111,6 +111,12 @@ and builds only the actor. `checkpoint_id` identifies tensors for calibration.
 `policy_id` also binds the model config, token schema, tribute and sampling mode.
 Track the file digest separately. A matching ID does not authenticate a file.
 
+`rerun` reads both training checkpoints and verified `.actor.pt` files. New exports
+preserve `wild_usage` (older actor files default to `all`). New points store the model
+digest, policy ID and wild-card setting for every seat. Continuations check those fields
+and the ordered legal candidates before playing. Older points can only verify the fields
+they recorded and the candidate list.
+
 `inputs.py` checks for replacement of model files during evaluation.
 `danlm/results.py` owns two-leg scores and validates the local deal indices.
 For a split run, pass `merge --expected-deals N` with the planned total so a
@@ -243,6 +249,13 @@ Nothing from these projects is vendored.
 | `ogd_adapter/probe_rules.py` | Regenerate the [rule probes](../docs/ogd_parity_probes.md) with the required `--output` | clone and Java jar |
 
 ## Diagnostics and one-off studies
+
+`q_offline compare` with `--train` requires `--val` for early stopping. Use disjoint
+deal seeds for train, validation and test. With only `--test` it evaluates the checkpoint
+without fitting. For VRPO checkpoints both `q_offline` and `exploration_audit critic`
+compute state values from the full Q head and the probabilities the moving seat follows.
+Use `q_offline check --no-critic-sign` for VRPO replay checks. The cross-seat sign check
+requires values for seats that have no candidate distribution on that turn.
 
 | File | What it is |
 |---|---|
