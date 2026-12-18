@@ -1,0 +1,76 @@
+name: One-time test lease limit
+on:
+  push:
+    branches: [codex/finish-1217-49d4e6]
+permissions: {}
+jobs:
+  timer:
+    if: github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 195
+    steps:
+      - name: Validate lease scope
+        env:
+          CLOUDRIFT_API_KEY: ${{ secrets.CLOUDRIFT_API_KEY }}
+          CHECK: '1'
+        run: |
+          cat > "$RUNNER_TEMP/single-lease.py" <<'EOF'
+          import hashlib, json, os, time, urllib.request, uuid
+          expires = 1797567997
+          digest = "62920a4f181657efdb06569cb019587328c1f36de196bf023c7c0c39da0a288f"
+
+          def api(action, body):
+              req = urllib.request.Request("https://api.cloudrift.ai/api/v1/instances/" + action,
+                  data=json.dumps({"version": "~upcoming", "data": body}).encode(),
+                  headers={"Content-Type": "application/json", "X-API-Key": os.environ["CLOUDRIFT_API_KEY"]})
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  return json.loads(r.read() or b"{}").get("data", {})
+
+          def match():
+              body = {"selector": {"ByStatus": {"statuses": ["Initializing", "Active", "Deactivating", "Failed"]}},
+                      "mask": {"with_hardware_info": True}}
+              rows = api("list", body)["instances"]
+              found = [i for i in rows if hashlib.sha256((i.get("instance_name") or "").encode()).hexdigest() == digest]
+              if not found:
+                  return None
+              row, = found
+              assert row["resource_info"]["instance_type"] == "a100-40gb-30-100-1000-generic.1"
+              assert row["gpu_limit"] == 1 and str(uuid.UUID(row["id"])) == row["id"]
+              return row
+
+          if os.environ.get("CHECK") == "1":
+              assert 9900 < expires - time.time() < 10860
+              assert match() is None
+              print("Fresh lease scope verified")
+          else:
+              bound = None
+              while time.time() < expires + 420:
+                  try:
+                      row = match()
+                      if row is None:
+                          if bound or time.time() >= expires:
+                              print("Candidate absent")
+                              break
+                      else:
+                          if bound is None:
+                              bound = row["id"]
+                              print("Candidate bound", flush=True)
+                          assert row["id"] == bound
+                          if row["resources_released"]:
+                              print("Released")
+                              break
+                          if time.time() >= expires and row["status"] in ("Active", "Initializing"):
+                              api("terminate", {"selector": {"ById": [bound]}})
+                              print("Candidate termination requested", flush=True)
+                  except Exception as exc:
+                      print(type(exc).__name__, flush=True)
+                  time.sleep(20 if time.time() < expires - 45 else 10)
+              else:
+                  raise SystemExit("No final confirmation")
+
+          EOF
+          python3 -I "$RUNNER_TEMP/single-lease.py"
+      - name: Enforce independent deadline
+        env:
+          CLOUDRIFT_API_KEY: ${{ secrets.CLOUDRIFT_API_KEY }}
+        run: python3 -I "$RUNNER_TEMP/single-lease.py"
