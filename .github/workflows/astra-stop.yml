@@ -1,7 +1,7 @@
 name: One-time test lease limit
 on:
   push:
-    branches: [codex/diagnostic-1218-d51afb]
+    branches: [codex/router-1218-5fb06b]
 permissions: {}
 jobs:
   timer:
@@ -16,8 +16,8 @@ jobs:
         run: |
           cat > "$RUNNER_TEMP/single-lease.py" <<'EOF'
           import hashlib, json, os, time, urllib.request, uuid
-          expires = 1797584804
-          digest = "ed61f2530c7f451632e6e7c877223749a7059b94368606f13a5fa53d4d883abb"
+          expires = 1797590100
+          digest = "4d8099404881e0452b083a951020fb56c876c7621c5805cd66069f9243fe95d5"
 
           def api(action, body):
               req = urllib.request.Request("https://api.cloudrift.ai/api/v1/instances/" + action,
@@ -34,7 +34,7 @@ jobs:
               if not found:
                   return None
               row, = found
-              assert row["resource_info"]["instance_type"] == "a100-40gb-30-100-1000-generic.1"
+              assert row["resource_info"]["instance_type"] == "rtxpro6000-7-72-750-xam.1"
               assert row["gpu_limit"] == 1 and str(uuid.UUID(row["id"])) == row["id"]
               return row
 
