@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from train.history_model import HistoryPolicyConfig
 
 
-_AUX_HEADS = ("next", "belief", "outcome", "lead")
+_AUX_HEADS = ("next", "belief", "outcome", "lead", "rank_count", "can_beat", "branch")
 _PRIVATE_OBS_MODES = ("full", "card_counter", "card_counter_tribute")
 _WILD_USAGES = ("all", "minimal")
 # Who chooses Tribute/BackTribute cards: the engine's fixed rule (greedy_choice,
@@ -148,19 +148,44 @@ def check_architecture(c: Any) -> None:
     if c.candidate_rank_readout and (c.private_rank_layers < 1 or c.candidate_router_rounds < 1):
         raise ValueError("candidate_rank_readout requires private_rank_layers > 0 and "
                          "candidate_router_rounds > 0")
+    if c.critic_rank_layers < 0:
+        raise ValueError("critic_rank_layers must not be negative")
+    if c.critic_rank_layers > 0:
+        if c.critic_rank_width < 1 or c.critic_rank_heads < 1:
+            raise ValueError("critic_rank_width and critic_rank_heads must be positive")
+        if c.critic_rank_width % c.critic_rank_heads:
+            raise ValueError("critic_rank_width must be divisible by critic_rank_heads")
+    if c.vrpo and c.vrpo_q_width < 1:
+        raise ValueError("vrpo_q_width must be positive")
 
 
 def _opt(default: Any, help: str | None = None, *, resume: bool = False,
-         policy: bool | str = False, choices: tuple | None = None, cli: bool = True) -> Any:
+         policy: bool | str = False, choices: tuple | None = None, cli: bool = True,
+         quiet: bool = False) -> Any:
     """Declare a ``HistoryPPOConfig`` option.
 
     ``resume``: ``--resume-set`` may change it on a resumed run.
     ``policy``: copied into ``policy_config()``; a field name instead of True
     copies it only while that field is nonzero.
     ``cli``: False when another parser adds the flag (``history_ddp``).
+    ``quiet``: left out of the stored configuration (``config_dict``) while at
+    its default, so a run that does not use it stores exactly the keys it stored
+    before the option existed. Borel 2 options (December 2026) are quiet.
     """
     return field(default=default, metadata=dict(help=help, resume=resume, policy=policy,
-                                                 choices=choices, cli=cli))
+                                                 choices=choices, cli=cli, quiet=quiet))
+
+
+def config_dict(config: Any) -> dict[str, Any]:
+    """``asdict(config)`` without the quiet options that are at their default
+    (``from_payload`` fills them back in)."""
+    from dataclasses import asdict
+
+    record = asdict(config)
+    for f in fields(config):
+        if f.metadata.get("quiet") and record[f.name] == f.default:
+            del record[f.name]
+    return record
 
 
 # Notes on numerics in the help texts. "Tier 2": FP32 throughout, but the
@@ -185,6 +210,58 @@ class HistoryPPOConfig:
     aux_warmup_updates: int = _opt(
         0, "ramp the auxiliary weight linearly over this many updates from the heads' "
            "insertion (0: full weight at once)", resume=True)
+    branch_points: int = _opt(
+        0, "branch learning (train/history_branch.py): learner Play decisions per update "
+           "played on from a few candidates, all four seats greedy to the round end; "
+           "0 is off. Needs the branch head (--aux-heads ...,branch)",
+        resume=True, quiet=True)
+    branch_candidates: int = _opt(
+        4, "branch learning: candidates per point, the highest-scored and the executed one "
+           "included", resume=True, quiet=True)
+    branch_confident_share: float = _opt(
+        0.2, "branch learning: share of the points drawn among confident decisions (top "
+             "probability at least 0.9); the rest among hesitant ones (top two within 0.2)",
+        resume=True, quiet=True)
+    branch_coef: float = _opt(
+        0.05, "branch learning: weight of the branch value loss in the actor loss (0: the "
+              "branches are played and recorded, nothing is learned from them)",
+        resume=True, quiet=True)
+    branch_warmup_updates: int = _opt(
+        20, "branch learning: ramp branch_coef linearly over this many updates from the "
+            "update branching started", resume=True, quiet=True)
+    can_beat_candidates: int = _opt(
+        4, "can_beat head: candidates labelled per Play row, the executed one and the "
+           "most probable others (passes never)", resume=True, quiet=True)
+    # Exploration schedule (Borel 2 component 5, train/history_exploration.py): the
+    # entropy bonus weighted per decision; the stored logp stays the sampling law's.
+    entropy_floor: float = _opt(
+        1.0, "exploration schedule: lowest per-decision weight of the entropy bonus, for a "
+             "decision whose top probability reaches entropy_clear_high at the end of the "
+             "tightening (in (0, 1]; 1 is off: every weight is 1, the global --entropy)",
+        resume=True, quiet=True)
+    entropy_clear_low: float = _opt(
+        0.5, "exploration schedule: top probability up to which a decision keeps weight 1",
+        resume=True, quiet=True)
+    entropy_clear_high: float = _opt(
+        0.9, "exploration schedule: top probability from which a decision takes the floor",
+        resume=True, quiet=True)
+    entropy_tighten_start: int = _opt(
+        200_000_000, "exploration schedule: decisions (all processes, checkpoint total) before "
+                     "the tightening starts", resume=True, quiet=True)
+    entropy_tighten_end: int = _opt(
+        1_000_000_000, "exploration schedule: decisions at which the tightening is complete",
+        resume=True, quiet=True)
+    entropy_relax_period: int = _opt(
+        0, "exploration schedule: updates per relaxation window; in each window a share of "
+           "the tables (entropy_relax_share, drawn from seed, rank, window and table) keep "
+           "weight 1 (0: off)", resume=True, quiet=True)
+    entropy_relax_share: float = _opt(
+        0.2, "exploration schedule: share of tables relaxed in each window", resume=True,
+        quiet=True)
+    solo_learner_share: float = _opt(
+        0.0, "exploration schedule: share of new tables with one current-model seat and "
+             "three snapshot seats (when snapshots exist; 0 draws nothing extra)",
+        resume=True, quiet=True)
     private_decoder_layers: int = _opt(
         0, "layers in the relative-position private cross-decoder (0: legacy)", policy=True)
     private_query_slots: int = _opt(
@@ -209,6 +286,27 @@ class HistoryPPOConfig:
         False, "add each candidate's rank tokens (weighted by its cards' ranks) to its router "
                "input; needs --private-rank-layers and --candidate-router-rounds",
         policy="private_rank_layers")
+    critic_rank_layers: int = _opt(
+        0, "16-slot four-hand rank-field critic (train/history_critic.py): layers of "
+           "16 x 16 attention over 15 rank drawers and one global drawer (0: flat MLP critic); "
+           "training-only, fresh lineages only", policy="critic_rank_layers", quiet=True)
+    critic_rank_width: int = _opt(
+        256, "drawer width of the 16-slot rank-field critic (recommended: 256 with 4 layers, "
+             "~4.4M params)", policy="critic_rank_layers", quiet=True)
+    critic_rank_heads: int = _opt(
+        8, "attention heads of the 16-slot rank-field critic",
+        policy="critic_rank_layers", quiet=True)
+    vrpo: bool = _opt(
+        False, "online VRPO / Q-boosting (train/q_boost.py): add a candidate Q-head to the "
+               "critic, store learner candidate probabilities and back up over both teams' "
+               "learner rows per round; requires --snapshot-greedy and heuristic tribute; "
+               "fresh lineages only", policy="vrpo", quiet=True)
+    vrpo_q_width: int = _opt(
+        256, "candidate Q-head projection width when --vrpo is on",
+        policy="vrpo", quiet=True)
+    critic_calibration: bool = _opt(
+        False, "log pre-update state value errors against realized team net levels by own hand size",
+        resume=True, quiet=True)
     private_obs_mode: str = _opt(
         "full", "actor observation mode: 'full' (legacy), 'card_counter', or "
                 "'card_counter_tribute' (card_counter plus the public tribute exchanges and "
@@ -498,6 +596,43 @@ class HistoryPPOConfig:
             raise ValueError("aux_coef must be finite and nonnegative; aux_warmup_updates >= 0")
         if self.aux_heads and self.aux_coef == 0:
             raise ValueError("auxiliary heads require a positive aux_coef")
+        if self.can_beat_candidates < 1:
+            raise ValueError("can_beat_candidates must be positive")
+        if not (0.0 < self.entropy_floor <= 1.0):
+            raise ValueError("entropy_floor must lie in (0, 1] (1 is off)")
+        if not (0.0 <= self.entropy_clear_low < self.entropy_clear_high <= 1.0):
+            raise ValueError("entropy_clear_low < entropy_clear_high, both in [0, 1], required")
+        if not (0 <= self.entropy_tighten_start <= self.entropy_tighten_end):
+            raise ValueError("0 <= entropy_tighten_start <= entropy_tighten_end required")
+        if self.entropy_relax_period < 0 or not 0.0 <= self.entropy_relax_share <= 1.0:
+            raise ValueError("entropy_relax_period >= 0 and entropy_relax_share in [0, 1] required")
+        if self.entropy_relax_period and self.entropy_floor == 1.0:
+            raise ValueError("entropy_relax_period relaxes a tightened entropy weight: it needs "
+                             "entropy_floor < 1")
+        if not 0.0 <= self.solo_learner_share <= 1.0:
+            raise ValueError("solo_learner_share must lie in [0, 1]")
+        if self.branch_points < 0 or self.branch_candidates < 2:
+            raise ValueError("branch_points must not be negative; branch_candidates >= 2")
+        if not 0.0 <= self.branch_confident_share <= 1.0:
+            raise ValueError("branch_confident_share must lie in [0, 1]")
+        if not math.isfinite(self.branch_coef) or self.branch_coef < 0 or self.branch_warmup_updates < 0:
+            raise ValueError("branch_coef must be finite and nonnegative; branch_warmup_updates >= 0")
+        if self.branch_points:
+            if "branch" not in [part.strip() for part in str(self.aux_heads).split(",")]:
+                raise ValueError("branch_points needs the branch head (--aux-heads ...,branch)")
+            if self.tribute_policy != "heuristic":
+                raise ValueError("branch learning does not support tribute_policy=learned yet")
+            if self.rollout_joint_learner:
+                raise ValueError("branch learning needs the learner's own actor call; "
+                                 "rollout_joint_learner is not supported")
+        if self.vrpo:
+            if not self.snapshot_greedy:
+                raise ValueError("vrpo requires --snapshot-greedy")
+            if self.tribute_policy != "heuristic":
+                raise ValueError("vrpo requires tribute_policy=heuristic")
+            if self.rollout_joint_learner:
+                raise ValueError("vrpo needs the learner's own actor call; "
+                                 "rollout_joint_learner is not supported")
 
     def policy_config(self) -> HistoryPolicyConfig:
         """The stored architecture: the fields declared with ``policy``."""

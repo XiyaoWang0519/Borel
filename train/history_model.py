@@ -30,7 +30,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field, fields, replace
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import gd
 import numpy as np
@@ -48,8 +48,8 @@ from train.history_candidates import (AFTERSTATE_DIM, SEAT_FEATURES, afterstate_
 from train.history_candidate_router import CandidateBoardRouter
 from train.history_response import LEAD_CLASSES, RESPONSE_CLASSES
 from train.history_config import check_architecture
-from train.history_aux import (HIDDEN_SEATS, NEXT_LOGITS, NUM_CARDS, canonical_aux_heads,
-                               parse_aux_heads)
+from train.history_aux import (CAN_BEAT_LOGITS, HIDDEN_SEATS, NEXT_LOGITS, NUM_CARDS,
+                               RANK_COUNT_LOGITS, canonical_aux_heads, parse_aux_heads)
 from train.history_attention import private_sdpa
 from train.history_decoder import (PrivateCrossDecoder, extract_stream_pos,
                                    infer_decision_rounds, mask_public_obs)
@@ -131,6 +131,13 @@ class HistoryPolicyConfig:
     private_rank_width: int = _arch(192, "private_rank_layers")
     private_rank_heads: int = _arch(8, "private_rank_layers")
     candidate_rank_readout: bool = _arch(False)
+    # 16-slot four-hand structured critic (train/history_critic.py) and VRPO Q-head;
+    # training-only, never read by the actor or any inference path.
+    critic_rank_layers: int = _arch(0)
+    critic_rank_width: int = _arch(256, "critic_rank_layers")
+    critic_rank_heads: int = _arch(8, "critic_rank_layers")
+    vrpo: bool = _arch(False)
+    vrpo_q_width: int = _arch(256, "vrpo")
 
     def __post_init__(self) -> None:
         check_slope(self.negative_slope)
@@ -540,6 +547,25 @@ class HistoryActor(nn.Module):
                 torch.manual_seed(0x4C454144)
                 self.lead_head = nn.Sequential(mlp(scorer_width, width, 2, slope),
                                                nn.Linear(width, LEAD_CLASSES))
+        # Borel 2 heads (December 2026), after the lead head in AUX_HEADS order for
+        # the same reason, each from its own seed. Adding ``lead`` to an actor that
+        # already has one of them is refused by the optimizer remap.
+        if "rank_count" in heads:
+            with torch.random.fork_rng(devices=[]):
+                torch.manual_seed(0x524B4354)
+                self.rank_count_head = nn.Sequential(mlp(state_width, width, 1, slope),
+                                                     nn.Linear(width, RANK_COUNT_LOGITS))
+        if "can_beat" in heads:
+            with torch.random.fork_rng(devices=[]):
+                torch.manual_seed(0x43424541)
+                self.can_beat_head = nn.Sequential(mlp(scorer_width, width, 2, slope),
+                                                   nn.Linear(width, CAN_BEAT_LOGITS))
+        if "branch" in heads:
+            # Candidate value for the branch targets (train/history_branch.py).
+            with torch.random.fork_rng(devices=[]):
+                torch.manual_seed(0x4252414E)
+                self.branch_head = nn.Sequential(mlp(scorer_width, width, 2, slope),
+                                                 nn.Linear(width, 1))
 
     # -- auxiliary heads --------------------------------------------------------
 
@@ -563,6 +589,11 @@ class HistoryActor(nn.Module):
     def outcome_value(self, state: Tensor) -> Tensor:
         """``[n]`` predicted round return of the acting team."""
         return self.outcome_head(state).squeeze(-1)
+
+    def rank_count_logits(self, state: Tensor) -> Tensor:
+        """``[n, RANK_COUNT_LOGITS]``: per hidden seat, the count of each rank
+        (``train.history_aux.rank_count_loss`` lays them out)."""
+        return self.rank_count_head(state)
 
     # -- public side ----------------------------------------------------------
 
@@ -899,7 +930,10 @@ class HistoryActor(nn.Module):
                           *, predict: bool = False, rows: Tensor | None = None,
                           response_rows: Tensor | None = None, obs: Tensor | None = None,
                           lead_rows: Tensor | None = None, lead_out: list | None = None,
-                          rank_tokens: Tensor | None = None
+                          rank_tokens: Tensor | None = None,
+                          beat_select: Callable[[Tensor], Tensor] | None = None,
+                          beat_out: list | None = None,
+                          value_rows: Tensor | None = None, value_out: list | None = None
                           ) -> tuple[Tensor, Tensor | None]:
         """Policy logits and optional response logits for every legal candidate.
 
@@ -917,6 +951,13 @@ class HistoryActor(nn.Module):
         ``rank_tokens`` (``decision_states(rank_out=...)``, one row per decision) is
         required by an actor with ``candidate_rank_readout`` (fail closed) and
         ignored otherwise.
+        ``beat_select`` with ``beat_out`` (an actor with the ``can_beat`` head):
+        ``beat_select(logits)`` names candidates from the policy logits (detached
+        by the caller's selection), and ``(indices, can_beat logits)`` is appended
+        to ``beat_out``; the policy logits are the same with or without it.
+        ``value_rows`` with ``value_out`` (an actor with the ``branch`` head)
+        appends that head's value ``[len(value_rows)]`` of those candidates to
+        ``value_out``; the policy logits are the same with or without it.
         """
         if self.config.candidate_rank_readout and rank_tokens is None:
             raise ValueError("candidate_rank_readout requires rank_tokens")
@@ -929,6 +970,10 @@ class HistoryActor(nn.Module):
             raise ValueError("response_rows needs the auxiliary response mode")
         if lead_rows is not None and (lead_out is None or "lead" not in self.aux_head_names):
             raise ValueError("lead_rows needs the lead head and a lead_out list")
+        if beat_select is not None and (beat_out is None or "can_beat" not in self.aux_head_names):
+            raise ValueError("beat_select needs the can_beat head and a beat_out list")
+        if value_rows is not None and (value_out is None or "branch" not in self.aux_head_names):
+            raise ValueError("value_rows needs the branch head and a value_out list")
         if self.candidate_router is not None:
             if self.factor_scorer_input:
                 raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
@@ -938,7 +983,8 @@ class HistoryActor(nn.Module):
                                           self.cand_rank_norm, self.cand_rank_gate)
                      if self.config.candidate_rank_readout else None)
             need_response = mode != "none" and predict
-            need_features = lead_rows is not None or need_response
+            need_features = (lead_rows is not None or need_response or beat_select is not None
+                             or value_rows is not None)
             if need_features:
                 logits, x_out = self.candidate_router(
                     state, actions, rows, return_features=True,
@@ -952,6 +998,11 @@ class HistoryActor(nn.Module):
                 x_out = None
             if lead_rows is not None:
                 lead_out.append(self.lead_head(x_out[lead_rows]))
+            if beat_select is not None:
+                picked = beat_select(logits)
+                beat_out.append((picked, self.can_beat_head(x_out[picked])))
+            if value_rows is not None:
+                value_out.append(self.branch_head(x_out[value_rows]).squeeze(-1))
             response = None
             if need_response:
                 response = self.response_head(x_out if response_rows is None else x_out[response_rows])
@@ -1007,6 +1058,11 @@ class HistoryActor(nn.Module):
                 else:
                     response = self.response_head(assemble_fused(response_rows))
             logits = self.fusion[1](factored_stack(self.fusion[0])).squeeze(-1)
+            if beat_select is not None:
+                picked = beat_select(logits)
+                beat_out.append((picked, self.can_beat_head(assemble_fused(picked))))
+            if value_rows is not None:
+                value_out.append(self.branch_head(assemble_fused(value_rows)).squeeze(-1))
         else:
             fused = assemble_fused()
             if lead_rows is not None:
@@ -1016,6 +1072,11 @@ class HistoryActor(nn.Module):
                     fused if response_rows is None else fused[response_rows]
                 )
             logits = self.fusion(fused).squeeze(-1)
+            if beat_select is not None:
+                picked = beat_select(logits)
+                beat_out.append((picked, self.can_beat_head(fused[picked])))
+            if value_rows is not None:
+                value_out.append(self.branch_head(fused[value_rows]).squeeze(-1))
         if mode == "auxiliary" and torch.is_grad_enabled():
             # Matched bridge shape/parameter count without response information:
             # keep response_bridge.weight's (zero) gradient without running a
@@ -1047,13 +1108,15 @@ class HistoryActor(nn.Module):
     def act(self, inputs: DecisionInputs, generator: torch.Generator | None = None,
             greedy: bool = False, *, encoded: Tensor | None = None,
             max_candidates: int | None = None,
-            inference_log_probs: Tensor | None = None) -> tuple[Tensor, Tensor]:
+            inference_log_probs: Tensor | None = None,
+            table_out: list | None = None) -> tuple[Tensor, Tensor]:
         """Sample (or take the argmax of) one candidate per decision.
 
         Returns ``(choice, log_prob)``: ``choice[i]`` is relative to the
         decision's own candidate range, so the engine choice index is exactly
         ``choice[i]``; ``log_prob[i]`` is the behaviour log-probability under
-        this actor, which PPO stores.
+        this actor, which PPO stores. ``table_out`` (sampling only) receives the
+        ``[n, width]`` log-probability table the draw used; nothing else changes.
         """
         if ((self.config.private_hidden or self.config.candidate_router_rounds > 0)
                 and greedy and inference_log_probs is None):
@@ -1069,6 +1132,8 @@ class HistoryActor(nn.Module):
             log_probs = segment_log_softmax(logits, rows, inputs.decisions)
             return choice, log_probs[inputs.offsets[:-1] + choice]
         table = self._log_prob_table(inputs, encoded, max_candidates, inference_log_probs)
+        if table_out is not None:
+            table_out.append(table)
         choice = table.argmax(1) if greedy else _gumbel_argmax(table, generator)
         chosen = table.gather(1, choice[:, None])[:, 0]
         return choice, chosen
@@ -1110,27 +1175,85 @@ def _gumbel_argmax(table: Tensor, generator: torch.Generator | None) -> Tensor:
 class HistoryCritic(nn.Module):
     """Separate value network over the privileged training state.
 
-    Input is the acting seat's observation concatenated with the three hidden
-    hands' per-card counts (training-time information the actor never sees).
-    Randomly initialised; shares nothing with the actor or any old critic.
+    Input is the acting seat's observation and the three hidden hands' per-card
+    counts (training-time information the actor never sees). Uses the flat MLP
+    tower by default, or ``RankFieldCriticEncoder`` when ``critic_rank_layers > 0``.
+    With ``vrpo=True``, adds a zero-initialised candidate Q-head so ``Q(s, c) == V(s)``
+    at initialisation. Randomly initialised; shares nothing with the actor or any
+    old critic.
     """
 
     def __init__(self, config: HistoryPolicyConfig = HistoryPolicyConfig()) -> None:
         super().__init__()
         self.config = config
-        self.tower = mlp(config.critic_inputs, config.critic_width, config.critic_layers,
-                         config.negative_slope, norm=config.hidden_norm)
-        self.head = nn.Linear(config.critic_width, 1)
+        if config.critic_rank_layers > 0:
+            from train.history_critic import RankFieldCriticEncoder
+            self.rank_encoder = RankFieldCriticEncoder(
+                width=config.critic_rank_width, layers=config.critic_rank_layers,
+                heads=config.critic_rank_heads, negative_slope=config.negative_slope,
+                seat_identity=config.critic_seat_identity)
+            feature_width = config.critic_rank_width
+        else:
+            self.tower = mlp(config.critic_inputs, config.critic_width, config.critic_layers,
+                             config.negative_slope, norm=config.hidden_norm)
+            feature_width = config.critic_width
+        self.head = nn.Linear(feature_width, 1)
+        if config.vrpo:
+            q_width = config.vrpo_q_width
+            with torch.random.fork_rng(devices=[]):
+                torch.manual_seed(0x5652504F)
+                self.q_project = nn.Linear(feature_width, q_width)
+                self.q_candidate = nn.Sequential(
+                    nn.Linear(config.act_dim, q_width),
+                    activation_module(config.negative_slope, inplace=True),
+                    nn.Linear(q_width, q_width))
+                nn.init.zeros_(self.q_candidate[2].weight)
+                nn.init.zeros_(self.q_candidate[2].bias)
+            self.q_scale = q_width ** -0.5
+
+    @property
+    def is_structured(self) -> bool:
+        return self.config.critic_rank_layers > 0
+
+    @property
+    def feature_width(self) -> int:
+        return self.config.critic_rank_width if self.is_structured else self.config.critic_width
+
+    def features(self, obs: Tensor, hidden: Tensor, seats: Tensor | None = None) -> Tensor:
+        """``[n, feature_width]`` privileged state representation."""
+        if self.is_structured:
+            return self.rank_encoder(obs, hidden, seats)
+        parts = [obs.float(), hidden.float().reshape(len(obs), -1)]
+        if self.config.critic_seat_identity:
+            parts.append(obs.new_zeros((len(obs), SEAT_FEATURES), dtype=torch.float32)
+                         if seats is None else seats.float().reshape(len(obs), SEAT_FEATURES))
+        return self.tower(torch.cat(parts, dim=-1))
 
     def forward(self, obs: Tensor, hidden: Tensor, seats: Tensor | None = None) -> Tensor:
         """``seats`` (``train.history_candidates.seat_features``) is read only with
         ``critic_seat_identity``; omitted, every other seat counts as the current
         weights, which is what evaluation of one model in all seats means."""
-        parts = [obs.float(), hidden.float().reshape(len(obs), -1)]
-        if self.config.critic_seat_identity:
-            parts.append(obs.new_zeros((len(obs), SEAT_FEATURES), dtype=torch.float32)
-                         if seats is None else seats.float().reshape(len(obs), SEAT_FEATURES))
-        return self.head(self.tower(torch.cat(parts, dim=-1))).squeeze(-1)
+        return self.head(self.features(obs, hidden, seats)).squeeze(-1)
+
+    def forward_chosen(self, obs: Tensor, hidden: Tensor, chosen_cand: Tensor,
+                       seats: Tensor | None = None) -> Tensor:
+        """``[n]`` Q(s, a_chosen) for one candidate per decision (``vrpo=True``)."""
+        if not self.config.vrpo:
+            raise ValueError("forward_chosen requires a VRPO critic (vrpo=True)")
+        feature = self.features(obs, hidden, seats)
+        base = self.head(feature).squeeze(-1)
+        return base + (self.q_project(feature) * self.q_candidate(chosen_cand.float())).sum(-1) * self.q_scale
+
+    def forward_all(self, obs: Tensor, hidden: Tensor, cand: Tensor, counts: Tensor,
+                    seats: Tensor | None = None) -> Tensor:
+        """``[sum_k]`` Q(s, c) for every legal candidate in decision order (``vrpo=True``)."""
+        if not self.config.vrpo:
+            raise ValueError("forward_all requires a VRPO critic (vrpo=True)")
+        feature = self.features(obs, hidden, seats)
+        base = self.head(feature).squeeze(-1)
+        projected = self.q_project(feature)
+        rows = torch.repeat_interleave(torch.arange(len(counts), device=counts.device), counts)
+        return base[rows] + (projected[rows] * self.q_candidate(cand.float())).sum(-1) * self.q_scale
 
 
 # ---- checkpoints -------------------------------------------------------------

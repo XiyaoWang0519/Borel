@@ -36,6 +36,7 @@ not rename or move them. See also [eval/](../eval/README.md),
 | `history_activation.py` | prod | ReLU or leaky ReLU, shared by actor, critic and fast paths |
 | `history_candidates.py` | prod | Extra candidate-scorer inputs (afterstate, context) and the critic's seat inputs |
 | `history_rank_encoder.py` | prod | 15-rank structured private frontend (`--private-rank-layers`): the lossless 16-drawer split of the observation, `RankFieldPrivateEncoder`, the candidate rank readout (`--candidate-rank-readout`) and the stacked forward for merged snapshots |
+| `history_critic.py` | opt-in | 16-slot four-hand rank-field critic (`--critic-rank-layers`, Borel 2 component 6a): organizes the observation and three hidden hands into 15 rank drawers plus one global drawer (training-only) |
 | `history_candidate_router.py` | prod | Multi-round ISAB candidate/board interaction head (`--candidate-router-rounds`), one independent module per round |
 | `history_candidate_router_kernel.py` | prod | Pure-FP32 Triton report/feedback forward and backward kernels (`--candidate-router-triton`, CUDA only) |
 | `history_aux.py` | prod | Auxiliary prediction heads and their labels and losses |
@@ -49,8 +50,8 @@ not rename or move them. See also [eval/](../eval/README.md),
 | `history_rollout.py` | prod | `MatchEventStore`, `SequenceRolloutBuffer` (learner batches), `HistoryCollector` |
 | `history_population.py` | prod | Past snapshots of this lineage used as partners and opponents; archive and its behaviour probe |
 | `advantages.py` | prod | NumPy advantage estimation |
-| `q_boost.py` | diag | Q-boosting advantages and critic targets (Fan and Farina 2026), used only by `eval/q_offline.py` |
-| `q_critic.py` | diag | Candidate-scoring Q critic warm-started from the V critic, for `eval/q_offline.py` |
+| `q_boost.py` | opt-in | Q-boosting advantages and critic targets (Fan and Farina 2026), used by `eval/q_offline.py` and online `--vrpo` (`SequenceRolloutBuffer.finalize_vrpo`) |
+| `q_critic.py` | diag | Candidate-scoring Q critic warm-started from the V critic (flat MLP or structured rank critic) and `expected_value`, used by `eval/q_offline.py` and online `--vrpo` |
 | `history_gradients.py` | prod | Gradient clipping that reuses the norms for logged metrics |
 
 ### Inference caches and speed paths
@@ -117,6 +118,11 @@ are). The option then matters in three places:
 
 `tests/test_history_config.py` pins the generated flags, resume keys and the live recipe's
 `config_record`.
+
+`quiet=True` (Borel 2 options, December 2026) keeps an option out of the stored `config`
+of checkpoints and manifests while it holds its default (`config_dict`), so a run with
+every Borel 2 switch off writes the same records as before they existed. Loading fills
+absent keys with today's default as for any option.
 
 Removing an option: list its stored key and the value it always had in `RETIRED_OPTIONS`
 (`history_config.py`) or `RETIRED_POLICY_KEYS` (`history_model.py`). A stored config with
@@ -279,6 +285,150 @@ Round summaries are fixed at initialization. A value of 0 omits them from `confi
 and preserves old checkpoints. The forked search cache rejects summaries. The NumPy
 Botzone player supports them on decoder actors, and the DanLM arena serves round 0 only
 (a DanLM game is one round). Acceptance is `tests/test_history_round_summary.py`.
+
+## Borel 2 training aids (default off)
+
+Additions from the Borel 2 component brief
+([docs/reports/borel2-components-brief-2026-12-16.md](../docs/reports/borel2-components-brief-2026-12-16.md)).
+Every switch is off by default; with all of them off, initial weights, rollouts, RNG
+consumption, losses, updated weights, `config_record` and stored configs are unchanged
+(`tests/test_history_borel2_heads.py`). None of them has training evidence yet.
+
+### Card-count and can-beat heads (`--aux-heads ...,rank_count,can_beat`)
+
+Two more training-only heads in `history_aux.py`, enabled through `--aux-heads` like the
+others and weighted by the shared `--aux-coef` / `--aux-warmup-updates`:
+
+- `rank_count` reads the decision state and predicts, for each other seat, how many cards of
+  each of the 13 ranks (0-8), each joker (0-2) and the wild heart card (0-2, also counted in
+  its rank) it holds. Targets come from the stored hidden hands (`row["hidden"]`). Counts
+  that the public totals rule out (more than the seat holds, more than are unseen, fewer than
+  forced) are masked out of the softmax. `rank_count_baseline` is the loss of guessing from
+  those totals alone (hypergeometric), the number to beat.
+- `can_beat` reads the scorer input of a few candidates and predicts, per other seat, whether
+  that seat could answer the candidate on top of the trick: no answer / bomb only / an
+  ordinary answer, plus whether some answer empties the seat's hand. Labels come from the
+  engine's legal moves on the hidden hand (`gd.can_beat_labels`, `python/bindings.cpp`:
+  wild cards, straight flushes and bomb sizes as the rules generate them). Finished seats
+  are left out; pass candidates and tribute decisions are never labelled. The labelled
+  candidates are the executed one plus the highest-probability others, `--can-beat-candidates`
+  in total per decision (default 4, resumable). `can_beat_baseline` is the share of the
+  majority class.
+
+Both heads are stripped from snapshots and the Botzone export like the other auxiliary heads,
+so evaluation and inference load such checkpoints with unchanged scoring. Heads can be added on
+resume (`extend_actor`); new heads are registered after the existing ones, so a lineage can
+gain heads that come later in `AUX_HEADS` order (`next, belief, outcome, lead, rank_count,
+can_beat`) but not earlier ones.
+
+Cost: the can-beat labels are computed on the host, one copy of the picked candidates and
+hidden hands per microbatch. On a 4-core cloud CPU the labels took about 11 ms per 1000
+decisions (four candidates each); the GPU path, including learner CUDA graphs, has not been run.
+
+### Branch learning (`--branch-points N`, with `--aux-heads ...,branch`)
+
+`train/history_branch.py`, after the first version in
+[docs/reports/borel2-exploration-2026-12-14.md](../docs/reports/borel2-exploration-2026-12-14.md).
+The original matches are collected and trained exactly as before; a few learner decisions per
+update are also played on from several candidates, and a separate head learns from those results.
+
+1. **Points.** `BranchSampler` (on the collector) sees each step's learner Play rows with two or
+   more candidates and their two best sampling probabilities (`HistoryActor.act(table_out=...)`).
+   Hesitant rows (top two within `HESITANT_MARGIN` = 0.2) and confident rows (top at least
+   `CONFIDENT_TOP` = 0.9) each keep a uniform reservoir sample over the update;
+   `--branch-confident-share` (0.2) of the `--branch-points` are confident. A kept row copies its
+   state with `VecEnv.row_state(row)` (a read-only engine accessor added for this). The sampler's
+   generator is seeded by (seed, rank, update) and is separate from the rollout's.
+2. **Candidates.** After collection and before learning, `eval.rerun.SeatRerunner(prepare=False)`
+   recomputes each point's probabilities with the reference forward. Candidates: the
+   highest-scored, the executed one, then the most probable, up to `--branch-candidates` (4); with
+   probability `RARE_PROBABILITY` = 0.25 the last place is a uniformly drawn candidate outside
+   that list.
+3. **Branches.** `SeatRerunner.expand`: each candidate is forced once, then all four seats play
+   greedily with the point's models (learner with its collection weights, snapshot seats with
+   theirs) to the end of the round. Label: the mover's team net levels minus those of the
+   highest-scored candidate.
+4. **Learning.** Labels live in `SequenceRolloutBuffer.branch_labels` by buffer row and move with
+   rows carried in `next_iteration`. The `branch` head reads each labelled candidate's scorer input;
+   `value(c) - value(top)` is fitted to the label by mean squared error with weight `--branch-coef`
+   (0.05), ramped over `--branch-warmup-updates` (20) from the update branching started
+   (`progress["branch_start_update"]`). Each labelled pair has equal weight across all microbatches
+   and active ranks in an optimizer step. Ranks share the pair count in the same collective as the
+   advantage statistics. Branch results never enter rewards, advantages, returns or
+   PPO samples. With `--branch-coef 0` the branches are played and logged, and training is
+   bit-identical to a run without them (`tests/test_history_branch.py`, single thread).
+
+Metrics: `branch` in each line (points per kind, eligible and seen rows, branches, continuation
+steps, labels, seconds, labelled rows held) and `branch_loss`, `branch_zero_loss` (predicting no
+difference), `branch_pairs_per_row`, `branch_coefficient`. Refused: `tribute_policy=learned` and
+`rollout_joint_learner` (the learner must have its own actor call). The branches use the reference
+forward only (no KV cache, no merged inference). Offloaded CPU snapshots use the PyTorch router for
+branches while merged collection keeps its configured GPU backend. DDP includes `branch.seconds`
+in `global_update_seconds` and `global_update_decisions_per_sec`. On a 4-core cloud CPU the tiny
+test model took about 0.6 to 1.1 s per
+update for 5 points, 16 to 17 branches and about 1000 to 1200 continuation steps; not measured on
+a GPU.
+
+### Exploration schedule (`--entropy-floor` below 1)
+
+`train/history_exploration.py`. The owner's decision: adjust how strongly training rewards trying
+alternatives per decision, never the sampling law, so the stored `logp` still is the probability
+of the executed draw and the PPO ratio does not depend on the weights. Everything is off by
+default; with every weight 1 the loss is the global `--entropy` term exactly (the code keeps the
+old expression when off; `tests/test_history_exploration.py` checks unit weights bit for bit).
+
+- **By decision.** From the current policy's own probabilities, detached: a decision whose top
+  probability is at most `--entropy-clear-low` (0.5) keeps weight 1; at `--entropy-clear-high`
+  (0.9) or above it takes the floor; linear in between. The actor loss uses
+  `-entropy * mean(weight * entropy(d))`; the logged `entropy` stays unweighted.
+- **By stage.** The tightening scales with `progress["decisions"]` (the lineage's total; every
+  process under DDP; saved in checkpoints, so a resume continues it): none before
+  `--entropy-tighten-start` (200,000,000 decisions), full at `--entropy-tighten-end`
+  (1,000,000,000). The live recipe collects 65,536 decisions per update, so these are about
+  3,000 and 15,000 updates. `--entropy-floor` (in (0, 1], 1 = off) is the weight of a clear
+  decision at full tightening.
+- **By table.** `--solo-learner-share` puts the current model in one seat and snapshots in the
+  other three for that share of new tables (`HistoryPopulation.solo_share`, a run setting, not
+  population state). At 0 it draws nothing extra; with no snapshots the assignment is unchanged.
+- **Periodic relaxation.** `--entropy-relax-period N` (0 = off; needs `--entropy-floor` below 1)
+  cuts updates into windows of N; in window `k` the tables with
+  `uniform(seed, rank, k, table) < --entropy-relax-share` (0.2) keep weight 1. A row's window is
+  that of the update that collected it.
+
+Metrics: `entropy_weighted`, `entropy_weight_mean`, `entropy_tightened_fraction` and
+`entropy_stage` while weighting is on; `tables_assigned` and `solo_learner_table_share` while the
+solo share is positive. `update_samples` already gives the trainable samples per update.
+
+### Structured 16-slot critic (`--critic-rank-layers N`) and online calibration (`--critic-calibration`)
+
+`train/history_critic.py` (Borel 2 component 6a, default off). `--critic-rank-layers N` (> 0,
+fresh lineages only) replaces the flat MLP `HistoryCritic.tower` with `RankFieldCriticEncoder`:
+the acting seat's observation and the three hidden hands (encoded losslessly as 6 binary card
+planes) are split into 15 rank drawers (2..A, small joker, big joker) plus one global drawer
+(which carries `critic_seat_identity` when enabled), processed by `N` pre-LN QK-normalized
+16 x 16 Transformer layers reusing `RankFieldLayer`. Training-only: never enters actor inference,
+caches, merged snapshots or Botzone exports. Recommended ~4.5M configuration:
+`--critic-rank-layers 4 --critic-rank-width 256 --critic-rank-heads 8` (4,389,313 parameters
+with `critic_seat_identity`, 4,387,777 without). Works with checkpoints, resume,
+`scripts/make_slim.py`, `eval/q_offline.py` and `eval/exploration_audit.py critic`.
+
+`--critic-calibration` (default off, resumable) compares the pre-update state value with
+the acting team's realized net levels on completed Play rows. With VRPO the state value is the
+mean of candidate Q values weighted by the stored behavior probabilities. MSE and signed error
+are bucketed by own hand size (`20-27`, `10-19`, `4-9`, `1-3`) and aggregated across DDP ranks
+in `HistoryDDPTrainer.extend_metrics`.
+
+### Online VRPO / Q-boosting (`--vrpo`)
+
+Borel 2 component 6b (default off, fresh lineages only). Adds a zero-initialised candidate
+Q-head (`--vrpo-q-width`, default 256) to `HistoryCritic` (flat MLP or 16-slot structured), so
+`Q(s, c) == V(s)` at initialisation; stores every learner row's full candidate probability table
+during collection (`SequenceRolloutBuffer` `cand_probs`, carried across `next_iteration`); and
+computes advantages and Q-critic regression targets via `SequenceRolloutBuffer.finalize_vrpo`
+(reusing `train/q_boost.py`), chaining both teams' learner rows of each completed round in
+chronological order with team sign flips. Leaves the existing GAE path (`finalize`) untouched.
+Requires `--snapshot-greedy` and `--tribute-policy heuristic`, and refuses
+`--rollout-joint-learner`. Logs `vrpo_q_v_abs_diff`.
 
 ## Source identity
 

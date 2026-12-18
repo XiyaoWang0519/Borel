@@ -111,6 +111,12 @@ and builds only the actor. `checkpoint_id` identifies tensors for calibration.
 `policy_id` also binds the model config, token schema, tribute and sampling mode.
 Track the file digest separately. A matching ID does not authenticate a file.
 
+`rerun` reads both training checkpoints and verified `.actor.pt` files. New exports
+preserve `wild_usage` (older actor files default to `all`). New points store the model
+digest, policy ID and wild-card setting for every seat. Continuations check those fields
+and the ordered legal candidates before playing. Older points can only verify the fields
+they recorded and the candidate list.
+
 `inputs.py` checks for replacement of model files during evaluation.
 `danlm/results.py` owns two-leg scores and validates the local deal indices.
 For a split run, pass `merge --expected-deals N` with the planned total so a
@@ -244,11 +250,20 @@ Nothing from these projects is vendored.
 
 ## Diagnostics and one-off studies
 
+`q_offline compare` with `--train` requires `--val` for early stopping. Use disjoint
+deal seeds for train, validation and test. With only `--test` it evaluates the checkpoint
+without fitting. For VRPO checkpoints both `q_offline` and `exploration_audit critic`
+compute state values from the full Q head and the probabilities the moving seat follows.
+Use `q_offline check --no-critic-sign` for VRPO replay checks. The cross-seat sign check
+requires values for seats that have no candidate distribution on that turn.
+
 | File | What it is |
 |---|---|
 | `tribute.py` | `--checkpoint` compares learned and heuristic exchanges for the same history checkpoint on matched deals. Reports the partner single-tribute subgroup separately |
 | `probes.py` | Small scripted legal-play scenarios used by `arena.py` |
-| `q_offline.py` | Offline check of Q-boosting against GAE on one checkpoint: `check` (reruns from a stored state change only the later draws; both teams' returns and the critic have the right sign), `collect` (rounds plus rerun truth points), `fit` (Q critic), `evaluate` (estimators against the truth). Port of the October scripts removed in `53f0030`; see [the critic topic](../docs/topics/critic-and-advantage.md) |
+| `q_offline.py` | Offline check of Q-boosting and critic architectures against GAE on one checkpoint: `check` (reruns from a stored state change only the later draws; both teams' returns and the critic have the right sign), `collect` (rounds plus rerun truth points), `fit` (Q critic, flat MLP or structured), `evaluate` (estimators against the truth), `compare` (old vs fresh MLP vs 16-slot structured Critic and multiple GAE lambdas on the same data, reporting within-state variance, regression slope on rerun means, and Spearman/Pearson correlations with deal-level bootstrap intervals). Port of the October scripts removed in `53f0030`; see [the critic topic](../docs/topics/critic-and-advantage.md) |
+| `rerun.py` | Borel 2 reruns with a model and a move rule (`sample` or `greedy`) per seat. Each checkpoint is loaded once and decisions are batched per model. `record` plays matches and stores start points (full state, public stream, seat identities and rules, candidates, probabilities, original choice and later draws); `check` replays each point with its original draws; `expand` forces each candidate once and plays all seats greedily to the round end (`greedy_*` fields: the mover's team net levels and the difference to the highest-scored candidate); `resample` forces one candidate and follows the recorded seat rules K times (`resample_*` fields). With one model in all seats it makes `q_offline.Rerunner`'s choices. `SeatRerunner(prepare=False)` uses the given actors as they are (no device move or mode switch); the trainer's branch learning (`train/history_branch.py`) runs its branches this way. Plan: [brief, section 4](../docs/reports/borel2-components-brief-2026-12-16.md) |
+| `exploration_audit.py` | Borel 2 exploration audit on top of `rerun.py`, four subcommands writing JSON with checkpoint identities, seed, arguments and source identity. `distribution`: top probability, mass outside the top three and the rank of sampled draws, by lead/follow, candidate count, own cards left and a seat near finishing, raw and with suit variants merged. `cost`: drawn candidate against the highest-scored one, both continued greedily, for hesitant, confident and random sampling points. `symmetry`: seat rotations and permutations of spades, clubs and diamonds, with self-checks (legal positions, one-to-one candidates, the inverse restores the round; exits 1 on a failed check). `critic`: critic value against the team round return by cards left (bias, MSE, calibration slope). Intervals resample whole deals. Plan: [brief, section 5](../docs/reports/borel2-components-brief-2026-12-16.md) |
 
 `elo.py`, `history_entropy.py`, `private_attention_audit.py`, `tribute_review.py`, the
 `danlm.arena diff` mode and the `arena.py --belief-logs` probe were removed on December 9,
