@@ -1,0 +1,70 @@
+name: Borel 1 final comparison
+on:
+  push:
+    branches: [eval/borel1-final-1219]
+permissions:
+  contents: read
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        pairing: [Theorem-Sketch, Sketch-DanLM, Theorem-DanLM]
+        shard: [0, 1, 2, 3, 4, 5]
+    env:
+      PAIR: ${{ matrix.pairing }}
+      INDEX: ${{ matrix.shard }}
+      OMP_NUM_THREADS: 1
+      MKL_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pure-danlm-setup
+      - name: Verify final checkpoints
+        env:
+          HF_REPO: ${{ secrets.HF_UPLOAD_REPO }}
+        run: |
+          python -m pip install --quiet huggingface_hub
+          python - <<'PY'
+          import hashlib, os
+          from pathlib import Path
+          from huggingface_hub import hf_hub_download
+          files = {
+              "Sketch": ("borel1-sketch/slim/u036000.slim.pt", "278eefbce8116d2b419654ba0bfd5f50c48538b48f4d7bc83b2e09bd98381eaa"),
+              "Theorem": ("scale-c-2026-12-07/slim/u068722.slim.pt", "152c4131333c4dbd0f9c03f8e41b0379dfaf82c95b1ce37fd39c6d3661ad7e21"),
+          }
+          for name in os.environ["PAIR"].split("-"):
+              if name == "DanLM":
+                  continue
+              path, sha = files[name]
+              source = hf_hub_download(os.environ["HF_REPO"], path, repo_type="dataset")
+              with open(source, "rb") as f:
+                  assert hashlib.file_digest(f, "sha256").hexdigest() == sha
+              Path(name + ".pt").symlink_to(source)
+          PY
+      - name: Play both seats
+        run: |
+          mkdir result
+          a=${PAIR%-*}
+          b=${PAIR#*-}
+          if [[ "$b" == DanLM ]]; then
+            python -m pytest -q tests/test_danlm_pure.py
+            start=$((4000*INDEX/6))
+            count=$((4000*(INDEX+1)/6-start))
+            python -m eval.danlm.pure_arena duplicate --checkpoint "$a.pt" \
+              --deals "$count" --deal-offset "$start" --seed 2026111001 --tribute-fraction 0.5 \
+              --workers 4 --output "result/$PAIR-$INDEX.json"
+          else
+            python -m eval.lineage_eval --candidate "$a.pt" --baseline "$b.pt" \
+              --deals 512 --match-pairs 96 --seed "$((2026121900+1000*INDEX))" \
+              --threads 4 --batch-size 256 --output "result/$PAIR-$INDEX.json"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: final-${{ matrix.pairing }}-${{ matrix.shard }}
+          path: result/*.json
+          if-no-files-found: error
