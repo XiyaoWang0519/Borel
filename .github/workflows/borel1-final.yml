@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pairing: [Theorem-Sketch, Sketch-DanLM, Theorem-DanLM]
+        pairing: [Lemma-Sketch, Lemma-Theorem]
         shard: [0, 1, 2, 3, 4, 5]
     env:
       PAIR: ${{ matrix.pairing }}
@@ -34,6 +34,7 @@ jobs:
           from pathlib import Path
           from huggingface_hub import hf_hub_download
           files = {
+              "Lemma": ("scale-bplus-2026-12-07/slim/u068722.slim.pt", "5e159f561c3bde2f2fbb877eff9fdd62ce74f7eeea5d7976217f30b9ecd02932"),
               "Sketch": ("borel1-sketch/slim/u036000.slim.pt", "278eefbce8116d2b419654ba0bfd5f50c48538b48f4d7bc83b2e09bd98381eaa"),
               "Theorem": ("scale-c-2026-12-07/slim/u068722.slim.pt", "152c4131333c4dbd0f9c03f8e41b0379dfaf82c95b1ce37fd39c6d3661ad7e21"),
           }
