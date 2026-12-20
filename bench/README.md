@@ -7,6 +7,7 @@ Files here are part of the [source identity](../train/README.md#source-identity)
 
 | File | Measures | Invoke |
 |---|---|---|
+| `borel2_wall.py` | Effective new training rows, decisions and GPU hours from complete, unprofiled FP32 runs, with paired block intervals | `--single DIR` or repeated `--pair BASE CANDIDATE` |
 | `bench_engine.cpp` | Rules engine decisions per second and candidate counts under random play | CMake with `-DGD_BUILD_BENCH=ON`, then `./build/bench/gd_bench [--seconds S] [--threads N]` |
 | `CMakeLists.txt` | Builds `gd_bench` | included by the root build |
 | `history_arms.py` | Compare options in one scratch run. Writes per-update metrics and summaries without saving weights | `--resume CKPT --output DIR --arm NAME=KEY=VALUE,...` (repeat `--arm`) |
@@ -51,3 +52,41 @@ Set process-wide variables such as `GUANZERO_PINNED_UPLOAD` and NCCL transport s
 before launching. Compare those in separate launches with the same checkpoint, software
 and GPU placement. The in-process benchmark advances one training trajectory across
 arms. Use independent runs and paired games to measure playing strength.
+
+## Paired Borel 2 runs
+
+Use fresh output directories for each process launch. Keep the same checkpoint,
+devices, process layout, batch sizes, random streams and update limit within a
+pair. Interleave conditions and reverse order at the next start. A launcher
+must write `start.json` beside each rank-zero manifest before comparing runs.
+Record the verified SHA-256 of the actual full input in `checkpoint_sha256` and
+the allocated device names in `gpu_names` (one entry per physical GPU). Include
+any additional fixed controls in this receipt. The tool requires identical
+receipts within each pair. For an unpaired measurement, use `--single DIR`.
+
+```sh
+PYTHONPATH=python:oracle:. python -m bench.borel2_wall \
+  --pair base-a candidate-a --pair base-b candidate-b \
+  --warmup 25 --updates 52 --output paired.json
+```
+
+The elapsed interval starts at the last warmup metrics row. Thus a periodic
+save after update N counts toward the interval for N+1. Log startup, the forced
+final checkpoint, staging, sync and scheduler wait separately. Count each
+global learner row once regardless of PPO epochs. Phase maxima can come from
+different ranks, and summing rank memory peaks can overstate device usage.
+Use external telemetry to verify the device peak. The paired interval samples
+circular blocks of four consecutive updates within each observed start. It
+does not estimate variation over unseen checkpoints. Equality of selected
+metrics is a regression signal only. Check actual weights and Adam state for
+a claim of exact replay.
+
+An optional `segment.json` next to `start.json` records the launcher's
+monotonic time from process start through final exit. Provide `source`
+(training source SHA-256), `started_update` (last saved update), `stop`
+(last completed update), `returncode`, `wall_s` and `marks` (one
+`[update, seconds_since_launch]` pair per output row). A complete receipt adds
+`whole_process` rates for all new rows including warmup and the forced final
+save. Scheduler wait and staging outside that process still require separate
+accounting. Cost and time projections use the same paired resamples as the
+steady throughput ratio.

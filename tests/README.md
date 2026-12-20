@@ -116,6 +116,7 @@ All names are `tests/<name>`.
 | `test_history_collect_profile.py` | Profiling changes nothing |
 | `test_paged_attention_integration.py` | Paged attention through the real cache and self-play (CUDA) |
 | `test_paged_attention_prototype.py` ‡ | The **current** paged attention reference and kernel: CPU layout checks, CUDA parity |
+| `test_borel2_wall.py` | Global effective sample accounting, periodic save timing, paired throughput intervals, and rejection of unmatched or profiled runs |
 | `test_history_arms_bench.py`, `test_training_revision.py`, `test_history_steady_breakdown.py` | The `bench/` tools |
 
 ### Evaluation
