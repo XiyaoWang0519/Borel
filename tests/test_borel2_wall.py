@@ -10,6 +10,13 @@ def _write(path, data):
     path.write_text(json.dumps(data))
 
 
+def test_replay_audit_cannot_be_used_for_timing(tmp_path):
+    _segment(tmp_path / "audited")
+    (tmp_path / "audited" / "trajectory.jsonl").touch()
+    with pytest.raises(ValueError, match="trajectory audit"):
+        wall.measure(tmp_path / "audited", 1, 4)
+
+
 def _segment(root, ranks=2, stretch=1., change=None):
     cfg = dict(num_envs=128, steps_per_update=64, minibatch_matches=8, tf32=False,
                epochs=2, candidate_router_width=384, candidate_router_rounds=4,
@@ -122,10 +129,21 @@ def test_full_process_cost_includes_startup_and_final_save(tmp_path):
     assert all_rows["samples_per_hour"] == pytest.approx(105 * 3600 / 27)
     assert all_rows["decisions_per_hour"] == pytest.approx(5 * 8192 * 2 * 3600 / 27)
     for bad in (dict(returncode=1), dict(wall_s=22), dict(started_update=0),
+                dict(complete=False), dict(memory_guard=True),
                 dict(marks=receipt["marks"][:-1]), dict(source="different")):
         _write(root / "segment.json", {**receipt, **bad})
         with pytest.raises(ValueError, match="process"):
             wall.measure(root, 1, 4)
+
+
+def test_invalid_checkpoint_cadence(tmp_path):
+    root = _segment(tmp_path / "broken", ranks=1)
+    path = root / "manifest.json"
+    m = json.loads(path.read_text())
+    m["config"]["checkpoint_updates"] = 0
+    _write(path, m)
+    with pytest.raises(ValueError, match="positive checkpoint period"):
+        wall.measure(root, 1, 4)
 
 
 def test_validate_receipts_and_nonleader_counts(tmp_path):
@@ -139,3 +157,101 @@ def test_validate_receipts_and_nonleader_counts(tmp_path):
                     dict(global_step_decisions=1)):
         with pytest.raises(ValueError):
             wall.measure(_segment(tmp_path / next(iter(changes)), change=changes), 1, 4)
+
+
+def _completed_slice(root):
+    _segment(root)
+    _write(root / "segment.json", dict(source="sha", started_update=122, stop=127, returncode=0,
+                                       wall_s=27, marks=list(zip(range(123, 128), [15, 16, 21, 22, 23]))))
+    return wall.measure(root, 1, 4)
+
+
+def test_pair_totals_weight_time_and_require_every_process_receipt(tmp_path):
+    first = [_completed_slice(tmp_path / s) for s in ("base1", "opt1")]
+    second = [_completed_slice(tmp_path / s) for s in ("base2", "opt2")]
+    for seg in second:
+        seg.start["checkpoint_sha256"] = "d" * 64
+        seg.manifest["config"].update(seed=42, updates=200)
+    second[1].stats["whole_process"]["seconds"] = 54
+    pairs = [tuple(first), tuple(second)]
+    r = wall.compare(pairs, draws=10)
+    assert r["distinct_checkpoints"] == 2
+    assert r["timed_totals"]["baseline"]["samples"] == 168
+    for arm in ("baseline", "candidate"):
+        for key in ("samples_per_hour", "decisions_per_hour", "card_hours_per_100m"):
+            window = r["timed_totals"][arm]
+            assert window[key + "_ci95"] == pytest.approx([window[key]] * 2)
+            assert key + "_ci95" not in r["process_totals"][arm]
+    assert r["process_totals"]["candidate"]["seconds"] == 81
+    assert r["process_totals"]["candidate"]["samples_per_hour"] == pytest.approx(210 * 3600 / 81)
+    del second[0].stats["whole_process"]
+    assert wall.compare(pairs, draws=10)["process_totals"] is None
+
+
+@pytest.mark.parametrize("field", ["optimizer", "source", "device", "flag"])
+def test_do_not_pool_mixed_conditions_with_matching_pairs(tmp_path, field):
+    first = [_completed_slice(tmp_path / s) for s in ("a", "b")]
+    second = [_completed_slice(tmp_path / s) for s in ("c", "d")]
+    if field == "flag":
+        second[1].manifest["config"]["learner_adam_graph"] = True
+    elif field == "source":
+        second[1].stats["source"] = "another"
+    elif field == "device":
+        for s in second:
+            s.start["gpu_names"] = ["another"] * 2
+    else:
+        for s in second:
+            s.manifest["config"]["fused_adam"] = False
+    with pytest.raises(ValueError, match="cannot pool"):
+        wall.compare([tuple(first), tuple(second)], draws=10)
+
+
+def test_schedule_removes_periodic_cost_and_counts_full_slice_including_last_save(tmp_path):
+    from bench.borel2_schedule import break_even_wait, project
+
+    run = _completed_slice(tmp_path / "run")
+    timing = dict(reserve_s=3, stage_s=2, sync_s=5, queue_s=9, save_s=4)
+    short = project(run, limit_s=37, **timing)
+    assert short["projected_periodic_saves"] == 1
+    assert short["projected_updates"] == 5
+    assert short["projected_samples"] == run.stats["whole_process"]["samples"]
+    assert short["allocated_s"] == 34 and short["calendar_s"] == 43
+    assert short["update_s_excluding_periodic_saves"] == 1
+    assert short["projected_decisions"] == 5 * 8192 * 2
+    assert break_even_wait(short, short) == pytest.approx(9)
+    assert short["card_hours_per_100m"] == pytest.approx(1e8 * 34 * 2 / (3600 * 105))
+    # Start at 122. A slice ending on 248 pays both periodic saves (124 and 248)
+    # as well as the final forced save, with zero loss of tail updates.
+    long = project(run, limit_s=162, **timing)
+    assert long["projected_updates"] == 126 and long["projected_periodic_saves"] == 2
+    assert long["allocated_s"] == 159
+    assert break_even_wait(short, long) < 0
+    smaller = project(run, limit_s=161, **timing)
+    assert smaller["projected_updates"] == 125 and smaller["projected_periodic_saves"] == 1
+
+
+def test_schedule_rejects_incoherent_and_missing_timings(tmp_path):
+    from bench.borel2_schedule import project
+
+    timing = dict(limit_s=3600, reserve_s=100, stage_s=4, sync_s=5, queue_s=0, save_s=4)
+    run = _completed_slice(tmp_path / "run")
+    for key, val in (("save_s", 8), ("limit_s", 100), ("queue_s", -1), ("stage_s", float("nan"))):
+        with pytest.raises(ValueError):
+            project(run, **{**timing, key: val})
+    incomplete = wall.measure(_segment(tmp_path / "short"), 1, 4)
+    with pytest.raises(ValueError, match="process"):
+        project(incomplete, **timing)
+
+
+def test_schedule_cli_keeps_observations_separate(tmp_path, capsys):
+    from bench.borel2_schedule import main
+
+    root = tmp_path / "run"
+    _completed_slice(root)
+    assert main([str(root), "--warmup", "1", "--updates", "4", "--queue-s", "20",
+                 "--stage-s", "1", "--sync-s", "7", "--reserve-s", "2",
+                 "--save-s", "4", "--limit-s", "3600"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["observed"]["seconds"] == 8
+    assert data["projection"]["assumptions"]["queue_s"] == 20
+    assert data["projection"]["calendar_s"] - data["projection"]["allocated_s"] == 20

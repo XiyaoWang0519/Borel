@@ -19,9 +19,16 @@ import numpy as np
 
 # Explicitly enumerate implementation flags. Even opt-in architecture changes
 # must not quietly turn a comparison into a different training recipe.
-RUNTIME_FLAGS = frozenset({"rollout_trim_cuda_cache", "learner_cuda_graphs",
-                           "learner_parallel_norm", "grid_review_four_warps",
-                           "rollout_grouped_graph", "learner_review_partials"})
+RUNTIME_FLAGS = frozenset({"rollout_trim_cuda_cache", "rollout_adaptive_trim",
+                           "learner_cuda_graphs", "checkpoint_copy", "checkpoint_overlap",
+                           "ddp_fused_local_sum", "ddp_shared_adam",
+                           "rollout_host_bytes", "rollout_decoder_graph", "rollout_compact_context",
+                           "rollout_router_columns", "rollout_summary_graph", "learner_reuse_labels",
+                           "learner_parallel_norm", "grid_review_four_warps", "candidate_tiled_feedback",
+                           "rollout_grouped_graph", "rollout_rank_graph", "learner_review_partials",
+                           "rollout_append_graph", "rollout_grouped_tiles", "grid_review_shared",
+                           "learner_grid_init_partials", "learner_candidate_partials", "learner_prefetch",
+                           "learner_adam_graph", "learner_clip_graph", "learner_head_grad", "learner_head_stats"})
 TRAJECTORY = ("step_decisions", "update_samples", "minibatches", "microbatches",
               "policy_loss", "value_loss", "entropy", "actor_grad_norm", "critic_grad_norm",
               "next_loss", "belief_loss", "outcome_loss", "response_loss", "lead_loss",
@@ -52,7 +59,9 @@ def _whole_process(receipt: Json, first: Json, rows: list[list[Json]], gpus: int
     """Account for all updates, including warmup and the final save, exactly once."""
     marks = receipt["marks"]
     wall = receipt["wall_s"]
-    _check(receipt["returncode"] == 0 and receipt["source"] == first["source"]["source_sha256"]
+    _check(receipt["returncode"] == 0 and receipt.get("complete", True)
+           and not receipt.get("memory_guard", False)
+           and receipt["source"] == first["source"]["source_sha256"]
            and receipt["started_update"] == rows[0][0]["update"] - 1
            and receipt["stop"] == rows[0][-1]["update"]
            and [m[0] for m in marks] == [r["update"] for r in rows[0]],
@@ -76,6 +85,7 @@ def measure(root: Path, warmup: int, updates: int) -> Segment:
     separately by the launcher.
     """
     _check(warmup >= 1 and updates >= 1, "need a warmup row and measured updates")
+    _check(not (root / "trajectory.jsonl").exists(), "trajectory audit is not a timing run")
     first = _read_json(root / "manifest.json")
     layout = first.get("distributed", {})
     ranks = layout.get("world_size", 1)
@@ -89,6 +99,8 @@ def measure(root: Path, warmup: int, updates: int) -> Segment:
         _check(len(start["gpu_names"]) == gpus, "wrong number of physical GPUs")
         _check(start.get("world_size", ranks) == ranks, "wrong number of processes")
     cfg = first["config"]
+    _check(isinstance(cfg["checkpoint_updates"], int) and cfg["checkpoint_updates"] > 0,
+           "a positive checkpoint period is required")
     _check(not cfg["tf32"] and not cfg["profile_collection"] and not cfg["profile_learn"],
            "expected IEEE FP32 with diagnostic timing disabled")
     _check(cfg["epochs"] == 2 and cfg["candidate_router_width"] == 384
@@ -188,6 +200,26 @@ def _same_start(reference: Segment, candidate: Segment) -> None:
            "measurement windows differ")
 
 
+def _condition(segment: Segment) -> Json:
+    """An experiment arm may start at other updates or seeds, with the same implementation."""
+    m = segment.manifest
+    return {
+        "source": segment.stats["source"],
+        "config": {k: v for k, v in m["config"].items() if k not in ("seed", "updates")},
+        "training": {k: m.get(k) for k in ("engine_digest", "torch", "model_config", "distributed",
+                                          "reward", "action_set", "token_schema")},
+        "hardware": {k: segment.start.get(k) for k in ("gpu_names", "mps", "cpus", "driver",
+                                                       "pinned", "alloc", "nccl_copy")},
+    }
+
+
+def _aggregate(totals: np.ndarray, gpus: int) -> Json:
+    seconds, samples, decisions = map(float, totals)
+    return dict(seconds=seconds, samples=int(samples), decisions=int(decisions),
+                samples_per_hour=3600 * samples / seconds, decisions_per_hour=3600 * decisions / seconds,
+                card_hours_per_100m=1e8 * gpus * seconds / (3600 * samples))
+
+
 def compare(pairs: list[tuple[Segment, Segment]], block: int = 4, draws: int = 10000,
             seed: int = 20261220) -> Json:
     """Resample circular blocks in lockstep within each fixed checkpoint pair."""
@@ -196,10 +228,21 @@ def compare(pairs: list[tuple[Segment, Segment]], block: int = 4, draws: int = 1
     per_start = []
     pooled = np.zeros((draws + 1, 2, 3))
     layout = pairs[0][0].stats
+    conditions = [_condition(item) for item in pairs[0]]
+    whole = np.zeros((2, 3))
+    complete = True
     for base, opt in pairs:
         _same_start(base, opt)
         _check(all(layout[k] == base.stats[k] for k in ("gpus", "ranks")),
                "cannot pool different process layouts")
+        for side, segment in enumerate((base, opt)):
+            _check(_condition(segment) == conditions[side],
+                   "cannot pool different implementations, recipes or hardware within an arm")
+            receipt = segment.stats.get("whole_process")
+            if receipt is None:
+                complete = False
+            else:
+                whole[side] += [receipt[k] for k in ("seconds", "samples", "decisions")]
         n = len(base.counts)
         _check(n >= block, "block longer than measurement")
         starts = rng.integers(n, size=(draws, (n + block - 1) // block))
@@ -217,7 +260,26 @@ def compare(pairs: list[tuple[Segment, Segment]], block: int = 4, draws: int = 1
     card_hours = hrs * layout["gpus"] * 1e8 / samples
     saved = card_hours[:, 0] - card_hours[:, 1]
     hours = 100 * card_hours[:, 1] / card_hours[:, 0]
+    def totals(raw: np.ndarray) -> Json:
+        arms = ("baseline", "candidate")
+        metrics = {arm: _aggregate(row, layout["gpus"])
+                   for arm, row in zip(arms, raw[0], strict=True)}
+        if len(raw) > 1:
+            for side, arm in enumerate(arms):
+                times, rows, choices = raw[1:, side].T
+                for name, values in (
+                    ("samples_per_hour", 3600 * rows / times),
+                    ("decisions_per_hour", 3600 * choices / times),
+                    ("card_hours_per_100m", 1e8 * layout["gpus"] * times / (3600 * rows)),
+                ):
+                    metrics[arm][name + "_ci95"] = np.quantile(values, [.025, .975]).tolist()
+        return metrics
+
     return dict(per_start=per_start, pooled=_ratios(pooled),
+                distinct_checkpoints=len({r["start"]["checkpoint_sha256"] for r in per_start}),
+                timed_totals=totals(pooled), process_totals=totals(whole[None]) if complete else None,
+                switches=[{k: v for k, v in c["config"].items() if k in RUNTIME_FLAGS}
+                          for c in conditions],
                 hours_for_100h=float(hours[0]),
                 hours_for_100h_ci95=np.quantile(hours[1:], [.025, .975]).tolist(),
                 card_hours_saved={str(int(1e8 * n)): float(n * saved[0])

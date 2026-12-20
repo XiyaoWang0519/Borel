@@ -81,6 +81,14 @@ does not estimate variation over unseen checkpoints. Equality of selected
 metrics is a regression signal only. Check actual weights and Adam state for
 a claim of exact replay.
 
+When pooling starts, keep each arm's source digest, input recipe, hardware
+and implementation switches fixed. Seeds and update limits may differ between
+starts. The report counts distinct starting checkpoint digests and calculates
+both arms' aggregate rates from total work divided by total time. The
+`process_totals` field includes warmup, launch and final save only when every
+arm of every pair has a complete launcher receipt. Its value is null otherwise.
+The paired intervals and projections use the timed windows in `timed_totals`.
+
 An optional `segment.json` next to `start.json` records the launcher's
 monotonic time from process start through final exit. Provide `source`
 (training source SHA-256), `started_update` (last saved update), `stop`
@@ -90,3 +98,26 @@ monotonic time from process start through final exit. Provide `source`
 save. Scheduler wait and staging outside that process still require separate
 accounting. Cost and time projections use the same paired resamples as the
 steady throughput ratio.
+
+### Slurm slice estimates
+
+`python -m bench.borel2_schedule RUN` reads the same complete receipts. Set
+`--warmup` and `--updates` to the measurement window. Pass all six time
+inputs in seconds. Use `--limit-s` for the allocation time limit and
+`--reserve-s` for the unused margin. Use `--stage-s` for the time before
+trainer launch and `--sync-s` for time after exit. Include the hardware
+guard, staging, model verification and persistence where appropriate.
+`--queue-s` is the expected wait and is charged only to calendar time.
+`--save-s` is the incremental time for a **pair** of periodic checkpoint
+files. Measure this with the same persistence path and pool size.
+
+The projection keeps observed launch, warmup, final save and exit costs.
+It removes the periodic cost from the sample window, then fits whole
+updates and counts periodic saves at their actual positions in one slice.
+The margin stays unused. Check the projection under a range of waits,
+peak save costs and pool sizes. It is a scenario at the measured starting
+phase. Future job availability and the time taken by any one game can vary.
+The Python helper `break_even_wait(a, b)` reports the wait that makes
+configuration A match B's calendar rate. Negative means A is slower even
+with an immediate allocation. Different global batches require separate
+quality validation.
