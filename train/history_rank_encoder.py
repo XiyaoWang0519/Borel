@@ -171,6 +171,10 @@ class RankFieldLayer(nn.Module):
             raise ValueError("rank field width must be divisible by heads")
         self.width, self.heads = width, heads
         self.depth = width // heads
+        self.parallel_head_norm = False
+        self.fast_head_grad = False
+        self.fast_head_stats = False
+        self.small_attention = False
         self.ln1 = nn.LayerNorm(width)
         self.qkv = nn.Linear(width, 3 * width)
         self.q_norm = nn.LayerNorm(self.depth)
@@ -197,13 +201,24 @@ class RankFieldLayer(nn.Module):
     def forward(self, x: Tensor, bucket: Tensor, *, level: Tensor | None = None) -> Tensor:
         n, heads, depth = len(x), self.heads, self.depth
         q, k, v = self.qkv(self.ln1(x)).view(n, TOKENS, 3, heads, depth).unbind(2)
-        q = self.q_norm(q).transpose(1, 2)
-        k = self.k_norm(k).transpose(1, 2)
-        v = v.transpose(1, 2)
+        if self.parallel_head_norm or self.fast_head_grad or self.fast_head_stats:
+            from train.history_parallel_norm import head_norm
+            q = head_norm(self.q_norm, q, affine=self.parallel_head_norm,
+                          input_grad=self.fast_head_grad, stats=self.fast_head_stats)
+            k = head_norm(self.k_norm, k, affine=self.parallel_head_norm,
+                          input_grad=self.fast_head_grad, stats=self.fast_head_stats)
+        else:
+            q, k = self.q_norm(q), self.k_norm(k)
         bias = (self.bias_for_level(level, bucket)
                 if level is not None and bucket.ndim == 3 and bucket.shape[0] == RANKS
                 else self.bias(bucket))
-        x = x + self.attn_out(attention_16(q, k, v, bias))
+        out = None
+        if self.small_attention:
+            from train.history_small_attention import small_attention
+            out = small_attention(q, k, v, bias)
+        if out is None:
+            out = attention_16(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), bias)
+        x = x + self.attn_out(out)
         return x + self.ffn(self.ln2(x))
 
 
@@ -415,6 +430,14 @@ def rank_field_stacked(tensors: dict[str, Tensor], obs: Tensor, slots: int, rows
         def norm(x: Tensor, name: str) -> Tensor:
             return _norm(x.contiguous(), tensors[f"rk.{name}_w"], tensors[f"rk.{name}_b"], slot, eps)
 
+    return _stacked_body(tensors, obs, S, M, slot, lin, norm, layers, heads, slope)
+
+
+def _stacked_body(tensors: dict[str, Tensor], obs: Tensor, S: int, M: int, slot: Tensor,
+                  lin: Callable, norm: Callable, layers: int, heads: int,
+                  slope: float) -> tuple[Tensor, Tensor]:
+    """Shared rank attention and readout, independent of slot packing."""
+    n = len(obs)
     nat, bj, rj, glob, level = rank_features(obs)
     width = tensors["rk.seq_emb"].shape[-1]
     depth = width // heads

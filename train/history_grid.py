@@ -64,12 +64,17 @@ def attend(query: Tensor, keys: Tensor, values: Tensor, allowed: Tensor | None =
 def _history_attend(query: Tensor, keys: Tensor, values: Tensor, positions: Tensor,
                     match: Tensor, prefix: Tensor, seat: Tensor, ctx_offsets: Tensor,
                     ctx_dec_idx: Tensor, *, review: bool = False,
-                    use_triton: bool = False, identity_match: bool = False) -> Tensor:
+                    use_triton: bool = False, identity_match: bool = False,
+                    four_warps: bool = False, partials: bool = False,
+                    shared: bool = False) -> Tensor:
     if use_triton and keys.is_cuda:
         from train.history_grid_kernel import triton_grid_init_attend, triton_grid_review_attend
 
-        op = triton_grid_review_attend if review else triton_grid_init_attend
-        return op(query, keys, values, positions, match, prefix, seat, ctx_offsets, ctx_dec_idx)
+        args = query, keys, values, positions, match, prefix, seat, ctx_offsets, ctx_dec_idx
+        if review:
+            return triton_grid_review_attend(*args, four_warps=four_warps, partials=partials,
+                                             shared=shared)
+        return triton_grid_init_attend(*args, partials=partials)
 
     # CUDA eager attention stays on device even when decisions share contexts.
     # The CPU can use the host CSR boundaries to avoid repeating history rows.
@@ -151,6 +156,10 @@ class BeliefGrid(nn.Module):
         super().__init__()
         d, b = config.grid_width, config.candidate_router_width
         self.use_triton = False
+        self.review_four_warps = False
+        self.review_shared = False
+        self.review_partials = False
+        self.init_partials = False
         self.readers = nn.Linear(config.state_width, 8 * d)
         self.history_kv = nn.Linear(config.width, 2 * d)
         self.rank = nn.Linear(config.private_rank_width, d)
@@ -184,7 +193,7 @@ class BeliefGrid(nn.Module):
         queries = self.readers(state).unflatten(-1, (8, keys.size(-1)))
         readers = queries + _history_attend(queries, keys, values, positions, match, prefix, seat,
                                            ctx_offsets, ctx_dec_idx, use_triton=self.use_triton,
-                                           identity_match=identity_match)
+                                           identity_match=identity_match, partials=self.init_partials)
         cells = self.rank(ranks)[:, None] + readers[:, :4, None] + readers[:, 4:].mean(1)[:, None, None]
         cells = self.layers(cells)
         slots = self.norm(torch.cat((cells.flatten(1, 2), readers), 1))
@@ -212,6 +221,9 @@ class BeliefGrid(nn.Module):
                                       context.match, context.prefix, context.seat,
                                       context.ctx_offsets, context.ctx_dec_idx,
                                       review=True, use_triton=self.use_triton,
+                                      four_warps=self.review_four_warps,
+                                      shared=self.review_shared,
+                                      partials=self.review_partials,
                                       identity_match=context.identity_match)
             board = board + self.review_out(reviews.flatten(2))
         if index:

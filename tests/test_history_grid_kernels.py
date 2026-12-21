@@ -6,8 +6,10 @@ import pytest
 import torch
 
 from train.history_grid import AxisMix, BeliefGrid, GridLayer, attend
+from train.history_config import config_dict
 from train.history_grid_kernel import (
     _dkv_warps,
+    _use_review_partials,
     require_grid_triton,
     triton_grid_init_attend,
     triton_grid_review_attend,
@@ -160,6 +162,42 @@ def test_compact_grid_cpu(layout, reviews, cached):
     _compare_grid("cpu", layout, reviews, cached)
 
 
+@pytest.mark.parametrize("flag", ["grid_review_four_warps", "learner_review_partials",
+                                 "grid_review_shared"])
+def test_review_launch_is_a_runtime_option(flag):
+    options = dict(candidate_router_triton=True, grid_width=128)
+    baseline = config(**options)
+    enabled = config(**options, **{flag: True})
+    assert flag not in config_dict(baseline)
+    assert config_dict(enabled)[flag]
+    assert enabled.policy_config() == baseline.policy_config()
+    for change in (dict(candidate_router_triton=False), dict(grid_width=64), dict(grid_reviews="")):
+        with pytest.raises(ValueError, match=flag):
+            config(**{**options, **change, flag: True})
+
+
+def test_review_scratch_is_bounded():
+    limit = (64 << 20) // (136 * 4)
+    assert _use_review_partials(1, limit, 128)
+    assert _use_review_partials(328, 145, 128)
+    assert not _use_review_partials(1, limit + 1, 128)
+    assert not _use_review_partials(512, 512, 128)
+    assert not _use_review_partials(16, 64, 64)
+
+
+def test_init_derivatives_are_runtime_only_and_bounded():
+    enabled = config(candidate_router_triton=True, grid_width=128, learner_grid_init_partials=True)
+    base = config(candidate_router_triton=True, grid_width=128)
+    assert enabled.policy_config() == base.policy_config()
+    assert "learner_grid_init_partials" not in config_dict(base)
+    assert config_dict(enabled)["learner_grid_init_partials"]
+    for overrides in (dict(grid_width=64, candidate_router_triton=True), dict(grid_width=128)):
+        with pytest.raises(ValueError, match="learner_grid_init_partials"):
+            config(**overrides, learner_grid_init_partials=True)
+    assert _use_review_partials(1024, 1024, 128, review=False)
+    assert not _use_review_partials(1024, 1025, 128, review=False)
+
+
 def test_grid_triton_requires_nvidia_cuda():
     with pytest.raises(RuntimeError, match="NVIDIA CUDA"):
         require_grid_triton(torch.device("cpu"), torch.float32)
@@ -230,6 +268,96 @@ def test_grid_triton_attention(review, depth):
     torch.testing.assert_close((actual, actual_grads), (repeated, repeated_grads), rtol=0, atol=0)
     with torch.no_grad():
         torch.testing.assert_close(operation(*args), actual, atol=4e-6, rtol=2e-5)
+
+
+@cuda_only
+@pytest.mark.parametrize("length", [35, 523])
+@pytest.mark.parametrize("shared", [False, True])
+@pytest.mark.parametrize("four_warps,partials", [(True, False), (False, True), (True, True)])
+def test_review_matches_original(length, four_warps, partials, shared):
+    pytest.importorskip("triton")
+    torch.manual_seed(187)
+    _, match, prefix, seat = _metadata("shared", "cuda")
+    prefix[-2:] = torch.tensor([length - 1, length - 2], device="cuda")
+    # Padded public streams, a strided K/V cache and an unused context.
+    positions = torch.randint(1, 5, (4, length * 2), device="cuda")[:, ::2]
+    positions[:, 0] = 0
+    rows = match.argsort(stable=True)
+    offsets = torch.searchsorted(match[rows], torch.arange(5, device="cuda"))
+    q = torch.randn(8, 8, 128, device="cuda", requires_grad=True)
+    kv = torch.randn(4, length, 256, device="cuda")
+    k, v = (t.detach().requires_grad_() for t in kv.chunk(2, -1))
+    args = q, k, v, positions, match, prefix, seat, offsets, rows
+    expected = triton_grid_review_attend(*args)
+    flags = dict(four_warps=four_warps, partials=partials, shared=shared)
+    actual = triton_grid_review_attend(*args, **flags)
+    dout = torch.randn_like(expected)
+    expected_grads = torch.autograd.grad(expected, (q, k, v), dout)
+    actual_grads = torch.autograd.grad(actual, (q, k, v), dout)
+    torch.testing.assert_close((actual, actual_grads), (expected, expected_grads), rtol=0, atol=0)
+    with torch.no_grad():
+        torch.testing.assert_close(triton_grid_review_attend(*args, **flags),
+                                   triton_grid_review_attend(*args), rtol=0, atol=0)
+
+
+@cuda_only
+@pytest.mark.parametrize("length", [1, 15, 16, 17, 33, 257])
+def test_shared_review_seats_and_prefix_isolation(length):
+    pytest.importorskip("triton")
+    torch.manual_seed(941)
+    device = torch.device("cuda")
+    seat = torch.arange(4, device=device).repeat(2)
+    match = torch.zeros_like(seat)
+    prefix = torch.full_like(seat, length - 1)
+    prefix[:4] //= 2
+    rows = torch.arange(len(seat), device=device)
+    offsets = torch.tensor([0, len(seat)], device=device)
+    # The public prefix has actions from a single seat. Other seats see just BOS.
+    positions = torch.full((1, length), 3, device=device)
+    positions[:, 0] = 0
+    q = torch.randn(8, 8, 128, device=device, requires_grad=True)
+    k, v = (torch.randn(1, length, 128, device=device, requires_grad=True) for _ in range(2))
+    args = q, k, v, positions, match, prefix, seat, offsets, rows
+    actual = triton_grid_review_attend(*args, shared=True)
+    expected = triton_grid_review_attend(*args)
+    grad = torch.randn_like(expected)
+    assert torch.equal(actual, expected)
+    assert all(torch.equal(a, b) for a, b in zip(
+        torch.autograd.grad(actual, (q, k, v), grad),
+        torch.autograd.grad(expected, (q, k, v), grad), strict=True))
+    with torch.no_grad():
+        k[:, int(prefix[0]) + 1:].fill_(123.)
+        v[:, int(prefix[0]) + 1:].fill_(-321.)
+        again = triton_grid_review_attend(*args, shared=True)
+        assert torch.equal(actual[:4], again[:4])
+        masked = (torch.arange(4, device=device)[None, :] != ((2 - seat[:, None]) & 3))
+        assert torch.equal(actual.transpose(1, 2)[masked], again.transpose(1, 2)[masked])
+
+
+@cuda_only
+@pytest.mark.parametrize("length", [1, 15, 16, 17, 129, 521])
+def test_init_partials_match_ordered_gradients(length):
+    pytest.importorskip("triton")
+    torch.manual_seed(1193)
+    n = 101
+    match = torch.randint(0, 4, (n,), device="cuda")
+    prefix = torch.randint(0, length, (n,), device="cuda")
+    prefix[:2] = torch.tensor([0, length - 1], device="cuda")
+    seat = torch.arange(n, device="cuda") % 4
+    positions = torch.randint(1, 5, (5, length * 2), device="cuda")[:, ::2]
+    positions[:, 0] = 0
+    order = match.argsort(stable=True)
+    offsets = torch.searchsorted(match[order], torch.arange(6, device="cuda"))
+    q = torch.randn(n, 8, 128, device="cuda", requires_grad=True)
+    kv = torch.randn(5, length, 256, device="cuda", requires_grad=True)
+    k, v = kv.chunk(2, -1)
+    args = q, k, v, positions, match, prefix, seat, offsets, order
+    base = triton_grid_init_attend(*args)
+    optimized = triton_grid_init_attend(*args, partials=True)
+    dy = torch.randn_like(base)
+    a = torch.autograd.grad(base, (q, k, v), dy)
+    b = torch.autograd.grad(optimized, (q, k, v), dy)
+    torch.testing.assert_close((base, a), (optimized, b), atol=0, rtol=0)
 
 
 @cuda_only

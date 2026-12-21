@@ -3,8 +3,21 @@ import numpy as np
 import pytest
 import torch
 
-from train.history_transfers import download_tensors, runtime_settings, upload_arrays
+from train.history_transfers import download_tensors, feature_rows, runtime_settings, upload_arrays
 from tests.helpers import DEVICES
+
+
+@pytest.mark.parametrize("dtype", [np.uint8, np.float32])
+@pytest.mark.parametrize("order", [[], [3, 2, 0, 2], list(range(7))])
+def test_feature_rows_keep_order_without_borrowing_the_pending_batch(dtype, order):
+    data = np.arange(7 * 28).reshape(7, 28).astype(dtype)[:, 1::2]
+    rows = np.array(order, dtype=np.int64)
+    ref = data[rows].astype(np.uint8)
+    actual = feature_rows(data, rows)
+    data.fill(0)
+    assert actual.dtype == np.uint8 and actual.flags.c_contiguous
+    assert not np.shares_memory(actual, data)
+    np.testing.assert_array_equal(actual, ref)
 
 
 @pytest.mark.parametrize("enabled", [False, True])

@@ -1,9 +1,11 @@
 """Atomic checkpoints with the model, optimizer, schedules and all learner RNGs."""
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import random
+import shutil
 import tempfile
-from typing import Any
+from typing import Any, BinaryIO, Iterator
 
 import numpy as np
 import torch
@@ -29,13 +31,14 @@ def restore_rng(state: dict[str, Any], rng: np.random.Generator) -> None:
             torch.cuda.set_rng_state(item.cpu(), index)
 
 
-def save_checkpoint(path: str | Path, payload: dict[str, Any]) -> None:
+@contextmanager
+def _atomic_output(path: str | Path) -> Iterator[BinaryIO]:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as stream:
-            torch.save({**payload, "schema_version": SCHEMA_VERSION}, stream)
+            yield stream
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)
@@ -48,6 +51,17 @@ def save_checkpoint(path: str | Path, payload: dict[str, Any]) -> None:
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
+
+
+def save_checkpoint(path: str | Path, payload: dict[str, Any]) -> None:
+    with _atomic_output(path) as stream:
+        torch.save({**payload, "schema_version": SCHEMA_VERSION}, stream)
+
+
+def copy_checkpoint(source: Path, destination: Path) -> None:
+    """Publish a detached byte copy with the same durability as a fresh save."""
+    with source.open("rb") as original, _atomic_output(destination) as output:
+        shutil.copyfileobj(original, output, length=4 * 1024 * 1024)
 
 
 def load_checkpoint(path: str | Path, device: str | torch.device = "cpu") -> dict[str, Any]:

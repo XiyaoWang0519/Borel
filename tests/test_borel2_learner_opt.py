@@ -239,13 +239,130 @@ def test_grid_uses_cached_projections(monkeypatch):
     assert torch.equal(actor.candidate_log_probs(inputs, encoded), expected)
 
 
-def ddp_worker(rank: int, root: str) -> None:
+@pytest.mark.parametrize("chunk_limit", [0, 1])
+def test_prefetch_orders_inputs_before_step_and_preserves_two_updates(
+        tmp_path, monkeypatch, chunk_limit):
+    cfg = config(num_envs=5, microbatch_matches=chunk_limit, epochs=2,
+                 aux_heads="next,belief,outcome,lead,rank_count,can_beat")
+    ref = HistoryTrainer(cfg, tmp_path / "ref")
+    fast = HistoryTrainer(replace(cfg, learner_prefetch=True), tmp_path / "fast")
+    events = []
+    prepare = fast._prepare_inputs
+    reduce = fast.reduce_gradients
+    loss = fast.minibatch_loss
+
+    def pack(rows):
+        events.append(("pack", tuple(rows)))
+        return prepare(rows)
+
+    def consume(rows, **kwargs):
+        if kwargs.get("prepared") is not None:
+            events.append(("consume", tuple(rows)))
+        return loss(rows, **kwargs)
+
+    def finish(real):
+        events.append(("reduce", ()))
+        return reduce(real)
+
+    monkeypatch.setattr(fast, "_prepare_inputs", pack)
+    monkeypatch.setattr(fast, "minibatch_loss", consume)
+    monkeypatch.setattr(fast, "reduce_gradients", finish)
+    for _ in range(2):
+        events.clear()
+        left, right = ref.update(), fast.update()
+        assert right["minibatches"] > cfg.epochs
+        for key in (*fast.STAT_KEYS, "minibatches", "microbatches", "update_samples"):
+            assert left[key] == right[key], key
+        assert sum(k == "pack" for k, _ in events) == right["microbatches"]
+        hits = [i for i, (k, _) in enumerate(events) if k == "consume"]
+        assert len(hits) == right["minibatches"] - cfg.epochs
+        for i in hits:
+            assert events[i - 2:i] == [("pack", events[i][1]), ("reduce", ())]
+        assert torch.equal(ref.generator.get_state(), fast.generator.get_state())
+        for key in ("actor", "critic", "actor_optimizer", "critic_optimizer"):
+            torch.testing.assert_close(getattr(ref, key).state_dict(), getattr(fast, key).state_dict(),
+                                       rtol=0, atol=0)
+        assert_same_grads(ref.actor, fast.actor)
+        assert_same_grads(ref.critic, fast.critic)
+
+
+@pytest.mark.parametrize("prefetch,tribute", [(False, "heuristic"), (True, "learned")])
+def test_play_targets_are_computed_once_per_update(tmp_path, monkeypatch, prefetch, tribute):
+    cfg = config(num_envs=4, epochs=2, microbatch_matches=1, tribute_policy=tribute)
+    assert not cfg.learner_reuse_labels
+    ref = HistoryTrainer(cfg, tmp_path / "ref")
+    fast = HistoryTrainer(replace(cfg, learner_reuse_labels=True, learner_prefetch=prefetch),
+                          tmp_path / "fast")
+    for _ in range(2):
+        left = ref.update()
+        observed = {}
+        expected = []
+
+        def watch(fn):
+            seen = observed[fn.__name__] = []
+
+            def labels(buffer, store, rows):
+                if not expected:
+                    phase = buffer.compact()["phase"]
+                    expected.extend(sorted(i for i in buffer.samples
+                                           if phase[i] not in history_ppo.EXCHANGE_PHASES))
+                seen.extend(rows.tolist())
+                return fn(buffer, store, rows)
+            return labels
+
+        with monkeypatch.context() as patch:
+            for name in ("opponent_response_labels", "next_leader_labels"):
+                patch.setattr(history_ppo, name, watch(getattr(history_ppo, name)))
+            right = fast.update()
+        assert fast._play_label_cache is None
+        assert expected and len(observed) == 2
+        assert all(sorted(seen) == expected for seen in observed.values())
+        for key in (*fast.STAT_KEYS, "minibatches", "microbatches", "update_samples"):
+            assert left[key] == right[key], key
+        for key in ("actor", "critic", "actor_optimizer", "critic_optimizer"):
+            torch.testing.assert_close(getattr(ref, key).state_dict(), getattr(fast, key).state_dict(),
+                                       rtol=0, atol=0)
+        assert torch.equal(ref.generator.get_state(), fast.generator.get_state())
+
+
+def test_play_target_cache_dropped_after_label_failure(tmp_path, monkeypatch):
+    trainer = HistoryTrainer(config(epochs=2, learner_reuse_labels=True), tmp_path)
+    trainer.collect()
+
+    def fail(*args):
+        assert trainer._play_label_cache
+        raise RuntimeError("label failed")
+    monkeypatch.setattr(history_ppo, "next_leader_labels", fail)
+    with pytest.raises(RuntimeError, match="label failed"):
+        trainer.learn()
+    assert trainer._play_label_cache is None
+
+
+def test_prefetch_ddp_padding_and_mismatched_rows(tmp_path, monkeypatch):
+    trainer = HistoryTrainer(config(learner_prefetch=True), tmp_path)
+    trainer.collect()
+    trainer.learn_summary()
+    rows = trainer.buffer.samples[:6]
+    assert len(rows) == 6
+    prepared = trainer._prepare_inputs(rows)
+    with pytest.raises(RuntimeError, match="scheduled rows"):
+        trainer.minibatch_loss(rows[::-1], prepared=prepared)
+    batches = [(None, None), (rows, None), (None, None)]
+    monkeypatch.setattr(trainer, "epoch_batches", lambda _: iter(batches))
+    first, mid, last = trainer._batch_schedule(len(rows))
+    assert first[0] is None and first[2] is rows
+    assert mid[0] is rows and mid[2] is None
+    assert last == (None, None, None)
+
+
+def ddp_worker(rank: int, root: str, prefetch: bool) -> None:
     torch.set_num_threads(1)
     root = Path(root)
     dist.init_process_group("gloo", init_method=(root / "rendezvous").as_uri(),
                             rank=rank, world_size=2, timeout=timedelta(seconds=30))
     try:
-        cfg = config(ddp_global_minibatch=True, microbatch_matches=1)
+        cfg = config(ddp_global_minibatch=True, microbatch_matches=1,
+                     num_envs=4 if prefetch else 2, learner_prefetch=prefetch)
         path = root / "checkpoint.pt"
         for update in range(2):
             trainer = HistoryDDPTrainer(cfg, root / f"rank-{rank}-{update}", rank=rank,
@@ -273,5 +390,6 @@ def ddp_worker(rank: int, root: str) -> None:
         dist.destroy_process_group()
 
 
-def test_grid_staggered_backward_and_resume_on_two_cpu_ranks(tmp_path):
-    mp.spawn(ddp_worker, args=(str(tmp_path),), nprocs=2)
+@pytest.mark.parametrize("prefetch", [False, True])
+def test_grid_staggered_backward_and_resume_on_two_cpu_ranks(tmp_path, prefetch):
+    mp.spawn(ddp_worker, args=(str(tmp_path), prefetch), nprocs=2)

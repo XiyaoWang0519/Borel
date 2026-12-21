@@ -356,7 +356,24 @@ BOREL2_RESUME_KEYS = {"can_beat_candidates", "branch_points", "branch_candidates
                       "branch_confident_share", "branch_coef", "branch_warmup_updates",
                       "entropy_floor", "entropy_clear_low", "entropy_clear_high",
                       "entropy_tighten_start", "entropy_tighten_end", "entropy_relax_period",
-                      "entropy_relax_share", "solo_learner_share", "critic_calibration"}
+                      "entropy_relax_share", "solo_learner_share", "critic_calibration",
+                      "learner_parallel_norm", "grid_review_four_warps", "rollout_grouped_graph",
+                      "rollout_rank_graph", "rollout_append_graph", "rollout_grouped_tiles",
+                      "rollout_short_graph", "rollout_fused_readout",
+                      "rollout_fused_residual", "rollout_live_norm",
+                      "grid_review_shared", "rollout_adaptive_trim", "rollout_host_bytes",
+                      "rollout_decoder_graph", "rollout_compact_context", "rollout_router_columns",
+                      "rollout_summary_graph",
+                      "rollout_summary_pages", "rollout_early_ranks", "rollout_reserve_slots",
+                      "learner_review_partials", "checkpoint_copy", "checkpoint_overlap",
+                      "candidate_tiled_feedback", "candidate_split_report",
+                      "learner_candidate_partials", "learner_head_grad", "learner_head_stats",
+                      "learner_small_attention", "learner_candidate_gate", "learner_hidden_grad",
+                      "learner_hidden_forward",
+                      "learner_grid_init_partials", "ddp_fused_local_sum", "learner_prefetch",
+                      "learner_adam_graph", "learner_clip_graph", "ddp_shared_adam", "ddp_shared_router",
+                      "ddp_coordinated_trim", "ddp_overlap_router",
+                      "learner_reuse_labels"}
 
 
 @pytest.mark.parametrize("tf32", [False, True])
@@ -368,6 +385,15 @@ def test_grouped_router_requires_merged_triton(tf32):
         with pytest.raises(ValueError, match="rollout_grouped_router"):
             HistoryPPOConfig(**{**flags, "batch_snapshot_encoder": False,
                                 "rollout_compact_snapshot_kv": False, key: False})
+
+
+def test_compact_context_requires_the_public_page_layout():
+    options = dict(THEOREM_CONFIG, tf32=False, max_rounds=16, rollout_compact_context=True)
+    assert HistoryPPOConfig(**options).rollout_compact_context
+    for patch in (dict(rollout_triton_paged_attention=False), dict(round_summary_tokens=8),
+                  dict(max_rounds=8)):
+        with pytest.raises(ValueError, match="rollout_compact_context"):
+            HistoryPPOConfig(**{**options, **patch})
 
 
 def test_live_recipe_parses_to_the_same_run_and_architecture():

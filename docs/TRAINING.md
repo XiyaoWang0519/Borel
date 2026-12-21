@@ -485,6 +485,102 @@ cluster through the kit's `vssh.sh` wrapper (`ssh 'command'`, `put FILES REMOTE_
 
 7. Stay for several polls (section 6), then write the launch report and update STATUS.
 
+### Borel 2 on Velocity
+
+Use the standalone launcher for a finite segment of the December 20 Borel 2
+recipe. Keep it in a new directory, separate from the Lemma runs. Each process
+collects 128 environments × 64 decisions per update. Changing the number of
+processes changes the amount of data per update. Keep the rank count, seed,
+source and checkpoint fixed for implementation comparisons. A shared card
+uses a private MPS daemon. Multi-process training uses IPC with a global
+minibatch. All additional performance switches default to off.
+
+Append `--preset l40s` to both the preflight and the positional arguments
+of `borel2.sh` to select the optimized implementation. Use 1, 2 or 4
+processes on one GPU or 2, 4 or 8 on two GPUs. The preset enables the
+candidate projection and gradient kernels, long candidate report tiles,
+gated updates, small attention and public summary page replay. Multi-process
+runs start the candidate gradient reduction during backward. Only processes
+sharing a card also use fused local sums and share the Adam state and
+historical candidate projection weights. The grouped table reserves
+space for 24 versions.
+The population, legal plays and sample selection are unchanged.
+
+Check the expanded `runtime` object in the preflight output. The launcher
+also writes it to `segment.json`. Omit the preset for a fresh baseline.
+On resume, omitted flags retain their saved values. A preset cannot be
+combined with `--set` or unrelated saved runtime settings.
+
+On shared cards the preset checks for 142 visible streaming multiprocessors
+per MPS client. A restricted client can change the FP32 matrix kernels
+and reduction orders. The wrapper checks the device reported by
+CUDA and never changes a resource cap.
+
+Keep the same device layout for a continuation. In particular, a two-process
+checkpoint using shared weights retains that setting. Moving to a dedicated
+GPU per process requires a separate, explicit reconfiguration. Even with
+the same global batch, changing the card count can change the FP32 gradient
+reduction order.
+
+From the root of a clean checkout, preflight the recipe on CPU and stage a
+unique directory. The example assumes `PY` is the absolute interpreter path.
+
+```sh
+export PYTHONPATH=python:oracle:.
+"$PY" -m scripts.velocity.borel2_run --check-only --output preview \
+  --ranks 4 --gpus 1 --updates 86 --seed 20261220 --preset l40s
+"$PY" -m scripts.velocity.borel2_stage .work/borel2-example
+rsync -a .work/borel2-example/ velocity:guanzero/borel2-example/
+```
+
+After checking availability and the approved resource budget, run the
+following on the login node. The three positional arguments are the number of
+processes, the absolute update limit and the original seed. This is an
+example of a short single-card experiment.
+
+```sh
+cd "$HOME/guanzero/borel2-example"
+sha256sum -c SHA256SUMS
+sbatch -p short --job-name=b2-example --gres=gpu:l40s:1 --cpus-per-task=8 \
+  --mem=90G --time=00:32:00 borel2.sh 4 86 20261220 --preset l40s --parallel-verify
+```
+
+Every allocation creates `runs/borel2-JOBID/train` and checks each device
+before training. A successful segment returns 0, records `segment.json` and
+verifies the node-local checkpoint digests against the shared copy. The
+launcher stops the periodic writer, makes a final full copy and retries a
+failed copy once unless the sync monitor has already reported persistent
+failure. It publishes `verified.sha256` atomically only when both checkpoint
+trees have identical paths and contents. Verification uses one reader by
+default. Add `--parallel-verify` after the positional arguments of `borel2.sh`
+for up to four readers within the CPU allocation. Allow six minutes for
+the early stop signal, save and sync at the end of the allocation. If interrupted,
+inspect the Slurm exit and the sync logs, then verify the previous files
+before resubmitting. A segment may have a valid checkpoint even when its
+timing window is incomplete. Never submit another writer to the same run.
+
+For a continuation from a completed segment, replace `JOBID` below. The
+monitor checks both `manifest.json` and a full training checkpoint. Keep the
+same staged directory and original seed. The new allocation writes
+a separate directory.
+
+```sh
+previous="$PWD/runs/borel2-JOBID"
+(cd "$previous" && sha256sum -c verified.sha256) || exit 1
+digest=$(awk '$2=="train/latest.pt"{print $1}' "$previous/verified.sha256")
+sbatch -p short --job-name=b2-continue --gres=gpu:l40s:1 --cpus-per-task=8 \
+  --mem=90G --time=00:20:00 borel2.sh 4 127 20261220 --preset l40s --parallel-verify \
+  --resume "$previous/train/latest.pt" --checkpoint-sha256 "$digest"
+```
+
+Use a new staged directory for a changed revision and explicitly add
+`--allow-source-change` only after reviewing the change. The engine must
+still match. Resume inherits previous switches. Use a separate
+`--set KEY=true` or `--set KEY=false` for each implementation change.
+Only the keys in `bench.borel2_wall.RUNTIME_FLAGS` are accepted. Use
+`python -m bench.borel2_wall` on the resulting training directories to
+compare equal windows, with diagnostic timing off.
+
 ### Node-local staging rules
 
 Home directories are network storage with fast bulk reads but about 0.1 s per file open, so Python must never run from there. The

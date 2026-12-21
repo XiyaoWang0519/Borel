@@ -274,12 +274,26 @@ class PagedEntry:
         return self.pages + self.sum_pages
 
 
+def _context_table(entries: list[PagedEntry], size: int) -> np.ndarray:
+    """Pack a bounded public context with a 64-token circular summary page."""
+    blocks = (size + 63) // 64
+    zeros = [0] * blocks
+    table = []
+    for e in entries:
+        if (e.round < 0 or e.length < 1 or e.length + 4 * min(e.round, 16) > size
+                or len(e.pages) * 64 < e.length or (e.round and not e.sum_pages)):
+            raise ValueError("incomplete public context or insufficient output width")
+        table.append((e.length, e.round, e.sum_pages[0] if e.round else 0,
+                      *(e.pages + zeros)[:blocks]))
+    return np.asarray(table, dtype=np.int64)
+
+
 class PagedHistoryCache(BatchedHistoryCache):
     """``BatchedHistoryCache`` over a shared ``KVPagePool`` (see the module notes)."""
 
     def __init__(self, actor: HistoryActor, pool: KVPagePool | None = None,
                  chunk_size: int = 128, *, page_span: bool = False,
-                 attention_backend: str | None = None,
+                 attention_backend: str | None = None, compact_context: bool = False,
                  device: str | torch.device | None = None) -> None:
         # ``device`` (default: the actor's) holds the pages. A different device is
         # for merged-encoded snapshot caches only (``merged_encode`` reads stacked
@@ -292,6 +306,11 @@ class PagedHistoryCache(BatchedHistoryCache):
         self.pool = pool if pool is not None else KVPagePool.for_actor(actor, device=device)
         self.pool.check(actor, device)
         self.page_span = page_span
+        self.compact_context = compact_context
+        self.compact_context_calls = 0
+        if compact_context and not (self.attention_backend == "triton"
+                                    and self._summary_tokens == 4 and actor.config.max_rounds == 16):
+            raise ValueError("compact_context needs Triton pages and 16 x 4 summaries")
         self.attention_kernel_calls = 0  # cumulative actual prototype dispatches
 
     @property
@@ -357,12 +376,8 @@ class PagedHistoryCache(BatchedHistoryCache):
         slot = (round_index % self.actor.config.max_rounds) * K + np.arange(K)
         return np.asarray(entry.sum_pages, np.int64)[slot // P] * P + slot % P
 
-    def _store_summaries(self, entries: list[PagedEntry], summaries: Tensor,
-                         project_kv=None) -> None:
-        """Write each entry's finished-round summaries (``[len(entries), K, width]``) into
-        its summary pages with their seats, rounds and any cached history projections.
-        ``project_kv(rows, memory)`` replaces the actor's own projections (merged
-        snapshot identities)."""
+    def _reserve_summary_pages(self, entries: list[PagedEntry]) -> None:
+        """Finish all pool growth before handing page pointers to CUDA."""
         pool, K, P = self.pool, self._summary_tokens, self.pool.page_tokens
         R = self.actor.config.max_rounds
         requests = []
@@ -374,6 +389,15 @@ class PagedHistoryCache(BatchedHistoryCache):
             pool.reserve(sum(count for _, count in requests))
             for entry, count in requests:
                 entry.sum_pages.extend(pool.allocate(count))
+
+    def _store_summaries(self, entries: list[PagedEntry], summaries: Tensor,
+                         project_kv=None) -> None:
+        """Write each entry's finished-round summaries (``[len(entries), K, width]``) into
+        its summary pages with their seats, rounds and any cached history projections.
+        ``project_kv(rows, memory)`` replaces the actor's own projections (merged
+        snapshot identities)."""
+        self._reserve_summary_pages(entries)
+        pool, K = self.pool, self._summary_tokens
         rows, round_ = upload_arrays((
             np.concatenate([self._summary_rows(e, e.round) for e in entries]),
             np.repeat(np.asarray([e.round + 1 for e in entries], np.uint8), K)), pool.device)
@@ -422,6 +446,13 @@ class PagedHistoryCache(BatchedHistoryCache):
         row 0 (the zero page) past each context."""
         P, K, R = self.pool.page_tokens, self._summary_tokens, self.actor.config.max_rounds
         B = len(entries)
+        if self.compact_context and P == 64 and 0 < size <= 1024 and 0 < B <= 65535:
+            from train.history_paged_attention_kernel import compose_context
+
+            (table_d,) = upload_arrays((_context_table(entries, size),), self.pool.device)
+            rows = compose_context(table_d, size)
+            self.compact_context_calls += 1
+            return rows
         length = np.fromiter((e.length for e in entries), np.int64, B)
         round_ = np.fromiter((e.round for e in entries), np.int64, B)
         past = np.minimum(round_, R)
@@ -783,19 +814,34 @@ def _merged_encode_rounds(parts, heads, size: int, rounds: list[int] | None,
             for i, count in zip(items, counts):
                 caches[start + i].encoded_tokens += count
 
+        page_run = None
+
         def summarize(items, entries, rds):
+            nonlocal page_run
+            entry_slots = [slots[start + i] for i in items]
+            if heads.summary_pages_enabled:
+                from train.history_summary_pages import prepare_pages
+                page_run = prepare_pages(cache0, heads, entries, entry_slots)
+                if page_run is not None and page_run.verified:
+                    return None  # roll writes from graph memory before recycling pages
             size_ = max(e.length for e in entries)
             memory, pos_seat, _, _ = cache0._gather_outputs(entries, size_, decoder_kv=False)
             lengths, ids = upload_arrays((np.asarray([e.length - 1 for e in entries], np.int64),
                                           np.asarray(rds, np.int64)), pool.device)
-            return merged_summarize(heads, [slots[start + i] for i in items], memory, lengths, pos_seat, ids)
+            return merged_summarize(heads, entry_slots, memory, lengths, pos_seat, ids,
+                                    check_pages=page_run is not None)
 
         def roll(items, entries, summaries, ends, nexts):
-            entry_slots = [slots[start + i] for i in items]
-            cache0._store_summaries(
-                entries, summaries,
-                project_kv=lambda rows, flat: _merged_project_summary_kv(
-                    pool, heads, rows, flat, entry_slots, K))
+            if page_run is not None and page_run.verified:
+                page_run.write(pool, heads)
+            else:
+                entry_slots = [slots[start + i] for i in items]
+                cache0._store_summaries(
+                    entries, summaries,
+                    project_kv=lambda rows, flat: _merged_project_summary_kv(
+                        pool, heads, rows, flat, entry_slots, K))
+                if page_run is not None:
+                    page_run.check(pool, heads, entries)
             cache0._advance_entries(entries, ends, nexts)
             return entries
 
@@ -910,6 +956,15 @@ def _merged_append(cache: PagedHistoryCache, entries: list[PagedEntry], counts: 
                    np.asarray(slots, np.int64)[fresh])
     if track_pos:
         host_arrays += _write_positions(tokens, rounds, write_pad, write_slot, position, cache._pos_limit)
+    if compact and heads.append_graph_enabled:
+        from train.history_append_graph import replay_append
+        if replay_append(heads, cache, slots, counts, capacity, span, tokens, rounds, phases,
+                         table, starts, ends, write_pad, write_slot, write_rows, position,
+                         host_arrays[13:15]):
+            cache.attention_kernel_calls += cfg.layers
+            for entry, end in zip(entries, ends.tolist()):
+                entry.length = end
+            return
     if compact:
         # One slot and one absolute position per event, plus each new BOS row.
         host_arrays += (np.asarray(slots, np.int64)[write_batch], position,

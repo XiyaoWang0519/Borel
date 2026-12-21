@@ -110,12 +110,13 @@ def online_reference(q, kv, layout, block_n=64):
 
 @pytest.mark.parametrize("depth,page,counts", [
     (16, 8, (1, 1, 1)), (32, 64, (1, 17, 27)), (128, 8, (1, 17, 27)), (64, 64, (0, 0, 0))])
-def test_reference_and_online_recurrence(depth, page, counts):
+@pytest.mark.parametrize("block_n", [32, 64])
+def test_reference_and_online_recurrence(depth, page, counts, block_n):
     q, kv, layout = case(depth=depth, page=page, counts=counts)
     with torch.no_grad():
         actual = attention_reference(q, kv, layout)
         expected = independent_oracle(q, kv, layout)
-        online = online_reference(q, kv, layout)
+        online = online_reference(q, kv, layout, block_n=block_n)
     torch.testing.assert_close(actual.double(), expected, rtol=2e-5, atol=2e-6)
     torch.testing.assert_close(online.double(), expected, rtol=2e-5, atol=2e-6)
 

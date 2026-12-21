@@ -6,9 +6,59 @@ import torch
 
 from train.history_inference import BatchedHistoryCache
 from train.history_model import HistoryPolicyConfig, PublicStream, fresh_player
-from train.history_paged_cache import KVPagePool, PagedHistoryCache
+from train.history_paged_cache import KVPagePool, PagedEntry, PagedHistoryCache, _context_table
 from test_history_inference import append
 from tests.helpers import DEVICES
+
+
+def _public_rows():
+    entries = []
+    for i, length in enumerate((1, 2, 63, 64, 65, 91, 128, 129, 190)):
+        for r in (0, 1, 15, 16, 17, 31, 32, 87):
+            base = 11 * len(entries) + 1
+            entries.append(PagedEntry(PublicStream(i), 0, length, [base + 3, base + 1, base],
+                                      r, 0, [base + 6] if r else []))
+    return entries
+
+
+def test_compact_context_public_metadata():
+    entries = _public_rows()
+    t = _context_table(entries, 254)
+    assert t.dtype == np.int64 and t.shape == (len(entries), 7)
+    for row, entry in zip(t.tolist(), entries, strict=True):
+        assert row == [entry.length, entry.round, *([0] if not entry.round else entry.sum_pages),
+                       *entry.pages, 0]
+    with pytest.raises(ValueError, match="insufficient"):
+        _context_table(entries, 253)
+    entries[-1].sum_pages.clear()
+    with pytest.raises(ValueError, match="incomplete"):
+        _context_table(entries, 254)
+    with pytest.raises(ValueError, match="incomplete"):
+        _context_table([PagedEntry(PublicStream(1), 0, 65, [4])], 65)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA page composition")
+def test_compact_context_cuda_matches_ring_wrap_padding_and_page_reuse():
+    from test_history_round_summary import policy_config
+
+    entries = _public_rows()
+    actor, _ = fresh_player(policy_config(max_rounds=16), 23)
+    actor.to("cuda")
+    ref = PagedHistoryCache(actor, attention_backend="triton")
+    cache = PagedHistoryCache(actor, attention_backend="triton", compact_context=True)
+    for size in (254, 256, 263, 512, 1024, 1025):
+        expected = ref._context_rows(entries, size)
+        assert torch.equal(cache._context_rows(entries, size), expected)
+        for entry in entries:
+            entry.pages.reverse()
+        entries.reverse()
+    assert cache.compact_context_calls == 5 and ref.compact_context_calls == 0
+    # A different allocator geometry retains the original composition.
+    small = KVPagePool.for_actor(actor, page_tokens=32)
+    cache = PagedHistoryCache(actor, small, attention_backend="triton", compact_context=True)
+    one = [PagedEntry(PublicStream(4), 0, 1, [3])]
+    assert cache._context_rows(one, 2).tolist() == [96, 0]
+    assert cache.compact_context_calls == 0
 
 
 def check_pool(pool, caches):

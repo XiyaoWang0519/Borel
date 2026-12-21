@@ -63,7 +63,7 @@ def test_grid_snapshot_validation_and_invalidation():
 def test_grid_collector_matches_per_identity_and_refreshes_learner(batch_encoder, monkeypatch):
     cfg = config().policy_config()
 
-    def setup(merged):
+    def setup(merged, host_bytes=False):
         actor, _ = fresh_player(cfg, 11)
         population = HistoryPopulation(actor, "test", 1, snapshot_device="cpu")
         first = population.snapshot(0)
@@ -76,11 +76,13 @@ def test_grid_collector_matches_per_identity_and_refreshes_learner(batch_encoder
             seat_policy=lambda env, match: [0, first, 0, second], resolve_policy=population.resolve,
             kv_cache=True, paged_cache=True, decoder_kv_cache=True, snapshot_decoder_kv_cache=True,
             prefill_learner_cache=True, page_span=True, batch_snapshot_policies=merged,
+            host_bytes=host_bytes,
             batch_snapshot_encoder=merged and batch_encoder, joint_learner=merged and batch_encoder)
         logp = []
         store = collector._store
 
         def record(rows, stats):
+            assert rows.cand.dtype == rows.obs.dtype == (np.uint8 if host_bytes else np.float32)
             logp.append(rows.logp.copy())
             store(rows, stats)
 
@@ -93,6 +95,14 @@ def test_grid_collector_matches_per_identity_and_refreshes_learner(batch_encoder
 
     reference, expected = setup(False)
     collector, actual = setup(True)
+    packed, packed_logp = setup(True, host_bytes=True)
+    np.testing.assert_array_equal(collector.choice_log, packed.choice_log)
+    np.testing.assert_array_equal(actual, packed_logp)
+    assert torch.equal(collector.generator.get_state(), packed.generator.get_state())
+    baseline, optimized = collector.buffer.compact(), packed.buffer.compact()
+    assert baseline.keys() == optimized.keys()
+    for key in baseline:
+        np.testing.assert_array_equal(baseline[key], optimized[key], err_msg=key)
     for choices, target in zip(collector.choice_log, reference.choice_log, strict=True):
         np.testing.assert_array_equal(choices, target)
     for logp, target in zip(actual, expected, strict=True):

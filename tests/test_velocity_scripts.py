@@ -293,6 +293,25 @@ def test_final_sync_does_not_wait_out_the_interval(tmp_path: Path) -> None:
     assert (r_home / "late.json").exists()
 
 
+def test_stop_sync_joins_without_an_extra_copy(tmp_path: Path) -> None:
+    r, r_home, env = _run_dirs(tmp_path)
+    (r / "late.json").write_text("{}")
+    body = """
+GZ_SHM_SYNC_SECS=300
+gz_start_sync
+saved_pid=$GZ_SYNC_PID
+sleep 0.3
+gz_stop_sync
+gz_stop_sync
+[[ -z $GZ_SYNC_PID && ! -e "$R_HOME/late.json" ]]
+if kill -0 "$saved_pid" 2>/dev/null; then exit 9; fi
+gz_sync_back
+"""
+    proc = _run_lib(body, env)
+    assert proc.returncode == 0, proc.stderr
+    assert (r_home / "late.json").read_text() == "{}"
+
+
 def test_persistent_sync_failure_stops_the_job(tmp_path: Path) -> None:
     r, _, env = _run_dirs(tmp_path)
     blocker = tmp_path / "not-a-dir"

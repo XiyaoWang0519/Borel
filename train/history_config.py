@@ -173,7 +173,7 @@ def check_architecture(c: Any) -> None:
 
 def _opt(default: Any, help: str | None = None, *, resume: bool = False,
          policy: bool | str = False, choices: tuple | None = None, cli: bool = True,
-         quiet: bool = False) -> Any:
+         quiet: bool = False, kw_only: bool = False) -> Any:
     """Declare a ``HistoryPPOConfig`` option.
 
     ``resume``: ``--resume-set`` may change it on a resumed run.
@@ -184,8 +184,13 @@ def _opt(default: Any, help: str | None = None, *, resume: bool = False,
     its default, so a run that does not use it stores exactly the keys it stored
     before the option existed. Borel 2 options (December 2026) are quiet.
     """
-    return field(default=default, metadata=dict(help=help, resume=resume, policy=policy,
-                                                 choices=choices, cli=cli, quiet=quiet))
+    return field(default=default, kw_only=kw_only, metadata=dict(
+        help=help, resume=resume, policy=policy, choices=choices, cli=cli, quiet=quiet))
+
+
+def _runtime_switch(help: str) -> Any:
+    """Keep opt-in execution switches out of the original positional signature."""
+    return _opt(False, help, resume=True, quiet=True, kw_only=True)
 
 
 def config_dict(config: Any) -> dict[str, Any]:
@@ -366,6 +371,21 @@ class HistoryPPOConfig:
     learner_cuda_graphs: bool = _opt(
         False, "replay the rank encoder, public stream and round summary during PPO on CUDA "
                "with bounded padding and eager fallback", resume=True)
+    learner_small_attention: bool = _runtime_switch(
+        "ordered FP32 rank and board attention products during learning (L40S/L4)")
+    learner_candidate_gate: bool = _runtime_switch(
+        "fuse FP32 candidate FFN residuals and their gates during learning (L40S/L4)")
+    learner_hidden_grad: bool = _runtime_switch(
+        "fuse the FP32 candidate FFN hidden gradient with LeakyReLU (L40S/L4)")
+    learner_hidden_forward: bool = _runtime_switch(
+        "fuse the FP32 candidate FFN first projection, bias and LeakyReLU (L40S)")
+    learner_parallel_norm: bool = _runtime_switch(
+        "parallel FP32 affine gradients for narrow Q/K LayerNorm in the rank encoders "
+        "and candidate router (NVIDIA CUDA, Triton)")
+    learner_head_grad: bool = _runtime_switch(
+        "parallel IEEE FP32 input gradients for narrow Q/K LayerNorm on NVIDIA CUDA")
+    learner_head_stats: bool = _runtime_switch(
+        "parallel IEEE FP32 Welford statistics for narrow Q/K LayerNorm on NVIDIA CUDA")
     learner_chosen_response: bool = _opt(
         False, "learner, auxiliary response mode: run the response head on executed "
                "candidates only, the rows its loss reads; the policy still scores every "
@@ -378,6 +398,28 @@ class HistoryPPOConfig:
     candidate_router_triton: bool = _opt(
         False, "fused FP32 Triton report/feedback attention for candidate_router on NVIDIA "
                "CUDA (no 4D candidate expansion; deterministic)", resume=True)
+    candidate_tiled_feedback: bool = _runtime_switch(
+        "parallelize feedback over groups of 16 legal candidates in the FP32 router")
+    candidate_split_report: bool = _runtime_switch(
+        "calculate 64-candidate report scores in parallel and combine in order")
+    learner_candidate_partials: bool = _runtime_switch(
+        "split FP32 router backward into candidate gradients and ordered board sums")
+    grid_review_four_warps: bool = _runtime_switch(
+        "use four warps per width-128 Triton seat review in collection and learning")
+    grid_review_shared: bool = _runtime_switch(
+        "compute FP32 query-key scores once for all four seats of a width-128 review")
+    learner_review_partials: bool = _runtime_switch(
+        "reuse width-128 Triton seat review derivatives across backward kernels")
+    learner_grid_init_partials: bool = _runtime_switch(
+        "reuse width-128 grid initialization probabilities and score derivatives")
+    learner_prefetch: bool = _runtime_switch(
+        "pack the next minibatch's first chunk after submitting backward")
+    learner_reuse_labels: bool = _runtime_switch(
+        "reuse finalized Play response and next-leader targets across PPO epochs")
+    learner_adam_graph: bool = _runtime_switch(
+        "replay fused FP32 Adam on CUDA after the usual gradient and finiteness checks")
+    learner_clip_graph: bool = _runtime_switch(
+        "replay FP32 gradient clipping and encoder norm metrics on CUDA")
     rollout_paged_cache: bool = _opt(
         False, "one shared page pool for the public KV cache (snapshots share it, the "
                "learner has its own): fixed operations per encode call (bitwise on CPU; "
@@ -385,6 +427,8 @@ class HistoryPPOConfig:
     rollout_triton_paged_attention: bool = _opt(
         False, "read public encoder K/V directly from pages with Triton on NVIDIA CUDA "
                "(FP32)", resume=True)
+    rollout_compact_context: bool = _runtime_switch(
+        "compose public context row indices on CUDA from page ids and lengths")
     rollout_decoder_kv_cache: bool = _opt(
         False, "cache the learner decoder's K/V alongside public rollout pages (tier 2)",
         resume=True)
@@ -425,10 +469,42 @@ class HistoryPPOConfig:
         False, "group merged router and belief grid projections by identity and skip heavy "
                "padding in the rank encoder and Triton paged cache (IEEE FP32 by default, "
                "TF32 on NVIDIA Ampere or newer with --tf32)", resume=True)
+    rollout_host_bytes: bool = _runtime_switch(
+        "pack binary pending observations and actions as bytes once per vector step")
+    rollout_grouped_graph: bool = _runtime_switch(
+        "CUDA graph for the grouped belief grid and candidate router during collection")
+    rollout_reserve_slots: bool = _runtime_switch(
+        "reserve at least 24 model slots to avoid repeated table and graph rebuilds")
+    rollout_short_graph: bool = _runtime_switch(
+        "specialize the merged CUDA graph for batches of up to 5120 candidates")
+    rollout_fused_readout: bool = _runtime_switch(
+        "fuse the five-rank gather and sum in the merged candidate CUDA graph")
+    rollout_fused_residual: bool = _runtime_switch(
+        "combine candidate residuals and per-policy gates with grouped CUDA graph projections")
+    rollout_live_norm: bool = _runtime_switch(
+        "skip LayerNorm blocks beyond the actual candidate count in the grouped graph")
+    rollout_grouped_tiles: bool = _runtime_switch(
+        "wider IEEE FP32 grouped board and candidate projection tiles")
+    rollout_router_columns: bool = _runtime_switch(
+        "store grouped 384-wide router projections with contiguous output columns")
+    rollout_summary_graph: bool = _runtime_switch(
+        "replay completed public rounds with the original identity grouping on CUDA")
+    rollout_summary_pages: bool = _runtime_switch(
+        "read and store completed public rounds directly in the L40S page cache")
+    rollout_decoder_graph: bool = _runtime_switch(
+        "compact the private decoder and trunk into a grouped IEEE FP32 CUDA graph")
+    rollout_rank_graph: bool = _runtime_switch(
+        "CUDA graphs for the Borel 2 merged private rank encoder during collection")
+    rollout_early_ranks: bool = _runtime_switch(
+        "enqueue this decision's private ranks before preparing its public history pages")
+    rollout_append_graph: bool = _runtime_switch(
+        "CUDA graph for appending merged public events to paged history")
     rollout_trim_cuda_cache: bool | None = _opt(
         None, "torch.cuda.empty_cache() after collect and after learn (allocator timing "
               "only; without it reserved memory only ratchets upward); auto follows "
               "--batch-snapshot-policies", resume=True)
+    rollout_adaptive_trim: bool = _runtime_switch(
+        "skip allocator trims while more than 20% of device memory is free")
     tf32: bool = _opt(
         False, "let CUDA FP32 matmuls (cuBLAS) and cuDNN use TF32 Tensor Cores (default: "
                "IEEE FP32, matmul precision 'highest'; train.history_transfers."
@@ -461,6 +537,10 @@ class HistoryPPOConfig:
     # ---- lifecycle and population ----
     updates: int = _opt(1)
     checkpoint_updates: int = _opt(1, resume=True)
+    checkpoint_copy: bool = _runtime_switch(
+        "make the numbered save an independent copy of the same latest checkpoint")
+    checkpoint_overlap: bool = _runtime_switch(
+        "stage periodic state on CPU and overlap its two durable files with one update")
     torch_threads: int = _opt(0, "0 leaves torch's default", resume=True)
     snapshot_updates: int = _opt(
         2, "updates between frozen snapshots (0 disables them, for isolated throughput "
@@ -490,6 +570,19 @@ class HistoryPPOConfig:
     ddp_global_minibatch: bool = _opt(
         False, "normalize advantages and weight the loss over the union of the ranks' "
                "minibatches, as one minibatch would be", resume=True, cli=False)
+    ddp_fused_local_sum: bool = _runtime_switch(
+        "sum two to four IPC ranks per GPU in one pass, in rank order "
+        "(Triton for three or four)")
+    ddp_overlap_router: bool = _runtime_switch(
+        "start the ordered IPC reduction of complete candidate-router gradients "
+        "during the rest of backward (one or two GPUs)")
+    ddp_shared_adam: bool = _runtime_switch(
+        "apply a single synchronized Adam update per GPU with multiple IPC ranks")
+    ddp_shared_router: bool = _runtime_switch(
+        "share immutable grouped router matrices across IPC ranks on the same GPU")
+    ddp_coordinated_trim: bool = _runtime_switch(
+        "ask one IPC rank per GPU to return idle memory after learning before "
+        "trimming every rank on the same GPU (requires --rollout-adaptive-trim)")
     # ---- decision path and towers (HistoryPolicyConfig) ----
     private_hidden: int = _opt(0, "private decision width (0: legacy decision path)",
                                policy=True)
@@ -536,10 +629,67 @@ class HistoryPPOConfig:
         check_architecture(self)
         if self.teaching_warmup_updates < 0:
             raise ValueError("teaching_warmup_updates must be nonnegative")
+        if self.learner_adam_graph and (not self.fused_adam or self.tf32):
+            raise ValueError("learner_adam_graph requires fused_adam and IEEE FP32")
+        if self.learner_clip_graph and self.tf32:
+            raise ValueError("learner_clip_graph requires IEEE FP32")
+        if self.ddp_shared_adam and not self.learner_adam_graph:
+            raise ValueError("ddp_shared_adam requires learner_adam_graph")
+        if self.ddp_shared_router and (not self.rollout_grouped_router or not self.rollout_joint_learner
+                                       or not self.rollout_router_columns or self.tf32
+                                       or self.candidate_router_width != 384):
+            raise ValueError("ddp_shared_router requires the joint grouped FP32 router with 384-wide columns")
+        if self.ddp_shared_adam and self.learner_cuda_graphs:
+            raise ValueError("ddp_shared_adam changes parameter addresses inside learner_cuda_graphs")
+        if (self.learner_head_grad or self.learner_head_stats) and self.tf32:
+            raise ValueError("learner_head_grad and learner_head_stats require IEEE FP32")
+        if self.learner_small_attention and self.tf32:
+            raise ValueError("learner_small_attention requires IEEE FP32")
+        if self.ddp_overlap_router and (
+                self.tf32 or self.candidate_router_width != 384 or self.candidate_router_rounds != 4
+                or self.learner_cuda_graphs):
+            raise ValueError("ddp_overlap_router needs the four-round 384-wide IEEE FP32 router "
+                             "without learner_cuda_graphs")
+        if self.learner_candidate_gate and (self.tf32 or not self.candidate_router_rounds
+                                            or self.candidate_router_width != 384):
+            raise ValueError("learner_candidate_gate requires the 384-wide IEEE FP32 candidate router")
+        if (self.learner_hidden_grad or self.learner_hidden_forward) and (
+                self.tf32 or not self.candidate_router_rounds or self.candidate_router_width != 384
+                or self.negative_slope != .01):
+            raise ValueError("learner_hidden_grad and learner_hidden_forward require the 384-wide "
+                             "IEEE FP32 candidate router with negative_slope=0.01")
         if self.candidate_router_triton and not self.candidate_router_rounds:
             raise ValueError("candidate_router_triton requires candidate_router_rounds > 0")
+        if self.learner_candidate_partials and not (
+                self.candidate_router_triton and not self.tf32
+                and (self.candidate_router_slots, self.candidate_router_heads,
+                     self.candidate_router_width) == (8, 8, 384)):
+            raise ValueError("learner_candidate_partials requires the IEEE FP32 "
+                             "Triton router with 8 slots, 8 heads and width 384")
+        if self.candidate_tiled_feedback and not (
+                self.candidate_router_triton and self.rollout_grouped_router and not self.tf32
+                and (self.candidate_router_slots, self.candidate_router_heads,
+                     self.candidate_router_width) == (8, 8, 384)):
+            raise ValueError("candidate_tiled_feedback requires the grouped IEEE FP32 "
+                             "Triton router with 8 slots, 8 heads and width 384")
+        if self.candidate_split_report and not (
+                self.candidate_router_triton and self.rollout_grouped_router and not self.tf32
+                and (self.candidate_router_slots, self.candidate_router_heads,
+                     self.candidate_router_width) == (8, 8, 384)):
+            raise ValueError("candidate_split_report requires the grouped IEEE FP32 "
+                             "Triton router with 8 slots, 8 heads and width 384")
+        if self.learner_grid_init_partials and not (
+                self.candidate_router_triton and self.grid_layers and self.grid_width == 128):
+            raise ValueError("learner_grid_init_partials requires width-128 grid Triton attention")
+        if (self.grid_review_four_warps or self.grid_review_shared or self.learner_review_partials) and not (
+                self.candidate_router_triton and self.grid_layers and self.grid_reviews
+                and self.grid_width == 128):
+            raise ValueError("grid_review_four_warps, grid_review_shared and learner_review_partials require "
+                             "candidate_router_triton and width-128 grid reviews")
         if self.candidate_router_rounds > 0 and self.factor_scorer_input:
             raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
+        if self.checkpoint_overlap and not self.checkpoint_copy:
+            raise ValueError("checkpoint_overlap requires checkpoint_copy")
         if self.profile_collection_warmup < 0:
             raise ValueError('profile_collection_warmup must not be negative')
         if self.wild_usage not in _WILD_USAGES:
@@ -550,6 +700,10 @@ class HistoryPPOConfig:
             raise ValueError('rollout_paged_cache requires rollout_kv_cache')
         if self.rollout_triton_paged_attention and not self.rollout_paged_cache:
             raise ValueError("Triton paged attention requires rollout_paged_cache")
+        if self.rollout_compact_context and not (
+                self.rollout_triton_paged_attention and self.round_summary_tokens == 4
+                and self.max_rounds == 16):
+            raise ValueError("rollout_compact_context requires Triton pages and 16 x 4 summaries")
         if ((self.rollout_decoder_kv_cache or self.rollout_snapshot_decoder_kv_cache)
                 and not (self.rollout_paged_cache and self.private_decoder_layers)):
             raise ValueError("decoder K/V cache requires rollout_paged_cache and a private decoder")
@@ -569,6 +723,71 @@ class HistoryPPOConfig:
                 self.batch_snapshot_policies and self.candidate_router_triton):
             raise ValueError("rollout_grouped_router needs batch_snapshot_policies, "
                              "candidate_router_triton")
+        if self.rollout_adaptive_trim and (self.rollout_trim_cuda_cache is False or (
+                self.rollout_trim_cuda_cache is None and not self.batch_snapshot_policies)):
+            raise ValueError("rollout_adaptive_trim requires CUDA allocator trims to be enabled")
+        if self.ddp_coordinated_trim and not self.rollout_adaptive_trim:
+            raise ValueError("ddp_coordinated_trim requires rollout_adaptive_trim")
+        if self.rollout_grouped_tiles and not (
+                self.rollout_grouped_router and not self.tf32 and self.candidate_router_width == 384
+                and self.candidate_router_slots == 8):
+            raise ValueError("rollout_grouped_tiles requires 384-wide grouped IEEE FP32 inference")
+        if self.rollout_router_columns and not (
+                self.rollout_grouped_router and not self.tf32 and self.candidate_router_width == 384
+                and self.candidate_router_slots == 8 and self.candidate_router_heads == 8):
+            raise ValueError("rollout_router_columns requires the grouped IEEE FP32 Borel 2 router")
+        if self.rollout_summary_graph and not (
+                self.rollout_grouped_router and self.batch_snapshot_encoder and not self.tf32
+                and self.round_summary_tokens == 4 and self.round_summary_layers == 2
+                and self.max_rounds == 16 and self.width == 128 and self.heads == 8
+                and self.negative_slope == .01):
+            raise ValueError("rollout_summary_graph needs grouped Borel 2 summaries in IEEE FP32")
+        if self.rollout_summary_pages and not (
+                self.rollout_summary_graph and self.rollout_snapshot_decoder_kv_cache
+                and self.private_decoder_layers == 3 and self.grid_layers and self.grid_width == 128):
+            raise ValueError("rollout_summary_pages needs the Borel 2 summary graph and decoder pages")
+        if self.rollout_decoder_graph and not (
+                self.rollout_grouped_router and self.batch_snapshot_encoder
+                and self.rollout_snapshot_decoder_kv_cache and not self.tf32
+                and self.private_decoder_layers == 3 and self.private_query_slots == 4
+                and self.round_summary_tokens == 4 and self.max_rounds == 16
+                and self.width == 128 and self.heads == 8 and self.negative_slope == .01
+                and self.private_hidden == 1024 and self.trunk_hidden == 2048):
+            raise ValueError("rollout_decoder_graph needs grouped Borel 2 decoder pages in IEEE FP32")
+        if self.rollout_append_graph and not (
+                self.rollout_grouped_router and self.batch_snapshot_encoder
+                and self.rollout_triton_paged_attention and self.rollout_snapshot_decoder_kv_cache
+                and self.grid_layers and not self.tf32):
+            raise ValueError("rollout_append_graph requires grouped paged grid inference in IEEE FP32")
+        if self.rollout_rank_graph and not (
+                self.rollout_grouped_router and not self.tf32 and self.private_rank_layers == 4
+                and self.private_rank_width == 192 and self.private_rank_heads == 8
+                and self.private_hidden == 1024):
+            raise ValueError("rollout_rank_graph needs grouped Borel 2 rank inference in IEEE FP32")
+        if self.rollout_early_ranks and not (
+                self.rollout_rank_graph and self.batch_snapshot_encoder and self.rollout_kv_cache
+                and self.rollout_paged_cache and self.rollout_snapshot_decoder_kv_cache
+                and self.private_decoder_layers and self.grid_layers):
+            raise ValueError("rollout_early_ranks requires the rank graph and merged decoder and grid pages")
+        if self.rollout_reserve_slots and not self.rollout_grouped_graph:
+            raise ValueError("rollout_reserve_slots requires rollout_grouped_graph")
+        if self.rollout_short_graph and not self.rollout_grouped_graph:
+            raise ValueError("rollout_short_graph requires rollout_grouped_graph")
+        if self.rollout_live_norm and not self.rollout_grouped_graph:
+            raise ValueError("rollout_live_norm requires rollout_grouped_graph")
+        if self.rollout_fused_residual and not (self.rollout_grouped_graph
+                                                and self.candidate_router_width == 384
+                                                and self.candidate_router_rounds == 4):
+            raise ValueError("rollout_fused_residual requires a grouped graph with four 384-wide rounds")
+        if self.rollout_fused_readout and not (
+                self.rollout_grouped_graph and self.candidate_rank_readout
+                and self.candidate_router_width == 384):
+            raise ValueError("rollout_fused_readout requires a grouped graph and 384-wide rank readout")
+        if self.rollout_grouped_graph and not (
+                self.rollout_grouped_router and self.grid_layers and self.grid_width <= 128
+                and self.private_decoder_layers and not self.tf32):
+            raise ValueError("rollout_grouped_graph requires rollout_grouped_router, "
+                             "a private decoder, grid width <= 128 and IEEE FP32")
         if self.rollout_joint_learner and not (self.batch_snapshot_encoder and
                 self.rollout_decoder_kv_cache == self.rollout_snapshot_decoder_kv_cache):
             raise ValueError("rollout_joint_learner needs batch_snapshot_encoder "

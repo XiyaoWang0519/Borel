@@ -109,6 +109,58 @@ def test_update_boundary_mid_match_keeps_full_prefix(tmp_path):
             assert t.rows[-1] in set(fresh.tolist())
 
 
+@pytest.mark.parametrize("enable", [False, True])
+def test_two_periodic_checkpoints_remain_independent(tmp_path, monkeypatch, enable):
+    cfg = small_config(updates=2, snapshot_updates=1, checkpoint_copy=enable)
+    trainer = HistoryTrainer(cfg, tmp_path / "first")
+    trainer.update()
+    calls = []
+    save = torch.save
+
+    def record(*args, **kwargs):
+        calls.append(1)
+        return save(*args, **kwargs)
+
+    monkeypatch.setattr(torch, "save", record)
+    trainer.save_periodic()
+    assert len(calls) == (1 if enable else 2)
+    latest = trainer.output / "latest.pt"
+    numbered = trainer.output / "update-000001.pt"
+    assert not numbered.samefile(latest)
+    saved = numbered.read_bytes()
+    if enable:
+        assert saved == latest.read_bytes()
+    trainer.update()
+    trainer.save()
+    assert numbered.read_bytes() == saved
+    restored = HistoryTrainer(cfg, tmp_path / "again", resume=numbered)
+    assert restored.progress["updates"] == 1
+    assert restored.config.checkpoint_copy == enable
+    assert restored.actor_optimizer.state and restored.critic_optimizer.state
+    assert restored.population.models
+    restored.update()
+    assert restored.progress["updates"] == 2
+
+
+def test_interrupted_numbered_copy_does_not_publish_partial_bytes(tmp_path, monkeypatch):
+    from train import ckpt
+
+    original, numbered = tmp_path / "latest.pt", tmp_path / "update.pt"
+    original.write_bytes(b"complete")
+    numbered.write_bytes(b"previous")
+
+    def fail(source, output, **kwargs):
+        output.write(source.read(2))
+        raise OSError("interrupted copy")
+
+    monkeypatch.setattr(ckpt.shutil, "copyfileobj", fail)
+    with pytest.raises(OSError, match="interrupted copy"):
+        ckpt.copy_checkpoint(original, numbered)
+    assert original.read_bytes() == b"complete"
+    assert numbered.read_bytes() == b"previous"
+    assert set(tmp_path.iterdir()) == {original, numbered}
+
+
 def test_checkpoint_interruption_and_resume(tmp_path, monkeypatch):
     output = tmp_path / "run"
     trainer = HistoryTrainer(small_config(

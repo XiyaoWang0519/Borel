@@ -35,6 +35,7 @@ import copy
 import gc
 from dataclasses import asdict
 from functools import partial
+from itertools import chain, pairwise
 import json
 import math
 import os
@@ -42,7 +43,7 @@ import signal
 from pathlib import Path
 import sys
 import time
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator, NamedTuple
 import uuid
 
 import gd
@@ -51,7 +52,8 @@ import torch
 from torch.nn import functional as F
 from infra.history_artifacts import engine_compatible, engine_digest, source_identity, sha256
 
-from train.ckpt import restore_rng, rng_state
+from train.ckpt import copy_checkpoint, restore_rng, rng_state
+from train.history_checkpoint_writer import periodic_checkpoints
 from train.history_config import (REWARD_SEMANTICS, RESUME_OVERRIDES, HistoryPPOConfig,  # noqa: F401
                                   config_dict, reward_semantics,
                                   build_parser, config_from_args, optional_bool,  # noqa: F401 - compatibility export
@@ -64,7 +66,7 @@ from train.history_round_summary import RoundNextTargets
 from train.history_rank_encoder import rank_features
 from train.history_learner_graphs import LearnerGraphs
 from train.history_rollout import (EXCHANGE_PHASES, CollectStats, HistoryCollector, MatchEventStore,
-                                   SequenceRolloutBuffer, _PhaseTimer, ragged_index)
+                                   SequenceRolloutBuffer, TrainingBatch, _PhaseTimer, ragged_index)
 from train.history_population import (HOUSE_ACTION_SET, HistoryPopulation, behavior_fingerprint,
                                       build_behavior_probe, decision_inputs_on_device,
                                       population_config_from_state, probe_matches)
@@ -77,6 +79,12 @@ from train.history_transfers import configure_float32_precision, runtime_setting
 from train.history_branch import BranchSampler, branch_batch, branch_loss, run_branches
 from train import history_exploration as exploration
 from train.public_history import TOKEN_DIM
+
+
+class _PreparedInputs(NamedTuple):
+    rows: np.ndarray
+    batch: TrainingBatch
+    play: np.ndarray | None
 
 
 def _move_optimizer_steps_to_cpu(optimizer: torch.optim.Optimizer) -> None:
@@ -299,6 +307,37 @@ class HistoryTrainer:
                 self.actor.config.candidate_router_width // self.actor.config.candidate_router_heads,
             )
             self.actor.candidate_router_triton = True
+            self.actor.candidate_router.tiled_feedback = config.candidate_tiled_feedback
+            if config.candidate_split_report:
+                from train.history_candidate_gate import require_gate_stack
+                require_gate_stack(self.device, "candidate_split_report")
+                self.actor.candidate_router.split_report = True
+            self.actor.candidate_router.partials = config.learner_candidate_partials
+            if self.actor.grid is not None:
+                self.actor.grid.review_four_warps = config.grid_review_four_warps
+                self.actor.grid.review_shared = config.grid_review_shared
+                self.actor.grid.review_partials = config.learner_review_partials
+                self.actor.grid.init_partials = config.learner_grid_init_partials
+        if config.learner_small_attention:
+            from train.history_small_attention import enable_small_attention
+            enable_small_attention(self.device, self.actor, critic)
+        if config.learner_candidate_gate:
+            from train.history_candidate_gate import enable_candidate_gate
+            enable_candidate_gate(self.device, self.actor.candidate_router)
+        if config.learner_hidden_grad:
+            from train.history_candidate_ffn import enable_hidden_grad
+            enable_hidden_grad(self.device, self.actor.candidate_router)
+        if config.learner_hidden_forward:
+            from train.history_candidate_ffn import enable_hidden_forward
+            enable_hidden_forward(self.device, self.actor.candidate_router)
+        if config.rollout_fused_residual:
+            from train.history_candidate_gate import require_gate_stack
+            require_gate_stack(self.device, "rollout_fused_residual")
+        if config.learner_parallel_norm or config.learner_head_grad or config.learner_head_stats:
+            from train.history_parallel_norm import enable_parallel_norm
+            enable_parallel_norm(self.device, self.actor, critic,
+                                 affine=config.learner_parallel_norm, input_grad=config.learner_head_grad,
+                                 stats=config.learner_head_stats)
         self.learner_graphs = self.make_learner_graphs()
         self.microbatches = 0
         self.critic = critic.to(self.device).train()
@@ -453,6 +492,22 @@ class HistoryTrainer:
                                 batch_snapshot_encoder=config.batch_snapshot_encoder,
                                 joint_learner=config.rollout_joint_learner,
                                 grouped_router=config.rollout_grouped_router,
+                                grouped_graph=config.rollout_grouped_graph,
+                                reserve_slots=config.rollout_reserve_slots,
+                                short_graph=config.rollout_short_graph,
+                                fused_readout=config.rollout_fused_readout,
+                                fused_residual=config.rollout_fused_residual,
+                                live_norm=config.rollout_live_norm,
+                                grouped_tiles=config.rollout_grouped_tiles,
+                                router_columns=config.rollout_router_columns,
+                                summary_graph=config.rollout_summary_graph,
+                                summary_pages=config.rollout_summary_pages,
+                                host_bytes=config.rollout_host_bytes,
+                                decoder_graph=config.rollout_decoder_graph,
+                                compact_context=config.rollout_compact_context,
+                                rank_graph=config.rollout_rank_graph,
+                                early_ranks=config.rollout_early_ranks,
+                                append_graph=config.rollout_append_graph,
                                 page_span=config.rollout_page_span,
                                 triton_paged_attention=config.rollout_triton_paged_attention,
                                 decoder_kv_cache=config.rollout_decoder_kv_cache,
@@ -487,6 +542,20 @@ class HistoryTrainer:
                       allocated_after=0)
         if self.device.type == "cuda":
             device = self.device
+            # Query device-wide headroom at the ordinary phase boundary.
+            # Other processes on this GPU may own most of the reservation.
+            if self.config.rollout_adaptive_trim:
+                free, total = torch.cuda.mem_get_info(device)
+                skip = 5 * free > total
+                record.update(free_before=free, device_total=total, skipped=skip)
+                if skip:
+                    reserved = torch.cuda.memory_reserved(device)
+                    allocated = torch.cuda.memory_allocated(device)
+                    record.update(reserved_before=reserved, allocated_before=allocated,
+                                  reserved_after=reserved, allocated_after=allocated,
+                                  seconds=time.perf_counter() - begin)
+                    trims[point] = record
+                    return
             torch.cuda.synchronize(device)
             record.update(reserved_before=torch.cuda.memory_reserved(device),
                           allocated_before=torch.cuda.memory_allocated(device))
@@ -814,10 +883,25 @@ class HistoryTrainer:
         labels = self.buffer.branch_labels
         return sum(len(labels[r][0]) - 1 for r in rows.tolist() if r in labels)
 
-    def minibatch_loss(self, rows: np.ndarray, *, graphs: LearnerGraphs | None = None,
-                       branch_pairs_per_row: float | None = None,
-                       value_backward_scale: float | None = None
-                       ) -> dict[str, torch.Tensor]:
+    def _play_labels(self, label: Callable, rows: np.ndarray) -> np.ndarray:
+        """Only completed Play rows can reach these two auxiliary losses."""
+        cache = getattr(self, "_play_label_cache", None)
+        if cache is None:
+            return label(self.buffer, self.store, rows)
+        if label not in cache:
+            # Valid targets include zero. A missing label needs a distinct sentinel.
+            cache[label] = np.full(len(self.buffer), -1, np.int64)
+        table = cache[label]
+        targets = table[rows]
+        missing = targets < 0
+        if missing.any():
+            ids = rows[missing]
+            targets[missing] = label(self.buffer, self.store, ids)
+            table[ids] = targets[missing]
+        return targets
+
+    def _prepare_inputs(self, rows: np.ndarray) -> _PreparedInputs:
+        """Read only the finalized rollout and configuration. No model evaluation."""
         cfg = self.config
         predict = cfg.response_mode != "none"
         # The response and lead targets are defined for executed Play actions only:
@@ -835,13 +919,12 @@ class HistoryTrainer:
             full[play] = labels
             return full
 
-        extra = ({"response_target": on_play(opponent_response_labels(
-            self.buffer, self.store, play_rows), 0)} if predict else {})
+        extra = ({"response_target": on_play(self._play_labels(
+            opponent_response_labels, play_rows), 0)} if predict else {})
         if "outcome" in self.actor.aux_head_names:
             extra["outcome_target"] = round_outcomes(self.buffer, rows)
         if "lead" in self.actor.aux_head_names:
-            extra["lead_target"] = on_play(next_leader_labels(
-                self.buffer, self.store, play_rows), 0)
+            extra["lead_target"] = on_play(self._play_labels(next_leader_labels, play_rows), 0)
         if not all_play and (predict or "lead" in self.actor.aux_head_names):
             extra["play_row"] = play.astype(np.int64)
         seats = self.critic_seats(rows)
@@ -857,7 +940,21 @@ class HistoryTrainer:
         batch = self.buffer.training_batch(rows, self.store, self.device, extra=extra or None,
                                            length_groups=cfg.learner_length_groups,
                                            width=cfg.width, round_summary=summary)
-        self.learn_mark("batch_and_upload")
+        return _PreparedInputs(rows, batch, None if all_play else play)
+
+    def minibatch_loss(self, rows: np.ndarray, *, graphs: LearnerGraphs | None = None,
+                       branch_pairs_per_row: float | None = None,
+                       value_backward_scale: float | None = None,
+                       prepared: _PreparedInputs | None = None
+                       ) -> dict[str, torch.Tensor]:
+        cfg = self.config
+        predict = cfg.response_mode != "none"
+        if prepared is None:
+            prepared = self._prepare_inputs(rows)
+            self.learn_mark("batch_and_upload")
+        elif not np.array_equal(prepared.rows, rows):
+            raise RuntimeError("learner prefetch does not match the scheduled rows")
+        batch = prepared.batch
         inputs, chosen, row = batch.inputs, batch.chosen, batch.fields
         inputs.learner_graphs = graphs
         shared_rank = None
@@ -903,7 +1000,7 @@ class HistoryTrainer:
             chosen_only = cfg.learner_chosen_response
             lead_logits: list = []
             beat_out: list = []
-            beat_select = (self.can_beat_selector(inputs, chosen, None if all_play else play)
+            beat_select = (self.can_beat_selector(inputs, chosen, prepared.play)
                            if "can_beat" in heads else None)
             value_out: list = []
             value_rows = pairs = None
@@ -1278,7 +1375,21 @@ class HistoryTrainer:
         """Yield minibatch rows and optional global advantage statistics for this epoch."""
         return ((rows, None) for rows in self.minibatches())
 
+    def _batch_schedule(self, samples: int
+                        ) -> Iterator[tuple[np.ndarray | None, np.ndarray | None, np.ndarray | None]]:
+        """Yield the current step and optional next local rows, within this epoch."""
+        batches = self.epoch_batches(samples)
+        if self.config.learner_prefetch:
+            # The permutation and DDP moments are fixed before the first step.
+            # Padding on either side still participates in every reduction.
+            for (rows, moments), (following, _) in pairwise(chain(batches, [(None, None)])):
+                yield rows, moments, following
+        else:
+            for rows, moments in batches:
+                yield rows, moments, None
+
     def _accumulate_chunks(self, rows: np.ndarray, scale: float = 1.0, *,
+                           prepared: _PreparedInputs | None = None,
                            branch_pairs_per_row: float | None = None) -> dict[str, torch.Tensor]:
         """Forward and backward over ``rows``, splitting into match microbatches when configured."""
         # A replay reuses its output storage. Restrict it to the path where
@@ -1294,11 +1405,16 @@ class HistoryTrainer:
             loss = partial(loss, branch_pairs_per_row=branch_pairs_per_row)
         self.microbatches += len(chunks)
         if len(chunks) == 1:
-            terms = loss(rows, value_backward_scale=scale)
-            if scale == 1.0:
-                terms["policy_total"].backward()
+            terms = loss(rows, value_backward_scale=scale, prepared=prepared)
+            objective = terms["policy_total"] if scale == 1.0 else scale * terms["policy_total"]
+            overlap = getattr(self, "router_overlap", None)
+            if overlap is None:
+                objective.backward()
             else:
-                (scale * terms["policy_total"]).backward()
+                # Only a single complete backward may publish gradients early.
+                # Accumulated chunks take the two reductions after the final one.
+                with overlap.watch():
+                    objective.backward()
             self.learn_mark("backward")
             return terms
         # Keep advantage normalization over the full minibatch when single-process
@@ -1313,7 +1429,8 @@ class HistoryTrainer:
             for chunk in chunks:
                 weight = float(len(chunk)) / total_rows
                 chunk_scale = scale * weight
-                terms = loss(chunk, value_backward_scale=chunk_scale)
+                terms = loss(chunk, value_backward_scale=chunk_scale, prepared=prepared)
+                prepared = None
                 (chunk_scale * terms["policy_total"]).backward()
                 self.learn_mark("backward")
                 for key, value in terms.items():
@@ -1333,11 +1450,12 @@ class HistoryTrainer:
                 self.advantage_moments = None
         return combined
 
-    def backward_minibatch(self, rows: np.ndarray | None, totals: np.ndarray | None = None
+    def backward_minibatch(self, rows: np.ndarray | None, totals: np.ndarray | None = None, *,
+                           prepared: _PreparedInputs | None = None
                            ) -> dict[str, torch.Tensor] | None:
         """Loss terms of ``rows`` with their gradients accumulated."""
         assert rows is not None
-        return self._accumulate_chunks(rows, scale=1.0)
+        return self._accumulate_chunks(rows, scale=1.0, prepared=prepared)
 
     def reduce_gradients(self, real: bool) -> int:
         """Number of minibatches in the gradient about to be applied (0 skips the step)."""
@@ -1348,6 +1466,17 @@ class HistoryTrainer:
         return False
 
     def learn(self) -> dict[str, Any]:
+        if not self.config.learner_reuse_labels or self.config.epochs < 2:
+            return self._learn()
+        # A row index is meaningful only inside this finalized learner buffer.
+        # Never keep future public outcomes for collection or a new update.
+        self._play_label_cache: dict[Callable, np.ndarray] | None = {}
+        try:
+            return self._learn()
+        finally:
+            self._play_label_cache = None
+
+    def _learn(self) -> dict[str, Any]:
         cfg = self.config
         phases = CollectStats()
         mark = self.learn_mark = _PhaseTimer(phases, self.device, cfg.profile_learn)
@@ -1368,20 +1497,44 @@ class HistoryTrainer:
         count = steps = 0
         from train.history_gradients import ActorGradientClipper
         clip_actor = ActorGradientClipper(self.actor.parameters(), self.actor.stream.parameters())
+        clip_graph = None
+        fixed = getattr(self, "shared_reducer", None) is not None
+        if cfg.learner_clip_graph:
+            from train.history_clip_graph import GradientClipGraph
+            clip_graph = GradientClipGraph(clip_actor, self.critic.parameters(), cfg.grad_clip,
+                                           fixed_grads=fixed)
+        adam_graph = None
+        shared_adam = getattr(self, "shared_adam", None)
+        if cfg.learner_adam_graph:
+            from train.history_adam_graph import AdamStepGraph
+            adam_graph = AdamStepGraph(self.actor_optimizer, self.critic_optimizer,
+                                       fixed_grads=fixed or clip_graph is not None)
         for _ in range(cfg.epochs):
-            for rows, moments in self.epoch_batches(samples):
+            prepared = None
+            for rows, moments, following in self._batch_schedule(samples):
                 self.actor_optimizer.zero_grad(set_to_none=True)
                 self.critic_optimizer.zero_grad(set_to_none=True)
                 mark("minibatch_setup")
-                terms = self.backward_minibatch(rows, moments)
+                terms = self.backward_minibatch(rows, moments, prepared=prepared)
+                prepared = None
+                if following is not None:
+                    # Host packing can overlap queued backward kernels. The single
+                    # upload is ordered on this stream. Both networks wait for step().
+                    first = self.buffer.match_chunks(following, cfg.microbatch_matches,
+                                                     cfg.microbatch_candidates)[0]
+                    prepared = self._prepare_inputs(first)
+                    mark("batch_and_upload")
                 reduced = self.reduce_gradients(terms is not None)
                 mark("gradient_reduce")
                 if reduced == 0:
                     continue
                 # Reuse the actor's tensor norms for encoder diagnostics; retain
                 # their original order and the existing FP32 overflow guard.
-                actor, encoder = clip_actor(cfg.grad_clip)
-                critic = torch.nn.utils.clip_grad_norm_(self.critic.parameters(), cfg.grad_clip)
+                if clip_graph is not None:
+                    actor, critic, encoder = clip_graph()
+                else:
+                    actor, encoder = clip_actor(cfg.grad_clip)
+                    critic = torch.nn.utils.clip_grad_norm_(self.critic.parameters(), cfg.grad_clip)
                 present = [key for key in keys if terms is not None and key in terms]
                 # clip_grad_norm_ returns a CPU zero when a module has no gradient.
                 host = torch.stack([value.detach().to(self.device, torch.float32) for value in
@@ -1391,8 +1544,13 @@ class HistoryTrainer:
                 if not (math.isfinite(actor) and math.isfinite(critic)):
                     raise FloatingPointError("non-finite gradient; stopping before the step")
                 mark("norms_clip_and_stats")
-                self.actor_optimizer.step()
-                self.critic_optimizer.step()
+                if adam_graph is None:
+                    self.actor_optimizer.step()
+                    self.critic_optimizer.step()
+                elif shared_adam is not None:
+                    shared_adam.step(adam_graph)
+                else:
+                    adam_graph.step()
                 mark("optimizer")
                 steps += 1
                 if terms is None:
@@ -1407,6 +1565,16 @@ class HistoryTrainer:
                 totals["critic_grad_norm"] += critic
                 count += 1
         # Every rank took the same optimizer steps; snapshot decisions use this count.
+        if clip_graph is not None:
+            stats["clip_graph_counts"] = {"replay": clip_graph.replays,
+                                          "eager": steps - clip_graph.replays}
+        if adam_graph is not None:
+            stats["adam_graph_counts"] = {"replay": adam_graph.replays,
+                                          "eager": steps - adam_graph.replays}
+            if shared_adam is not None:
+                stats["adam_graph_counts"]["eager"] -= shared_adam.received
+                stats["adam_graph_counts"]["received"] = shared_adam.received
+                stats["adam_graph_counts"]["shared"] = shared_adam.shared
         if self.learner_graphs is not None:
             stats["learner_graph_counts"] = dict(self.learner_graphs.counts)
             self.learner_graphs.counts.clear()
@@ -1637,17 +1805,25 @@ class HistoryTrainer:
         save_history_checkpoint(path, self.payload())
         return path
 
+    def save_periodic(self) -> None:
+        """Only the writer rank calls this, at a completed update boundary."""
+        numbered = self.output / f"update-{self.progress['updates']:06d}.pt"
+        latest = self.save()
+        if self.config.checkpoint_copy:
+            copy_checkpoint(latest, numbered)
+        else:
+            self.save(numbered)
+
     def run(self) -> None:
-        while self.progress["updates"] < self.config.updates and not self.stop_requested:
-            line = self.update()
-            print(json.dumps({k: line[k] for k in ("update", "decisions", "rounds",
-                                                    "update_samples", "policy_loss",
-                                                    "value_loss", "entropy",
-                                                    "decisions_per_sec", "mean_prefix")}),
-                  flush=True)
-            if self.progress["updates"] % self.config.checkpoint_updates == 0:
-                self.save()
-                self.save(self.output / f"update-{self.progress['updates']:06d}.pt")
+        with periodic_checkpoints(self) as after_update:
+            while self.progress["updates"] < self.config.updates and not self.stop_requested:
+                line = self.update()
+                print(json.dumps({k: line[k] for k in ("update", "decisions", "rounds",
+                                                        "update_samples", "policy_loss",
+                                                        "value_loss", "entropy",
+                                                        "decisions_per_sec", "mean_prefix")}),
+                      flush=True)
+                after_update()
         self.save()
 
 # ---- diagnostics ----------------------------------------------------------------

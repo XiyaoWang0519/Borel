@@ -89,7 +89,13 @@ All names are `tests/<name>`.
 | `test_history_exploration.py` | Exploration schedule: stage and weights by hand, the trainer's weighted entropy against a hand computation, the PPO ratio independent of the weights, unit weights bit-identical to the global entropy (one thread), microbatches against the whole minibatch, relaxed tables from seed, window and table, solo tables and no extra draws at share 0, resume continuing the schedule, no new stored fields when off, refusals, two-rank DDP |
 | `test_history_borel2_heads.py` | Card-count and can-beat heads: `can_beat_labels` against the oracle (wild cards, four jokers, straight flushes, one-play finish), count targets, bounds and baseline, candidate selection, heads off change nothing, privacy (hidden cards swapped keep the policy), length groups, microbatches, resume adding heads, two-rank DDP, label timing |
 | `test_history_grid.py` | Borel 2 grid, seat reviews, cache and prefix parity, legal redeals, teaching gradients, inference export, Adam state when adding heads, teaching warmup across empty collections and resume, offline critic comparison |
-| `test_history_grid_kernels.py` | Grid attention, seat-review backward launch limits, dense-reference output and gradient checks, and repeatability on CUDA |
+| `test_history_grid_kernels.py` | Grid attention, shared review scores, seat and prefix isolation, backward launch limits, dense-reference output and gradient checks, and repeatability on CUDA |
+| `test_history_grouped_graph.py` | Bounded CUDA replay, live candidate counts, interleaved short and regular graphs, five-rank gather and fallback, projection tiles, residuals and gates with remapped weights, private scratch, in-place slot writes and table resize |
+| `test_history_full_hand_graph.py` | All suits, both wilds, all seats, hidden hand swaps and complete replies over multiple rounds, including combined Borel 2 graph replay, early hand reads, current-policy sampling and snapshot argmax |
+| `test_history_rank_graph.py` | Compact hand-reader tiles, sparse slots, CUDA identity and weight isolation, padding, table invalidation and hand reads before the public cache lookup |
+| `test_history_decoder_graph.py` | Private decoder projection packing, exact CUDA state parity, public page reuse, stream and weight changes, fallback |
+| `test_history_append_graph.py` | Public event ordering, padding, exact CUDA page contents, pool growth and weight refresh |
+| `test_history_summary_graph.py` | Public round summaries, slot grouping, length bounds, masked padding, and CUDA replay after slot writes |
 | `test_history_grid_rollout.py` | Borel 2 merged snapshots and joint learner parity, paged grid K/V, and learner slot invalidation |
 | `test_history_critic_rank.py` | 16-slot critic, `q_offline compare` with disjoint deals, GAE lambdas, variance, slope and Spearman rank correlation, calibration against realized team returns with GAE and VRPO, parameter count, lossless hidden-card features, privacy, train/resume/`make_slim.py`/`exploration_audit`, two-rank DDP |
 | `test_history_vrpo.py` | VRPO / Q-boosting (`--vrpo`), offline policy expectations for sampled and greedy seats, config refusals, zero-init `Q == V`, reduction to GAE when Q is constant, hand-computed two-team sign flips, stored candidate probabilities across `next_iteration` and coexistence with branch learning, flat and structured Critic train/resume/`make_slim.py`, two-rank DDP |
@@ -105,19 +111,25 @@ All names are `tests/<name>`.
 | `test_history_config.py`, `test_advantages.py` | Config and CLI, removed options, the stored configs of kept checkpoints; advantage estimation |
 | `test_learned_tribute_train.py` | Learned tribute/back-tribute training (`--tribute-policy learned`): simultaneous invisibility gate across caches, order-invariant simultaneous GAE gate, forced single-candidate skip, aux-head filtering, exchange metrics and resume contract |
 | `test_history_ppo.py`, `test_history_ddp.py`, `test_history_microbatch.py` | End-to-end update, resume, per-epoch global advantage statistics, whole-match and candidate limits, shuffling and balancing, microbatch gradient accumulation |
+| `test_history_checkpoint_writer.py` | CPU staging on the update boundary, a blocked writer during learning, resume, orderly shutdown and write failures |
+| `test_borel2_learner_opt.py` | Packed inputs, backward order, refreshed values on completed rows, prefetch across microbatches, auxiliary label reuse and invalidation, two complete updates, two-rank resume and padding |
+| `test_borel2_trajectory.py` | Exact replay including completed and retained rounds, state digests, mismatch detection, and truncated traces |
 | `test_history_snapshot_greedy.py`, `test_history_rank_encoder.py`, `test_history_round_summary.py` | Joint learner sampling and slot refresh, action probabilities replayed from raw history across weight updates and a full resume, stale-slot refusal, CUDA graph gradients, prefill, grouped projections across sparse slots, pages and round boundaries |
-| `test_history_shared_reduce.py` | GPU grouping and CUDA IPC gradients. Covers idle ranks, missing gradients, independent clipping and release of shared buffers |
+| `test_history_shared_reduce.py` | GPU grouping and CUDA IPC gradients. Covers fused local sums, idle ranks, missing gradients, independent clipping and release of shared buffers |
+| `test_history_router_reduce.py` | Ordered two-part IPC reduction, complete backward versus multiple chunks, mixed participation, stable gradient storage and per-rank clipping |
 | `test_history_rollout.py`, `test_history_public_batch.py`, `test_history_batch_grouping.py` | Event store, prefixes, privacy, learner batches |
 | `test_history_population.py`, `test_history_population_filter.py` | Snapshot opponents, archive, behaviour probe |
 | `test_history_gradients.py` | Gradient clipping |
+| `test_history_adam_graph.py` | Gradient clipping and fused Adam replay, changing gradient sets, hooks, state reload, learning rates and private or reused gradient storage |
+| `test_history_shared_adam.py` | Device leader Adam, bitwise comparison, restoration after errors, and multi-process state parity |
 
 ### Caches and speed paths
 
 | Files | Covers |
 |---|---|
-| `test_history_inference.py`, `test_history_paged_cache.py` § | The batched and paged rollout KV caches |
+| `test_history_inference.py`, `test_history_paged_cache.py` § | The batched and paged rollout KV caches, including exact public context row indices across page boundaries and summary wraparound |
 | `test_history_host_cache.py`, `test_history_host_rollout.py`, `test_history_preuploaded_lengths.py`, `test_history_transfers.py` | Host-side indexing and host/device copies |
-| `test_history_prefill.py`, `test_history_frozen_collection.py`, `test_history_trim.py` | Learner cache prefill, frozen-weight scopes, CUDA cache trim |
+| `test_history_prefill.py`, `test_history_frozen_collection.py`, `test_history_trim.py` | Learner cache prefill, frozen-weight scopes, fixed and free-memory-based CUDA cache trims |
 | `test_history_snapshot_batch.py` §, `test_history_snapshot_layout.py`, `test_history_wide_projection.py`, `test_history_cached_sampling.py` | Merged opponent inference, joint learner sampling, grouped CUDA projections, uneven rank layouts and slot reuse |
 | `test_history_learner_attention.py`, `test_history_learner_layout.py`, `test_history_length_groups.py` | Learner attention batching |
 | `test_history_fused_adam.py` | CUDA Adam switches, preservation of moments and counters, extended actor resume |
@@ -132,6 +144,15 @@ All names are `tests/<name>`.
 | `test_history_collect_profile.py` | Profiling changes nothing |
 | `test_paged_attention_integration.py` | Paged attention through the real cache and self-play (CUDA) |
 | `test_paged_attention_prototype.py` ‡ | The **current** paged attention reference and kernel: CPU layout checks, CUDA parity |
+| `test_history_parallel_norm.py` | Runtime-only LayerNorm controls, sliced head tensors, cutoff shapes, gradient parity and fresh CUDA graph replays |
+| `test_history_small_attention.py` | Ordered FP32 rank and board products, layout fallbacks, gradients and CUDA graph replays |
+| `test_history_candidate_gate.py` | Candidate FFN residual and channel gate, gradients, layout fallbacks and CUDA graph replays |
+| `test_history_candidate_ffn.py` | FP32 hidden derivative, five FFN gradients, hook and layout fallbacks, CUDA graph replays |
+| `test_history_candidate_report.py` | Long-list report tiles, FP32 sums and gradients, stale rows on changing graph replays |
+| `test_borel2_wall.py` | Global effective sample accounting, periodic save timing, paired throughput and GPU cost intervals, duration-weighted process totals, Slurm calendar and storage projections and rejection of unmatched, mixed or profiled runs |
+| `test_borel2_run.py` | Borel 2 recipe and runtime flags, six L40S layouts, MPS device visibility, positional API compatibility, resume and allocation checks, Slurm staging, timing, completion records and checkpoint verification after a stop signal |
+| `test_borel2_verify.py` | Full checkpoint comparisons across independent file trees, read limits, mutation detection and atomic publication of checksums |
+| `test_history_shared_router.py` | Frozen matrix identity and slot isolation, IPC growth with and without reserved slots, grouped scoring and graph replay |
 | `test_history_arms_bench.py`, `test_training_revision.py`, `test_history_steady_breakdown.py` | The `bench/` tools |
 
 ### Evaluation

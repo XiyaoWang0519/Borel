@@ -157,12 +157,27 @@ def _feedback_fwd(
     N, C, SQ0, SK0, SK1, SV0, SV1,
     SLOTS: tl.constexpr, HEADS: tl.constexpr, DEPTH: tl.constexpr,
     SCALE: tl.constexpr, BLOCK_M: tl.constexpr, BLOCK_C: tl.constexpr,
-    BLOCK_D: tl.constexpr, SAVE_LSE: tl.constexpr,
+    BLOCK_D: tl.constexpr, SAVE_LSE: tl.constexpr, ROWS=None,
 ):
-    i = tl.program_id(0).to(tl.int64)
+    tile = tl.program_id(0).to(tl.int64)
     h = tl.program_id(1).to(tl.int64)
+    i = tile
+    if ROWS is not None:
+        if tile >= N:
+            # Every complete local block contains exactly one global index
+            # divisible by BLOCK_C after adding one. It owns the *next* block
+            # of the same decision. The first N programs own the first blocks.
+            anchor = (tile - N + 1) * BLOCK_C - 1
+            if anchor >= tl.load(OFFSETS + N):
+                return
+            i = tl.load(ROWS + anchor).to(tl.int64)
     start = tl.load(OFFSETS + i).to(tl.int32)
     end = tl.load(OFFSETS + i + 1).to(tl.int32)
+    if ROWS is not None:
+        if tile >= N:
+            anchor = ((tile - N + 1) * BLOCK_C - 1).to(tl.int32)
+            start += ((anchor - start) // BLOCK_C + 1) * BLOCK_C
+        end = tl.minimum(start + BLOCK_C, end)
     if start >= end:
         return
     m = tl.arange(0, BLOCK_M)
@@ -267,7 +282,8 @@ def _block_sizes(slots: int, depth: int) -> tuple[int, int, int]:
 
 
 def _launch_report_fwd(q_b: Tensor, k_x: Tensor, v_x: Tensor, offsets: Tensor,
-                       save_lse: bool) -> tuple[Tensor, Tensor | None]:
+                       save_lse: bool, split_rows: Tensor | None = None
+                       ) -> tuple[Tensor, Tensor | None]:
     n, slots, heads, depth = q_b.shape
     c = k_x.shape[0]
     if c >= 2**31:
@@ -283,6 +299,10 @@ def _launch_report_fwd(q_b: Tensor, k_x: Tensor, v_x: Tensor, offsets: Tensor,
     lse = torch.empty((n, slots, heads), dtype=torch.float32, device=q_b.device) if save_lse else q_b
     block_m, block_c, block_d = _block_sizes(slots, depth)
     with torch.cuda.device(q_b.device):
+        if split_rows is not None:
+            from train.history_candidate_report import split_report
+            if split_report(q_b, k_x, v_x, offsets, split_rows, out, lse, save_lse):
+                return out, lse if save_lse else None
         _report_fwd[(n, heads)](
             q_b, k_x, v_x, offsets, out, lse,
             n, c, sq0, sq1, sk0, sv0,
@@ -295,7 +315,7 @@ def _launch_report_fwd(q_b: Tensor, k_x: Tensor, v_x: Tensor, offsets: Tensor,
 
 
 def _launch_feedback_fwd(q_x: Tensor, k_b: Tensor, v_b: Tensor, offsets: Tensor,
-                         save_lse: bool) -> tuple[Tensor, Tensor | None]:
+                         save_lse: bool, rows: Tensor | None = None) -> tuple[Tensor, Tensor | None]:
     n, slots, heads, depth = k_b.shape
     c = q_x.shape[0]
     if c >= 2**31:
@@ -310,43 +330,71 @@ def _launch_feedback_fwd(q_x: Tensor, k_b: Tensor, v_b: Tensor, offsets: Tensor,
     v_b, sv0, sv1 = _prep_4d(v_b)
     lse = torch.empty((c, heads), dtype=torch.float32, device=q_x.device) if save_lse else q_x
     block_m, block_c, block_d = _block_sizes(slots, depth)
+    programs, warps = n, 4
+    if rows is not None:
+        if rows.device != q_x.device or rows.shape != (c,) or rows.dtype not in (torch.int32, torch.int64):
+            raise ValueError("tiled feedback needs one decision index per candidate on the same device")
+        if (slots, heads, depth) == (8, 8, 48) and c < 2**31 - 32:
+            rows = rows.contiguous()
+            block_c, warps = 16, 1
+            programs += c // block_c
+        else:
+            rows = None
     with torch.cuda.device(q_x.device):
-        _feedback_fwd[(n, heads)](
+        _feedback_fwd[(programs, heads)](
             q_x, k_b, v_b, offsets, out, lse,
             n, c, sq0, sk0, sk1, sv0, sv1,
             SLOTS=slots, HEADS=heads, DEPTH=depth, SCALE=depth ** -0.5,
             BLOCK_M=block_m, BLOCK_C=block_c, BLOCK_D=block_d,
-            SAVE_LSE=save_lse,
-            num_warps=4, num_stages=1, enable_fp_fusion=False,
+            SAVE_LSE=save_lse, ROWS=rows,
+            num_warps=warps, num_stages=1, enable_fp_fusion=False,
         )
     return out, (lse if save_lse else None)
 
 
+def _backward_rows(rows: Tensor | None, board: Tensor, candidates: Tensor) -> Tensor | None:
+    if rows is None:
+        return None
+    c = candidates.shape[0]
+    if rows.device != board.device or rows.shape != (c,) or rows.dtype not in (torch.int32, torch.int64):
+        raise ValueError("split backward needs one decision index per candidate on the same device")
+    # Feedback holds two [heads, candidates, slots] arrays. Cap at 64 MiB.
+    if board.shape[1:] != (8, 8, 48) or c > 131072:
+        return None
+    return rows.contiguous()
+
+
 class _TritonReportAttention(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, q_b: Tensor, k_x: Tensor, v_x: Tensor, offsets: Tensor) -> Tensor:
+    def forward(ctx, q_b: Tensor, k_x: Tensor, v_x: Tensor, offsets: Tensor,
+                backward_rows: Tensor | None, split_rows: Tensor | None) -> Tensor:
         q_b, sq0, sq1 = _prep_4d(q_b)
         k_x, sk0 = _prep_3d(k_x)
         v_x, sv0 = _prep_3d(v_x)
         offsets = offsets.to(dtype=torch.int64).contiguous()
-        out, lse = _launch_report_fwd(q_b, k_x, v_x, offsets, save_lse=True)
+        out, lse = _launch_report_fwd(q_b, k_x, v_x, offsets, save_lse=True, split_rows=split_rows)
         assert lse is not None
-        ctx.save_for_backward(q_b, k_x, v_x, out, lse, offsets)
+        ctx.save_for_backward(q_b, k_x, v_x, out, lse, offsets,
+                              _backward_rows(backward_rows, q_b, k_x))
         ctx.strides = (sq0, sq1, sk0, sv0)
         return out
 
     @staticmethod
     def backward(ctx, grad_out: Tensor):
-        q_b, k_x, v_x, out, lse, offsets = ctx.saved_tensors
+        q_b, k_x, v_x, out, lse, offsets, rows = ctx.saved_tensors
         sq0, sq1, sk0, sv0 = ctx.strides
         n, slots, heads, depth = q_b.shape
         c = k_x.shape[0]
         if n == 0 or c == 0:
-            return torch.zeros_like(q_b), torch.zeros_like(k_x), torch.zeros_like(v_x), None
+            return torch.zeros_like(q_b), torch.zeros_like(k_x), torch.zeros_like(v_x), None, None, None
         do = grad_out.contiguous()
         dq = torch.empty((n, slots, heads, depth), dtype=torch.float32, device=q_b.device)
         dk = torch.empty((c, heads, depth), dtype=torch.float32, device=k_x.device)
         dv = torch.empty((c, heads, depth), dtype=torch.float32, device=v_x.device)
+        if rows is not None:
+            from train.history_candidate_partials import split_backward
+            split_backward(q_b, k_x, v_x, out, do, lse, offsets, rows, dq, dk, dv, report=True)
+            return dq, dk, dv, None, None, None
         block_m, block_c, block_d = _block_sizes(slots, depth)
         with torch.cuda.device(q_b.device):
             _report_bwd[(n, heads)](
@@ -356,34 +404,40 @@ class _TritonReportAttention(torch.autograd.Function):
                 BLOCK_M=block_m, BLOCK_C=block_c, BLOCK_D=block_d,
                 num_warps=4, num_stages=1, enable_fp_fusion=False,
             )
-        return dq, dk, dv, None
+        return dq, dk, dv, None, None, None
 
 
 class _TritonFeedbackAttention(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, q_x: Tensor, k_b: Tensor, v_b: Tensor, offsets: Tensor) -> Tensor:
+    def forward(ctx, q_x: Tensor, k_b: Tensor, v_b: Tensor, offsets: Tensor,
+                rows: Tensor | None, backward_rows: Tensor | None) -> Tensor:
         q_x, sq0 = _prep_3d(q_x)
         k_b, sk0, sk1 = _prep_4d(k_b)
         v_b, sv0, sv1 = _prep_4d(v_b)
         offsets = offsets.to(dtype=torch.int64).contiguous()
-        out, lse = _launch_feedback_fwd(q_x, k_b, v_b, offsets, save_lse=True)
+        out, lse = _launch_feedback_fwd(q_x, k_b, v_b, offsets, save_lse=True, rows=rows)
         assert lse is not None
-        ctx.save_for_backward(q_x, k_b, v_b, out, lse, offsets)
+        ctx.save_for_backward(q_x, k_b, v_b, out, lse, offsets,
+                              _backward_rows(backward_rows, k_b, q_x))
         ctx.strides = (sq0, sk0, sk1, sv0, sv1)
         return out
 
     @staticmethod
     def backward(ctx, grad_out: Tensor):
-        q_x, k_b, v_b, out, lse, offsets = ctx.saved_tensors
+        q_x, k_b, v_b, out, lse, offsets, rows = ctx.saved_tensors
         sq0, sk0, sk1, sv0, sv1 = ctx.strides
         n, slots, heads, depth = k_b.shape
         c = q_x.shape[0]
         if n == 0 or c == 0:
-            return torch.zeros_like(q_x), torch.zeros_like(k_b), torch.zeros_like(v_b), None
+            return torch.zeros_like(q_x), torch.zeros_like(k_b), torch.zeros_like(v_b), None, None, None
         do = grad_out.contiguous()
         dq = torch.empty((c, heads, depth), dtype=torch.float32, device=q_x.device)
         dk = torch.empty((n, slots, heads, depth), dtype=torch.float32, device=k_b.device)
         dv = torch.empty((n, slots, heads, depth), dtype=torch.float32, device=v_b.device)
+        if rows is not None:
+            from train.history_candidate_partials import split_backward
+            split_backward(q_x, k_b, v_b, out, do, lse, offsets, rows, dq, dk, dv, report=False)
+            return dq, dk, dv, None, None, None
         block_m, block_c, block_d = _block_sizes(slots, depth)
         with torch.cuda.device(q_x.device):
             _feedback_bwd[(n, heads)](
@@ -393,24 +447,28 @@ class _TritonFeedbackAttention(torch.autograd.Function):
                 BLOCK_M=block_m, BLOCK_C=block_c, BLOCK_D=block_d,
                 num_warps=4, num_stages=1, enable_fp_fusion=False,
             )
-        return dq, dk, dv, None
+        return dq, dk, dv, None, None, None
 
 
-def triton_report_attention(q_b: Tensor, k_x: Tensor, v_x: Tensor, offsets: Tensor) -> Tensor:
+def triton_report_attention(q_b: Tensor, k_x: Tensor, v_x: Tensor, offsets: Tensor,
+                            backward_rows: Tensor | None = None, *,
+                            split_rows: Tensor | None = None) -> Tensor:
     """Fused FP32 report attention ``[n, M, H, d]`` from contiguous decision spans."""
     if torch.is_grad_enabled() and (q_b.requires_grad or k_x.requires_grad or v_x.requires_grad):
-        return _TritonReportAttention.apply(q_b, k_x, v_x, offsets)
+        return _TritonReportAttention.apply(q_b, k_x, v_x, offsets, backward_rows, split_rows)
     out, _ = _launch_report_fwd(
-        q_b, k_x, v_x, offsets.to(dtype=torch.int64).contiguous(), save_lse=False,
+        q_b, k_x, v_x, offsets.to(dtype=torch.int64).contiguous(), save_lse=False, split_rows=split_rows,
     )
     return out
 
 
-def triton_feedback_attention(q_x: Tensor, k_b: Tensor, v_b: Tensor, offsets: Tensor) -> Tensor:
+def triton_feedback_attention(q_x: Tensor, k_b: Tensor, v_b: Tensor, offsets: Tensor,
+                              rows: Tensor | None = None,
+                              backward_rows: Tensor | None = None) -> Tensor:
     """Fused FP32 feedback attention ``[c, H, d]`` from contiguous decision spans."""
     if torch.is_grad_enabled() and (q_x.requires_grad or k_b.requires_grad or v_b.requires_grad):
-        return _TritonFeedbackAttention.apply(q_x, k_b, v_b, offsets)
+        return _TritonFeedbackAttention.apply(q_x, k_b, v_b, offsets, rows, backward_rows)
     out, _ = _launch_feedback_fwd(
-        q_x, k_b, v_b, offsets.to(dtype=torch.int64).contiguous(), save_lse=False,
+        q_x, k_b, v_b, offsets.to(dtype=torch.int64).contiguous(), save_lse=False, rows=rows,
     )
     return out

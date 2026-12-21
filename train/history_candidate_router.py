@@ -45,7 +45,8 @@ def router_triton_available(device: torch.device, dtype: torch.dtype,
 
 
 def report_attention(q_b: Tensor, k_x: Tensor, v_x: Tensor, rows: Tensor, n: int, *,
-                     offsets: Tensor | None = None, use_triton: bool = False) -> Tensor:
+                     offsets: Tensor | None = None, use_triton: bool = False,
+                     partials: bool = False, split: bool = False) -> Tensor:
     """Candidates -> board-slot attention ``[n, slots, heads, d]``."""
     slots, heads, d = q_b.shape[1], q_b.shape[2], q_b.shape[3]
     if use_triton:
@@ -53,7 +54,8 @@ def report_attention(q_b: Tensor, k_x: Tensor, v_x: Tensor, rows: Tensor, n: int
             raise ValueError("Triton report_attention requires contiguous decision offsets")
         require_router_triton(q_b.device, q_b.dtype, slots, d)
         from train.history_candidate_router_kernel import triton_report_attention
-        return triton_report_attention(q_b, k_x, v_x, offsets)
+        return triton_report_attention(q_b, k_x, v_x, offsets, rows if partials else None,
+                                       split_rows=rows if split else None)
     scale = d ** -0.5
     scores_r = (k_x.unsqueeze(1) * q_b[rows]).sum(-1) * scale
     attn_r = segment_softmax_nd(scores_r, rows, n)
@@ -62,7 +64,8 @@ def report_attention(q_b: Tensor, k_x: Tensor, v_x: Tensor, rows: Tensor, n: int
 
 
 def feedback_attention(q_x: Tensor, k_b: Tensor, v_b: Tensor, rows: Tensor, *,
-                       offsets: Tensor | None = None, use_triton: bool = False) -> Tensor:
+                       offsets: Tensor | None = None, use_triton: bool = False,
+                       tiled: bool = False, partials: bool = False) -> Tensor:
     """Board-slot -> candidates attention ``[c, heads, d]``."""
     slots, d = k_b.shape[1], k_b.shape[3]
     if use_triton:
@@ -70,7 +73,8 @@ def feedback_attention(q_x: Tensor, k_b: Tensor, v_b: Tensor, rows: Tensor, *,
             raise ValueError("Triton feedback_attention requires contiguous decision offsets")
         require_router_triton(q_x.device, q_x.dtype, slots, d)
         from train.history_candidate_router_kernel import triton_feedback_attention
-        return triton_feedback_attention(q_x, k_b, v_b, offsets)
+        return triton_feedback_attention(q_x, k_b, v_b, offsets, rows if tiled else None,
+                                         rows if partials else None)
     scale = d ** -0.5
     scores_f = (q_x.unsqueeze(1) * k_b[rows]).sum(-1) * scale
     attn_f = F.softmax(scores_f, dim=1)
@@ -101,6 +105,10 @@ _Layer = Callable[[str, Tensor], Tensor]
 
 def _module_layer(module: nn.Module) -> _Layer:
     def apply(name: str, x: Tensor) -> Tensor:
+        if name == "cand_ffn" and (module.fused_hidden_grad or module.fused_hidden_forward):
+            from train.history_candidate_ffn import candidate_ffn
+            return candidate_ffn(module.cand_ffn, x, fuse_forward=module.fused_hidden_forward,
+                                 fuse_grad=module.fused_hidden_grad)
         if name == "kv_proj_x":
             k, v = module.k_proj_x, module.v_proj_x
             return F.linear(x, torch.cat((k.weight, v.weight), dim=0),
@@ -113,6 +121,11 @@ def _module_layer(module: nn.Module) -> _Layer:
             k, v = module.k_proj_b, module.v_proj_b
             return F.linear(x, torch.cat((k.weight, v.weight), dim=0),
                             torch.cat((k.bias, v.bias), dim=0))
+        if name.startswith(("q_norm_", "k_norm_")) and (
+                module.parallel_head_norm or module.fast_head_grad or module.fast_head_stats):
+            from train.history_parallel_norm import head_norm
+            return head_norm(getattr(module, name), x, affine=module.parallel_head_norm,
+                             input_grad=module.fast_head_grad, stats=module.fast_head_stats)
         return getattr(module, name)(x)
     return apply
 
@@ -162,7 +175,12 @@ def _round_forward(layer: _Layer, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tens
                    rows: Tensor, n: int, g_b: Tensor, g_x: Tensor, *,
                    width: int, heads: int, slots: int,
                    offsets: Tensor | None = None,
-                   use_triton: bool = False) -> tuple[Tensor, Tensor]:
+                   use_triton: bool = False, tiled_feedback: bool = False,
+                   split_report: bool = False,
+                   partials: bool = False, small_attention: bool = False,
+                   fused_gate: bool = False,
+                   finish_candidates: Callable[[Tensor, Tensor, Tensor], Tensor] | None = None
+                   ) -> tuple[Tensor, Tensor]:
     d = width // heads
     scale = d ** -0.5
     c = x.shape[0]
@@ -173,19 +191,25 @@ def _round_forward(layer: _Layer, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tens
     k_x, v_x = layer("kv_proj_x", x1).view(c, 2, heads, d).unbind(1)
     k_x = layer("k_norm_x", k_x)
     agg_b = report_attention(q_b, k_x, v_x, rows, n,
-                             offsets=offsets, use_triton=use_triton).reshape(n, slots, width)
+                             offsets=offsets, use_triton=use_triton,
+                             partials=partials, split=split_report).reshape(n, slots, width)
     b_mid = b_in + layer("out_proj_b", agg_b)
 
     # Unmasked board self-attention, using explicit FP32 attention math.
     bsa = layer("ln_b_sa", b_mid)
     q_sa, k_sa, v_sa = layer("qkv_proj_sa", bsa).view(n, slots, 3, heads, d).unbind(2)
-    q_sa = layer("q_norm_sa", q_sa).transpose(1, 2)
-    k_sa = layer("k_norm_sa", k_sa).transpose(1, 2)
-    v_sa = v_sa.transpose(1, 2)
-    sa_scores = torch.matmul(q_sa.float(), k_sa.float().transpose(-2, -1)) * scale
-    sa_attn = F.softmax(sa_scores, dim=-1)
-    sa_out = torch.matmul(sa_attn, v_sa.float()).transpose(1, 2).reshape(
-        n, slots, width).to(v_sa.dtype)
+    q_sa = layer("q_norm_sa", q_sa)
+    k_sa = layer("k_norm_sa", k_sa)
+    sa_out = None
+    if small_attention:
+        from train.history_small_attention import small_attention as product
+        sa_out = product(q_sa, k_sa, v_sa, None)
+    if sa_out is None:
+        q_sa, k_sa, v_sa = q_sa.transpose(1, 2), k_sa.transpose(1, 2), v_sa.transpose(1, 2)
+        sa_scores = torch.matmul(q_sa.float(), k_sa.float().transpose(-2, -1)) * scale
+        sa_attn = F.softmax(sa_scores, dim=-1)
+        sa_out = torch.matmul(sa_attn, v_sa.float()).transpose(1, 2).reshape(
+            n, slots, width).to(v_sa.dtype)
     b_mid = b_mid + layer("out_proj_sa", sa_out)
     b_new = b_mid + layer("board_ffn", layer("ln_b2", b_mid))
     g_b = g_b.reshape(-1, 1, width)
@@ -197,11 +221,21 @@ def _round_forward(layer: _Layer, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tens
     k_b, v_b = layer("kv_proj_b", b3).view(n, slots, 2, heads, d).unbind(2)
     k_b = layer("k_norm_b", k_b)
     agg_x = feedback_attention(q_x, k_b, v_b, rows,
-                               offsets=offsets, use_triton=use_triton).reshape(c, width)
+                               offsets=offsets, use_triton=use_triton,
+                               tiled=tiled_feedback, partials=partials).reshape(c, width)
+    if finish_candidates is not None:
+        # Only the grouped inference graph can read the gate by matrix slot.
+        assert x is x_in and not fused_gate and not torch.is_grad_enabled()
+        return b_next, finish_candidates(agg_x, x, g_x)
     x_mid = x_in + layer("out_proj_x", agg_x)
-    x_new = x_mid + layer("cand_ffn", layer("ln_x3", x_mid))
-    g_x = g_x.reshape(-1, width)
-    x_next = torch.lerp(x, x_new, g_x) if x is x_in else x + g_x * (x_new - x_in)
+    ff = layer("cand_ffn", layer("ln_x3", x_mid))
+    if fused_gate and x is x_in:
+        from train.history_candidate_gate import candidate_gate
+        x_next = candidate_gate(x, x_mid, ff, g_x.reshape(-1, width))
+    else:
+        x_new = x_mid + ff
+        g_x = g_x.reshape(-1, width)
+        x_next = torch.lerp(x, x_new, g_x) if x is x_in else x + g_x * (x_new - x_in)
     return b_next, x_next
 
 
@@ -219,6 +253,13 @@ class CandidateBoardRound(nn.Module):
         _check_dimensions(width, heads, slots)
         self.width, self.heads, self.slots = width, heads, slots
         self.depth = depth = width // heads
+        self.parallel_head_norm = False
+        self.fast_head_grad = False
+        self.fast_head_stats = False
+        self.small_attention = False
+        self.fused_gate = False
+        self.fused_hidden_grad = False
+        self.fused_hidden_forward = False
         self.scale = depth ** -0.5
         self.negative_slope = check_slope(negative_slope)
 
@@ -261,10 +302,14 @@ class CandidateBoardRound(nn.Module):
     def forward(self, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tensor,
                 rows: Tensor, n: int, g_b: Tensor, g_x: Tensor, *,
                 offsets: Tensor | None = None,
-                use_triton: bool = False) -> tuple[Tensor, Tensor]:
+                use_triton: bool = False, tiled_feedback: bool = False,
+                partials: bool = False, split_report: bool = False) -> tuple[Tensor, Tensor]:
         return _round_forward(_module_layer(self), b, x, b_in, x_in, rows, n, g_b, g_x,
                               width=self.width, heads=self.heads, slots=self.slots,
-                              offsets=offsets, use_triton=use_triton)
+                              offsets=offsets, use_triton=use_triton, tiled_feedback=tiled_feedback,
+                              partials=partials, split_report=split_report,
+                              small_attention=self.small_attention,
+                              fused_gate=self.fused_gate)
 
 
 _Round = Callable[..., tuple[Tensor, Tensor]]
@@ -335,6 +380,9 @@ class CandidateBoardRouter(nn.Module):
         self.negative_slope = check_slope(negative_slope)
         # Runtime backend switch only: weights and checkpoints stay identical.
         self.use_triton = False
+        self.tiled_feedback = False
+        self.split_report = False
+        self.partials = False
 
         self.board_in_proj = nn.Linear(state_width, slots * width)
         self.cand_in_proj = nn.Linear(action_width, width)
@@ -364,7 +412,8 @@ class CandidateBoardRouter(nn.Module):
         triton_on = self.use_triton if use_triton is None else bool(use_triton)
 
         def step(t: int, *args, **kwargs) -> tuple[Tensor, Tensor]:
-            return self.rounds[t](*args, **kwargs)
+            return self.rounds[t](*args, **kwargs, tiled_feedback=self.tiled_feedback,
+                                  partials=self.partials, split_report=self.split_report)
 
         return _router_forward(_module_layer(self), step, state, actions, rows,
                                width=self.width, heads=self.heads, slots=self.slots,

@@ -99,6 +99,13 @@ def runtime_settings(device: str | torch.device) -> dict[str, Any]:
                 float32_precision=precision["effective"])
 
 
+def feature_rows(values: np.ndarray, rows: np.ndarray) -> np.ndarray:
+    """Own a byte copy of these rows, in order, even if the environment reuses its buffer."""
+    if values.dtype == np.uint8:
+        return values.take(rows, axis=0)
+    return values[rows].astype(np.uint8, copy=False)
+
+
 def upload_arrays(arrays: Sequence[np.ndarray], device: str | torch.device, *,
                   packed: bool | None = None,
                   pinned: bool | None = None) -> tuple[torch.Tensor, ...]:
