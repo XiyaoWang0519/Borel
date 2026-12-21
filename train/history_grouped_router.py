@@ -1,6 +1,6 @@
 """Grouped projections for real candidates, decisions and events with stacked FP32 weights.
 
-Only imported for rollout_grouped_router. The caller has opted into TF32.
+Only imported for rollout_grouped_router. TF32 follows the CUDA matmul setting.
 Slots are independent policies and can have very different numbers of rows.
 A tile never crosses a slot boundary. No extra weight copies are needed.
 """
@@ -16,6 +16,7 @@ import triton
 import triton.language as tl
 
 from train.history_candidate_router import _round_forward, _router_forward
+from train.history_rank_encoder import extract_cand_rank_weights
 from train.history_transfers import upload_arrays
 
 if TYPE_CHECKING:
@@ -36,6 +37,7 @@ def _tf32(x):
 @triton.jit
 def _linear(X, W, B, Tiles, Out, K: tl.constexpr, N: tl.constexpr,
             SWK: tl.constexpr, SWN: tl.constexpr, SLOPE: tl.constexpr,
+            USE_TF32: tl.constexpr,
             BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr):
     block = 3 * tl.program_id(0)
     slot = tl.load(Tiles + block)
@@ -49,7 +51,10 @@ def _linear(X, W, B, Tiles, Out, K: tl.constexpr, N: tl.constexpr,
                     (row[:, None] < stop) & (k[None, :] < K), other=0.)
         w = tl.load(W + slot * K * N + k[:, None] * SWK + col[None, :] * SWN,
                     (k[:, None] < K) & (col[None, :] < N), other=0.)
-        acc = tl.dot(_tf32(x), _tf32(w), acc, input_precision="tf32")
+        if USE_TF32:
+            acc = tl.dot(_tf32(x), _tf32(w), acc, input_precision="tf32")
+        else:
+            acc = tl.dot(x, w, acc, input_precision="ieee")
     bias = tl.load(B + slot * N + col, col < N, other=0.)
     y = acc + bias[None, :]
     if SLOPE >= 0.:
@@ -62,11 +67,12 @@ class _Projection:
     """Reuse one tile map for every linear layer with the same slot boundaries."""
 
     def __init__(self, slots: Sequence[int], bounds: list[tuple[int, int]], device: torch.device,
-                 block: int, repeat: int = 1) -> None:
+                 block: int, repeat: int = 1, tf32: bool | None = None) -> None:
         tiles = [(slot, i, end * repeat) for slot, (begin, end) in zip(slots, bounds, strict=True)
                  for i in range(begin * repeat, end * repeat, block)]
         self.tiles, = upload_arrays((np.asarray(tiles, np.int32),), device)
         self.block = block
+        self.tf32 = bool(torch.backends.cuda.matmul.allow_tf32) if tf32 is None else tf32
 
     def __call__(self, x: Tensor, w: Tensor, b: Tensor, slope: float = -1.) -> Tensor:
         x = x.contiguous()
@@ -77,7 +83,9 @@ class _Projection:
         with torch.cuda.device(x.device):
             _linear[(len(self.tiles), triton.cdiv(n, width))](
                 x, w, b, self.tiles, y, k, n, w.stride(2), w.stride(1), slope,
-                self.block, width, 32, num_warps=4 if self.block == 64 else 2, num_stages=3)
+                self.tf32, self.block, width, 32,
+                num_warps=4 if self.block == 64 else 2, num_stages=3,
+                enable_fp_fusion=bool(self.tf32))
         return y
 
 
@@ -115,13 +123,15 @@ def _norm(x: Tensor, w: Tensor, b: Tensor, index: Tensor, eps: float) -> Tensor:
     with torch.cuda.device(x.device):
         _affine_norm[(triton.cdiv(vectors, bm),)](
             src, w, b, index, y, vectors, d, vectors // len(x), group, src.stride(0),
-            eps, bm, bd, num_warps=4)
+            eps, bm, bd, num_warps=4,
+            enable_fp_fusion=bool(torch.backends.cuda.matmul.allow_tf32))
     return y
 
 
 def grouped_logits(params: dict[str, Tensor], cfg: HistoryPolicyConfig, eps: float,
                    layout: MergedLayout, slots: Sequence[int], fields: dict[str, Tensor],
-                   state: Tensor, actions: Tensor, addon: Tensor | None) -> Tensor:
+                   state: Tensor, actions: Tensor, addon: Tensor | None, *,
+                   prepare_grid=None) -> Tensor:
     """Reuse the actor's router math, selecting the appropriate policy in each layer."""
     pad, rows = fields["row_pad"], fields["cand_row"]
     if not len(rows):
@@ -134,6 +144,30 @@ def grouped_logits(params: dict[str, Tensor], cfg: HistoryPolicyConfig, eps: flo
     row = _Projection(slots, layout.group_rows, state.device, 16)
     board = _Projection(slots, layout.group_rows, state.device, 32, repeat=tokens)
     cand = _Projection(slots, layout.group_cands, state.device, 64)
+    exchange = None
+    if cfg.grid_layers and prepare_grid is None:
+        raise ValueError("grouped belief grid requires its history and rank inputs")
+    if prepare_grid is not None:
+        # Advisor reads, writes and history review share the board's eight-token plan.
+        plans = {1: row, tokens: board}
+        plans.update({r: _Projection(slots, layout.group_rows, state.device, 32, repeat=r)
+                      for r in (15, 60, 68)})
+
+        def grid_linear(x, name):
+            w, b = params[name + "_w"], params[name + "_b"]
+            return plans[x.numel() // (len(x) * x.shape[-1])](
+                x, w.transpose(1, 2), b[:, 0])
+
+        def grid_norm(x, name):
+            return _norm(x.contiguous(), params[name + "_w"][:, 0], params[name + "_b"][:, 0],
+                         row_slot, eps)
+
+        state, ranks, exchange = prepare_grid(state, grid_linear, grid_norm)
+        projected = grid_linear(ranks, "rr.proj")
+        top, weights, has_cards = extract_cand_rank_weights(fields["cand"].float())
+        context = (projected[rows[:, None], top] * weights[..., None]).sum(dim=1)
+        normed = _norm(context, params["rr.norm_w"], params["rr.norm_b"], cand_slot, eps)
+        addon = params["rr.gate"][cand_slot] * normed * has_cards
     slope = cfg.negative_slope
     for name in ("a0", "a1"):
         actions = cand(actions, params[name + "_w"].transpose(1, 2), params[name + "_b"][:, 0], slope)
@@ -169,4 +203,5 @@ def grouped_logits(params: dict[str, Tensor], cfg: HistoryPolicyConfig, eps: flo
         heads=cfg.candidate_router_heads, rounds=cfg.candidate_router_rounds,
         g_b=params["cr.g_b"].index_select(0, row_slot).transpose(0, 1),
         g_x=params["cr.g_x"].index_select(0, cand_slot).transpose(0, 1),
-        offsets=offsets, use_triton=True, return_features=False, cand_addon=addon)
+        offsets=offsets, use_triton=True, return_features=False, cand_addon=addon,
+        exchange=exchange)

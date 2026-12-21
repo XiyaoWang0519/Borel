@@ -226,11 +226,8 @@ flowchart LR
 
 ```sh
 python -m pip install -r requirements-dev.txt -r requirements-train.txt
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$(command -v python)"
-cmake --build build -j
-./build/cpp/tests/gd_tests          # C++ 单元测试
-python -m pytest -q tests           # Python 测试套件与规则基准交叉校验
-./scripts/check.sh                  # 以上全部，外加模糊测试与文档检查
+PY=python ./scripts/check.sh          # 编译并运行日常检查
+PY=python ./scripts/check.sh --full   # 需要时运行全量测试和更长的模糊测试
 ```
 
 | 目录 | 内容 |

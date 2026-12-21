@@ -78,11 +78,11 @@ class HistoryDDPTrainer(HistoryTrainer):
                 raise RuntimeError(f"ddp_backend={ddp_backend!r} requires CUDA")
             if parsed.index is not None:
                 torch.cuda.set_device(parsed.index)
+        self.rank, self.world_size = int(rank), int(world_size)
         super().__init__(config, output, device=device, resume=resume,
                          allow_source_change=allow_source_change,
                          allow_engine_change=allow_engine_change,
                          resume_overrides=resume_overrides)
-        self.rank, self.world_size = int(rank), int(world_size)
         self.ddp_backend = ddp_backend
         self.shared_reducer: Any = None
         if self.world_size == 1:
@@ -93,12 +93,6 @@ class HistoryDDPTrainer(HistoryTrainer):
             self.shared_reducer = SharedGpuReducer(numel, self.device, self.rank, self.world_size)
         self.check_precision()
         config = self.config
-        shared = [self.lineage]
-        dist.broadcast_object_list(shared, src=0)
-        if resume is not None and shared[0] != self.lineage:
-            raise RuntimeError("ranks resumed different lineages")
-        self.lineage = shared[0]
-        self.population.lineage = self.lineage
         if self.rank:
             # Rank 0 keeps the base (or exactly restored) streams; other ranks get
             # distinct deterministic streams, advanced by the update count on resume.
@@ -121,6 +115,16 @@ class HistoryDDPTrainer(HistoryTrainer):
         self.check_synchronized()
 
     # -- collectives --------------------------------------------------------------
+
+    def _resolve_lineage(self, seed: int, saved: str | None) -> str:
+        lineage = super()._resolve_lineage(seed, saved)
+        if self.world_size == 1:
+            return lineage
+        shared = [lineage]
+        dist.broadcast_object_list(shared, src=0)
+        if saved is not None and shared[0] != saved:
+            raise RuntimeError("ranks resumed different lineages")
+        return shared[0]
 
     def distributed_settings(self) -> dict[str, Any]:
         """Record the process layout and requested NCCL setting, not a guessed transport."""

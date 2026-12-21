@@ -188,7 +188,8 @@ def _round_forward(layer: _Layer, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tens
         n, slots, width).to(v_sa.dtype)
     b_mid = b_mid + layer("out_proj_sa", sa_out)
     b_new = b_mid + layer("board_ffn", layer("ln_b2", b_mid))
-    b_next = b + g_b.reshape(-1, 1, width) * (b_new - b_in)
+    g_b = g_b.reshape(-1, 1, width)
+    b_next = torch.lerp(b, b_new, g_b) if b is b_in else b + g_b * (b_new - b_in)
 
     # Feedback must read the gated board, including on the final round.
     x2, b3 = layer("ln_x2", x_in), layer("ln_b3", b_next)
@@ -199,7 +200,8 @@ def _round_forward(layer: _Layer, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tens
                                offsets=offsets, use_triton=use_triton).reshape(c, width)
     x_mid = x_in + layer("out_proj_x", agg_x)
     x_new = x_mid + layer("cand_ffn", layer("ln_x3", x_mid))
-    x_next = x + g_x.reshape(-1, width) * (x_new - x_in)
+    g_x = g_x.reshape(-1, width)
+    x_next = torch.lerp(x, x_new, g_x) if x is x_in else x + g_x * (x_new - x_in)
     return b_next, x_next
 
 
@@ -274,7 +276,9 @@ def _router_forward(layer: _Layer, round_step: _Round, state: Tensor, actions: T
                     return_features: bool,
                     offsets: Tensor | None = None,
                     use_triton: bool = False,
-                    cand_addon: Tensor | None = None) -> Tensor | tuple[Tensor, Tensor]:
+                    cand_addon: Tensor | None = None,
+                    exchange: Callable[[int, Tensor], Tensor] | None = None
+                    ) -> Tensor | tuple[Tensor, Tensor]:
     if use_triton:
         require_router_triton(state.device, state.dtype, slots, width // heads)
     n, c = state.shape[0], actions.shape[0]
@@ -303,6 +307,8 @@ def _router_forward(layer: _Layer, round_step: _Round, state: Tensor, actions: T
     b, x = board_0, cand_0
     if c:
         for t in range(rounds):
+            if exchange is not None:
+                b = exchange(t, b)
             b, x = round_step(t, b, x, b, x, sorted_rows, n, g_b[t], g_x[t],
                               offsets=offsets_use, use_triton=use_triton)
         if cand_order is not None:
@@ -351,7 +357,8 @@ class CandidateBoardRouter(nn.Module):
                 return_features: bool = False,
                 offsets: Tensor | None = None,
                 use_triton: bool | None = None,
-                cand_addon: Tensor | None = None) -> Tensor | tuple[Tensor, Tensor]:
+                cand_addon: Tensor | None = None,
+                exchange: Callable[[int, Tensor], Tensor] | None = None) -> Tensor | tuple[Tensor, Tensor]:
         """``cand_addon`` (optional, ``[candidates, width]``) is added to every
         candidate's initial router state, before the first round."""
         triton_on = self.use_triton if use_triton is None else bool(use_triton)
@@ -363,7 +370,8 @@ class CandidateBoardRouter(nn.Module):
                                width=self.width, heads=self.heads, slots=self.slots,
                                rounds=self.num_rounds, g_b=self.g_b, g_x=self.g_x,
                                return_features=return_features,
-                               offsets=offsets, use_triton=triton_on, cand_addon=cand_addon)
+                               offsets=offsets, use_triton=triton_on, cand_addon=cand_addon,
+                               exchange=exchange)
 
 
 def router_parameter_dict(router: CandidateBoardRouter) -> dict[str, Tensor]:

@@ -51,7 +51,7 @@ from train.history_model import (HIDDEN_DIM, PLAY_PHASE, DecisionInputs, History
                                  StreamBatch)
 from train.public_history import PublicStream
 from train.history_decoder import POS_ROUND_LIMIT
-from train.history_round_summary import plan_rounds
+from train.history_round_summary import plan_rounds, round_plan_host_arrays
 from train.history_snapshot_batch import LAYOUT_FIELDS
 from train.history_transfers import download_tensors as _download_tensors, upload_arrays
 
@@ -698,7 +698,12 @@ class SequenceRolloutBuffer:
                 data["obs"][rows], data["seat"][rows], data["cand"][src], offsets,
                 offsets[:-1] + data["chosen"][rows], *named.values(), match_rank,
                 rounds, *(array for _, group in plan for array in group))
+        rp_start = len(host)
+        if round_plan is not None and len(round_plan.entry_length):
+            host += round_plan_host_arrays(round_plan)
         uploaded = upload_arrays(host, device)
+        if round_plan is not None and len(uploaded) > rp_start:
+            round_plan.device_tensors = uploaded[rp_start:]
         fields_end = 11 + len(named)
         base = fields_end + 2
         inputs = DecisionInputs(streams=StreamBatch(*uploaded[:4]), match_index=uploaded[4],
@@ -962,9 +967,9 @@ class HistoryCollector:
                 actor.config.candidate_router_slots,
                 actor.config.candidate_router_width // actor.config.candidate_router_heads,
             )
-        if self.grouped_router and (torch.cuda.get_device_capability(self.device)[0] < 8 or
-                                    not torch.backends.cuda.matmul.allow_tf32):
-            raise RuntimeError("grouped projections require TF32 on NVIDIA Ampere or newer")
+        if (self.grouped_router and torch.backends.cuda.matmul.allow_tf32
+                and torch.cuda.get_device_capability(self.device)[0] < 8):
+            raise RuntimeError("TF32 grouped projections require NVIDIA Ampere or newer")
         if triton_paged_attention:
             from train.history_paged_attention import require_triton
             if not paged_cache:
@@ -1225,7 +1230,10 @@ class HistoryCollector:
         # Snapshot decoder K/V cached in the shared pool (snapshot_decoder_kv_cache):
         # read per layer from the pages instead of projected from memory each step.
         cached_kv = need_pos and self.kv_cache and self.paged_cache and self.snapshot_decoder_kv_cache
-        decoder_kv = None
+        has_grid = self.actor.config.grid_layers > 0
+        cached_grid_kv = has_grid and cached_kv
+        need_memory = not (cached_kv and (not has_grid or cached_grid_kv))
+        decoder_kv = grid_kv = None
         memory = None
         pos_seat = pos_round = None
         pos_limit = POS_ROUND_LIMIT if self.round_summary else self.actor.config.max_rounds
@@ -1237,15 +1245,18 @@ class HistoryCollector:
                       if self.round_summary else None)
             encoded = merged_encode(parts, self.snapshot_heads, layout.length,
                                     return_pos=need_pos, return_decoder_kv=cached_kv,
-                                    rounds=rounds, grouped=self.grouped_router)
-            if cached_kv:
+                                    rounds=rounds, grouped=self.grouped_router,
+                                    return_grid_kv=cached_grid_kv, need_memory=need_memory)
+            if cached_grid_kv:
+                memory, pos_seat, pos_round, decoder_kv, grid_kv = encoded
+            elif cached_kv:
                 memory, pos_seat, pos_round, decoder_kv = encoded
             elif need_pos:
                 memory, pos_seat, pos_round = encoded
             else:
                 memory = encoded
             mark("public_cache_or_collation", "snapshot")
-            groups = ()     # memory is complete
+            groups = ()     # all history inputs are ready
         if groups and need_pos:
             from train.history_decoder import extract_stream_pos
         for group, actor, (begin, end), (first, last) in zip(
@@ -1282,12 +1293,14 @@ class HistoryCollector:
                        for group in groups for key in group.keys]
             decoder_kv = cache.decoder_kv_rows(entries, memory.shape[1],
                                                **({"composed": True} if self.round_summary else {}))
+            if cached_grid_kv:
+                grid_kv = cache.grid_kv_rows(decoder_kv)
             mark("public_cache_or_collation", "snapshot")
         if need_pos:
             log_probs = merged_log_probs(
                 self.snapshot_heads, layout, fields, memory,
                 pos_seat=pos_seat, pos_round=pos_round, group_slots=plan.slots,
-                compact_kv=self.compact_snapshot_kv, decoder_kv=decoder_kv,
+                compact_kv=self.compact_snapshot_kv, decoder_kv=decoder_kv, grid_kv=grid_kv,
                 factor_scorer_input=self.factor_scorer_input,
                 candidate_router_triton=self.candidate_router_triton,
                 grouped_router=self.grouped_router,

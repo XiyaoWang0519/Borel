@@ -338,13 +338,19 @@ def test_labels_follow_the_selected_candidates_and_match_the_binding(tmp_path, m
     original = trainer.can_beat_labels
 
     def spy(inputs, row, picked):
+        start = time.perf_counter()
         labels = original(inputs, row, picked)
-        seen.append((inputs, row, picked, labels))
+        seen.append((inputs, row, picked, labels, time.perf_counter() - start))
         return labels
 
     monkeypatch.setattr(trainer, "can_beat_labels", spy)
     trainer.minibatch_loss(rows)
-    (inputs, row, picked, labels), = seen
+    (inputs, row, picked, labels, seconds), = seen
+    # Reuse the real label call for the coarse timing check.
+    per_thousand = seconds / len(rows) * 1000
+    print(json.dumps({"rows": len(rows), "labelled_candidates": len(picked),
+                      "seconds_per_1000_decisions": per_thousand}))
+    assert per_thousand < 60
     counts = (inputs.offsets[1:] - inputs.offsets[:-1])
     per_row = torch.bincount(inputs.rows[picked], minlength=len(counts))
     assert int(per_row.max()) <= 3
@@ -448,31 +454,6 @@ def test_resume_adds_the_heads_to_a_trained_lineage(tmp_path) -> None:
                            resume=tmp_path / "extended" / "latest.pt")
     assert again.config.can_beat_candidates == 2
     assert np.isfinite(again.update()["can_beat_loss"])
-
-
-def test_label_generation_time_on_this_cpu(tmp_path) -> None:
-    """Records the label cost per 1000 Play decisions (printed; asserted only loosely)."""
-    trainer = HistoryTrainer(small_trainer(aux_heads=HEADS, num_envs=8, steps_per_update=400),
-                             tmp_path)
-    trainer.collect()
-    trainer.buffer.finalize(trainer.refresh_values(), 1.0, 0.95)
-    rows = trainer.buffer.samples
-    seen = []
-    original = trainer.can_beat_labels
-
-    def timed(inputs, row, picked):
-        start = time.perf_counter()
-        labels = original(inputs, row, picked)
-        seen.append((time.perf_counter() - start, len(picked)))
-        return labels
-
-    trainer.can_beat_labels = timed
-    trainer.minibatch_loss(rows)
-    seconds, picked = seen[0]
-    per_thousand = seconds / len(rows) * 1000
-    print(json.dumps({"rows": len(rows), "labelled_candidates": picked,
-                      "seconds_per_1000_decisions": per_thousand}))
-    assert per_thousand < 60
 
 
 # ---- two processes ---------------------------------------------------------------------

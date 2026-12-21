@@ -263,7 +263,13 @@ def load_history_policy_payload(path: str | Path, payload: dict[str, Any], devic
     if payload.get("artifact") != ACTOR_FORMAT:
         validate_checkpoint_payload(payload)
     actor = history_actor_from_payload(payload)
-    digest = model_digest(payload["model"])
+    if actor.config.critic_teaching:
+        from dataclasses import replace
+        del actor.teaching_head
+        actor.config = replace(actor.config, critic_teaching=False)
+        digest = model_digest(actor.state_dict())
+    else:
+        digest = model_digest(payload["model"])
     trained = payload.get("config", {}).get("tribute_policy", "heuristic")
     if trained not in TRIBUTE_POLICIES:
         raise ValueError("unsupported checkpoint tribute policy marker")

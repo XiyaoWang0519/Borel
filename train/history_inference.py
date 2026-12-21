@@ -294,7 +294,7 @@ class BatchedHistoryCache:
         return min(entry.round, self.actor.config.max_rounds) * self._summary_tokens + entry.length - 1
 
     def _gather_context(self, entries: list[Entry], size: int, *, decoder_kv: bool = True
-                        ) -> tuple[Tensor, Tensor | None, Tensor | None, Tensor | None]:
+                        ) -> tuple[Tensor, Tensor, Tensor, Tensor | None, tuple[Tensor, Tensor] | None]:
         """Compact contexts ``[BOS, summaries of the finished rounds (oldest first),
         events of the current round]`` of the entries, zero-padded to ``size``."""
         cfg, K, R = self.actor.config, self._summary_tokens, self.actor.config.max_rounds
@@ -315,7 +315,7 @@ class BatchedHistoryCache:
             memory[i, 1 + past:1 + past + local] = entry.memory[1:entry.length]
             pos_seat[i, 1 + past:1 + past + local] = entry.pos_seat[1:entry.length]
             pos_round[i, 1 + past:1 + past + local] = entry.pos_round[1:entry.length]
-        return memory, pos_seat, pos_round, None
+        return memory, pos_seat, pos_round, None, None
 
     @torch.no_grad()
     def encode(self, keys: list[tuple[int, int]], streams: list[PublicStream], *,
@@ -378,7 +378,7 @@ class BatchedHistoryCache:
         self.refresh_weights()
         entries = self._extend_rounds(keys, streams, rounds)
         effective = np.asarray([self._effective_prefix(e) for e in entries], np.int64)
-        memory, pos_seat, pos_round, kv = self._gather_context(
+        memory, pos_seat, pos_round, kv, grid_kv = self._gather_context(
             entries, self._memory_size(int(effective.max()) + 1), decoder_kv=decoder_kv)
         device = memory.device
         (context_prefix,) = upload_arrays((effective,), device)
@@ -386,7 +386,7 @@ class BatchedHistoryCache:
         return StreamBatch(torch.empty(len(entries), 0, TOKEN_DIM, dtype=torch.uint8, device=device),
                            empty, empty.clone(), context_prefix, pos_seat=pos_seat,
                            pos_round=pos_round, decoder_kv=kv,
-                           context_prefix=context_prefix), memory
+                           context_prefix=context_prefix, grid_kv=grid_kv), memory
 
     def _extend(self, keys: list[tuple[int, int]], streams: list[PublicStream],
                 targets: list[int]) -> list[Entry]:

@@ -46,6 +46,7 @@ from train.history_learner_graphs import LearnerGraphs
 from train.history_candidates import (AFTERSTATE_DIM, SEAT_FEATURES, afterstate_features,
                                       candidate_context)
 from train.history_candidate_router import CandidateBoardRouter
+from train.history_grid import BeliefGrid, GridContext, TeachingHead
 from train.history_response import LEAD_CLASSES, RESPONSE_CLASSES
 from train.history_config import check_architecture
 from train.history_aux import (CAN_BEAT_LOGITS, HIDDEN_SEATS, NEXT_LOGITS, NUM_CARDS,
@@ -131,8 +132,12 @@ class HistoryPolicyConfig:
     private_rank_width: int = _arch(192, "private_rank_layers")
     private_rank_heads: int = _arch(8, "private_rank_layers")
     candidate_rank_readout: bool = _arch(False)
-    # 16-slot four-hand structured critic (train/history_critic.py) and VRPO Q-head;
-    # training-only, never read by the actor or any inference path.
+    # Private belief grid and optional training-only representation prediction.
+    grid_layers: int = _arch(0)
+    grid_width: int = _arch(128, "grid_layers")
+    grid_reviews: str = _arch("1,3", "grid_layers")
+    critic_teaching: bool = _arch(False)
+    # Structured four-hand critic and VRPO Q-head (training only).
     critic_rank_layers: int = _arch(0)
     critic_rank_width: int = _arch(256, "critic_rank_layers")
     critic_rank_heads: int = _arch(8, "critic_rank_layers")
@@ -223,6 +228,7 @@ class StreamBatch:
     pos_seat: Tensor | None = None    # optional cached uint8/int64 [B, S]
     pos_round: Tensor | None = None   # optional cached uint8/int64 [B, S]
     decoder_kv: Tensor | None = None  # frozen rollout only: [layers, 2, B, heads, S, depth]
+    grid_kv: tuple[Tensor, Tensor] | None = None  # frozen rollout only: ([B, S, D], [B, S, D])
     # Round-summary caches only: the streams are compact contexts [BOS, summaries,
     # current-round events] and this int64 [B] is the number of those positions each
     # decision of the stream may read (``DecisionInputs.prefix`` stays the public
@@ -413,7 +419,7 @@ class HistoryActor(nn.Module):
         # projections; likewise the response head when it reads every candidate.
         # Same weights and FP32 math; summation order may differ.
         self.factor_scorer_input = False
-        self.candidate_router_triton = False
+        self._candidate_router_triton = False
         width = config.width
         state_width = config.state_width
         fused_width = config.fused_width
@@ -481,9 +487,8 @@ class HistoryActor(nn.Module):
                 self.response_bridge = nn.Linear(RESPONSE_CLASSES,
                                                  scorer_width, bias=False)
                 nn.init.zeros_(self.response_bridge.weight)
-        # Auxiliary heads come last (``extend_actor`` and the optimizer remap rely
-        # on it) and draw from a forked RNG stream, so the base actor and the
-        # critic created after it are initialised exactly as without heads.
+        # Preserve the original head order and fork the RNG so the base actor
+        # and critic are initialised exactly as without heads.
         heads = config.aux_head_names
         if heads:
             with torch.random.fork_rng(devices=[]):
@@ -508,9 +513,7 @@ class HistoryActor(nn.Module):
                 )
         else:
             self.private_decoder = None
-        # Route A: after the private decoder and before the lead head (which stays
-        # last), from its own seed, so a round-summary actor never disturbs the
-        # draws of the modules above or of the critic created after the actor.
+        # The round summarizer uses its own seed to preserve the other draws.
         if config.round_summary_tokens > 0:
             with torch.random.fork_rng(devices=[]):
                 torch.manual_seed(0x52534D59)
@@ -519,8 +522,7 @@ class HistoryActor(nn.Module):
                     config.max_rounds, negative_slope=slope)
         else:
             self.round_summarizer = None
-        # Rank field frontend and candidate rank readout: after the round summarizer
-        # and before the lead head (which stays last), from their own seed.
+        # The rank field frontend and candidate rank readout also use their own seed.
         self.rank_encoder = None
         self.cand_rank_proj = self.cand_rank_norm = self.cand_rank_gate = None
         if config.private_rank_layers > 0:
@@ -538,18 +540,14 @@ class HistoryActor(nn.Module):
             self.register_buffer("obs_mask_prob", torch.tensor(1.0, dtype=torch.float32))
         else:
             self.obs_mask_prob = None
-        # Registered after every other parameter, the private decoder included:
-        # ``load_extended_optimizers`` keeps the saved Adam moments by position,
-        # so a head added on resume must come last. Its own RNG stream leaves
-        # every other parameter and the critic initialised as without it.
+        # Keep the head order of existing checkpoints. For grid actors,
+        # load_extended_optimizers remaps the parameters that follow these heads.
         if "lead" in heads:
             with torch.random.fork_rng(devices=[]):
                 torch.manual_seed(0x4C454144)
                 self.lead_head = nn.Sequential(mlp(scorer_width, width, 2, slope),
                                                nn.Linear(width, LEAD_CLASSES))
-        # Borel 2 heads (December 2026), after the lead head in AUX_HEADS order for
-        # the same reason, each from its own seed. Adding ``lead`` to an actor that
-        # already has one of them is refused by the optimizer remap.
+        # Borel 2 heads follow the lead head in AUX_HEADS order, each from its own seed.
         if "rank_count" in heads:
             with torch.random.fork_rng(devices=[]):
                 torch.manual_seed(0x524B4354)
@@ -567,6 +565,15 @@ class HistoryActor(nn.Module):
                 self.branch_head = nn.Sequential(mlp(scorer_width, width, 2, slope),
                                                  nn.Linear(width, 1))
 
+        self.grid = None
+        if config.grid_layers:
+            # Keep the same critic initialization for paired grid / no-grid runs.
+            with torch.random.fork_rng(devices=[]):
+                torch.random.default_generator.manual_seed(torch.initial_seed() ^ 0x47524944)
+                self.grid = BeliefGrid(config)
+                if config.critic_teaching:
+                    self.teaching_head = TeachingHead(config.grid_width, config.critic_rank_width)
+
     # -- auxiliary heads --------------------------------------------------------
 
     @property
@@ -576,6 +583,8 @@ class HistoryActor(nn.Module):
     def auxiliary_parameter_names(self) -> set[str]:
         """State-dict keys that belong to the auxiliary heads."""
         prefixes = tuple(f"{name}_head." for name in self.aux_head_names)
+        if self.config.critic_teaching:
+            prefixes += ("teaching_head.",)
         return {key for key in self.state_dict() if key.startswith(prefixes)} if prefixes else set()
 
     def next_logits(self, encoded: Tensor) -> Tensor:
@@ -717,15 +726,32 @@ class HistoryActor(nn.Module):
         out = out.transpose(1, 2)[match_index, rank].reshape(count, width)
         return self.out_proj(out)
 
-    def _encode_private(self, inputs: DecisionInputs, rank_out: list | None = None) -> Tensor:
-        obs_float = mask_public_obs(inputs.obs, self.config.private_obs_mode)
+    @property
+    def candidate_router_triton(self) -> bool:
+        return self._candidate_router_triton
+
+    @candidate_router_triton.setter
+    def candidate_router_triton(self, enabled: bool) -> None:
+        self._candidate_router_triton = enabled
+        if self.grid is not None:
+            from train.history_grid_kernel import MAX_DEPTH
+            self.grid.use_triton = bool(enabled) and self.config.grid_width <= MAX_DEPTH
+
+    def _encode_private(self, inputs: DecisionInputs, rank_out: list | None = None, *,
+                        precomputed_rank_features: tuple[Tensor, ...] | None = None) -> Tensor:
+        mode = self.config.private_obs_mode
+        if mode != "full" or self.rank_encoder is None:
+            precomputed_rank_features = None
+        obs = mask_public_obs(inputs.obs, mode) if precomputed_rank_features is None else inputs.obs
         if self.rank_encoder is not None:
-            encode = inputs.learner_graphs.rank if inputs.learner_graphs else self.rank_encoder
-            private, rank_tokens = encode(obs_float)
+            if inputs.learner_graphs is not None and precomputed_rank_features is None:
+                private, rank_tokens = inputs.learner_graphs.rank(obs)
+            else:
+                private, rank_tokens = self.rank_encoder(obs, precomputed=precomputed_rank_features)
             if rank_out is not None:
                 rank_out.append(rank_tokens)
             return private
-        return self.private(obs_float)
+        return self.private(obs)
 
     def rank_out(self) -> list | None:
         """A list for ``decision_states(rank_out=...)`` when the scorer needs the
@@ -733,7 +759,7 @@ class HistoryActor(nn.Module):
         return [] if self.config.candidate_rank_readout else None
 
     @staticmethod
-    def rank_tokens(rank_out: list | None) -> Tensor | None:
+    def rank_tokens(rank_out: list | None) -> Tensor | GridContext | None:
         """The rank tokens a ``decision_states`` call appended, if any."""
         return rank_out[-1] if rank_out else None
 
@@ -831,7 +857,8 @@ class HistoryActor(nn.Module):
         )
 
     def decision_states(self, encoded: Tensor | None, inputs: DecisionInputs,
-                        collect: list | None = None, *, rank_out: list | None = None) -> Tensor:
+                        collect: list | None = None, *, rank_out: list | None = None,
+                        precomputed_rank_features: tuple[Tensor, ...] | None = None) -> Tensor:
         """One state per decision from its private query and visible prefix.
 
         ``encoded`` is ``encode_batch(inputs.streams)`` (or None: encoded
@@ -839,23 +866,35 @@ class HistoryActor(nn.Module):
         ``collect``, when a list, receives every encoded stream tensor this
         call produced as ``(encoded, group)`` (``group`` None for the whole
         batch) for the next-token head; the computation itself is unchanged.
-        ``rank_out``, when a list, receives the rank field frontend's 15 rank tokens
-        ``[n, 15, private_rank_width]`` (rank field actors only), which the
-        candidate rank readout needs (``candidate_logits(rank_tokens=...)``).
+        ``rank_out``, when a list, receives the 15 rank tokens or the private
+        GridContext for this decision. Pass it through to candidate_logits via
+        rank_tokens. It must never enter the shared public cache.
         """
         private = None
+        if self.grid is not None and rank_out is None:
+            rank_out = []
         if self.config.private_hidden:
-            private = self._encode_private(inputs, rank_out)
+            private = self._encode_private(inputs, rank_out,
+                                           precomputed_rank_features=precomputed_rank_features)
             query = self._private_query(inputs, private)
         else:
             query = self.private_query(inputs)
         if self.private_decoder is not None:
-            base = self._decode_decision_states(query, encoded, inputs, collect)
+            if self.grid is not None:
+                memory = []
+                base = decode_round_states(self, query, encoded, inputs, collect, grid_memory=memory)
+            else:
+                base = self._decode_decision_states(query, encoded, inputs, collect)
             readout = self.output_norm(base + self.feed_forward(base))
             if private is None:
                 return readout
             combined = torch.cat((private, readout), dim=-1)
-            return self.state_norm(private + self.trunk(self.trunk_norm(combined)))
+            state = self.state_norm(private + self.trunk(self.trunk_norm(combined)))
+            if self.grid is not None:
+                state, rank_out[-1] = self.grid(
+                    state, rank_out[-1], *memory, cached_kv=inputs.streams.grid_kv,
+                    identity_match=encoded is not None and inputs.one_decision_per_stream)
+            return state
         if encoded is None and inputs.match_groups is not None:
             attended = self._attend_length_groups(query, inputs, collect)
         else:
@@ -930,7 +969,8 @@ class HistoryActor(nn.Module):
                           *, predict: bool = False, rows: Tensor | None = None,
                           response_rows: Tensor | None = None, obs: Tensor | None = None,
                           lead_rows: Tensor | None = None, lead_out: list | None = None,
-                          rank_tokens: Tensor | None = None,
+                          rank_tokens: Tensor | GridContext | None = None,
+                          teaching_out: list | None = None,
                           beat_select: Callable[[Tensor], Tensor] | None = None,
                           beat_out: list | None = None,
                           value_rows: Tensor | None = None, value_out: list | None = None
@@ -959,6 +999,8 @@ class HistoryActor(nn.Module):
         appends that head's value ``[len(value_rows)]`` of those candidates to
         ``value_out``; the policy logits are the same with or without it.
         """
+        if teaching_out is not None and not self.config.critic_teaching:
+            raise ValueError("teaching_out requires critic_teaching")
         if self.config.candidate_rank_readout and rank_tokens is None:
             raise ValueError("candidate_rank_readout requires rank_tokens")
         if rows is None:
@@ -979,23 +1021,32 @@ class HistoryActor(nn.Module):
                 raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
             cand = cand.float()
             actions = self.action_tower(self.candidate_features(cand, rows, obs))
+            exchange = None
+            if self.grid is not None:
+                if not isinstance(rank_tokens, GridContext):
+                    raise ValueError("belief grid requires the matching GridContext")
+                context = rank_tokens
+                slots = context.slots
+                rank_tokens = self.grid.rank_tokens(slots)
+
+                def exchange(index: int, board: Tensor) -> Tensor:
+                    nonlocal slots
+                    board, slots = self.grid.exchange(index, board, slots, context)
+                    return board
+
             addon = (candidate_rank_addon(self.cand_rank_proj(rank_tokens), rows, cand,
                                           self.cand_rank_norm, self.cand_rank_gate)
                      if self.config.candidate_rank_readout else None)
             need_response = mode != "none" and predict
             need_features = (lead_rows is not None or need_response or beat_select is not None
                              or value_rows is not None)
-            if need_features:
-                logits, x_out = self.candidate_router(
-                    state, actions, rows, return_features=True,
-                    offsets=offsets, use_triton=self.candidate_router_triton,
-                    cand_addon=addon)
-            else:
-                logits = self.candidate_router(
-                    state, actions, rows, return_features=False,
-                    offsets=offsets, use_triton=self.candidate_router_triton,
-                    cand_addon=addon)
-                x_out = None
+            result = self.candidate_router(
+                state, actions, rows, return_features=need_features,
+                offsets=offsets, use_triton=self.candidate_router_triton,
+                cand_addon=addon, exchange=exchange)
+            logits, x_out = result if need_features else (result, None)
+            if teaching_out is not None:
+                teaching_out.append(self.teaching_head(slots))
             if lead_rows is not None:
                 lead_out.append(self.lead_head(x_out[lead_rows]))
             if beat_select is not None:
@@ -1086,16 +1137,18 @@ class HistoryActor(nn.Module):
 
     def candidate_logits(self, state: Tensor, cand: Tensor, offsets: Tensor,
                          *, rows: Tensor | None = None, obs: Tensor | None = None,
-                         rank_tokens: Tensor | None = None) -> Tensor:
+                         rank_tokens: Tensor | GridContext | None = None) -> Tensor:
         """One logit per concrete candidate of the full canonical set, [sum_k]."""
         return self.candidate_outputs(state, cand, offsets, rows=rows, obs=obs,
                                       rank_tokens=rank_tokens)[0]
 
-    def candidate_log_probs(self, inputs: DecisionInputs, encoded: Tensor | None = None
+    def candidate_log_probs(self, inputs: DecisionInputs, encoded: Tensor | None = None, *,
+                            precomputed_rank_features: tuple[Tensor, ...] | None = None
                             ) -> Tensor:
         """Log-probability of every candidate, ``[sum_k]``, softmax within each decision."""
         rank_out = self.rank_out()
-        state = self.decision_states(encoded, inputs, rank_out=rank_out)
+        state = self.decision_states(encoded, inputs, rank_out=rank_out,
+                                     precomputed_rank_features=precomputed_rank_features)
         rows = inputs.rows
         logits = self.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows,
                                        obs=inputs.obs, rank_tokens=self.rank_tokens(rank_out))
@@ -1219,28 +1272,36 @@ class HistoryCritic(nn.Module):
     def feature_width(self) -> int:
         return self.config.critic_rank_width if self.is_structured else self.config.critic_width
 
-    def features(self, obs: Tensor, hidden: Tensor, seats: Tensor | None = None) -> Tensor:
+    def features(self, obs: Tensor, hidden: Tensor, seats: Tensor | None = None, *,
+                 precomputed_rank_features: tuple[Tensor, ...] | None = None) -> Tensor:
         """``[n, feature_width]`` privileged state representation."""
         if self.is_structured:
-            return self.rank_encoder(obs, hidden, seats)
+            return self.rank_encoder(obs, hidden, seats, precomputed=precomputed_rank_features)
         parts = [obs.float(), hidden.float().reshape(len(obs), -1)]
         if self.config.critic_seat_identity:
             parts.append(obs.new_zeros((len(obs), SEAT_FEATURES), dtype=torch.float32)
                          if seats is None else seats.float().reshape(len(obs), SEAT_FEATURES))
         return self.tower(torch.cat(parts, dim=-1))
 
-    def forward(self, obs: Tensor, hidden: Tensor, seats: Tensor | None = None) -> Tensor:
+    def forward(self, obs: Tensor, hidden: Tensor, seats: Tensor | None = None,
+                *, targets: list | None = None,
+                precomputed_rank_features: tuple[Tensor, ...] | None = None) -> Tensor:
         """``seats`` (``train.history_candidates.seat_features``) is read only with
         ``critic_seat_identity``; omitted, every other seat counts as the current
         weights, which is what evaluation of one model in all seats means."""
-        return self.head(self.features(obs, hidden, seats)).squeeze(-1)
+        if targets is not None:
+            return self.head(self.rank_encoder(obs, hidden, seats, targets=targets,
+                                               precomputed=precomputed_rank_features)).squeeze(-1)
+        return self.head(self.features(obs, hidden, seats,
+                                       precomputed_rank_features=precomputed_rank_features)).squeeze(-1)
 
     def forward_chosen(self, obs: Tensor, hidden: Tensor, chosen_cand: Tensor,
-                       seats: Tensor | None = None) -> Tensor:
+                       seats: Tensor | None = None, *,
+                       precomputed_rank_features: tuple[Tensor, ...] | None = None) -> Tensor:
         """``[n]`` Q(s, a_chosen) for one candidate per decision (``vrpo=True``)."""
         if not self.config.vrpo:
             raise ValueError("forward_chosen requires a VRPO critic (vrpo=True)")
-        feature = self.features(obs, hidden, seats)
+        feature = self.features(obs, hidden, seats, precomputed_rank_features=precomputed_rank_features)
         base = self.head(feature).squeeze(-1)
         return base + (self.q_project(feature) * self.q_candidate(chosen_cand.float())).sum(-1) * self.q_scale
 

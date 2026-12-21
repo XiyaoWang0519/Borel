@@ -359,16 +359,15 @@ BOREL2_RESUME_KEYS = {"can_beat_candidates", "branch_points", "branch_candidates
                       "entropy_relax_share", "solo_learner_share", "critic_calibration"}
 
 
-def test_grouped_router_requires_explicit_tf32_and_merged_triton():
-    flags = dict(THEOREM_CONFIG, rollout_grouped_router=True)
+@pytest.mark.parametrize("tf32", [False, True])
+def test_grouped_router_requires_merged_triton(tf32):
+    flags = dict(THEOREM_CONFIG, rollout_grouped_router=True, tf32=tf32)
     assert HistoryPPOConfig(**flags).rollout_grouped_router
     assert not HistoryPPOConfig(**THEOREM_CONFIG).rollout_grouped_router
-    for key in ("candidate_router_triton", "tf32"):
+    for key in ("candidate_router_triton", "batch_snapshot_policies"):
         with pytest.raises(ValueError, match="rollout_grouped_router"):
-            HistoryPPOConfig(**{**flags, key: False})
-    with pytest.raises(ValueError, match="rollout_grouped_router"):
-        HistoryPPOConfig(candidate_router_rounds=1, candidate_router_triton=True, tf32=True,
-                         rollout_grouped_router=True)
+            HistoryPPOConfig(**{**flags, "batch_snapshot_encoder": False,
+                                "rollout_compact_snapshot_kv": False, key: False})
 
 
 def test_live_recipe_parses_to_the_same_run_and_architecture():

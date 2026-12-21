@@ -109,6 +109,9 @@ use the original checkpoint. `history_policy.py` uses the weights-only reader fo
 actor files. For trusted training files the adapter maps the checkpoint on CPU
 and builds only the actor. `checkpoint_id` identifies tensors for calibration.
 `policy_id` also binds the model config, token schema, tribute and sampling mode.
+For Borel 2, the policy loader removes the training-only critic prediction
+head before computing the inference digest and exporting. NumPy Botzone
+export rejects the grid.
 Track the file digest separately. A matching ID does not authenticate a file.
 
 `rerun` reads both training checkpoints and verified `.actor.pt` files. New exports
@@ -252,7 +255,9 @@ Nothing from these projects is vendored.
 
 `q_offline compare` with `--train` requires `--val` for early stopping. Use disjoint
 deal seeds for train, validation and test. With only `--test` it evaluates the checkpoint
-without fitting. For VRPO checkpoints both `q_offline` and `exploration_audit critic`
+without fitting. For Borel 2 teaching checkpoints, both fresh critics train with
+representation teaching disabled. The saved critic keeps its original configuration.
+For VRPO checkpoints both `q_offline` and `exploration_audit critic`
 compute state values from the full Q head and the probabilities the moving seat follows.
 Use `q_offline check --no-critic-sign` for VRPO replay checks. The cross-seat sign check
 requires values for seats that have no candidate distribution on that turn.

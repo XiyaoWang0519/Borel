@@ -1,7 +1,47 @@
 #!/usr/bin/env sh
-# Release build, C++/oracle/Python suites, two fuzz drivers and documentation.
-# CI also runs Linux sanitizers. Fails on first error.
+# A small local check by default. --full runs the CPU suite and both long
+# fuzz runs. CI also runs Linux sanitizers.
 set -eu
+if [ "$#" -eq 0 ]; then
+  mode=local
+  workers=2
+  pytest_workers=$workers
+  rounds=2000
+  # Real deals, private-hand isolation, a PPO update, interrupted saves,
+  # Borel 2 training and resume, and the exported player. Keep independent
+  # entry points (benchmarks, distributed launchers, packaging) in --full.
+  set -- \
+    tests/test_rules_crosscheck.py tests/test_movegen_crosscheck.py \
+    tests/test_flow_scenarios.py tests/test_engine_invariants.py \
+    tests/test_simultaneous_tribute.py tests/test_encoder_golden.py \
+    tests/test_bots.py tests/test_training_env.py tests/test_vecenv_smoke.py \
+    tests/test_engine_digest.py tests/test_public_history.py \
+    tests/test_history_config.py tests/test_history_model.py tests/test_history_decoder.py \
+    tests/test_history_rollout.py tests/test_advantages.py tests/test_history_ppo.py \
+    tests/test_history_population_filter.py tests/test_history_candidate_router.py \
+    tests/test_history_candidate_router_integration.py tests/test_history_paged_cache.py \
+    tests/test_history_round_summary.py::test_a_decision_reads_only_its_own_past \
+    tests/test_history_round_summary.py::test_caches_reproduce_the_reference_over_six_rounds \
+    tests/test_history_critic_rank.py::test_rank_critic_features_lossless_and_actor_blind_to_hidden \
+    tests/test_history_borel2_heads.py::test_policy_ignores_the_hidden_hands_the_labels_read \
+    tests/test_history_grid.py tests/test_borel2_off_equivalence.py \
+    tests/test_history_eval.py::test_batched_history_play_equals_scalar_history_play \
+    tests/test_botzone.py::test_numpy_actor_matches_torch \
+    tests/test_actor_artifact.py tests/test_evaluation.py tests/test_paired.py \
+    tests/test_search.py tests/test_play_support.py
+elif [ "$#" -eq 1 ] && [ "$1" = --full ]; then
+  mode=full
+  workers=4
+  # Preserve the Mac's higher pytest parallelism for explicit full runs.
+  pytest_workers=$(sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || echo "$workers")
+  [ "$pytest_workers" -gt 8 ] && pytest_workers=8
+  [ "$pytest_workers" -lt 2 ] && pytest_workers=2
+  rounds=20000
+  set -- tests
+else
+  echo "Usage: $0 [--full]" >&2
+  exit 2
+fi
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # A relative PY is relative to the caller; a bare name is left for PATH lookup.
 case "${PY:-}" in /*) ;; */*) PY="$PWD/$PY" ;; esac
@@ -18,28 +58,27 @@ else
   echo "Set PY, activate VIRTUAL_ENV, or provide .venv/bin/python or .work/external/danlm-venv/bin/python" >&2
   exit 1
 fi
-echo "Python: $PY"
+echo "Running $mode checks with $PY"
 PY_EXECUTABLE=$("$PY" -c 'import sys; print(sys.executable)')
 
+# CMake probes sysctl on Apple Silicon. When that probe is blocked, dropping
+# "-arch arm64" makes Ninja rebuild every object on each environment switch.
+arch=
+if [ "$(uname -sm)" = "Darwin arm64" ]; then
+  arch="-DCMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES:-arm64}"
+fi
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  ${arch:+"$arch"} \
   -DPython_EXECUTABLE="$PY_EXECUTABLE" -DGD_BUILD_FUZZ=ON -DGD_BUILD_BENCH=ON >/dev/null
-cmake --build build -j
+cmake --build build --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-$workers}"
 
 ./build/cpp/tests/gd_tests
 "$PY" oracle/test_gd_reference.py
-# Bound worker and BLAS thread counts: -n auto oversubscribes smaller hosts.
-# Default: the Mac's performance cores, at most 8 (measured November 30, 2026 on a
-# 10+4-core Mac: 4 workers 145 s, 8 workers 81 s, 10 workers 78 s); 4 elsewhere.
-# Set PYTEST_WORKERS=0 to debug.
-if [ -z "${PYTEST_WORKERS:-}" ]; then
-  PYTEST_WORKERS=$(sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || echo 4)
-  [ "$PYTEST_WORKERS" -gt 8 ] && PYTEST_WORKERS=8
-  [ "$PYTEST_WORKERS" -lt 2 ] && PYTEST_WORKERS=2
-fi
+# Set PYTEST_WORKERS=0 to debug without xdist.
 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
   PYTHONPATH="$ROOT/python:$ROOT/oracle:$ROOT" \
-  "$PY" -m pytest -q tests -n "$PYTEST_WORKERS" --dist=worksteal
-./build/cpp/fuzz/gd_fuzz --rounds 20000 --threads 4 --deep-every 1
-./build/cpp/fuzz/gd_fuzz --rounds 20000 --threads 4 --deep-every 1 --driver greedy
+  "$PY" -m pytest -q "$@" -n "${PYTEST_WORKERS:-$pytest_workers}" --dist=worksteal
+./build/cpp/fuzz/gd_fuzz --rounds "$rounds" --threads "$workers" --deep-every 1
+./build/cpp/fuzz/gd_fuzz --rounds "$rounds" --threads "$workers" --deep-every 1 --driver greedy
 "$PY" scripts/check_docs.py
-echo "all checks passed"
+echo "$mode checks passed"

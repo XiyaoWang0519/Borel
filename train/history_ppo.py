@@ -61,9 +61,10 @@ from train.history_model import (extend_actor, with_negative_slope, STAGE, TOKEN
                                  checkpoint_payload, config_record, count_parameters,
                                  fresh_player, load_history_checkpoint, save_history_checkpoint)
 from train.history_round_summary import RoundNextTargets
+from train.history_rank_encoder import rank_features
 from train.history_learner_graphs import LearnerGraphs
 from train.history_rollout import (EXCHANGE_PHASES, CollectStats, HistoryCollector, MatchEventStore,
-                                   SequenceRolloutBuffer, _PhaseTimer)
+                                   SequenceRolloutBuffer, _PhaseTimer, ragged_index)
 from train.history_population import (HOUSE_ACTION_SET, HistoryPopulation, behavior_fingerprint,
                                       build_behavior_probe, decision_inputs_on_device,
                                       population_config_from_state, probe_matches)
@@ -72,7 +73,7 @@ from train.history_response import (LEAD_SCHEMA, RESPONSE_SCHEMA, next_leader_la
 from train.history_aux import (belief_loss, can_beat_loss, can_beat_targets, lead_loss,
                                next_token_loss, outcome_loss, rank_count_loss, round_outcomes,
                                select_label_candidates)
-from train.history_transfers import configure_float32_precision, runtime_settings
+from train.history_transfers import configure_float32_precision, runtime_settings, upload_arrays
 from train.history_branch import BranchSampler, branch_batch, branch_loss, run_branches
 from train import history_exploration as exploration
 from train.public_history import TOKEN_DIM
@@ -120,8 +121,8 @@ def _restore_adam(optimizer: torch.optim.Adam, saved: dict[str, Any]) -> None:
 
 def load_extended_optimizers(trainer: "HistoryTrainer", payload: dict[str, Any], *,
                              keep_lr: bool) -> None:
-    """Adam moments of a checkpoint whose actor had fewer parameters: the extra
-    ones (auxiliary heads) are registered last and start fresh. ``keep_lr`` keeps the configured learning rates instead of the saved."""
+    """Restore Adam for existing parameters and start added heads with no state.
+    ``keep_lr`` keeps the configured learning rates instead of the saved ones."""
     for name, optimizer in (("actor", trainer.actor_optimizer),
                             ("critic", trainer.critic_optimizer)):
         saved = copy.deepcopy(payload["optimizer"][name])
@@ -130,9 +131,15 @@ def load_extended_optimizers(trainer: "HistoryTrainer", payload: dict[str, Any],
         if len(saved["param_groups"]) != 1 or len(known) > count or (
                 name == "critic" and len(known) != count):
             raise ValueError("saved optimizer state does not fit the extended actor")
+        if name == "actor" and trainer.actor.config.grid_layers:
+            # extend_actor preserves the order of existing parameters, but new
+            # heads precede the grid and teaching head. Skip only the new names.
+            kept = [i for i, (key, _) in enumerate(trainer.actor.named_parameters())
+                    if key in payload["model"]]
+            remap = dict(zip(known, kept, strict=True))
+            saved["state"] = {remap[i]: state for i, state in saved["state"].items()}
         saved["param_groups"][0]["params"] = list(range(count))
-        # The moments are kept by position, so a parameter registered before an
-        # existing one would hand its neighbours the wrong moments: refuse.
+        # Non-grid extensions still require new parameters to come last.
         params = optimizer.param_groups[0]["params"]
         for index, entry in saved.get("state", {}).items():
             for key in ("exp_avg", "exp_avg_sq"):
@@ -148,6 +155,8 @@ def borel2_stat_keys(config: HistoryPPOConfig) -> tuple[str, ...]:
     """Statistics of the Borel 2 options that are on (none when all are off)."""
     heads = config.policy_config().aux_head_names
     keys: tuple[str, ...] = ()
+    if config.critic_teaching:
+        keys += ("teaching_loss", "teaching_coefficient")
     if "rank_count" in heads:
         keys += ("rank_count_loss", "rank_count_baseline", "rank_count_accuracy")
     if "can_beat" in heads:
@@ -216,7 +225,6 @@ class HistoryTrainer:
                                                    **overrides)
             if config.torch_threads:
                 torch.set_num_threads(config.torch_threads)
-            self.lineage = str(payload["lineage"])
             if actor.config.negative_slope != config.negative_slope:
                 # Same weights, different hidden-unit slope (recorded in config_changes).
                 actor, critic = with_negative_slope(actor, critic, config.negative_slope)
@@ -229,7 +237,8 @@ class HistoryTrainer:
                 extended = True
         else:
             actor, critic = fresh_player(config.policy_config(), config.seed)
-            self.lineage = f"{STAGE}-{config.seed}-{uuid.uuid4().hex[:8]}"
+        saved_lineage = str(payload["lineage"]) if payload is not None else None
+        self.lineage = self._resolve_lineage(config.seed, saved_lineage)
         self.config = config
         # Borel 2 diagnostics join the logged statistics only when switched on.
         self.STAT_KEYS = HistoryTrainer.STAT_KEYS + borel2_stat_keys(config)
@@ -372,6 +381,10 @@ class HistoryTrainer:
             self.generator.set_state(rng["sampler"].cpu())
         elif config.aux_heads:
             self.progress["aux_start_update"] = 0
+        if config.critic_teaching:
+            # Older checkpoints used collection iterations for the ramp.
+            self.progress.setdefault("teaching_updates",
+                                     self.progress["updates"] if self.progress["samples"] else 0)
         if config.branch_points and "branch_start_update" not in self.progress:
             self.progress["branch_start_update"] = int(self.progress["updates"])
         resumed = payload is not None
@@ -554,6 +567,10 @@ class HistoryTrainer:
         return (self.config.profile_collection and int(self.progress["updates"])
                 - self.session_first_update >= self.config.profile_collection_warmup)
 
+    def _resolve_lineage(self, seed: int, saved: str | None) -> str:
+        """Choose the run identity before creating the population or writing any events."""
+        return saved if saved is not None else f"{STAGE}-{seed}-{uuid.uuid4().hex[:8]}"
+
     def population_event(self, event: dict) -> None:
         with (self.output / "population.jsonl").open("a") as stream:
             stream.write(json.dumps({"lineage": self.lineage,
@@ -595,6 +612,11 @@ class HistoryTrainer:
                            "(critic storage); the acting team's round return; the seat "
                            "that leads the next trick after the executed candidate",
                 "lead_schema": LEAD_SCHEMA,
+                **({"critic_teaching": {
+                    "target": "detached normalized critic slots before flattening",
+                    "loss": "mean squared error", "coefficient": 0.10,
+                    "warmup_updates": self.config.teaching_warmup_updates,
+                }} if self.config.critic_teaching else {}),
                 "policy_input": "none: heads read the encoder/decision state only "
                                 "(lead: the executed candidate's scorer input)",
                 **({"borel2": {
@@ -729,53 +751,49 @@ class HistoryTrainer:
         return self.collector.seat_features(data["env"][rows], data["match"][rows],
                                             data["seat"][rows], data["version"][rows])
 
+    def _critic_host_arrays(self, data: dict[str, np.ndarray], rows: np.ndarray
+                            ) -> tuple[np.ndarray, ...]:
+        inputs = (data["obs"][rows], data["hidden"][rows])
+        seats = self.critic_seats(rows)
+        return inputs if seats is None else (*inputs, seats)
+
     @torch.no_grad()
-    def refresh_values(self, chunk: int = 4096) -> np.ndarray:
-        """Current critic value of every stored row (completed or not)."""
+    def refresh_values(self, chunk: int = 1024) -> np.ndarray:
+        """Current critic value of completed rows, and zero for unfinished rows."""
         data = self.buffer.compact()
-        n = len(self.buffer)
-        values = np.zeros(n, np.float32)
-        for begin in range(0, n, chunk):
-            obs = torch.as_tensor(data["obs"][begin:begin + chunk], device=self.device)
-            hidden = torch.as_tensor(data["hidden"][begin:begin + chunk], device=self.device)
-            seats = self.critic_seats(slice(begin, begin + chunk))
-            if seats is not None:
-                seats = torch.as_tensor(seats, device=self.device)
-            values[begin:begin + chunk] = self.critic(obs, hidden, seats).float().cpu().numpy()
+        values = np.zeros(len(self.buffer), np.float32)
+        completed = np.sort(self.buffer.completed_rows())
+        for begin in range(0, len(completed), chunk):
+            rows = completed[begin:begin + chunk]
+            obs, hidden, *seats = upload_arrays(self._critic_host_arrays(data, rows), self.device)
+            values[rows] = self.critic(obs, hidden, seats[0] if seats else None).float().cpu().numpy()
         return values
 
     @torch.no_grad()
-    def refresh_vrpo_values(self, chunk: int = 4096) -> tuple[np.ndarray, np.ndarray]:
-        """Current VRPO critic ``(Q(s, a_chosen), V^pi(s))`` of every stored row."""
+    def refresh_vrpo_values(self, chunk: int = 1024) -> tuple[np.ndarray, np.ndarray]:
+        """Current ``(Q(s, a_chosen), V^pi(s))`` on completed rows, zero elsewhere."""
         from train.q_critic import expected_value
 
         data = self.buffer.compact()
         n = len(self.buffer)
         q_chosen = np.zeros(n, np.float32)
         v_pi = np.zeros(n, np.float32)
-        if n == 0:
+        completed = np.sort(self.buffer.completed_rows())
+        if not len(completed):
             return q_chosen, v_pi
         if "cand_probs" not in data:
             raise RuntimeError("VRPO requires stored learner candidate probabilities")
-        starts = data["cand_start"]
-        counts_all = data["cand_count"]
-        for begin in range(0, n, chunk):
-            end = min(begin + chunk, n)
-            obs = torch.as_tensor(data["obs"][begin:end], device=self.device)
-            hidden = torch.as_tensor(data["hidden"][begin:end], device=self.device)
-            seats = self.critic_seats(slice(begin, end))
-            if seats is not None:
-                seats = torch.as_tensor(seats, device=self.device)
-            counts = torch.as_tensor(counts_all[begin:end], dtype=torch.long, device=self.device)
-            lo = int(starts[begin])
-            hi = int(starts[end - 1] + counts_all[end - 1])
-            cand = torch.as_tensor(data["cand"][lo:hi], device=self.device)
-            probs = torch.as_tensor(data["cand_probs"][lo:hi], dtype=torch.float32, device=self.device)
-            q_flat = self.critic.forward_all(obs, hidden, cand, counts, seats)
-            v_pi[begin:end] = expected_value(q_flat, probs.to(q_flat.dtype), counts).float().cpu().numpy()
-            picks = torch.as_tensor(starts[begin:end] - lo + data["chosen"][begin:end],
-                                    dtype=torch.long, device=self.device)
-            q_chosen[begin:end] = q_flat[picks].float().cpu().numpy()
+        for begin in range(0, len(completed), chunk):
+            rows = completed[begin:begin + chunk]
+            counts_h = data["cand_count"][rows].astype(np.int64, copy=False)
+            src = ragged_index(data["cand_start"][rows], counts_h)
+            picks_h = np.cumsum(counts_h) - counts_h + data["chosen"][rows]
+            cand, probs, counts, picks, obs, hidden, *seats = upload_arrays(
+                (data["cand"][src], data["cand_probs"][src].astype(np.float32, copy=False),
+                 counts_h, picks_h, *self._critic_host_arrays(data, rows)), self.device)
+            q_flat = self.critic.forward_all(obs, hidden, cand, counts, seats[0] if seats else None)
+            v_pi[rows] = expected_value(q_flat, probs.to(q_flat.dtype), counts).float().cpu().numpy()
+            q_chosen[rows] = q_flat[picks].float().cpu().numpy()
         return q_chosen, v_pi
 
     def recompute_log_probs(self, rows: np.ndarray, streams=None
@@ -797,7 +815,8 @@ class HistoryTrainer:
         return sum(len(labels[r][0]) - 1 for r in rows.tolist() if r in labels)
 
     def minibatch_loss(self, rows: np.ndarray, *, graphs: LearnerGraphs | None = None,
-                       branch_pairs_per_row: float | None = None
+                       branch_pairs_per_row: float | None = None,
+                       value_backward_scale: float | None = None
                        ) -> dict[str, torch.Tensor]:
         cfg = self.config
         predict = cfg.response_mode != "none"
@@ -841,19 +860,46 @@ class HistoryTrainer:
         self.learn_mark("batch_and_upload")
         inputs, chosen, row = batch.inputs, batch.chosen, batch.fields
         inputs.learner_graphs = graphs
+        shared_rank = None
+        rank_encoder = self.actor.rank_encoder
+        # Rank graph replay takes the original observation and owns its feature extraction.
+        if (graphs is None and rank_encoder is not None and self.actor.config.private_obs_mode == "full"
+                and getattr(self.critic, "rank_encoder", None) is not None):
+            shared_rank = rank_features(inputs.obs.float(), rank_encoder.card_index,
+                                        rank_encoder.global_index)
+        critic_targets = [] if cfg.critic_teaching else None
+        if cfg.vrpo:
+            value_pred = self.critic.forward_chosen(
+                inputs.obs, row["hidden"], inputs.cand[chosen], row.get("critic_seats"),
+                precomputed_rank_features=shared_rank)
+        elif critic_targets is not None or shared_rank is not None:
+            value_pred = self.critic(inputs.obs, row["hidden"], row.get("critic_seats"),
+                                     targets=critic_targets, precomputed_rank_features=shared_rank)
+        else:
+            value_pred = self.critic(inputs.obs, row["hidden"], row.get("critic_seats"))
+        value_loss = F.mse_loss(value_pred, row["returns"])
+        value_total = cfg.value_coef * value_loss
+        if value_backward_scale is not None:
+            self.learn_mark("forward")
+            (value_total if value_backward_scale == 1.0 else value_backward_scale * value_total).backward()
+            self.learn_mark("backward")
+            value_loss, value_total = value_loss.detach(), value_total.detach()
+            del value_pred
+
         inputs.candidate_rows = inputs.rows  # shared by the router, log-softmax and entropy
         play_mask = row["play_row"].bool() if "play_row" in row else None
         response_stats = {}
         aux_stats = {}
         aux_branch = {}
         heads = self.actor.aux_head_names
-        if not predict and not heads:
-            all_log_probs = self.actor.candidate_log_probs(inputs)
+        teaching = [] if cfg.critic_teaching else None
+        if not predict and not heads and teaching is None:
+            all_log_probs = self.actor.candidate_log_probs(inputs, precomputed_rank_features=shared_rank)
         else:
             encoded_streams: list = []
             rank_out = self.actor.rank_out()
             state = self.actor.decision_states(None, inputs, encoded_streams if heads else None,
-                                               rank_out=rank_out)
+                                               rank_out=rank_out, precomputed_rank_features=shared_rank)
             chosen_only = cfg.learner_chosen_response
             lead_logits: list = []
             beat_out: list = []
@@ -870,7 +916,7 @@ class HistoryTrainer:
                 state, inputs.cand, inputs.offsets, predict=predict,
                 response_rows=chosen if (predict and chosen_only) else None, rows=inputs.rows,
                 obs=inputs.obs, lead_rows=chosen if "lead" in heads else None,
-                lead_out=lead_logits, rank_tokens=self.actor.rank_tokens(rank_out),
+                teaching_out=teaching, lead_out=lead_logits, rank_tokens=self.actor.rank_tokens(rank_out),
                 beat_select=beat_select, beat_out=beat_out if beat_select else None,
                 value_rows=value_rows, value_out=value_out if value_rows is not None else None)
             all_log_probs = segment_log_softmax(logits, inputs.rows, inputs.decisions)
@@ -908,7 +954,7 @@ class HistoryTrainer:
         log_prob = all_log_probs[chosen]
         entropy = segment_entropy(all_log_probs, inputs.rows, inputs.decisions)
         old = row["logp"]
-        advantage, returns = row["advantage"], row["returns"]
+        advantage = row["advantage"]
         log_ratio = log_prob - old
         ratio = log_ratio.exp()
         if self.advantage_moments is not None:   # data parallel: the cross-rank minibatch
@@ -933,12 +979,12 @@ class HistoryTrainer:
             policy_total = policy_total + aux_stats["aux_coefficient"] * aux_stats["aux_loss"]
         if aux_branch:
             policy_total = policy_total + aux_branch["branch_coefficient"] * aux_branch["branch_loss"]
-        if cfg.vrpo:
-            value_pred = self.critic.forward_chosen(inputs.obs, row["hidden"],
-                                                    inputs.cand[chosen], row.get("critic_seats"))
-        else:
-            value_pred = self.critic(inputs.obs, row["hidden"], row.get("critic_seats"))
-        value_loss = F.mse_loss(value_pred, returns)
+        if teaching is not None:
+            loss = F.mse_loss(teaching[0], critic_targets[0])
+            warmup = max(1, cfg.teaching_warmup_updates)
+            weight = 0.10 * min(1.0, (self.progress["teaching_updates"] + 1) / warmup)
+            policy_total = policy_total + weight * loss
+            aux_stats.update(teaching_loss=loss, teaching_coefficient=loss.new_tensor(weight))
         with torch.no_grad():
             delta = ratio - 1
             approx_kl = (delta - log_ratio).mean()
@@ -946,7 +992,7 @@ class HistoryTrainer:
             clip_fraction = (deviation > cfg.clip).float().mean()
             ratio_deviation = deviation.max()
         self.learn_mark("forward")
-        return {"policy_total": policy_total, "value_total": cfg.value_coef * value_loss,
+        return {"policy_total": policy_total, "value_total": value_total,
                 "policy_loss": surrogate, "value_loss": value_loss, "entropy": mean_entropy,
                 "approx_kl": approx_kl, "clip_fraction": clip_fraction,
                 "ratio_deviation": ratio_deviation, **response_stats, **aux_stats, **aux_branch,
@@ -1248,13 +1294,11 @@ class HistoryTrainer:
             loss = partial(loss, branch_pairs_per_row=branch_pairs_per_row)
         self.microbatches += len(chunks)
         if len(chunks) == 1:
-            terms = loss(rows)
+            terms = loss(rows, value_backward_scale=scale)
             if scale == 1.0:
                 terms["policy_total"].backward()
-                terms["value_total"].backward()
             else:
                 (scale * terms["policy_total"]).backward()
-                (scale * terms["value_total"]).backward()
             self.learn_mark("backward")
             return terms
         # Keep advantage normalization over the full minibatch when single-process
@@ -1268,9 +1312,9 @@ class HistoryTrainer:
         try:
             for chunk in chunks:
                 weight = float(len(chunk)) / total_rows
-                terms = loss(chunk)
-                ((scale * weight) * terms["policy_total"]).backward()
-                ((scale * weight) * terms["value_total"]).backward()
+                chunk_scale = scale * weight
+                terms = loss(chunk, value_backward_scale=chunk_scale)
+                (chunk_scale * terms["policy_total"]).backward()
                 self.learn_mark("backward")
                 for key, value in terms.items():
                     if key in ("policy_total", "value_total"):
@@ -1279,7 +1323,7 @@ class HistoryTrainer:
                     if key == "ratio_deviation":
                         combined[key] = (torch.maximum(combined[key], detached)
                                          if key in combined else detached)
-                    elif key in ("aux_coefficient", "branch_coefficient"):
+                    elif key in ("aux_coefficient", "branch_coefficient", "teaching_coefficient"):
                         combined[key] = detached
                     else:
                         combined[key] = (combined[key] + weight * detached
@@ -1483,6 +1527,8 @@ class HistoryTrainer:
         cited = self.buffer.next_iteration()
         pruned = self.store.prune(cited)
         self.progress["updates"] += 1
+        if self.config.critic_teaching and stats["minibatches"]:
+            self.progress["teaching_updates"] += 1
         self.population.decisions.update(self.collector.policy_decisions)
         if (stats["minibatches"] and self.config.snapshot_updates
                 and self.progress["updates"] % self.config.snapshot_updates == 0):

@@ -296,6 +296,16 @@ class RoundPlan:
     rank: np.ndarray               # [n] rank of a decision within its context
     slots: int                     # most decisions of one context
     longest: int                   # Lmax: encoded events of the longest round
+    device_tensors: tuple[Tensor, ...] | None = None
+
+
+def round_plan_host_arrays(plan: RoundPlan) -> tuple[np.ndarray, ...]:
+    """The decoder's eleven arrays, in upload order."""
+    steps = np.arange(plan.longest, dtype=np.int64)
+    return (plan.entry_match, plan.entry_start[:, None] + steps[None],
+            steps[None] < plan.entry_length[:, None], plan.entry_length, plan.entry_round,
+            plan.past, plan.source.reshape(-1), plan.context, plan.effective_prefix,
+            plan.rank, plan.entry_active)
 
 
 def plan_rounds(streams: Sequence[tuple[np.ndarray, int]], match_index: np.ndarray,
@@ -421,7 +431,7 @@ class RoundNextTargets:
 
 
 def decode_round_states(actor: Any, query: Tensor, encoded: Tensor | None, inputs: Any,
-                        collect: list | None = None) -> Tensor:
+                        collect: list | None = None, *, grid_memory: list | None = None) -> Tensor:
     """Base decision states ``[n, width]`` of a round-summary actor (see the module doc).
 
     ``encoded is None``: the learner and every uncached caller. ``inputs.streams`` are the
@@ -441,6 +451,8 @@ def decode_round_states(actor: Any, query: Tensor, encoded: Tensor | None, input
                                                  encoded.device)
         effective = streams.context_prefix.to(device=query.device,
                                               dtype=torch.long)[inputs.match_index]
+        if grid_memory is not None:
+            grid_memory.extend((encoded, pos_seat, inputs.match_index, effective, inputs.seat))
         return actor.private_decoder(
             query, actor.attention_norm, encoded, pos_seat, pos_round, inputs.match_index,
             effective, inputs.seat, rounds_in,
@@ -465,13 +477,11 @@ def decode_round_states(actor: Any, query: Tensor, encoded: Tensor | None, input
         return torch.zeros_like(query)
     Lmax = plan.longest
     stride = Lmax + 1
-    steps = np.arange(Lmax, dtype=np.int64)
-    host = (plan.entry_match, plan.entry_start[:, None] + steps[None],
-            steps[None] < plan.entry_length[:, None], plan.entry_length, plan.entry_round,
-            plan.past, plan.source.reshape(-1), plan.context, plan.effective_prefix,
-            plan.rank, plan.entry_active)
+    tensors = plan.device_tensors
+    if tensors is None:
+        tensors = upload_arrays(round_plan_host_arrays(plan), device)
     (match_d, position_d, valid_d, length_d, round_d, past_d, source_d, context_d,
-     effective_d, rank_d, active_d) = upload_arrays(host, device)
+     effective_d, rank_d, active_d) = tensors
     T = streams.tokens.shape[1]
     if Lmax and T:
         rows = match_d[:, None].expand(E, Lmax)
@@ -507,9 +517,11 @@ def decode_round_states(actor: Any, query: Tensor, encoded: Tensor | None, input
     flat_round = torch.cat((pos_round.reshape(-1), slot_round, slot_round.new_zeros(1)))
     contexts, size = plan.source.shape
     memory = flat.index_select(0, source_d).view(contexts, size, W)
+    positions = flat_seat.index_select(0, source_d).view(contexts, size)
+    if grid_memory is not None:
+        grid_memory.extend((memory, positions, context_d, effective_d, inputs.seat))
     return actor.private_decoder(
-        query, actor.attention_norm, memory,
-        flat_seat.index_select(0, source_d).view(contexts, size),
+        query, actor.attention_norm, memory, positions,
         flat_round.index_select(0, source_d).view(contexts, size),
         context_d, effective_d, inputs.seat, rounds_in,
         one_decision_per_stream=inputs.one_decision_per_stream,

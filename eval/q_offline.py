@@ -1017,8 +1017,9 @@ def compare(args: argparse.Namespace) -> None:
         test_seeds = {r["seed"] for r in test_rounds}
         if not val_seeds or train_seeds & val_seeds or test_seeds & (train_seeds | val_seeds):
             raise ValueError("train, val and test need disjoint deals and a nonempty validation set")
+        fit_cfg = replace(checkpoint_critic.config, vrpo=False, critic_teaching=False)
         if not args.no_fit_mlp:
-            mlp_cfg = replace(checkpoint_critic.config, critic_rank_layers=0, vrpo=False)
+            mlp_cfg = replace(fit_cfg, critic_rank_layers=0)
             torch.manual_seed(args.seed)
             mlp_critic = HistoryCritic(mlp_cfg)
             fit_info["mlp_v"] = fit_v_critic(
@@ -1026,11 +1027,10 @@ def compare(args: argparse.Namespace) -> None:
                 batch=args.batch, seed=args.seed, torch=torch)
             critics["mlp_v"] = mlp_critic
         rank_cfg = replace(
-            checkpoint_critic.config,
+            fit_cfg,
             critic_rank_layers=args.critic_rank_layers,
             critic_rank_width=args.critic_rank_width,
             critic_rank_heads=args.critic_rank_heads,
-            vrpo=False,
         )
         torch.manual_seed(args.seed + 1)
         rank_critic = HistoryCritic(rank_cfg)

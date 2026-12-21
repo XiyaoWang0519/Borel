@@ -125,8 +125,8 @@ def upload_arrays(arrays: Sequence[np.ndarray], device: str | torch.device, *,
         total = start + tensor.numel() * tensor.element_size()
         layout.append((start, total))
     asynchronous = device.type == "cuda" and (_PINNED_CUDA_UPLOAD if pinned is None else pinned)
-    host = (torch.zeros(total, dtype=torch.uint8, pin_memory=True) if asynchronous
-            else torch.zeros(total, dtype=torch.uint8))
+    # Each returned field is fully written by copy_; the alignment gaps are unused.
+    host = torch.empty(total, dtype=torch.uint8, pin_memory=asynchronous)
     for tensor, (start, end) in zip(tensors, layout):
         host[start:end].copy_(_byte_view(tensor))
     # The local staging tensor is never mutated after enqueue. PyTorch's pinned

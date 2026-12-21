@@ -9,11 +9,16 @@ development machine. "(cluster only, not run here)" marks a command this rewrite
 
 ## 0. Today
 
-- **Borel 1 Lemma** (43.3M parameters, `scale-bplus-2026-12-07`) runs on two L40S GPUs on Velocity.
-  Its 24-hour Slurm slices continue until a stop request or an error. The
-  [launch record](reports/bplus-run-2026-12-07.md) describes the starting configuration.
-- **Borel 1 Theorem** (92.2M parameters, `scale-c-2026-12-07`) runs on two RTX PRO 6000 Blackwell GPUs on
-  CloudRift. Its remaining prepaid credit sets the training horizon. See section 7 for the final backup and release.
+- **Borel 2** has completed a short Colab rehearsal. See the
+  [reference recipe](../train/README.md#borel-2-reference-training) for the model
+  and teaching schedule. The rehearsal used temporary weights for diagnostics.
+  Any formal run requires separate authorization, a new seed and a fresh directory.
+- **Borel 1 Lemma** (43.3M parameters, `scale-bplus-2026-12-07`) finished at `u68722` on
+  December 19 on two L40S GPUs. Its [launch record](reports/bplus-run-2026-12-07.md)
+  describes the starting configuration on Velocity.
+- **Borel 1 Theorem** (92.2M parameters, `scale-c-2026-12-07`) finished at `u68722` on
+  December 17 on two RTX PRO 6000 Blackwell GPUs. See section 7 for the backup procedure.
+  Sections 3 and 6–7 document the first generation's settings and operations.
 - Both runs resumed on December 12, 2026 with the same optimizer and rollout changes, engine `83392eeff526` and source
   `3b83aea95caf`. See section 3 for the effective settings and [the speed topic](topics/speed.md) for measurements.
   The release was built on each run's compatible engine. A current working-tree archive can have a different digest.
@@ -35,16 +40,16 @@ ships only as CPython 3.12 macOS ARM64 binaries), install `torch>=2.9,<3`, then 
 `onnxruntime` and `pillow` are also installed there; `eval/v1t` needs `onnxruntime`.
 
 ```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$PY" && cmake --build build -j
-./build/cpp/tests/gd_tests && "$PY" oracle/test_gd_reference.py
-OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "$PY" -m pytest -q tests -n 4 --dist=worksteal
-./scripts/check.sh
+./scripts/check.sh          # routine local check, including the build
+./scripts/check.sh --full   # full suite when needed
 ```
 
 Without `-DPython_EXECUTABLE`, a fresh configure picks the system's newest Python (Homebrew 3.14 here) and builds an extension the 3.12
 environment cannot import. `scripts/check.sh` passes the flag. It uses `$PY` if set, otherwise an active environment, `.venv`, or
 `.work/external/danlm-venv`, in that order (a relative `PY` is taken from the caller's directory), then runs the build, C++ tests, oracle,
-pytest, two fuzz runs and `scripts/check_docs.py`.
+pytest, two fuzz runs and `scripts/check_docs.py`. The [local selection](../tests/README.md#run)
+uses two pytest workers and 2,000 rounds per fuzz driver. The full run includes distributed
+tests and 20,000 rounds per driver.
 
 Sanitizers on macOS: `undefined` only (AddressSanitizer hangs here). Keep the Python extension out, or the instrumented module replaces
 the one in `python/gd/`:

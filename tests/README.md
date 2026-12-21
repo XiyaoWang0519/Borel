@@ -2,19 +2,32 @@
 
 ## Run
 
-Build the extension first (see [AGENTS.md](../AGENTS.md)), then from the repo root:
+Run from the repo root. The script builds the extension and caps BLAS threads.
 
 ```sh
-PY=.work/external/danlm-venv/bin/python   # or any Python with the requirements and a
-                                          # matching gd build
-"$PY" -m pytest -q tests -n 4 --dist=worksteal
+./scripts/check.sh                       # local checks, two pytest workers
+./scripts/check.sh --full                # optional, to reproduce the full suite locally
+PY=.work/external/danlm-venv/bin/python
+"$PY" -m pytest -q tests/test_history_population.py   # example outside the local list
 ```
+
+Both modes run all C++ unit tests, the independent Python oracle, both fuzz
+drivers and the documentation check. The [local list](../scripts/check.sh)
+covers rules and legal moves, privacy, history caches, training and resume,
+Borel 2, export and play. It runs 2,000 rounds per fuzz driver.
+
+Before a code commit, run the local checks plus the affected tests they miss.
+Use the diff and the map below to choose additional files or individual cases.
+Some files contribute only selected cases to the local checks. CI runs the full suite.
+
+`--full` and CI discover all files under `tests/` and run 20,000 rounds per
+driver. This includes the multi-process trainers, full cache comparisons,
+benchmarks and packaging. The distributed and HTTP tests need loopback sockets.
+New files enter the full suite automatically. Keep the local list small.
 
 `pyproject.toml` (`pythonpath`) and `conftest.py` both put the repo root, `oracle/` and
 `python/` on the path, so `PYTHONPATH` is not needed; `GD_PACKAGE_DIR` selects another
 built `gd`. With no path argument pytest collects `tests` and `oracle` (`testpaths`).
-`scripts/check.sh` runs `tests` with BLAS threads capped, plus the C++ tests, oracle,
-fuzzer and `check_docs.py` ([scripts/](../scripts/README.md)).
 
 ## Skips
 
@@ -75,6 +88,9 @@ All names are `tests/<name>`.
 | `test_history_branch.py` | Branch learning, read-only `VecEnv.row_state`, sampling quotas and candidate picks, collected points and replay labels, zero-weight equivalence, carried labels, empty batches, offloaded snapshots with Triton enabled, sparse-pair gradients across microbatches and ranks, DDP timing, resume and selection independent of hidden hands |
 | `test_history_exploration.py` | Exploration schedule: stage and weights by hand, the trainer's weighted entropy against a hand computation, the PPO ratio independent of the weights, unit weights bit-identical to the global entropy (one thread), microbatches against the whole minibatch, relaxed tables from seed, window and table, solo tables and no extra draws at share 0, resume continuing the schedule, no new stored fields when off, refusals, two-rank DDP |
 | `test_history_borel2_heads.py` | Card-count and can-beat heads: `can_beat_labels` against the oracle (wild cards, four jokers, straight flushes, one-play finish), count targets, bounds and baseline, candidate selection, heads off change nothing, privacy (hidden cards swapped keep the policy), length groups, microbatches, resume adding heads, two-rank DDP, label timing |
+| `test_history_grid.py` | Borel 2 grid, seat reviews, cache and prefix parity, legal redeals, teaching gradients, inference export, Adam state when adding heads, teaching warmup across empty collections and resume, offline critic comparison |
+| `test_history_grid_kernels.py` | Grid attention, seat-review backward launch limits, dense-reference output and gradient checks, and repeatability on CUDA |
+| `test_history_grid_rollout.py` | Borel 2 merged snapshots and joint learner parity, paged grid K/V, and learner slot invalidation |
 | `test_history_critic_rank.py` | 16-slot critic, `q_offline compare` with disjoint deals, GAE lambdas, variance, slope and Spearman rank correlation, calibration against realized team returns with GAE and VRPO, parameter count, lossless hidden-card features, privacy, train/resume/`make_slim.py`/`exploration_audit`, two-rank DDP |
 | `test_history_vrpo.py` | VRPO / Q-boosting (`--vrpo`), offline policy expectations for sampled and greedy seats, config refusals, zero-init `Q == V`, reduction to GAE when Q is constant, hand-computed two-team sign flips, stored candidate probabilities across `next_iteration` and coexistence with branch learning, flat and structured Critic train/resume/`make_slim.py`, two-rank DDP |
 | `test_borel2_off_equivalence.py` | `scripts/borel2_off_equivalence.py`: two dumps of the same tree agree, a changed dump is reported |

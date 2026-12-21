@@ -57,10 +57,16 @@ def critic_rank_features(
     seat_identity: bool = False,
     card_index: Tensor | None = None,
     global_index: Tensor | None = None,
+    precomputed: tuple[Tensor, Tensor, Tensor, Tensor, Tensor] | None = None,
 ) -> tuple[Tensor, Tensor, Tensor, Tensor, Tensor]:
-    """``(nat [n, 13, 168], bj [n, 33], rj [n, 33], glob [n, 391 (+6)], level [n])``."""
+    """``(nat [n, 13, 168], bj [n, 33], rj [n, 33], glob [n, 391 (+6)], level [n])``.
+
+    ``precomputed``, if supplied, is ``rank_features(obs.float())`` for this observation.
+    """
     n = len(obs)
-    nat, bj, rj, glob, level = rank_features(obs, card_index, global_index)
+    if precomputed is None:
+        precomputed = rank_features(obs, card_index, global_index)
+    nat, bj, rj, glob, level = precomputed
     h_planes = hidden_card_planes(hidden)                                    # [n, 6, 54]
     h_suits = h_planes[:, :, :RANKS * 4].reshape(n, HIDDEN_PLANES, RANKS, 4).permute(0, 2, 1, 3)
     # Round-level flag of each natural rank (already extracted as nat[..., -3:-2]).
@@ -115,18 +121,22 @@ class RankFieldCriticEncoder(nn.Module):
         self.register_buffer("power_table", power_table, persistent=False)
         self.register_buffer("power_rel_bucket", rel_bucket, persistent=False)
 
-    def forward(self, obs: Tensor, hidden: Tensor, seats: Tensor | None = None) -> Tensor:
+    def forward(self, obs: Tensor, hidden: Tensor, seats: Tensor | None = None,
+                *, targets: list | None = None,
+                precomputed: tuple[Tensor, Tensor, Tensor, Tensor, Tensor] | None = None) -> Tensor:
         nat, bj, rj, glob, level = critic_rank_features(
-            obs.float(), hidden, seats, seat_identity=self.seat_identity,
-            card_index=self.card_index, global_index=self.global_index)
+            obs.float() if precomputed is None else obs, hidden, seats,
+            seat_identity=self.seat_identity, card_index=self.card_index,
+            global_index=self.global_index, precomputed=precomputed)
         x = torch.cat((self.nat_in_proj(nat), self.bj_in_proj(bj)[:, None],
                        self.rj_in_proj(rj)[:, None], self.global_in_proj(glob)[:, None]), dim=1)
         ranks = self.seq_emb[None] + self.power_emb(self.power_table[level])
         position = torch.cat((ranks, self.global_emb.expand(len(obs), 1, -1)), dim=1)
         x = x + position
-        bucket = self.power_rel_bucket[level]
         for layer in self.layers:
-            x = layer(x, bucket)
+            x = layer(x, self.power_rel_bucket, level=level)
         tokens = self.out_norm(x)
+        if targets is not None:
+            targets.append(tokens.detach())
         return activate(self.out_ln(self.out_proj(tokens.reshape(len(obs), -1))),
                         self.negative_slope)

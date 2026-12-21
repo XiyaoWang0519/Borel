@@ -148,6 +148,18 @@ def check_architecture(c: Any) -> None:
     if c.candidate_rank_readout and (c.private_rank_layers < 1 or c.candidate_router_rounds < 1):
         raise ValueError("candidate_rank_readout requires private_rank_layers > 0 and "
                          "candidate_router_rounds > 0")
+    if c.grid_layers < 0 or c.grid_width < 1:
+        raise ValueError("grid_layers must be nonnegative and grid_width positive")
+    if c.grid_layers:
+        if not (c.candidate_rank_readout and c.round_summary_tokens and c.candidate_afterstate
+                and c.candidate_router_rounds == 4 and c.candidate_router_slots == 8):
+            raise ValueError("grid_layers requires candidate_rank_readout, round summaries, "
+                             "candidate_afterstate and four router rounds with eight slots")
+        reviews = c.grid_reviews.split(",") if c.grid_reviews else []
+        if not set(reviews) <= {"1", "2", "3"} or len(set(reviews)) != len(reviews):
+            raise ValueError("grid_reviews must list unique rounds from 1,2,3 or be empty")
+    if c.critic_teaching and (not c.grid_layers or not c.critic_rank_layers or c.vrpo):
+        raise ValueError("critic_teaching requires a grid and structured value critic without VRPO")
     if c.critic_rank_layers < 0:
         raise ValueError("critic_rank_layers must not be negative")
     if c.critic_rank_layers > 0:
@@ -286,6 +298,15 @@ class HistoryPPOConfig:
         False, "add each candidate's rank tokens (weighted by its cards' ranks) to its router "
                "input; needs --private-rank-layers and --candidate-router-rounds",
         policy="private_rank_layers")
+    grid_layers: int = _opt(0, "Borel 2 row/column layers (0 disables the grid)",
+                            policy=True, quiet=True)
+    grid_width: int = _opt(128, "width per grid slot", policy="grid_layers", quiet=True)
+    grid_reviews: str = _opt("1,3", "comma-separated rounds after which to reread public history",
+                             policy="grid_layers", quiet=True)
+    critic_teaching: bool = _opt(False, "predict detached critic slots from the grid",
+                                 policy=True, quiet=True)
+    teaching_warmup_updates: int = _opt(100, "updates to ramp only critic teaching to 0.10",
+                                       quiet=True)
     critic_rank_layers: int = _opt(
         0, "16-slot four-hand rank-field critic (train/history_critic.py): layers of "
            "16 x 16 attention over 15 rank drawers and one global drawer (0: flat MLP critic); "
@@ -401,8 +422,9 @@ class HistoryPPOConfig:
         False, "include learner rows in the merged snapshot inference call (FP32 order "
                "may change, learner always samples)", resume=True)
     rollout_grouped_router: bool = _opt(
-        False, "group merged router projections by identity and skip heavy padding in the "
-               "rank encoder and Triton paged cache (NVIDIA Ampere or newer, TF32)", resume=True)
+        False, "group merged router and belief grid projections by identity and skip heavy "
+               "padding in the rank encoder and Triton paged cache (IEEE FP32 by default, "
+               "TF32 on NVIDIA Ampere or newer with --tf32)", resume=True)
     rollout_trim_cuda_cache: bool | None = _opt(
         None, "torch.cuda.empty_cache() after collect and after learn (allocator timing "
               "only; without it reserved memory only ratchets upward); auto follows "
@@ -411,7 +433,7 @@ class HistoryPPOConfig:
         False, "let CUDA FP32 matmuls (cuBLAS) and cuDNN use TF32 Tensor Cores (default: "
                "IEEE FP32, matmul precision 'highest'; train.history_transfers."
                "configure_float32_precision). Recorded in the checkpoint and manifest; "
-               "Required by rollout_grouped_router. Other Triton kernels keep their "
+               "Also selects TF32 for grouped rollout projections. Other Triton kernels keep their "
                "own precision. Refused if NVIDIA_TF32_OVERRIDE disagrees. "
                "Same weights, different rounding from the switch on", resume=True)
     # ---- learner ----
@@ -512,6 +534,8 @@ class HistoryPPOConfig:
                     and not math.isfinite(value)):  # Real also covers NumPy scalars
                 raise ValueError(f"{f.name} must be finite")
         check_architecture(self)
+        if self.teaching_warmup_updates < 0:
+            raise ValueError("teaching_warmup_updates must be nonnegative")
         if self.candidate_router_triton and not self.candidate_router_rounds:
             raise ValueError("candidate_router_triton requires candidate_router_rounds > 0")
         if self.candidate_router_rounds > 0 and self.factor_scorer_input:
@@ -542,9 +566,9 @@ class HistoryPPOConfig:
             raise ValueError('batch_snapshot_encoder requires rollout_paged_cache and merged '
                              'snapshot policies')
         if self.rollout_grouped_router and not (
-                self.batch_snapshot_policies and self.candidate_router_triton and self.tf32):
+                self.batch_snapshot_policies and self.candidate_router_triton):
             raise ValueError("rollout_grouped_router needs batch_snapshot_policies, "
-                             "candidate_router_triton and tf32")
+                             "candidate_router_triton")
         if self.rollout_joint_learner and not (self.batch_snapshot_encoder and
                 self.rollout_decoder_kv_cache == self.rollout_snapshot_decoder_kv_cache):
             raise ValueError("rollout_joint_learner needs batch_snapshot_encoder "

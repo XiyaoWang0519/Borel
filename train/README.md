@@ -19,7 +19,7 @@ not rename or move them. See also [eval/](../eval/README.md),
 | File | Status | What it is |
 |---|---|---|
 | `__init__.py` | - | Package marker |
-| `history_ddp.py` | prod | `python -m train.history_ddp`: one trainer per rank, gradients averaged over ranks. At startup and after each update a single Gloo MAX over signed pairs checks the minimum and maximum FP64 sum of each parameter tensor. Nonfinite or unequal sums fail on all ranks |
+| `history_ddp.py` | prod | `python -m train.history_ddp`: one trainer per rank, gradients averaged over ranks. All ranks agree on rank 0's lineage before creating the population or writing the first event. At startup and after each update a single Gloo MAX over signed pairs checks the minimum and maximum FP64 sum of each parameter tensor. Nonfinite or unequal sums fail on all ranks |
 | `history_shared_reduce.py` | prod | `--ddp-backend ipc` packs gradients into per-rank CUDA buffers. Leaders sum locally in rank order and use NCCL between cards. Each peer owns one IPC handle per shared allocation. Release borrowed tensors before the owners exit |
 | `history_ppo.py` | prod | `HistoryTrainer`: PPO update, checkpoint, resume; also a one-process CLI |
 | `history_config.py` | prod | `HistoryPPOConfig` (one declaration per option, from which the CLI flags, `RESUME_OVERRIDES` and `policy_config` are generated), validation |
@@ -66,7 +66,7 @@ floating-point summation order). Background: [docs/topics/speed.md](../docs/topi
 | `history_paged_attention.py` | prod | Backend choice for attention read straight from the pages (`--rollout-triton-paged-attention`) |
 | `history_paged_attention_kernel.py` | prod | The Triton kernel behind it (CUDA only) |
 | `history_learner_graphs.py` | opt-in | CUDA graph replay for the learner's rank encoder, causal public stream and round summarizer. Larger inputs run the original modules. Each backward completes before the next replay |
-| `history_grouped_router.py` | prod | `--rollout-grouped-router` runs the candidate router on real rows with separate projection weights per policy. The rank encoder and merged Triton paged cache reuse these kernels on real decisions and new public events when padding is heavy. Requires CUDA, Triton and explicit TF32 |
+| `history_grouped_router.py` | prod | `--rollout-grouped-router` runs the candidate router and belief grid on real rows with separate projection weights per policy. The rank encoder and merged Triton paged cache reuse these kernels when padding is heavy. Requires CUDA and Triton. Grouped projections use IEEE FP32 by default |
 | `history_snapshot_batch.py` | prod | One merged actor call over the stacked weights of all snapshot opponents (`--batch-snapshot-policies`). With `--batch-snapshot-encoder` too, the stacked copy (`SnapshotHeads`, grown 4 slots at a time) is the only one on the GPU: the trainer keeps population snapshots on the CPU (`HistoryPopulation(snapshot_device="cpu")`) |
 | `history_transfers.py` | prod | Packs mixed-dtype arrays into one host/GPU copy |
 
@@ -286,6 +286,75 @@ and preserves old checkpoints. The forked search cache rejects summaries. The Nu
 Botzone player supports them on decoder actors, and the DanLM arena serves round 0 only
 (a DanLM game is one round). Acceptance is `tests/test_history_round_summary.py`.
 
+## Borel 2 reference training
+
+Use a fresh lineage. The following single-process starting configuration uses the
+Lemma-sized trunk and optimizer. Supply the device, output, seed, updates, batch
+sizes and checkpoint cadence separately. A short Colab rehearsal tested this grid
+and its 100-update teaching warmup on CUDA. Record the chosen batch sizes,
+snapshot and cache settings, precision and dependencies alongside the run.
+Use the matching
+source manifest for each checkpoint. Start any new training run from scratch
+with a new seed and output directory.
+
+```sh
+--width 128 --layers 4 --heads 8 --max-rounds 16 \
+--private-decoder-layers 3 --private-query-slots 4 --round-summary-tokens 4 --round-summary-layers 2 \
+--private-hidden 1024 --private-layers 3 --trunk-hidden 2048 --private-obs-mode full \
+--private-rank-layers 4 --private-rank-width 192 --private-rank-heads 8 --candidate-rank-readout \
+--action-width 256 --fusion-width 1024 --negative-slope 0.01 --hidden-norm --candidate-afterstate \
+--candidate-router-rounds 4 --candidate-router-width 384 --candidate-router-heads 8 --candidate-router-slots 8 \
+--grid-layers 2 --grid-width 128 --grid-reviews 1,3 \
+--critic-rank-layers 4 --critic-rank-width 256 --critic-rank-heads 8 --critic-seat-identity \
+--aux-heads next,belief,outcome,lead --aux-coef 0.1 --aux-warmup-updates 0 \
+--response-mode auxiliary --response-coef 0.1 --learner-chosen-response \
+--critic-teaching --teaching-warmup-updates 100 \
+--lr 0.00015 --critic-lr 0.0003 --entropy 0.03 --clip 0.2 --value-coef 1.0 \
+--epochs 2 --gamma 1.0 --gae-lambda 0.95 --grad-clip 10 \
+--snapshot-updates 2 --population-recent 4 --snapshot-probability 0.5 --snapshot-greedy \
+--population-archive-every 32 --population-archive-size 16 --population-archive-share 0.5 \
+--population-archive-filter nearest_pair --population-archive-min-tv 0.05 \
+--rollout-kv-cache --rollout-paged-cache --rollout-decoder-kv-cache
+```
+
+[The grid](history_grid.py) starts from the private decoder state and the
+15 rank tokens. Four relative-seat readers attend to BOS and their seat's events
+and summaries. Four free readers see all visible positions. Row and column
+attention mix the 60 cells. The shared state includes all eight readers and
+per-player cell means, so pass gets grid information too. Played ranks also
+carry the four seats in order through the existing candidate readout.
+
+Each board reads the grid before scoring. After rounds 1 and 3 every advisor
+queries the same projected public keys and values with four separate seat masks.
+The three inter-round writes use a learned per-channel gate starting at 0.1.
+Use an empty `--grid-reviews ''` for no reviews on a fresh run. The per-call
+`GridContext` travels through `rank_out` and stays private. Merged snapshot
+inference can include the learner with `--rollout-joint-learner`. Paged
+decoder K/V caching also stores the grid's public history projections. With
+merged encoding, inference reads both sets of projections from the pages and
+skips gathering the encoder memory. The grouped Triton rollout path supports
+IEEE FP32 by default and TF32 with `--tf32` on NVIDIA Ampere or newer. For
+grid depths above 64, the seat-review K/V backward kernel uses four warps on
+GPUs with less than 80 KiB of opt-in shared memory per block (including T4)
+and eight elsewhere. This keeps the original FP32 arithmetic and tile sizes.
+Learner graphs cover the existing encoders. NumPy Botzone export still
+rejects grid actors.
+
+The optional teaching head reads the grid entering round 4. It predicts the
+16 normalized, detached critic slots before flattening. PPO logs `teaching_loss`
+(mean over decisions, slots and features) and `teaching_coefficient`
+(0.10 times the fraction of warmup updates reached, capped at 0.10, zero
+warmup means full weight immediately). Each collection with at least one
+optimizer step advances `progress.teaching_updates` once, regardless of the
+number of minibatches or epochs. Empty collections still count toward
+`--updates` and the checkpoint cadence. Older teaching checkpoints without
+this counter retain their previous schedule position if they have trained
+on any samples, otherwise they start at zero.
+
+Only the value loss updates the critic. Omit `--critic-teaching`
+to train the same grid without this loss. For the five-task reference with
+the same critic, also omit the three grid flags.
+
 ## Borel 2 training aids (default off)
 
 Additions from the Borel 2 component brief
@@ -315,11 +384,10 @@ others and weighted by the shared `--aux-coef` / `--aux-warmup-updates`:
   in total per decision (default 4, resumable). `can_beat_baseline` is the share of the
   majority class.
 
-Both heads are stripped from snapshots and the Botzone export like the other auxiliary heads,
-so evaluation and inference load such checkpoints with unchanged scoring. Heads can be added on
-resume (`extend_actor`); new heads are registered after the existing ones, so a lineage can
-gain heads that come later in `AUX_HEADS` order (`next, belief, outcome, lead, rank_count,
-can_beat`) but not earlier ones.
+Both heads are stripped from snapshots and the Botzone export like the other auxiliary heads.
+When adding heads on resume (`extend_actor`), grid actors remap Adam state for existing
+parameters, including the grid and teaching head. New heads start with fresh optimizer
+state. On other actors, additions must follow all existing parameters in registration order.
 
 Cost: the can-beat labels are computed on the host, one copy of the picked candidates and
 hidden hands per microbatch. On a 4-core cloud CPU the labels took about 11 ms per 1000
