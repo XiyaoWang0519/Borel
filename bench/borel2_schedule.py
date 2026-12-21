@@ -6,6 +6,7 @@ queue distribution from training logs. All arguments ending in "_s" are seconds.
 from __future__ import annotations
 
 import argparse
+from fractions import Fraction
 import json
 import math
 from pathlib import Path
@@ -14,8 +15,38 @@ from typing import Any
 from bench.borel2_wall import Segment, measure
 
 
+def _storage(start: int, updates: int, minimum: int, period: int, checkpoint_mib: float,
+             home_budget_gib: float | None, node_budget_gib: float | None) -> tuple[int, dict[str, Any]]:
+    """A file-size scenario for a new output directory on both filesystems."""
+    if not (math.isfinite(checkpoint_mib) and checkpoint_mib > 0):
+        raise ValueError("expected a positive finite checkpoint size in MiB")
+    # Retain latest.pt plus every numbered checkpoint. Budget a temporary
+    # file for atomic replacement and a separate node-local resume input.
+    resume = int(start > 0)
+    fit = updates
+    for budget, overhead in [(home_budget_gib, 2), (node_budget_gib, 2 + resume)]:
+        if budget is None:
+            continue
+        if not math.isfinite(budget) or budget < 0:
+            raise ValueError("expected a finite nonnegative storage budget in GiB")
+        available = (Fraction(budget) * 1024) // Fraction(checkpoint_mib) - overhead
+        # Stop before the first periodic save that exceeds the budget.
+        fit = min(fit, (start // period + available + 1) * period - 1 - start)
+    if fit < minimum:
+        raise ValueError("checkpoint storage cannot cover the observed warmup and exit")
+    files = 1 + (start + fit) // period - start // period
+    gib = checkpoint_mib / 1024
+    return fit, dict(
+        checkpoint_mib=checkpoint_mib, home_budget_gib=home_budget_gib,
+        node_budget_gib=node_budget_gib, time_only_updates=updates, limited=fit < updates,
+        stop_update=start + fit, retained_files=files, retained_output_gib=files * gib,
+        home_peak_budget_gib=(files + 1) * gib, node_peak_budget_gib=(files + 1 + resume) * gib,
+    )
+
+
 def project(segment: Segment, *, limit_s: float, reserve_s: float, queue_s: float,
-            stage_s: float, sync_s: float, save_s: float) -> dict[str, Any]:
+            stage_s: float, sync_s: float, save_s: float, checkpoint_mib: float | None = None,
+            home_budget_gib: float | None = None, node_budget_gib: float | None = None) -> dict[str, Any]:
     """Estimate one slice, preserving the observed prefix of cold updates.
 
     save_s is the incremental cost of the pair of periodic files. A final save
@@ -58,6 +89,12 @@ def project(segment: Segment, *, limit_s: float, reserve_s: float, queue_s: floa
             low = mid
         else:
             high = mid
+    space = None
+    if checkpoint_mib is not None:
+        low, space = _storage(before, low, s["warmup"], period, checkpoint_mib,
+                              home_budget_gib, node_budget_gib)
+    elif home_budget_gib is not None or node_budget_gib is not None:
+        raise ValueError("a storage budget requires a checkpoint size in MiB")
     seconds = paid(low)
     calendar = seconds + queue_s
     cold_samples = whole["samples"] - s["samples"]
@@ -66,7 +103,7 @@ def project(segment: Segment, *, limit_s: float, reserve_s: float, queue_s: floa
     decisions = cold_decisions + (low - s["warmup"]) * s["decisions"] / s["measured"]
     if samples <= 0 or seconds <= 0:
         raise ValueError("no paid sample throughput")
-    return dict(
+    result = dict(
         assumptions=assumptions, gpus=s["gpus"], ranks=s["ranks"], start_update=before,
         update_s_excluding_periodic_saves=update_s,
         process_launch_warmup_exit_s_excluding_periodic_saves=fixed_s,
@@ -78,6 +115,9 @@ def project(segment: Segment, *, limit_s: float, reserve_s: float, queue_s: floa
         calendar_decisions_per_hour=decisions * 3600 / calendar,
         card_hours_per_100m=1e8 * s["gpus"] * seconds / (3600 * samples),
     )
+    if space is not None:
+        result["checkpoint_space"] = space
+    return result
 
 
 def break_even_wait(scenario: dict[str, Any], other: dict[str, Any]) -> float:
@@ -97,6 +137,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--updates", type=int, default=52)
     for key in ("limit", "reserve", "queue", "stage", "sync", "save"):
         parser.add_argument(f"--{key}-s", type=float, required=True)
+    parser.add_argument("--checkpoint-mib", type=float, help="assumed size of one full checkpoint")
+    parser.add_argument("--home-budget-gib", type=float, help="space available for home checkpoint files")
+    parser.add_argument("--node-budget-gib", type=float, help="space available for node checkpoint files")
     args = vars(parser.parse_args(argv))
     run = measure(args.pop("root"), args.pop("warmup"), args.pop("updates"))
     result = dict(observed=run.stats, projection=project(run, **args))

@@ -8,6 +8,7 @@ Files here are part of the [source identity](../train/README.md#source-identity)
 | File | Measures | Invoke |
 |---|---|---|
 | `borel2_wall.py` | Effective new training rows, decisions and GPU hours from complete, unprofiled FP32 runs, with paired block intervals | `--single DIR` or repeated `--pair BASE CANDIDATE` |
+| `borel2_schedule.py` | Finite Slurm segments with queuing, startup, recovery, periodic saves and optional storage budgets | [Slurm slice estimates](#slurm-slice-estimates) |
 | `bench_engine.cpp` | Rules engine decisions per second and candidate counts under random play | CMake with `-DGD_BUILD_BENCH=ON`, then `./build/bench/gd_bench [--seconds S] [--threads N]` |
 | `CMakeLists.txt` | Builds `gd_bench` | included by the root build |
 | `history_arms.py` | Compare options in one scratch run. Writes per-update metrics and summaries without saving weights | `--resume CKPT --output DIR --arm NAME=KEY=VALUE,...` (repeat `--arm`) |
@@ -121,3 +122,19 @@ The Python helper `break_even_wait(a, b)` reports the wait that makes
 configuration A match B's calendar rate. Negative means A is slower even
 with an immediate allocation. Different global batches require separate
 quality validation.
+
+Optionally pass `--checkpoint-mib` with a high estimate for **one** full
+checkpoint, including its resident historical policies. The projection
+keeps one latest file and one numbered file per periodic save. It budgets
+one extra file on each filesystem for atomic replacement and one more on
+the node when resuming. The retained size excludes the temporary files and
+the staged input. Allow for growth of the population over the segment.
+
+`--home-budget-gib` and `--node-budget-gib` can independently cap the
+projected stop update. Use space set aside for checkpoint files after
+allowing for previous segments, scripts, logs, the training processes
+and other users. A node using a memory filesystem also needs enough RAM
+in the allocation. The estimate reports the original time-only count and
+recomputes paid time and throughput at the earlier boundary. It never
+changes the checkpoint interval or touches the actual files. Set
+`--sync-s` for the expected volume of data to transfer and verify.

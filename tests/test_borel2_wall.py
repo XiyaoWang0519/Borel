@@ -255,3 +255,68 @@ def test_schedule_cli_keeps_observations_separate(tmp_path, capsys):
     assert data["observed"]["seconds"] == 8
     assert data["projection"]["assumptions"]["queue_s"] == 20
     assert data["projection"]["calendar_s"] - data["projection"]["allocated_s"] == 20
+    assert "checkpoint_space" not in data["projection"]
+
+
+def test_schedule_caps_on_exact_save_boundaries_and_recomputes_time(tmp_path):
+    from bench.borel2_schedule import project
+
+    run = _completed_slice(tmp_path / "run")
+    timing = dict(limit_s=3600, reserve_s=3, stage_s=2, sync_s=5, queue_s=9, save_s=4)
+    by_time = project(run, **timing)
+    many = project(run, checkpoint_mib=3072, **timing)
+    space = many.pop("checkpoint_space")
+    assert not space["limited"] and many == by_time
+    assert space["retained_files"] == many["projected_periodic_saves"] + 1
+    # Start at 122. The first numbered file is 124, the second 248.
+    for budgets in (dict(home_budget_gib=9), dict(node_budget_gib=12),
+                    dict(home_budget_gib=9, node_budget_gib=100)):
+        r = project(run, checkpoint_mib=3072, **budgets, **timing)
+        s = r["checkpoint_space"]
+        assert s["limited"] and s["time_only_updates"] == by_time["projected_updates"]
+        assert r["projected_updates"] == 125 and s["stop_update"] == 247
+        assert r["projected_periodic_saves"] == 1
+        assert s["retained_files"] == 2 and s["retained_output_gib"] == 6
+        assert s["home_peak_budget_gib"] == 9 and s["node_peak_budget_gib"] == 12
+        assert r["allocated_s"] == 154 and r["calendar_s"] == 163
+        assert r["projected_samples"] == 125 * 21
+        assert r["calendar_samples_per_hour"] == pytest.approx(125 * 21 * 3600 / 163)
+    short = project(run, checkpoint_mib=3072, home_budget_gib=8.99, **timing)
+    assert short["projected_updates"] == 1 and short["projected_periodic_saves"] == 0
+
+
+def test_storage_models_a_fresh_start_without_staging_an_input():
+    from bench.borel2_schedule import _storage
+
+    n, space = _storage(0, 1000, 25, 124, 1024, None, 3)
+    assert n == 247 and space["home_peak_budget_gib"] == space["node_peak_budget_gib"] == 3
+    # The warmup itself already crosses a save here.
+    with pytest.raises(ValueError, match="warmup"):
+        _storage(120, 1000, 25, 124, 1024, 2, None)
+
+
+@pytest.mark.parametrize("settings", [
+    dict(node_budget_gib=10), dict(checkpoint_mib=0), dict(checkpoint_mib=-1),
+    dict(checkpoint_mib=float("inf")), dict(checkpoint_mib=1024, home_budget_gib=float("nan")),
+    dict(checkpoint_mib=1024, home_budget_gib=-1), dict(checkpoint_mib=1024, node_budget_gib=2),
+])
+def test_schedule_rejects_invalid_storage_scenarios(tmp_path, settings):
+    from bench.borel2_schedule import project
+
+    run = _completed_slice(tmp_path / "run")
+    with pytest.raises(ValueError, match="storage|checkpoint"):
+        project(run, limit_s=3600, reserve_s=3, stage_s=2, sync_s=5, queue_s=9, save_s=4, **settings)
+
+
+def test_schedule_storage_options_are_estimates_only(tmp_path, capsys):
+    from bench.borel2_schedule import main
+
+    root = tmp_path / "run"
+    _completed_slice(root)
+    assert main([str(root), "--warmup", "1", "--updates", "4", "--queue-s", "20",
+                 "--stage-s", "1", "--sync-s", "7", "--reserve-s", "2", "--save-s", "4",
+                 "--limit-s", "3600", "--checkpoint-mib", "1024", "--node-budget-gib", "4",
+                 "--home-budget-gib", "3"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["projection"]["checkpoint_space"]["stop_update"] == 247
+    assert data["observed"]["last"] == 127 and "checkpoint_space" not in data["observed"]
