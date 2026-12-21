@@ -176,8 +176,14 @@ gz_thin_home() {
 gz_sync_back() {
   [ "${GZ_SYNC_ENABLED:-0}" = 1 ] || return 0
   local t0=$SECONDS rc=0 d f newest mode="${1:-full}"
-  local -a updates log_skip=()
+  local -a updates log_skip=() checkpoint_skip=()
   [ "$mode" != light ] || log_skip=(--exclude='rank-*/')
+  # train.ckpt writes a hidden sibling before atomically replacing the public
+  # name. A background pass could otherwise strand a partial copy on shared
+  # storage or report a vanished source. Reserve these names only by opt-in.
+  if [[ "${GZ_SHM_SKIP_CKPT_TMP:-0}" == 1 ]]; then
+    checkpoint_skip=(--exclude='.latest.pt.????????' --exclude='.update-[0-9]*.pt.????????')
+  fi
   # Append-only logs: --append copies only the new tail (skips files already
   # as long on /home). Everything else: rsync writes a temp file in the
   # destination dir and renames it, so /home never holds a torn latest.pt.
@@ -185,7 +191,7 @@ gz_sync_back() {
   timeout -k 30 "$GZ_SHM_SYNC_TIMEOUT" rsync -a --append ${log_skip[@]+"${log_skip[@]}"} --include='*/' --include='*.jsonl' \
     --include='*.log' --exclude='*' "$R/" "$R_HOME/" || rc=$?
   timeout -k 30 "$GZ_SHM_SYNC_TIMEOUT" rsync -a --exclude STOP --exclude .gz-sync-failed --exclude '*.jsonl' \
-    --exclude '*.log' --exclude 'slurm-*.out' "$R/" "$R_HOME/" || rc=$?
+    --exclude '*.log' --exclude 'slurm-*.out' ${checkpoint_skip[@]+"${checkpoint_skip[@]}"} "$R/" "$R_HOME/" || rc=$?
   if [ "$rc" -eq 0 ]; then
     # Keep only the newest periodic update-*.pt locally once /home has a copy.
     for d in "$R"/segments/*/; do

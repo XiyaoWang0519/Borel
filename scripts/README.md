@@ -32,7 +32,7 @@ guide: [docs/TRAINING.md](../docs/TRAINING.md).
 | File | What it does | Invoke |
 |---|---|---|
 | `velocity/gz_job_env.sh` | Single entry point for a job: staged Python, source and run directory, periodic sync, guards | `source` it after setting `GZ` (and `RUN` for training); inputs and outputs are in its header |
-| `velocity/gz_job_lib.sh` | Functions shared by `gz_job_env.sh` and `build_shm_env.sh` | sourced only |
+| `velocity/gz_job_lib.sh` | Functions shared by `gz_job_env.sh` and `build_shm_env.sh` | Sourced only. Set `GZ_SHM_SKIP_CKPT_TMP=1` before staging to exclude the writer's hidden temporary checkpoints during periodic and final sync. This reserves basenames `.latest.pt.????????` and `.update-[0-9]*.pt.????????` throughout the run. The default preserves all files as before. Committed checkpoints and final verification are unchanged. |
 | `velocity/borel2_stage.py` | Package a clean Borel 2 revision and the Slurm entry point, with checksums | `python -m scripts.velocity.borel2_stage NEW_DIRECTORY` |
 | `velocity/borel2.sh` | One finite L40S allocation with health checks, local staging, a live MPS probe for shared cards and a verified final copy | Submit from the staged directory with optional `--preset l40s`. See [the operating guide](../docs/TRAINING.md#borel-2-on-velocity) |
 | `velocity/borel2_run.py` | Check the full training recipe, validate a resume and record trainer wall time | Called by `borel2.sh`. Use `--check-only` locally. The optional `--preset l40s` accepts 1, 2 or 4 ranks on one card and 2, 4 or 8 on two. |

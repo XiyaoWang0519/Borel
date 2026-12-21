@@ -194,6 +194,55 @@ def test_sync_without_periodic_checkpoints(tmp_path: Path) -> None:
     assert (r_home / "orchestrator.log").read_text() == "line\n"
 
 
+@pytest.mark.parametrize("name", ["latest.pt", "update-000124.pt", "update-1000000.pt"])
+@pytest.mark.parametrize("mode", ["light", "full"])
+def test_sync_skips_open_checkpoint_until_publish(tmp_path: Path, name: str, mode: str) -> None:
+    from train.ckpt import _atomic_output
+
+    r, home, env = _run_dirs(tmp_path)
+    env["GZ_SHM_SKIP_CKPT_TMP"] = "1"
+    sub = "train" if mode == "full" else "lane0/selected"
+    src, dst = r / sub, home / sub
+    src.mkdir(parents=True)
+    dst.mkdir(parents=True)
+    (src / name).write_bytes(b"previous")
+    (src / "metrics.jsonl").write_text("{}\n")
+    (dst / ".latest.pt.evidence").write_bytes(b"keep")
+    with _atomic_output(src / name) as f:
+        f.write(b"in progress")
+        f.flush()
+        temporary, = src.glob(f".{name}.*")
+        proc = _run_lib(f"gz_sync_back {mode}", env)
+        assert proc.returncode == 0, proc.stderr
+        assert temporary.exists()
+        assert not (dst / temporary.name).exists()
+        assert (dst / name).read_bytes() == b"previous"
+        assert (dst / "metrics.jsonl").read_text() == "{}\n"
+        f.write(b" and finished")
+    proc = _run_lib("gz_sync_back", env)
+    assert proc.returncode == 0, proc.stderr
+    assert (dst / name).read_bytes() == b"in progress and finished"
+    assert (dst / ".latest.pt.evidence").read_bytes() == b"keep"
+    assert not temporary.exists() and not (dst / temporary.name).exists()
+
+
+@pytest.mark.parametrize("value", [None, "0", "1"])
+def test_checkpoint_sync_filter_is_opt_in_and_narrow(tmp_path: Path, value: str | None) -> None:
+    r, home, env = _run_dirs(tmp_path)
+    if value is not None:
+        env["GZ_SHM_SKIP_CKPT_TMP"] = value
+    keep = {"latest.pt", "update-000124.pt", ".latest.pt.sha256", ".update-x.pt.12345678",
+            ".unrelated.pt.12345678", ".other", "update-000124.pt.sha256", "manifest.json"}
+    transient = {".latest.pt.lhe6uj2t", ".update-000124.pt.u1_sjz00"}
+    (r / "train").mkdir()
+    for name in keep | transient:
+        (r / "train" / name).write_text(name)
+    proc = _run_lib("gz_sync_back", env)
+    assert proc.returncode == 0, proc.stderr
+    assert {p.name for p in (home / "train").iterdir()} == (keep if value == "1" else keep | transient)
+    assert {p.name for p in (r / "train").iterdir()} == keep | transient
+
+
 def test_sync_prunes_all_but_newest_update(tmp_path: Path) -> None:
     r, r_home, env = _run_dirs(tmp_path)
     for n in (9, 10, 11):
