@@ -372,7 +372,8 @@ BOREL2_RESUME_KEYS = {"can_beat_candidates", "branch_points", "branch_candidates
                       "learner_hidden_forward",
                       "learner_grid_init_partials", "ddp_fused_local_sum", "learner_prefetch",
                       "learner_adam_graph", "learner_clip_graph", "ddp_shared_adam", "ddp_shared_router",
-                      "ddp_coordinated_trim", "ddp_overlap_router",
+                      "ddp_coordinated_trim", "ddp_overlap_router", "ddp_trim_router_growth",
+                      "ddp_shared_learner_router", "ddp_shared_head_weights",
                       "learner_reuse_labels"}
 
 

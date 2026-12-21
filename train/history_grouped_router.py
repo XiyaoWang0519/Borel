@@ -270,10 +270,12 @@ def _grouped_body(params, cfg, eps, fields, state, actions, addon, row_slot, off
     if prepare_grid is not None:
         # Advisor reads, writes and history review share the board's eight-token plan.
         def grid_linear(x, name):
-            w, b = params[name + "_w"], params[name + "_b"]
+            key, b = name + "_w", params[name + "_b"]
             repeat = x.numel() // (len(x) * x.shape[-1])
             plan = row if repeat == 1 else plans[repeat, 32]
-            return plan(x, w.transpose(1, 2), b[:, 0])
+            if shared_router is not None and key in shared_router.table:
+                return shared_router.project_head(plan, key, x, b[:, 0])
+            return plan(x, params[key].transpose(1, 2), b[:, 0])
 
         def grid_norm(x, name):
             return _norm(x.contiguous(), params[name + "_w"][:, 0], params[name + "_b"][:, 0],

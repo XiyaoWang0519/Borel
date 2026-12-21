@@ -580,6 +580,14 @@ class HistoryPPOConfig:
         "apply a single synchronized Adam update per GPU with multiple IPC ranks")
     ddp_shared_router: bool = _runtime_switch(
         "share immutable grouped router matrices across IPC ranks on the same GPU")
+    ddp_shared_learner_router: bool = _runtime_switch(
+        "verify then reuse one current router per GPU during collection "
+        "(requires --ddp-shared-router)")
+    ddp_shared_head_weights: bool = _runtime_switch(
+        "share immutable Borel 2 rank, grid and trunk matrices with the grouped router")
+    ddp_trim_router_growth: bool = _runtime_switch(
+        "return unused CUDA allocations on the exporting rank before growing "
+        "the shared router table (requires --ddp-shared-router)")
     ddp_coordinated_trim: bool = _runtime_switch(
         "ask one IPC rank per GPU to return idle memory after learning before "
         "trimming every rank on the same GPU (requires --rollout-adaptive-trim)")
@@ -639,6 +647,15 @@ class HistoryPPOConfig:
                                        or not self.rollout_router_columns or self.tf32
                                        or self.candidate_router_width != 384):
             raise ValueError("ddp_shared_router requires the joint grouped FP32 router with 384-wide columns")
+        if self.ddp_shared_learner_router and not self.ddp_shared_router:
+            raise ValueError("ddp_shared_learner_router requires ddp_shared_router")
+        if self.ddp_shared_head_weights and not (
+                self.ddp_shared_router and self.rollout_rank_graph and self.rollout_decoder_graph
+                and self.grid_layers and self.grid_width == 128):
+            raise ValueError("ddp_shared_head_weights requires ddp_shared_router and Borel 2 "
+                             "rank and decoder graphs with the grid")
+        if self.ddp_trim_router_growth and not self.ddp_shared_router:
+            raise ValueError("ddp_trim_router_growth requires ddp_shared_router")
         if self.ddp_shared_adam and self.learner_cuda_graphs:
             raise ValueError("ddp_shared_adam changes parameter addresses inside learner_cuda_graphs")
         if (self.learner_head_grad or self.learner_head_stats) and self.tf32:

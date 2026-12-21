@@ -88,19 +88,24 @@ class _RankGraph:
         from train.history_grouped_router import _norm
 
         tensors, cfg = heads.tensors, heads.config
+        shared = heads.shared_router
 
         def lin(x: Tensor, name: str) -> Tensor:
-            w, b = tensors[f"rk.{name}_w"], tensors[f"rk.{name}_b"]
+            key, b = f"rk.{name}_w", tensors[f"rk.{name}_b"]
             repeat = x.shape[1]
             if repeat in self.plans:
-                return self.plans[repeat](x, w.transpose(1, 2), b[:, 0])
+                if shared is not None and key in shared.table:
+                    return shared.project_head(self.plans[repeat], key, x, b[:, 0])
+                return self.plans[repeat](x, tensors[key].transpose(1, 2), b[:, 0])
             # Keep the boundary projections as batched GEMMs for dense layouts.
             # Spare decisions have distinct pad indices beyond the real slots.
             length = self.span * ROWS
             padded = x.new_zeros((length + ROWS, *x.shape[1:]))
             padded.index_copy_(0, self.pad, x)
             X = padded[:length].reshape(self.span, ROWS * repeat, -1)
-            y = torch.baddbmm(b[:self.span], X, w[:self.span])
+            w = (shared.dense_weight(key, self.span) if shared is not None and key in shared.table
+                 else tensors[key][:self.span])
+            y = torch.baddbmm(b[:self.span], X, w)
             return y.view(length, repeat, -1).index_select(0, self.pad.clamp_max(length - 1))
 
         def norm(x: Tensor, name: str) -> Tensor:

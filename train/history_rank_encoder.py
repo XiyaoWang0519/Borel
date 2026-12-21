@@ -49,6 +49,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from functools import lru_cache
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
@@ -56,6 +57,9 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 
 from train.history_activation import activate, activation_module, check_slope, module_slope
+
+if TYPE_CHECKING:
+    from train.history_shared_router import SharedRouter
 
 OBS_DIM = 1849
 CARD_IDS = 54
@@ -396,7 +400,8 @@ def rank_encoder_values(encoder: RankFieldPrivateEncoder) -> dict[str, Tensor]:
 
 def rank_field_stacked(tensors: dict[str, Tensor], obs: Tensor, slots: int, rows: int, *,
                        layers: int, heads: int, slope: float, eps: float,
-                       groups: tuple[Tensor, Sequence[int], list[tuple[int, int]]] | None = None
+                       groups: tuple[Tensor, Sequence[int], list[tuple[int, int]]] | None = None,
+                       shared_router: SharedRouter | None = None
                        ) -> tuple[Tensor, Tensor]:
     """Rank-field encoding over stacked per-identity weights.
 
@@ -410,7 +415,10 @@ def rank_field_stacked(tensors: dict[str, Tensor], obs: Tensor, slots: int, rows
         slot = torch.arange(S, device=obs.device).repeat_interleave(M)
 
         def lin(x: Tensor, name: str) -> Tensor:
-            return torch.baddbmm(tensors[f"rk.{name}_b"][:S], x, tensors[f"rk.{name}_w"][:S])
+            key = f"rk.{name}_w"
+            w = (shared_router.dense_weight(key, S) if shared_router is not None and key in shared_router.table
+                 else tensors[key][:S])
+            return torch.baddbmm(tensors[f"rk.{name}_b"][:S], x, w)
 
         def norm(x: Tensor, name: str) -> Tensor:
             return torch.addcmul(tensors[f"rk.{name}_b"][:S],
@@ -424,8 +432,10 @@ def rank_field_stacked(tensors: dict[str, Tensor], obs: Tensor, slots: int, rows
                  for r in (1, RANKS, TOKENS)}
 
         def lin(x: Tensor, name: str) -> Tensor:
-            weight = tensors[f"rk.{name}_w"].transpose(1, 2)
-            return plans[x.shape[1]](x, weight, tensors[f"rk.{name}_b"][:, 0])
+            key, bias = f"rk.{name}_w", tensors[f"rk.{name}_b"][:, 0]
+            if shared_router is not None and key in shared_router.table:
+                return shared_router.project_head(plans[x.shape[1]], key, x, bias)
+            return plans[x.shape[1]](x, tensors[key].transpose(1, 2), bias)
 
         def norm(x: Tensor, name: str) -> Tensor:
             return _norm(x.contiguous(), tensors[f"rk.{name}_w"], tensors[f"rk.{name}_b"], slot, eps)

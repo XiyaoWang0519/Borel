@@ -109,8 +109,11 @@ class HistoryDDPTrainer(HistoryTrainer):
             if (self.config.ddp_shared_router
                     and all(len(peers) > 1 for peers in self.shared_reducer.groups.values())):
                 from train.history_shared_router import SharedRouter
-                self.shared_router = SharedRouter(self.shared_reducer,
-                                                  reserve_slots=self.config.rollout_reserve_slots)
+                self.shared_router = SharedRouter(
+                    self.shared_reducer, reserve_slots=self.config.rollout_reserve_slots,
+                    trim_growth=self.config.ddp_trim_router_growth,
+                    share_learner=self.config.ddp_shared_learner_router,
+                    head_weights=self.config.ddp_shared_head_weights)
         self.check_precision()
         config = self.config
         if self.rank:

@@ -874,6 +874,13 @@ class SnapshotHeads:
             values.update(shared_matrix_capacity=shared.capacity,
                           shared_matrix_bytes=shared.flat.numel() * shared.flat.element_size(),
                           shared_matrix_writes=shared.writes, shared_matrix_allocations=shared.allocations)
+            if shared.trim_growth:
+                values["shared_matrix_growth_trims"] = shared.growth_trims
+            if shared.share_learner:
+                values["shared_matrix_learner_checks"] = shared.learner_checks
+            if shared.head_weights:
+                values["shared_matrix_head_bytes"] = sum(
+                    t.numel() * t.element_size() for k, t in shared.table.items() if not k.startswith("cr."))
         if self.graph_attempts:
             values.update(graph_attempts=self.graph_attempts, graph_replays=self.graph_replays,
                           graph_captures=self.graph_captures)
@@ -1030,7 +1037,11 @@ def merged_layout(groups, slots: list[int], prefix: np.ndarray, obs: np.ndarray,
 
 def _linear(x: Tensor, heads: SnapshotHeads, name: str, slots: int) -> Tensor:
     tensors = heads.by_span[slots]
-    return torch.baddbmm(tensors[f"{name}_b"], x, tensors[f"{name}_w"])
+    key = f"{name}_w"
+    shared = heads.shared_router
+    w = (shared.dense_weight(key, slots) if shared is not None and key in shared.table
+         else tensors[key])
+    return torch.baddbmm(tensors[f"{name}_b"], x, w)
 
 
 def _norm(x: Tensor, heads: SnapshotHeads, name: str, slots: int, eps: float) -> Tensor:
@@ -1833,7 +1844,7 @@ def merged_log_probs(
             private, rank_tokens = rank_field_stacked(
                 tensors, obs_in if rank_groups else _pad(obs_in, pad, S * M), S, M,
                 layers=cfg.private_rank_layers, heads=cfg.private_rank_heads, slope=slope,
-                eps=heads.eps, groups=rank_groups)
+                eps=heads.eps, groups=rank_groups, shared_router=heads.shared_router)
         if rank_groups or compact is not None:
             private = _pad(private[:, 0], pad, S * M).view(S, M, -1)
             rank_tokens = _pad(rank_tokens[:, 0], pad, S * M).view(S, M, *rank_tokens.shape[2:])

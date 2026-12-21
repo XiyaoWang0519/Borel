@@ -91,8 +91,11 @@ class _DecoderGraph:
             return torch.addcmul(t[name + "_b"][owner], a, t[name + "_w"][owner])
 
         def linear(x: Tensor, name: str, activation: float = -1.) -> Tensor:
-            w, b = t[name + "_w"], t[name + "_b"]
-            return self.plans[x.shape[1]](x, w.transpose(1, 2), b, activation)
+            key, b = name + "_w", t[name + "_b"]
+            shared = heads.shared_router
+            if shared is not None and key in shared.table:
+                return shared.project_head(self.plans[x.shape[1]], key, x, b, activation)
+            return self.plans[x.shape[1]](x, t[key].transpose(1, 2), b, activation)
 
         query = linear(self.private, "pq") + t["seat"][owner, self.seat][:, None]
         qround = t["d_qround"][owner, self.round.clamp(0, cfg.max_rounds - 1)]

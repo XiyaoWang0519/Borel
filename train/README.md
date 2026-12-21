@@ -650,10 +650,43 @@ slot and candidate order is unchanged. Changing the device allocation drops
 the captures that reference it. One process or any device with a single
 rank leaves the collector in its regular mode.
 
+The independent `--ddp-shared-learner-router` experiment additionally stores
+one current set of those matrices per GPU. It requires `--ddp-shared-router`.
+The exporter publishes the current version once per collection. Every rank
+compares the shared FP32 bits with its local projections and checks finiteness.
+A failed collective vote stops all ranks before sampling. If the logical
+learner slot survived a consecutive collection, the previous copy must still
+match as well. The ordinary invalidation before PPO remains mandatory. The
+first logical bind checks again, and cannot write to this shared position.
+This trades extra checks for a lower chance of table growth. It leaves the
+architecture, local training tensors, logical slot order, and private history
+caches unchanged. The default keeps separate current positions.
+
+`--ddp-shared-head-weights` can independently extend the same table to 21
+large matrices from the rank encoder, trunk and grid with Borel 2 rank and
+decoder graphs. These matrices take 43.75 MiB per policy. Only a weight lookup
+uses the physical index. A dense fallback gathers one operand in logical order
+before calling its original batched multiplication. Biases, normalization,
+hand features, history and private activations remain local. With shared
+current positions the collective bit check also covers these matrices.
+`shared_matrix_head_bytes` is included in `shared_matrix_bytes`. A larger
+shared allocation competes with the private tables and the dense temporaries,
+so measure device headroom before choosing this option. It defaults to off.
+
 The ordinary per-process `snapshot_heads.bytes` count excludes the shared
 allocation. Count `snapshot_heads.shared_matrix_bytes` once per GPU. The
 corresponding capacity includes reserved learner positions and unused
 headroom. This optional cache is rebuilt after a restart.
+
+`--ddp-trim-router-growth` (resume with `--resume-set ddp_trim_router_growth=true`)
+requires `--ddp-shared-router` and defaults to off. When a larger table is
+needed, each GPU leader asks the CUDA allocator to release unused memory
+after all peers have dropped the old projections and before allocating the
+replacement. This can also evict unrelated free blocks in that process.
+It never runs on the initial allocation, stable steps, or shutdown.
+`snapshot_heads.shared_matrix_growth_trims` counts requests per process.
+Inspect device memory and allocation retries to determine how much memory
+actually became available. No old policy or active tensor is evicted.
 
 `--rollout-reserve-slots` (resume with `--resume-set rollout_reserve_slots=true`)
 sets a storage floor of 24 positions for the local stacked tables and, if
