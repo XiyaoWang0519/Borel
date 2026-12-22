@@ -1,15 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600" width="900" height="600" role="img">
-<title>Borel 2 · Self-play · u725 · 2026-12-22 01:29 Toronto</title>
+<title>Borel 2 · Self-play · u748 · 2026-12-22 01:34 Toronto</title>
 <rect width="900" height="600" rx="12" fill="#f8fafc"/>
 <text x="32" y="44" font-family="Arial, sans-serif" font-size="25" font-weight="700" fill="#13283b" text-anchor="start">Borel 2 · Self-play</text>
-<text x="868" y="43" font-family="Arial, sans-serif" font-size="14" font-weight="400" fill="#506479" text-anchor="end">Toronto  2026-12-22 01:29</text>
+<text x="868" y="43" font-family="Arial, sans-serif" font-size="14" font-weight="400" fill="#506479" text-anchor="end">Toronto  2026-12-22 01:34</text>
 <path d="M32 63H868 M32 157H868" stroke="#dae3eb"/>
 <text x="32" y="94" font-family="Arial, sans-serif" font-size="14" font-weight="400" fill="#506479" text-anchor="start">Updates</text>
-<text x="32" y="131" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#bb4313" text-anchor="start">725</text>
+<text x="32" y="131" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#bb4313" text-anchor="start">748</text>
 <text x="210" y="94" font-family="Arial, sans-serif" font-size="14" font-weight="400" fill="#506479" text-anchor="start">Self-play decisions</text>
-<text x="210" y="131" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#13283b" text-anchor="start">47,513,600</text>
+<text x="210" y="131" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#13283b" text-anchor="start">49,020,928</text>
 <text x="456" y="94" font-family="Arial, sans-serif" font-size="14" font-weight="400" fill="#506479" text-anchor="start">Learning samples</text>
-<text x="456" y="131" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#13283b" text-anchor="start">28,976,019</text>
+<text x="456" y="131" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#13283b" text-anchor="start">29,878,593</text>
 <text x="692" y="94" font-family="Arial, sans-serif" font-size="14" font-weight="400" fill="#506479" text-anchor="start">Latest save</text>
 <text x="692" y="131" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#13283b" text-anchor="start">u620</text>
 <text x="32" y="197" font-family="Arial, sans-serif" font-size="19" font-weight="700" fill="#13283b" text-anchor="start">Net levels per round vs DanLM v1</text>
