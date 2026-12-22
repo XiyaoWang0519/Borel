@@ -28,12 +28,12 @@
     <td align="center" valign="top" width="50%">
       <br><a href="https://www.velocityincubator.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsor-velocity-dark.png"><img src="docs/assets/sponsor-velocity-light.png" alt="滑铁卢大学 Velocity" height="44"></picture></a><br><br>
       <b>滑铁卢大学 Velocity GPU 集群</b><br><br>
-      训练了 Borel 1 Sketch，正在训练 Borel 1 Lemma。<br>本项目几乎所有模型都在这里训练。<br><br>
+      训练了 Sketch 和 Lemma，正在训练 Borel 2。<br>本项目几乎所有模型都在这里训练。<br><br>
     </td>
     <td align="center" valign="top" width="50%">
       <br><a href="https://www.cloudrift.ai/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsor-cloudrift-dark.png"><img src="docs/assets/sponsor-cloudrift-light.png" alt="CloudRift" height="44"></picture></a><br><br>
       <b>AI Builder Grant</b><br><br>
-      为我们最大的模型 Borel 1 Theorem<br>提供训练用的 GPU。<br><br>
+      为我们最大的模型 Borel 1 Theorem<br>提供了训练用的 GPU。<br><br>
     </td>
   </tr>
 </table>
@@ -73,15 +73,18 @@
 | 模型 | 参数量 | 定位 | 结构 | 状态 |
 |---|---:|---|---|---|
 | **Borel 1 Sketch** | 6.9M | 概念验证 | 历史 Transformer（[架构图](#它是如何学习的)） | 已完成：对DanLM v1 每局净胜 +0.20 级 |
-| **Borel 1 Lemma** | 43.3M | 正式规模的主力模型 | 加入按点数组织的牌面视图，以及多轮候选出牌比对（[DESIGN.md](docs/DESIGN.md)） | 正在滑铁卢大学 Velocity 集群训练 |
-| **Borel 1 Theorem** | 92.2M | 旗舰模型 | 与 Lemma 结构相同，规模更大 | 正在 CloudRift 训练 |
+| **Borel 1 Lemma** | 43.3M | 正式规模的主力模型 | 加入按点数组织的牌面视图，以及多轮候选出牌比对（[DESIGN.md](docs/DESIGN.md)） | 已完成 |
+| **Borel 1 Theorem** | 92.2M | 旗舰模型 | 与 Lemma 结构相同，规模更大 | 已完成 |
+| **Borel 2** | 41.0M | 第二代 | 68 槽局面网格，选牌时分席复查历史，裁判参与教学 | 正在滑铁卢大学 Velocity 集群训练 |
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://github.com/XiyaoWang0519/Borel/raw/live/training-zh-dark.svg">
-    <img src="https://github.com/XiyaoWang0519/Borel/raw/live/training-zh-light.svg" alt="Lemma 和 Theorem 的训练量与对 DanLM v1 的每局净升级数，附 Sketch 的历史记录。" width="100%">
+    <img src="https://github.com/XiyaoWang0519/Borel/raw/live/training-zh-light.svg" alt="Borel 2 实时训练进度和对 DanLM v1 的每局净升级数，与 Borel 1 三款模型的历史曲线对照。" width="100%">
   </picture>
 </p>
+
+训练进度约每 5 分钟刷新。首次评测选用第 1,400 次更新起的首个可用存档，此后训练量每增长至少 10% 再评一次。每个 Borel 2 评测点对 DanLM v1 打 4,000 副固定牌，双方换座重打。竖线表示 95% 区间。
 
 ## 上手对局
 
@@ -270,7 +273,7 @@ PY=python ./scripts/check.sh --full   # 需要时运行全量测试和更长的�
 
 **滑铁卢大学（University of Waterloo）** 和它的 **Velocity GPU 集群**从项目开始就一直支撑着我们：包括 Borel 1 Sketch 在内，本项目几乎所有模型都在 Velocity 上训练，Borel 1 Lemma 现在也在那里训练。
 
-**[CloudRift](https://www.cloudrift.ai/)** 通过 **AI Builder Grant** 支持本项目，为我们最大的模型 Borel 1 Theorem 提供训练用的 GPU。
+**[CloudRift](https://www.cloudrift.ai/)** 通过 **AI Builder Grant** 支持本项目，为我们最大的模型 Borel 1 Theorem 提供了训练用的 GPU。
 
 衷心感谢两方让这项工作成为可能。
 

@@ -189,3 +189,5 @@ All names are `tests/<name>`.
 | Files | Covers |
 |---|---|
 | `test_engine_digest.py`, `test_cpu_budget.py`, `test_node_local.py`, `test_velocity_scripts.py`, `test_velocity_dynamic_gpu.py` | Engine digest, CPU planning, cluster staging guards, dynamic 1/2/3-GPU SLURM planner |
+
+`test_borel2_live.py` checks the README curve schedule, score identity, and four SVG variants.
