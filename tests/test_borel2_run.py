@@ -121,6 +121,28 @@ def test_l40s_rejects_other_experiments_and_unsupported_layouts(tmp_path, capsys
         run.main([*args, "--set", "learner_head_grad=true"])
 
 
+@pytest.mark.parametrize("cards,ranks", [(1, 1), (1, 2), (1, 4), (2, 2), (2, 4), (2, 8)])
+def test_tf32_preset_switches_precision_as_one_resume_change(cards, ranks, tmp_path):
+    original = run.recipe(881, 800, ranks)
+    ieee = replace(original, **run.l40s_switches(original, cards, ranks))
+    changes = run.tf32_switches(ieee, cards, ranks)
+    target = replace(ieee, **changes)
+    assert target.tf32 and target.fused_adam and target.rollout_grouped_router
+    assert not target.learner_adam_graph and not target.ddp_shared_router
+    assert sum(getattr(target, k) is True for k in run.RUNTIME_FLAGS) == 10 + (ranks > cards)
+    assert run.tf32_switches(target, cards, ranks) == changes
+    args = argparse.Namespace(resume=None, output=tmp_path, updates=800, seed=881, ranks=ranks)
+    cmd = run.command(args, changes)
+    parsed = run.config_from_args(run.build_parser().parse_args(cmd[cmd.index("--device"):]))
+    assert replace(parsed, ddp_global_minibatch=ranks > 1) == target
+    args.resume = tmp_path / "latest.pt"
+    args.allow_source_change = True
+    cmd = run.command(args, changes)
+    overrides = run.parse_resume_overrides([cmd[i+1] for i,k in enumerate(cmd) if k == "--resume-set"])
+    assert HistoryPPOConfig.from_payload(config_dict(ieee), **overrides) == target
+    assert HistoryPPOConfig.from_payload(config_dict(target), **overrides) == target
+
+
 def _saved():
     c = run.recipe(627, 42, 4)
     info = dict(engine_digest=run.ENGINE, source={"source_sha256": "base"})
@@ -185,6 +207,7 @@ def test_check_card_visibility_before_launch(monkeypatch):
 
 
 @pytest.mark.parametrize("preset,sms,expected", [
+    ("l40s-tf32", 70, "142 SMs"), ("l40s-tf32", 142, "product"),
     ("l40s", 70, "142 SMs"), ("l40s", 106, "142 SMs"),
     ("l40s", 142, "product"), ("", 70, "product"),
 ])
@@ -211,7 +234,7 @@ def test_probe_checks_the_mps_clients_visible_processors(monkeypatch, preset, sm
 @pytest.mark.skipif(sys.platform != "linux", reason="Velocity wrapper requires GNU userland")
 @pytest.mark.parametrize("mode", [
     "fresh", "resume", "ecc", "invalid", "parallel", "bad_copy", "bad_serial", "interrupt",
-    "one_retry", "failed_sync", "sync_marker",
+    "one_retry", "failed_sync", "sync_marker", "tf32",
 ])
 def test_slurm_script_stages_and_forwards_preset(tmp_path, monkeypatch, capsys, mode):
     """Exercise the actual wrapper, substituting only host and GPU dependencies."""
@@ -252,6 +275,11 @@ if [ "$1" = - ]; then
     exit 0
 fi
 if [ "$1" = -I ]; then exec "$REAL_PY" "$@"; fi
+if [ "$TEST_MODE" = tf32 ]; then
+    [ -z "${NVIDIA_TF32_OVERRIDE+x}" ] || exit 7
+else
+    [ "$NVIDIA_TF32_OVERRIDE" = 0 ] || exit 7
+fi
 printf '%s\\n' "$@" >"$GZ/argv"
 mkdir "$R/train"
 echo saved >"$R/train/latest.pt"
@@ -297,8 +325,9 @@ raise SystemExit(8)
         (tmp_path / name).chmod(0o700)
     (tmp_path / "SHA256SUMS").write_text("".join(
         f"{run.sha256(tmp_path / name)}  {name}\n" for name in stub))
+    preset = "l40s-tf32" if mode == "tf32" else "l40s"
     argv = ["bash", str(stage.ROOT / "scripts/velocity/borel2.sh"),
-            "4" if mode == "resume" else "1", "124", "627", "--preset", "l40s"]
+            "4" if mode == "resume" else "1", "124", "627", "--preset", preset]
     if mode == "resume":
         state, manifest = _saved()
         previous = tmp_path / "latest.pt"
@@ -349,14 +378,15 @@ raise SystemExit(8)
     assert f"verified 1 checkpoint pairs with {readers} readers" in proc.stdout
     args = (tmp_path / "argv").read_text().splitlines()
     assert "--parallel-verify" not in args
-    assert args[:5] == ["-u", "-m", "scripts.velocity.borel2_run", "--preset", "l40s"]
+    assert args[:5] == ["-u", "-m", "scripts.velocity.borel2_run", "--preset", preset]
     assert args.count("--preset") == 1
     if mode == "resume":
         staged = Path(args[args.index("--resume") + 1])
         assert staged != previous and staged.read_bytes() == previous.read_bytes() == b"prior"
     assert run.main([*args[3:], "--check-only"]) == 0
     receipt = json.loads(capsys.readouterr().out)
-    assert receipt["preset"] == "l40s" and receipt["start"] == (42 if mode == "resume" else 0)
+    assert receipt["tf32"] is (mode == "tf32")
+    assert receipt["preset"] == preset and receipt["start"] == (42 if mode == "resume" else 0)
     saved = tmp_path / "runs/borel2-2048"
     assert (saved / "verified.sha256").read_text().split() == [
         run.sha256(saved / "train/latest.pt"), "train/latest.pt"]

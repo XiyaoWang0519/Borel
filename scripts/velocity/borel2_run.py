@@ -1,4 +1,4 @@
-"""Launch one finite full-recipe FP32 training segment on a checked allocation.
+"""Launch a finite training segment with explicit precision on a checked allocation.
 
 Use --check-only for a CPU preflight. The trainer remains responsible for
 all state transitions and checkpoints. No optimization is enabled implicitly.
@@ -101,6 +101,20 @@ def l40s_switches(config: HistoryPPOConfig, gpus: int, ranks: int) -> dict[str, 
     if extra:
         raise ValueError(f"l40s conflicts with saved runtime settings: {extra}")
     return switches([f"{key}=true" for key in sorted(selected)])
+
+
+def tf32_switches(config: HistoryPPOConfig, gpus: int, ranks: int) -> dict[str, bool]:
+    """Transition from the IEEE preset atomically, including on a full resume."""
+    available = l40s_switches(config, gpus, ranks)
+    compatible = {
+        "checkpoint_copy", "checkpoint_overlap", "ddp_fused_local_sum",
+        "grid_review_shared", "learner_grid_init_partials", "learner_prefetch",
+        "learner_reuse_labels", "learner_review_partials", "rollout_adaptive_trim",
+        "rollout_compact_context", "rollout_host_bytes",
+    }
+    controls = {key: key in compatible for key in available}
+    # The ordinary --set list must still reject precision changes.
+    return {"tf32": True, **switches([f"{k}={str(v).lower()}" for k, v in controls.items()])}
 
 
 def validate_resume(state: dict, manifest: dict, expected: HistoryPPOConfig,
@@ -242,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-source-change", action="store_true")
     settings = parser.add_mutually_exclusive_group()
     settings.add_argument("--set", action="append", default=[], metavar="KEY=BOOL")
-    settings.add_argument("--preset", choices=["l40s"],
+    settings.add_argument("--preset", choices=["l40s", "l40s-tf32"],
                           help="select the Borel 2 L40S runtime switches for this process layout")
     parser.add_argument("--check-only", action="store_true")
     args = parser.parse_args(argv)
@@ -255,6 +269,8 @@ def main(argv: list[str] | None = None) -> int:
     if engine_digest() != ENGINE:
         raise ValueError("this recipe was verified on a different rules engine")
     config = recipe(args.seed, args.updates, args.ranks)
+    if args.preset == "l40s-tf32" and not args.resume:
+        config = replace(config, tf32=True)
     controls = switches(args.set)
     first, prior = 0, 0.
     if args.resume:
@@ -262,12 +278,16 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("checkpoint digest mismatch")
         state = load_checkpoint(args.resume, "cpu")
         manifest = json.loads((args.resume.parent / "manifest.json").read_text(encoding="utf-8"))
+        if args.preset == "l40s-tf32" and state["config"].get("tf32") is True:
+            config = replace(config, tf32=True)
         config = validate_resume(state, manifest, config, identity, args.ranks, args.allow_source_change)
         first = state["progress"]["updates"]
         prior = state["progress"]["elapsed_seconds"]
         del state
     if args.preset == "l40s":
         controls = l40s_switches(config, args.gpus, args.ranks)
+    elif args.preset == "l40s-tf32":
+        controls = tf32_switches(config, args.gpus, args.ranks)
     config = replace(config, **controls)
     active = {k: getattr(config, k) for k in sorted(RUNTIME_FLAGS)}
     print(json.dumps(dict(source=identity["source_sha256"], engine=ENGINE, seed=config.seed,
@@ -275,7 +295,10 @@ def main(argv: list[str] | None = None) -> int:
                           preset=args.preset, runtime=active, tf32=config.tf32)), flush=True)
     if args.check_only:
         return 0
-    if os.environ.get("NVIDIA_TF32_OVERRIDE") != "0":
+    if config.tf32:
+        if "NVIDIA_TF32_OVERRIDE" in os.environ:
+            raise ValueError("unset NVIDIA_TF32_OVERRIDE for l40s-tf32")
+    elif os.environ.get("NVIDIA_TF32_OVERRIDE") != "0":
         raise ValueError("require NVIDIA_TF32_OVERRIDE=0 for every process")
     allocation = _allocation(args.gpus)
     if args.ranks > args.gpus and not allocation["mps"]:

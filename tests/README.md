@@ -150,7 +150,7 @@ All names are `tests/<name>`.
 | `test_history_candidate_ffn.py` | FP32 hidden derivative, five FFN gradients, hook and layout fallbacks, CUDA graph replays |
 | `test_history_candidate_report.py` | Long-list report tiles, FP32 sums and gradients, stale rows on changing graph replays |
 | `test_borel2_wall.py` | Global effective sample accounting, periodic save timing, paired throughput and GPU cost intervals, duration-weighted process totals, Slurm calendar and storage projections and rejection of unmatched, mixed or profiled runs |
-| `test_borel2_run.py` | Borel 2 recipe and runtime flags, six L40S layouts, MPS device visibility, positional API compatibility, resume and allocation checks, Slurm staging, timing, completion records and checkpoint verification after a stop signal |
+| `test_borel2_run.py` | Borel 2 recipe and runtime flags, six L40S layouts, IEEE to TF32 transitions, MPS device visibility, positional API compatibility, resume and allocation checks, Slurm staging, timing, completion records and checkpoint verification after a stop signal |
 | `test_borel2_verify.py` | Full checkpoint comparisons across independent file trees, read limits, mutation detection and atomic publication of checksums |
 | `test_history_shared_router.py` | Frozen matrix identity and slot isolation, IPC growth with and without reserved slots, grouped scoring and graph replay |
 | `test_history_arms_bench.py`, `test_training_revision.py`, `test_history_steady_breakdown.py` | The `bench/` tools |
