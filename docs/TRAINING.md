@@ -511,6 +511,19 @@ also writes it to `segment.json`. Omit the preset for a fresh baseline.
 On resume, omitted flags retain their saved values. A preset cannot be
 combined with `--set` or unrelated saved runtime settings.
 
+Use `--preset l40s-tf32` only for a deliberate change of arithmetic. Use
+the same preset for preflight, launch and each TF32 resume. The wrapper
+removes the IEEE override after the hardware checks. CUDA matrix products
+and grouped projections can use TF32, with FP32 weights and accumulation.
+Attention kernels with an explicit IEEE input setting keep it. This preset
+disables the IEEE-only fast paths together on resume. It keeps checkpoint
+copy and overlap, input prefetch, label reuse, grid and review partials,
+shared grid review, adaptive cache trimming, compact contexts and byte
+uploads. Ranks sharing a GPU retain the fused local gradient sum.
+The world size, optimizer, population and teaching progress are preserved.
+Inspect the effective precision on each rank. Do not pool timings across
+the precision transition or assume identical training trajectories.
+
 On shared cards the preset checks for 142 visible streaming multiprocessors
 per MPS client. A restricted client can change the FP32 matrix kernels
 and reduction orders. The wrapper checks the device reported by

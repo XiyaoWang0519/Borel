@@ -99,7 +99,7 @@ for i in range(torch.cuda.device_count()):
         raise RuntimeError("unexpected hardware")
     # A client limit can change cuBLAS's FP32 reduction order even on
     # the same card. Check the actual visible count after connecting.
-    if sys.argv[2] == "l40s" and device.multi_processor_count != 142:
+    if sys.argv[2] in ("l40s", "l40s-tf32") and device.multi_processor_count != 142:
         raise RuntimeError("the l40s preset expects all 142 SMs visible to each MPS client")
     x = torch.ones(512, 512, device=f"cuda:{i}")
     y = x @ x
@@ -150,6 +150,9 @@ while (( $# )); do
     esac
 done
 (( stopping == 0 )) || exit 3
+if [[ $preset == l40s-tf32 ]]; then
+    unset NVIDIA_TF32_OVERRIDE
+fi
 if (( ranks > gpus )); then
     export CUDA_MPS_PIPE_DIRECTORY="$K/pipe" CUDA_MPS_LOG_DIRECTORY="$K/mps"
     mkdir -m 700 "$CUDA_MPS_PIPE_DIRECTORY" "$CUDA_MPS_LOG_DIRECTORY"
