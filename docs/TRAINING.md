@@ -926,3 +926,25 @@ therefore still needs that setup or new code. Background: [play-support review](
   train/README.md](../train/README.md#checklist-adding-a-model-input-or-changing-the-actor): no private information in public inputs or
   caches, and every legal play stays selectable.
 - **Older checkpoints.** For pre-Borel MLP evaluators see [historical evaluations](../eval/README.md#historical-evaluations).
+
+### Borel 2 live figure
+
+The Borel 2 publisher reads only the formal trajectory. Sum the global
+learning samples once per completed update, including the verified prefix
+before a restart. The decision count is 65,536 per update. Checkpoints
+must come from that lineage. Exclude performance probes and validation
+forks. The timestamp is the Toronto observation time of the displayed data.
+
+Use the Linux curve protocol above on separate CPUs. Start at the latest
+available checkpoint at or above update 1,400. When idle, take the newest
+checkpoint at least 10% beyond the last scored update. Use one evaluation
+at a time. Verify the slim copy with scripts/make_slim.py. Merge all
+4,000 deals with pure_arena merge --expected-deals 4000 before accepting
+a point with scripts.borel2_live.point. Incomplete panels stay private.
+
+Run scripts/borel2_live.py with the public JSON and an existing output
+directory. The JSON contains time (Unix seconds), update, samples, saved
+(latest checkpoint update), optional evaluating (update being scored),
+and evals (ordered arrays of update, score, low and high). Only the four
+training SVGs go to the live branch via fast-forward commits. The old
+Borel 1 publisher targets the same files and should remain stopped.

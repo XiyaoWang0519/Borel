@@ -26,12 +26,12 @@ The repository includes a C++20 rules engine, a PPO trainer for Transformer agen
     <td align="center" valign="top" width="50%">
       <br><a href="https://www.velocityincubator.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsor-velocity-dark.png"><img src="docs/assets/sponsor-velocity-light.png" alt="University of Waterloo and Velocity" height="44"></picture></a><br><br>
       <b>Velocity GPU cluster, University of Waterloo</b><br><br>
-      Trained Borel 1 Sketch and is training Borel 1 Lemma.<br>Almost every model in this project was trained here.<br><br>
+      Trained Sketch and Lemma and now trains Borel 2.<br>Almost every model in this project was trained here.<br><br>
     </td>
     <td align="center" valign="top" width="50%">
       <br><a href="https://www.cloudrift.ai/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsor-cloudrift-dark.png"><img src="docs/assets/sponsor-cloudrift-light.png" alt="CloudRift" height="44"></picture></a><br><br>
       <b>AI Builder Grant</b><br><br>
-      Provides the GPUs training Borel 1 Theorem,<br>our largest model.<br><br>
+      Provided the GPUs for Borel 1 Theorem,<br>our largest model.<br><br>
     </td>
   </tr>
 </table>
@@ -71,15 +71,18 @@ Named after Émile Borel, who founded mathematical game theory by studying imper
 | Model | Parameters | Role | Design | Status |
 |---|---:|---|---|---|
 | **Borel 1 Sketch** | 6.9M | Proof of concept | History Transformer ([diagram](#how-it-learns)) | Finished: +0.20 levels per round against DanLM v1 |
-| **Borel 1 Lemma** | 43.3M | Full-size workhorse | Adds a per-rank view of the cards and multi-round comparison of candidate plays ([DESIGN.md](docs/DESIGN.md)) | Training on the University of Waterloo Velocity cluster |
-| **Borel 1 Theorem** | 92.2M | Flagship | Lemma's design at larger scale | Training on CloudRift |
+| **Borel 1 Lemma** | 43.3M | Full-size workhorse | Adds a per-rank view of the cards and multi-round comparison of candidate plays ([DESIGN.md](docs/DESIGN.md)) | Finished |
+| **Borel 1 Theorem** | 92.2M | Flagship | Lemma's design at larger scale | Finished |
+| **Borel 2** | 41.0M | Second generation | 68-slot grid, seat-specific history review and critic teaching | Training on the University of Waterloo Velocity cluster |
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://github.com/XiyaoWang0519/Borel/raw/live/training-en-dark.svg">
-    <img src="https://github.com/XiyaoWang0519/Borel/raw/live/training-en-light.svg" alt="Self-play decisions and net levels per round against DanLM v1 for Lemma, Theorem and the completed Sketch run." width="100%">
+    <img src="https://github.com/XiyaoWang0519/Borel/raw/live/training-en-light.svg" alt="Live Borel 2 training progress and net levels per round against DanLM v1 alongside the three historical Borel 1 curves." width="100%">
   </picture>
 </p>
+
+Progress refreshes about every five minutes. Evaluation starts with the first available checkpoint at or above update 1,400 and repeats after at least 10% more training. Each Borel 2 point uses 4,000 fixed deals against DanLM v1, each played twice with seats swapped. Bars show 95% intervals.
 
 ## Play against it
 
