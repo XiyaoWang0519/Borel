@@ -38,6 +38,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Callable, Iterator, Sequence
 import time
 
@@ -51,9 +52,9 @@ from train.history_model import (HIDDEN_DIM, PLAY_PHASE, DecisionInputs, History
                                  StreamBatch)
 from train.public_history import PublicStream
 from train.history_decoder import POS_ROUND_LIMIT
-from train.history_round_summary import plan_rounds
+from train.history_round_summary import plan_rounds, round_plan_host_arrays
 from train.history_snapshot_batch import LAYOUT_FIELDS
-from train.history_transfers import download_tensors as _download_tensors, upload_arrays
+from train.history_transfers import download_tensors as _download_tensors, feature_rows, upload_arrays
 
 EXCHANGE_PHASES = (int(gd.Phase.Tribute), int(gd.Phase.BackTribute))
 LEARNER = 0     # policy identity of the collecting learner in a seat assignment
@@ -254,6 +255,9 @@ class SequenceRolloutBuffer:
         self.done = np.zeros(0, bool)
         self.advantage = np.zeros(0, np.float32)
         self.returns = np.zeros(0, np.float32)
+        # Branch learning (train/history_branch.py): row -> (candidates, net-level
+        # differences to the first), carried with rows of rounds in progress.
+        self.branch_labels: dict[int, tuple[np.ndarray, np.ndarray]] = {}
 
     # -- collection -----------------------------------------------------------
 
@@ -261,13 +265,16 @@ class SequenceRolloutBuffer:
                  round_index: np.ndarray, seat: np.ndarray, phase: np.ndarray,
                  obs: np.ndarray, hidden: np.ndarray, cand: np.ndarray, offsets: np.ndarray,
                  chosen: np.ndarray, logp: np.ndarray, prefix: np.ndarray,
-                 version: int, rule_choice: np.ndarray | None = None) -> int:
+                 version: int, rule_choice: np.ndarray | None = None,
+                 cand_probs: np.ndarray | None = None) -> int:
         """Store the batch rows where ``keep`` is true. ``obs``/``cand`` are the
         batch's arrays (uint8 or the engine's binary float32), ``offsets`` the
         batch's ragged candidate offsets, ``chosen`` the local candidate index
         of every batch row and ``prefix`` the history length each row read.
         Optional ``rule_choice`` records the engine's ``greedy_choice`` of every
-        row (learned tribute: agreement of the policy with the fixed rule)."""
+        row (learned tribute: agreement of the policy with the fixed rule).
+        Optional ``cand_probs`` records the behaviour probability of every
+        candidate in ``cand`` (VRPO: float32 aligned with ``cand``)."""
         rows = np.flatnonzero(np.asarray(keep, bool))
         if rows.size == 0:
             return 0
@@ -300,16 +307,21 @@ class SequenceRolloutBuffer:
             "prefix": np.asarray(prefix, np.int64)[rows],
             "phase": np.asarray(phase, np.int64)[rows], "traj": traj, "chosen": chosen,
             "logp": np.asarray(logp, np.float32)[rows], "cand_count": counts,
-            "obs": np.asarray(obs)[rows].astype(np.uint8, copy=True),
+            "obs": feature_rows(np.asarray(obs), rows),
             "hidden": np.asarray(hidden).reshape(len(offsets) - 1, HIDDEN_DIM)[rows]
             .astype(np.uint8, copy=True),
-            "cand": np.asarray(cand)[src].astype(np.uint8, copy=True),
+            "cand": feature_rows(np.asarray(cand), src),
         }
         if rule_choice is not None:
             rule_choice = np.asarray(rule_choice, np.int64)[rows]
             if ((rule_choice < 0) | (rule_choice >= counts)).any():
                 raise ValueError("rule choice outside the row's candidate set")
             chunk["rule_choice"] = rule_choice.astype(np.int32)
+        if cand_probs is not None:
+            probs = np.asarray(cand_probs, np.float32)[src]
+            if not np.isfinite(probs).all():
+                raise FloatingPointError("non-finite candidate probability")
+            chunk["cand_probs"] = probs.copy()
         self.chunks.append(chunk)
         self.n_rows += rows.size
         self.data = None
@@ -346,6 +358,10 @@ class SequenceRolloutBuffer:
                     if not all("rule_choice" in c for c in self.chunks):
                         raise ValueError("cannot mix rows with and without rule_choice")
                     data["rule_choice"] = np.concatenate([c["rule_choice"] for c in self.chunks])
+                if any("cand_probs" in c for c in self.chunks):
+                    if not all("cand_probs" in c for c in self.chunks):
+                        raise ValueError("cannot mix rows with and without cand_probs")
+                    data["cand_probs"] = np.concatenate([c["cand_probs"] for c in self.chunks])
             else:
                 data = {name: np.zeros(0, np.int64) for name in ROW_FIELDS}
                 data["logp"] = np.zeros(0, np.float32)
@@ -430,6 +446,72 @@ class SequenceRolloutBuffer:
             rows = np.asarray(t.rows, np.int64)
             self.advantage[rows] = adv[i, :rows.size]
             self.returns[rows] = ret[i, :rows.size]
+        return int(self.samples.size)
+
+    def finalize_vrpo(self, q_chosen: np.ndarray, v_pi: np.ndarray,
+                      gamma: float = 1.0, lam: float = 0.95) -> int:
+        """VRPO / Q-boosting over completed rounds, chaining both teams' learner rows
+        in chronological order (``train.q_boost.q_boost_advantages``).
+
+        ``q_chosen`` and ``v_pi`` are per stored row, each in its acting team's view.
+        Leaves the existing GAE path (``finalize``) untouched. Returns the number of
+        trainable samples.
+        """
+        from train.q_boost import q_boost_advantages
+
+        q_chosen = np.asarray(q_chosen, np.float32)
+        v_pi = np.asarray(v_pi, np.float32)
+        if q_chosen.shape != (self.n_rows,) or v_pi.shape != (self.n_rows,):
+            raise ValueError("one q_chosen and v_pi value per stored row is required")
+        data = self.compact()
+        self.value = q_chosen
+        self.reward = np.zeros(self.n_rows, np.float32)
+        self.done = np.zeros(self.n_rows, bool)
+        self.advantage = np.zeros(self.n_rows, np.float32)
+        self.returns = np.zeros(self.n_rows, np.float32)
+        complete = [t for t in self.trajectories if t.complete]
+        for t in complete:
+            last = t.rows[-1]
+            self.reward[last] = t.reward
+            self.done[last] = True
+        self.samples = self.completed_rows()
+        if not complete:
+            return 0
+        by_round: dict[tuple[int, int, int], list[Trajectory]] = {}
+        for t in complete:
+            by_round.setdefault((t.env, t.match, t.round), []).append(t)
+        for key, trajs in by_round.items():
+            rewards_by_team: dict[int, float] = {}
+            for t in trajs:
+                if t.team in rewards_by_team:
+                    raise ValueError(f"duplicate completed trajectory for {key} team {t.team}")
+                rewards_by_team[t.team] = float(t.reward)
+            if 0 in rewards_by_team and 1 in rewards_by_team:
+                if abs(rewards_by_team[0] + rewards_by_team[1]) > 1e-6:
+                    raise ValueError(f"round {key} returns are not zero-sum: {rewards_by_team}")
+            team_reward = {
+                0: rewards_by_team[0] if 0 in rewards_by_team else -rewards_by_team[1],
+                1: rewards_by_team[1] if 1 in rewards_by_team else -rewards_by_team[0],
+            }
+            # Buffer row indices are strictly chronological within one env/round.
+            rows = np.sort(np.asarray([r for t in trajs for r in t.rows], np.int64))
+            teams = data["seat"][rows] % 2
+            q_r = q_chosen[rows].astype(np.float64)
+            v_r = v_pi[rows].astype(np.float64)
+            n = rows.size
+            dones = np.zeros((1, n), bool)
+            dones[0, -1] = True
+            for team in (0, 1):
+                mine = teams == team
+                if not mine.any():
+                    continue
+                sign = np.where(mine, 1.0, -1.0)
+                rew = np.zeros((1, n), np.float64)
+                rew[0, -1] = team_reward[team]
+                adv, tgt = q_boost_advantages(
+                    (sign * q_r)[None], (sign * v_r)[None], rew, dones, gamma, lam)
+                self.advantage[rows[mine]] = adv[0, mine]
+                self.returns[rows[mine]] = tgt[0, mine]
         return int(self.samples.size)
 
     def match_groups(self) -> dict[tuple[int, int], np.ndarray]:
@@ -518,6 +600,9 @@ class SequenceRolloutBuffer:
                                    [row_remap[r] for r in t.rows], False, 0.0))
         self.trajectories = kept
         self.open = {key: remap[t] for key, t in self.open.items()}
+        if self.branch_labels:
+            self.branch_labels = {row_remap[row]: label for row, label in self.branch_labels.items()
+                                  if row in row_remap}
         if rows.size:
             counts = data["cand_count"][rows]
             src = ragged_index(data["cand_start"][rows], counts)
@@ -526,6 +611,8 @@ class SequenceRolloutBuffer:
             chunk["cand"] = data["cand"][src]
             if "rule_choice" in data:
                 chunk["rule_choice"] = data["rule_choice"][rows]
+            if "cand_probs" in data:
+                chunk["cand_probs"] = data["cand_probs"][src]
             self.chunks = [chunk]
         else:
             self.chunks = []
@@ -612,7 +699,12 @@ class SequenceRolloutBuffer:
                 data["obs"][rows], data["seat"][rows], data["cand"][src], offsets,
                 offsets[:-1] + data["chosen"][rows], *named.values(), match_rank,
                 rounds, *(array for _, group in plan for array in group))
+        rp_start = len(host)
+        if round_plan is not None and len(round_plan.entry_length):
+            host += round_plan_host_arrays(round_plan)
         uploaded = upload_arrays(host, device)
+        if round_plan is not None and len(uploaded) > rp_start:
+            round_plan.device_tensors = uploaded[rp_start:]
         fields_end = 11 + len(named)
         base = fields_end + 2
         inputs = DecisionInputs(streams=StreamBatch(*uploaded[:4]), match_index=uploaded[4],
@@ -708,6 +800,8 @@ class _StepRows:
     policy: np.ndarray | None = None   # rows a policy chooses (all identities)
     rule_choice: np.ndarray | None = None   # learned tribute: greedy_choice before replacement
     effective_prefix: np.ndarray | None = None  # length of the compact round context
+    top_log_probs: np.ndarray | None = None  # branch points: learner rows' two best [n, 2]
+    cand_probs: np.ndarray | None = None     # VRPO: learner rows' full candidate probabilities [sum_k]
 
 
 @dataclass
@@ -801,13 +895,28 @@ class HistoryCollector:
                  factor_scorer_input: bool = False,
                  candidate_router_triton: bool = False,
                  snapshot_greedy: bool = False,
-                 tribute_policy: str = "heuristic") -> None:
+                 tribute_policy: str = "heuristic", *,
+                 grouped_graph: bool = False,
+                 reserve_slots: bool = False,
+                 short_graph: bool = False,
+                 fused_readout: bool = False,
+                 fused_residual: bool = False,
+                 live_norm: bool = False,
+                 grouped_tiles: bool = False,
+                 rank_graph: bool = False,
+                 early_ranks: bool = False,
+                 append_graph: bool = False,
+                 host_bytes: bool = False,
+                 decoder_graph: bool = False, compact_context: bool = False,
+                 router_columns: bool = False, summary_graph: bool = False,
+                 summary_pages: bool = False) -> None:
         if tribute_policy not in ("heuristic", "learned"):
             raise ValueError("tribute_policy must be 'heuristic' or 'learned'")
         # "learned": every identity's policy also chooses Tribute/BackTribute cards
         # when it has two or more candidates, and the learner's such rows are PPO
         # rows. A single forced candidate keeps greedy_choice (0) and is not stored.
         self.tribute_policy = tribute_policy
+        self.host_bytes = host_bytes
         self.env = env
         self.actor = actor
         self.store = store
@@ -853,9 +962,57 @@ class HistoryCollector:
             raise ValueError("joint_learner needs merged, paged inference with matching decoder caches")
         self.joint_learner = bool(joint_learner)
         self.grouped_router = bool(grouped_router)
+        self.grouped_graph = bool(grouped_graph)
+        if reserve_slots and not grouped_graph:
+            raise ValueError("reserve_slots needs the grouped CUDA graph")
+        self.reserve_slots = bool(reserve_slots)
+        self.short_graph = bool(short_graph)
+        self.fused_readout = bool(fused_readout)
+        self.fused_residual = bool(fused_residual)
+        self.live_norm = bool(live_norm)
+        if short_graph and not grouped_graph:
+            raise ValueError("short_graph needs grouped_graph")
+        self.grouped_tiles = bool(grouped_tiles)
+        if grouped_tiles and not grouped_router:
+            raise ValueError("grouped_tiles needs grouped inference")
+        self.router_columns = bool(router_columns)
+        if router_columns and not grouped_router:
+            raise ValueError("router_columns needs grouped inference")
+        self.summary_graph = bool(summary_graph)
+        if summary_graph and not (grouped_router and batch_snapshot_encoder
+                                  and actor.config.round_summary_tokens):
+            raise ValueError("summary_graph needs grouped public round summaries")
+        self.summary_pages = bool(summary_pages)
+        if summary_pages:
+            from train.history_summary_pages import require_page_stack
+            if not summary_graph or not snapshot_decoder_kv_cache:
+                raise ValueError("summary_pages needs the summary graph and snapshot decoder cache")
+            require_page_stack(self.device)
+        self.rank_graph = bool(rank_graph)
+        if early_ranks and not (rank_graph and batch_snapshot_encoder and kv_cache and paged_cache
+                                and snapshot_decoder_kv_cache and actor.config.private_decoder_layers
+                                and actor.config.grid_layers):
+            raise ValueError("early_ranks requires the rank graph and merged decoder and grid pages")
+        self.early_ranks = bool(early_ranks)
+        self.decoder_graph = bool(decoder_graph)
+        if decoder_graph and not (grouped_router and batch_snapshot_encoder
+                                  and snapshot_decoder_kv_cache and actor.config.round_summary_tokens):
+            raise ValueError("decoder_graph needs grouped round-summary decoder pages")
+        self.append_graph = bool(append_graph)
+        if append_graph and not (grouped_router and batch_snapshot_encoder and triton_paged_attention):
+            raise ValueError("append_graph needs the grouped Triton paged encoder")
+        if rank_graph and not (grouped_router and actor.config.private_rank_layers):
+            raise ValueError("rank_graph needs grouped rank inference")
+        if grouped_graph and not (grouped_router and actor.config.grid_layers
+                                  and actor.config.private_decoder_layers):
+            raise ValueError("grouped_graph needs grouped grid inference and a private decoder")
         if grouped_router and not (batch_snapshot_policies and candidate_router_triton):
             raise ValueError("grouped_router requires merged inference and Triton router attention")
         self.page_span = bool(page_span)
+        self.compact_context = bool(compact_context)
+        if compact_context and not (triton_paged_attention and actor.config.round_summary_tokens == 4
+                                    and actor.config.max_rounds == 16):
+            raise ValueError("compact_context needs Triton pages and 16 x 4 summaries")
         self.triton_paged_attention = triton_paged_attention
         self.decoder_kv_cache = decoder_kv_cache
         # The snapshot identities' shared pool also stores their decoders' K/V
@@ -874,9 +1031,9 @@ class HistoryCollector:
                 actor.config.candidate_router_slots,
                 actor.config.candidate_router_width // actor.config.candidate_router_heads,
             )
-        if self.grouped_router and (torch.cuda.get_device_capability(self.device)[0] < 8 or
-                                    not torch.backends.cuda.matmul.allow_tf32):
-            raise RuntimeError("grouped projections require TF32 on NVIDIA Ampere or newer")
+        if (self.grouped_router and torch.backends.cuda.matmul.allow_tf32
+                and torch.cuda.get_device_capability(self.device)[0] < 8):
+            raise RuntimeError("TF32 grouped projections require NVIDIA Ampere or newer")
         if triton_paged_attention:
             from train.history_paged_attention import require_triton
             if not paged_cache:
@@ -889,6 +1046,7 @@ class HistoryCollector:
             raise ValueError("compact snapshot K/V requires a private decoder")
         self.batch_snapshot_policies = bool(batch_snapshot_policies)
         self.snapshot_heads = None      # stacked snapshot heads, created on first merged step
+        self.shared_router = None       # optional IPC projection table, only in the DDP collector
         if self.batch_snapshot_policies:
             from train.history_snapshot_batch import validate_actor
             validate_actor(actor)
@@ -905,6 +1063,11 @@ class HistoryCollector:
         self.choice_log: list[np.ndarray] | None = [] if record_choices else None
         self.started = False
         self.version = 0
+        # Branch learning: ``observe(collector, rows, first_buffer_row)`` sees every
+        # step's rows before env.step (train.history_branch.BranchSampler); None is off.
+        self.branch_sampler = None
+        # Online VRPO: store every learner row's full candidate probability table.
+        self.store_cand_probs = False
 
     def cache_metrics(self) -> dict:
         metrics = dict(bytes=sum(c.bytes for c in self.caches.values()),
@@ -921,6 +1084,9 @@ class HistoryCollector:
         if self.triton_paged_attention:
             metrics["paged_attention_kernel_calls"] = sum(
                 cache.attention_kernel_calls for cache in self.caches.values())
+        if self.compact_context:
+            metrics["compact_context_calls"] = sum(
+                cache.compact_context_calls for cache in self.caches.values())
         return metrics
 
     def invalidate_learner_cache(self) -> None:
@@ -993,6 +1159,7 @@ class HistoryCollector:
                 # snapshot's actor stays on the CPU (its stacked copy encodes).
                 cache = PagedHistoryCache(actor, getattr(self, name), page_span=self.page_span,
                                           attention_backend="triton" if self.triton_paged_attention else None,
+                                          compact_context=self.compact_context,
                                           device=self.device)
             else:
                 cache = BatchedHistoryCache(actor)
@@ -1132,27 +1299,48 @@ class HistoryCollector:
         # Snapshot decoder K/V cached in the shared pool (snapshot_decoder_kv_cache):
         # read per layer from the pages instead of projected from memory each step.
         cached_kv = need_pos and self.kv_cache and self.paged_cache and self.snapshot_decoder_kv_cache
-        decoder_kv = None
+        has_grid = self.actor.config.grid_layers > 0
+        cached_grid_kv = has_grid and cached_kv
+        need_memory = not (cached_kv and (not has_grid or cached_grid_kv))
+        decoder_kv = grid_kv = None
         memory = None
         pos_seat = pos_round = None
         pos_limit = POS_ROUND_LIMIT if self.round_summary else self.actor.config.max_rounds
+        load_public = None
         if self.batch_snapshot_encoder and self.kv_cache:
             from train.history_paged_cache import merged_encode
             parts = [(self._cache(group.identity, actor), group.keys, group.streams, slot)
                      for group, actor, slot in zip(groups, actors, plan.slots)]
             rounds = (np.concatenate([round_index[group.rows] for group in groups]).tolist()
                       if self.round_summary else None)
-            encoded = merged_encode(parts, self.snapshot_heads, layout.length,
-                                    return_pos=need_pos, return_decoder_kv=cached_kv,
-                                    rounds=rounds, grouped=self.grouped_router)
-            if cached_kv:
-                memory, pos_seat, pos_round, decoder_kv = encoded
-            elif need_pos:
-                memory, pos_seat, pos_round = encoded
+            if self.early_ranks:
+                # Bind only the original public inputs. The private outputs
+                # never leave the scoring call or enter the public page pool.
+                encode = partial(merged_encode, parts, self.snapshot_heads, layout.length,
+                                 return_pos=need_pos, return_decoder_kv=cached_kv, rounds=rounds,
+                                 grouped=self.grouped_router, return_grid_kv=cached_grid_kv,
+                                 need_memory=need_memory)
+
+                def load_public():
+                    mark("private_ranks", "snapshot")
+                    encoded = encode()
+                    mark("public_cache_or_collation", "snapshot")
+                    return encoded
             else:
-                memory = encoded
-            mark("public_cache_or_collation", "snapshot")
-            groups = ()     # memory is complete
+                encoded = merged_encode(parts, self.snapshot_heads, layout.length,
+                                        return_pos=need_pos, return_decoder_kv=cached_kv,
+                                        rounds=rounds, grouped=self.grouped_router,
+                                        return_grid_kv=cached_grid_kv, need_memory=need_memory)
+                if cached_grid_kv:
+                    memory, pos_seat, pos_round, decoder_kv, grid_kv = encoded
+                elif cached_kv:
+                    memory, pos_seat, pos_round, decoder_kv = encoded
+                elif need_pos:
+                    memory, pos_seat, pos_round = encoded
+                else:
+                    memory = encoded
+                mark("public_cache_or_collation", "snapshot")
+            groups = ()     # merged encoding owns all public streams
         if groups and need_pos:
             from train.history_decoder import extract_stream_pos
         for group, actor, (begin, end), (first, last) in zip(
@@ -1181,7 +1369,7 @@ class HistoryCollector:
                 pos_round[first:last, :span].copy_(pr_g[:, :span].to(torch.uint8))
             del encoded
             mark("public_cache_or_collation", "snapshot")
-        if cached_kv and decoder_kv is None:
+        if cached_kv and decoder_kv is None and load_public is None:
             # Per-identity encodes: every snapshot cache shares kv_pool, so one
             # page gather covers all streams, in layout (identity) order.
             cache = self.caches[groups[0].identity]
@@ -1189,14 +1377,28 @@ class HistoryCollector:
                        for group in groups for key in group.keys]
             decoder_kv = cache.decoder_kv_rows(entries, memory.shape[1],
                                                **({"composed": True} if self.round_summary else {}))
+            if cached_grid_kv:
+                grid_kv = cache.grid_kv_rows(decoder_kv)
             mark("public_cache_or_collation", "snapshot")
         if need_pos:
             log_probs = merged_log_probs(
                 self.snapshot_heads, layout, fields, memory,
                 pos_seat=pos_seat, pos_round=pos_round, group_slots=plan.slots,
-                compact_kv=self.compact_snapshot_kv, decoder_kv=decoder_kv,
+                compact_kv=self.compact_snapshot_kv, decoder_kv=decoder_kv, grid_kv=grid_kv,
+                load_public=load_public,
                 factor_scorer_input=self.factor_scorer_input,
                 candidate_router_triton=self.candidate_router_triton,
+                grid_review_four_warps=has_grid and self.actor.grid.review_four_warps,
+                grid_review_shared=has_grid and self.actor.grid.review_shared,
+                tiled_feedback=self.grouped_router and self.actor.candidate_router.tiled_feedback,
+                split_report=self.grouped_router and self.actor.candidate_router.split_report,
+                grouped_graph=self.grouped_graph,
+                short_graph=self.short_graph,
+                fused_readout=self.fused_readout,
+                fused_residual=self.fused_residual,
+                live_norm=self.live_norm,
+                grouped_tiles=self.grouped_tiles,
+                rank_graph=self.rank_graph,
                 grouped_router=self.grouped_router,
                 return_logits=self.snapshot_greedy,
             )
@@ -1206,6 +1408,8 @@ class HistoryCollector:
                 group_slots=plan.slots,
                 factor_scorer_input=self.factor_scorer_input,
                 candidate_router_triton=self.candidate_router_triton,
+                tiled_feedback=self.grouped_router and self.actor.candidate_router.tiled_feedback,
+                split_report=self.grouped_router and self.actor.candidate_router.split_report,
                 grouped_router=self.grouped_router,
                 return_logits=self.snapshot_greedy,
             )
@@ -1253,12 +1457,15 @@ class HistoryCollector:
         if not n:
             raise RuntimeError("environment produced no pending decisions")
         offsets = np.asarray(batch.offsets, np.int64)
+        # These two binary fields already travel to the actor and replay as
+        # bytes. Packing before either gather avoids both FP32 intermediates.
+        dtype = np.uint8 if self.host_bytes else None
         rows = _StepRows(
             env_id=np.asarray(batch.env_id, np.int64), match_id=np.asarray(batch.match_id, np.int64),
             round_index=np.asarray(batch.round_index, np.int64),
             seat=np.asarray(batch.seat, np.int64), phase=np.asarray(batch.phase, np.int64),
-            offsets=offsets, counts=offsets[1:] - offsets[:-1], obs=np.asarray(batch.obs),
-            cand=np.asarray(batch.cand), hidden=np.asarray(batch.hidden_counts),
+            offsets=offsets, counts=offsets[1:] - offsets[:-1], obs=np.asarray(batch.obs, dtype=dtype),
+            cand=np.asarray(batch.cand, dtype=dtype), hidden=np.asarray(batch.hidden_counts),
             choices=np.array(batch.greedy_choice, dtype=np.int32, copy=True),
             logp=np.zeros(n, np.float32),
             prefix=np.zeros(n, np.int64), identities=np.zeros(n, np.int64))
@@ -1328,14 +1535,21 @@ class HistoryCollector:
             plan.groups.append(group)
             plan.host_fields.extend((
                 match_index, r.prefix[rows],
-                r.obs[rows].astype(np.uint8, copy=False), r.seat[rows],
-                r.cand[src].astype(np.uint8, copy=False), local, cand_rows, r.round_index[rows]))
+                feature_rows(r.obs, rows), r.seat[rows],
+                feature_rows(r.cand, src), local, cand_rows, r.round_index[rows]))
         if plan.merged:
             from train.history_snapshot_batch import (
                 SnapshotHeads, decoder_extra_arrays, merged_layout,
             )
             if self.snapshot_heads is None:
                 self.snapshot_heads = SnapshotHeads(encoder=self.batch_snapshot_encoder,
+                                                    reserve_slots=self.reserve_slots,
+                                                    shared_router=self.shared_router,
+                                                    append_graph=self.append_graph,
+                                                    decoder_graph=self.decoder_graph,
+                                                    router_columns=self.router_columns,
+                                                    summary_graph=self.summary_graph,
+                                                    summary_pages=self.summary_pages,
                                                     device=self.device)
             if self._frozen_stack is not None and self.snapshot_heads not in self._frozen_caches:
                 # Check each slot's weights once per frozen collection, not per step.
@@ -1380,10 +1594,23 @@ class HistoryCollector:
             round_index=fields[7])
         # The learner's seats sample (their rows are the training data); snapshot
         # seats sample too, or take the argmax with ``snapshot_greedy``.
+        need_table = identity == LEARNER and (self.branch_sampler is not None or self.store_cand_probs)
+        tables = [] if need_table else None
         choice, chosen_logp = actor.act(inputs, self.generator,
                                         self.snapshot_greedy and identity != LEARNER,
-                                        encoded=encoded, max_candidates=group.max_candidates)
+                                        encoded=encoded, max_candidates=group.max_candidates,
+                                        table_out=tables)
         downloads = (choice, chosen_logp.float())
+        if tables:
+            table = tables[0]
+            if self.branch_sampler is not None:
+                t2 = (torch.nn.functional.pad(table, (0, 2 - table.shape[1]), value=float("-inf"))
+                      if table.shape[1] < 2 else table)
+                downloads += (t2.topk(2, dim=1).values.float(),)
+            if self.store_cand_probs:
+                local = (torch.arange(len(inputs.cand), device=table.device)
+                         - inputs.offsets[:-1][inputs.rows])
+                downloads += (table[inputs.rows, local].exp().float(),)
         mark("actor_and_sampling", label)
         self._count_call(stats, label, [group])
         return downloads
@@ -1413,6 +1640,20 @@ class HistoryCollector:
                 raise FloatingPointError("non-finite behaviour probability")
             r.choices[rows] = picked_choice.astype(np.int32)
             r.logp[rows] = picked_logp
+            extra_i = 2
+            if identity == LEARNER and self.branch_sampler is not None:
+                if r.top_log_probs is None:
+                    r.top_log_probs = np.full((len(r.choices), 2), -np.inf, np.float32)
+                r.top_log_probs[rows] = values[extra_i]
+                extra_i += 1
+            if identity == LEARNER and self.store_cand_probs:
+                probs = values[extra_i]
+                if not np.isfinite(probs).all():
+                    raise FloatingPointError("non-finite behaviour candidate probability")
+                if r.cand_probs is None:
+                    r.cand_probs = np.zeros(len(r.cand), np.float32)
+                dst = ragged_index(r.offsets[rows], r.counts[rows])
+                r.cand_probs[dst] = probs
 
     def _store(self, r: _StepRows, stats: CollectStats) -> None:
         if ((r.choices < 0) | (r.choices >= r.counts)).any():
@@ -1421,7 +1662,7 @@ class HistoryCollector:
             keep=r.acting, env_id=r.env_id, match_id=r.match_id, round_index=r.round_index,
             seat=r.seat, phase=r.phase, obs=r.obs, hidden=r.hidden, cand=r.cand,
             offsets=r.offsets, chosen=r.choices, logp=r.logp, prefix=r.prefix,
-            version=self.version, rule_choice=r.rule_choice)
+            version=self.version, rule_choice=r.rule_choice, cand_probs=r.cand_probs)
         if stored:
             rows = np.flatnonzero(r.acting)
             stats.learner_rows += stored
@@ -1505,11 +1746,15 @@ class HistoryCollector:
             self._count_call(stats, "snapshot", plan.merged)
         self._apply_downloads(pending, rows, stats)
         mark("decision_download")
+        first_row = len(self.buffer)
         self._store(rows, stats)
         if self.profile:
             # Before the mark, so its cost is counted in a phase.
             self._record_candidate_stats(stats, rows, plan)
         mark("buffer_and_counters")
+        if self.branch_sampler is not None:
+            self.branch_sampler.observe(self, rows, first_row)
+            mark("branch_points")
         self.env.step(rows.choices)
         mark("env_step")
         stats.steps += 1

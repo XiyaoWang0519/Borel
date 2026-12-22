@@ -14,6 +14,33 @@ if TYPE_CHECKING:
     from train.history_paged_attention import PagedAttentionLayout
 
 
+@triton.jit(do_not_specialize=["size", "stride"])
+def _compose_context(Table, Rows, size, stride, BLOCK: tl.constexpr):
+    stream = tl.program_id(0)
+    record = Table + stream * stride
+    pos = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
+    length = tl.load(record)
+    rounds = tl.load(record + 1)
+    summary = tl.load(record + 2)
+    past = tl.minimum(rounds, 16) * 4
+    # BOS remains event zero. Only the following positions can be summaries.
+    t = tl.maximum(pos - past, 0)
+    page = tl.load(record + 3 + t // 64, mask=pos < size, other=0)
+    token = tl.where(t < length, page * 64 + t % 64, 0)
+    history = summary * 64 + ((rounds % 16) * 4 + 64 - past + pos - 1) % 64
+    row = tl.where((pos > 0) & (pos <= past), history, token)
+    tl.store(Rows + stream * size + pos, row, mask=pos < size)
+
+
+def compose_context(table: torch.Tensor, size: int) -> torch.Tensor:
+    """Expand public metadata into the same flat index vector as the host cache."""
+    rows = torch.empty(len(table) * size, device=table.device, dtype=torch.long)
+    with torch.cuda.device(table.device):
+        _compose_context[(len(table), triton.cdiv(size, 128))](
+            table, rows, size, table.size(1), 128, num_warps=1)
+    return rows
+
+
 @triton.jit(do_not_specialize=[
     "QWIDTH", "QUERY_BLOCKS", "TABLE_COLS", "POOL_ROWS", "SQ0", "SQ1", "SQ2", "SQ3",
 ])
@@ -73,11 +100,16 @@ def launch(q: torch.Tensor, kv: torch.Tensor, layout: "PagedAttentionLayout") ->
     query_blocks = triton.cdiv(width, 16)
     # Set the active CUDA device to match the operands, including under MPS.
     with torch.cuda.device(q.device):
+        # Triton 3.6 needs 72 KiB for a 128-wide head with a 64-key tile.
+        # A T4 allows 64 KiB. Keep the original tile for all Borel 2 calls.
+        block_n = 64
+        if depth == 128 and torch.cuda.get_device_properties(q.device).shared_memory_per_block_optin < 73728:
+            block_n = 32
         _paged_forward[(batch * heads * query_blocks,)](
             q, kv, layout.table, layout.starts, layout.ends, result,
             width, query_blocks, layout.table.shape[1], kv.shape[0], *q.stride(),
             HEADS=heads, DEPTH=depth, PAGE=layout.page_tokens,
-            SCALE=depth ** -0.5, BLOCK_M=16, BLOCK_N=64,
+            SCALE=depth ** -0.5, BLOCK_M=16, BLOCK_N=block_n,
             num_warps=4, num_stages=1, enable_fp_fusion=False,
         )
     return result

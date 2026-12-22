@@ -126,32 +126,32 @@ There is no `.venv` in this checkout. The working environment is
 or set `PY` to another interpreter.
 
 ```sh
-./scripts/check.sh    # build, C++ tests, oracle, pytest, fuzz, docs check
+./scripts/check.sh          # local checks before a code commit, two pytest workers
+./scripts/check.sh --full   # optional local reproduction of the full test suite
 
-# The same by hand:
+# Individual steps:
 PY=$PWD/.work/external/danlm-venv/bin/python
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE=$PY
 cmake --build build -j
 ./build/cpp/tests/gd_tests                    # C++ unit tests
-$PY -m pytest -q tests -n 8 --dist=worksteal  # Python suites and oracle cross-checks
+$PY -m pytest -q tests/test_history_population.py  # example of a targeted check
 $PY scripts/check_docs.py                     # Markdown links, report index
 ```
 
-While iterating, run only the test files that cover what you changed, not the
-full check; the map in [tests/README.md](tests/README.md) names them, and one
-file takes seconds to about half a minute:
+While iterating, run the affected tests directly. Use the diff and the
+[test map](tests/README.md) to select them.
 
-```sh
-$PY -m pytest -q tests/test_history_ppo.py
-```
+Before committing code, tests, scripts or build files, run `./scripts/check.sh`
+and any tests relevant to this change that the [local selection](scripts/check.sh)
+does not cover. Include new or modified tests. For shared paths such as the
+engine, model forward pass, rollout and config, check affected callers too.
+Leave the full suite to CI. For documentation-only changes (Markdown, report
+data and figures), run only `$PY scripts/check_docs.py`.
 
-For documentation-only changes (Markdown, report data and figures), run
-`$PY scripts/check_docs.py`. Before committing changes to code, tests, scripts
-or build files, run `./scripts/check.sh` in full once. Run it earlier for
-shared paths such as the engine, model forward pass, rollout and config.
-The full check takes under a minute on
-the owner's Mac; pytest is about 35 s of it (December 7, 2026);
-`check.sh` uses 8 pytest workers there and `PYTEST_WORKERS` overrides it.
+Both modes run the C++ unit tests, the independent oracle, two fuzz drivers
+and the docs check. The local selection runs 2,000 rounds per driver. The
+full suite runs 20,000 per driver and uses up to 8 pytest workers on the
+owner's Mac. `PYTEST_WORKERS` overrides the pytest worker count.
 
 Always pass `-DPython_EXECUTABLE` on a fresh configure: CMake otherwise picks
 a system Python that lacks torch and builds an extension the environment

@@ -139,6 +139,74 @@ def assert_identical(records):
     assert a["progress"] == {**b["progress"], "elapsed_seconds": a["progress"]["elapsed_seconds"]}
 
 
+def test_adaptive_trim_is_optional_and_reports_global_pressure(monkeypatch):
+    from train.history_config import config_dict
+
+    assert "rollout_adaptive_trim" not in config_dict(HistoryPPOConfig())
+    for flags in ({}, {"rollout_trim_cuda_cache": False, "batch_snapshot_policies": True}):
+        with pytest.raises(ValueError, match="rollout_adaptive_trim"):
+            HistoryPPOConfig(rollout_adaptive_trim=True, **flags)
+    active = parse_resume_overrides(["rollout_adaptive_trim=true"])
+    assert active == dict(rollout_adaptive_trim=True)
+    assert HistoryPPOConfig(batch_snapshot_policies=True, **active).rollout_adaptive_trim
+    trainer = object.__new__(HistoryTrainer)
+    trainer.config = HistoryPPOConfig(rollout_trim_cuda_cache=True, **active)
+    trainer.device = torch.device("cuda:1")
+    calls = []
+    monkeypatch.setattr(torch.cuda, "synchronize", lambda device: calls.append(device))
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: calls.append("trim"))
+    monkeypatch.setattr(torch.cuda, "memory_allocated", lambda device: 27)
+    monkeypatch.setattr(torch.cuda, "memory_reserved", lambda device: 33)
+    readings = iter([(21, 100), (20, 100), (4, 100)])
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda device: next(readings))
+    for free, skipped in [(21, True), (20, False), (4, False)]:
+        calls.clear()
+        records = {}
+        trainer.trim_cuda_cache("after_learn", records)
+        r = records["after_learn"]
+        assert r["free_before"] == free and r["device_total"] == 100
+        assert r["skipped"] == skipped
+        assert r["allocated_before"] == r["allocated_after"] == 27
+        assert r["reserved_before"] == r["reserved_after"] == 33
+        assert calls == ([] if skipped else [trainer.device, "trim", trainer.device])
+
+
+def test_coordinated_trim_only_for_shared_ipc_after_learning(monkeypatch):
+    from types import SimpleNamespace
+    from train.history_config import config_dict
+    from train.history_ddp import HistoryDDPTrainer
+
+    assert "ddp_coordinated_trim" not in config_dict(HistoryPPOConfig())
+    with pytest.raises(ValueError, match="requires rollout_adaptive_trim"):
+        HistoryPPOConfig(ddp_coordinated_trim=True)
+    switches = parse_resume_overrides(["ddp_coordinated_trim=true", "rollout_adaptive_trim=true"])
+    trainer = object.__new__(HistoryDDPTrainer)
+    trainer.config = HistoryPPOConfig(batch_snapshot_policies=True, **switches)
+    trainer.world_size = 2
+    records = {}
+
+    def local(self, point, trims):
+        trims[point] = {"mode": "local"}
+
+    monkeypatch.setattr(HistoryTrainer, "trim_cuda_cache", local)
+    trainer.shared_reducer = None
+    trainer.trim_cuda_cache("after_learn", records)
+    assert records["after_learn"]["mode"] == "local"
+    trainer.shared_reducer = SimpleNamespace(groups={0: [0], 1: [1]},
+                                            trim_allocator=lambda: {"mode": "coordinated"})
+    trainer.trim_cuda_cache("after_learn", records)
+    assert records["after_learn"]["mode"] == "local"
+    trainer.shared_reducer.groups = {0: [0, 1]}
+    trainer.trim_cuda_cache("after_collect", records)
+    trainer.trim_cuda_cache("after_learn", records)
+    assert records["after_collect"]["mode"] == "local"
+    assert records["after_learn"]["mode"] == "coordinated"
+    assert records["after_learn"]["seconds"] >= 0
+    trainer.config.ddp_coordinated_trim = False
+    trainer.trim_cuda_cache("after_learn", records)
+    assert records["after_learn"]["mode"] == "local"
+
+
 def test_default_follows_merged_snapshot_inference(tmp_path):
     assert HistoryPPOConfig().rollout_trim_cuda_cache is None
     parser = build_parser()
@@ -185,6 +253,19 @@ def test_resume_set_switches_and_records_the_trim(tmp_path):
                            resume=resumed.save(),
                            resume_overrides={"rollout_trim_cuda_cache": True})
     assert again.config_changes == resumed.config_changes
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA allocator cache trim")
+def test_adaptive_trim_preserves_cuda_updates(tmp_path):
+    records = run_pair(tmp_path, "cuda",
+                       ["batch_snapshot_policies=true", "rollout_adaptive_trim=true"],
+                       ["batch_snapshot_policies=true", "rollout_trim_cuda_cache=false"])
+    for line in records["on"]["lines"]:
+        for values in line["cuda_trim"].values():
+            assert values["skipped"] == (5 * values["free_before"] > values["device_total"])
+            if values["skipped"]:
+                assert values["reserved_after"] == values["reserved_before"]
+    assert_identical(records)
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA allocator cache trim")

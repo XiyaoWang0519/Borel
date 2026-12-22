@@ -108,6 +108,12 @@ def test_two_ranks_stay_synchronized_learn_and_resume_one_lineage(tmp_path):
     assert a["changed"] and b["changed"]
     assert a["checksum"] == b["checksum"]
     assert a["lineage"] == b["lineage"]
+    for rank in range(2):
+        for segment, first_event in (("rank", "start"), ("b", "resume")):
+            path = tmp_path / f"{segment}-{rank}" / "population.jsonl"
+            events = [json.loads(row) for row in path.read_text().splitlines()]
+            assert events[0]["event"] == first_event
+            assert {event["lineage"] for event in events} == {a["lineage"]}
     assert a["snapshots"] == b["snapshots"] and a["snapshots"]
     assert a["minibatches"] == b["minibatches"]
     assert a["global_samples"] == b["global_samples"] == a["samples"] + b["samples"]

@@ -40,7 +40,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Callable, Sequence
 import weakref
 
 import numpy as np
@@ -71,7 +71,8 @@ from train.history_candidate_router import (
     run_candidate_board_router_params,
     validate_router,
 )
-from train.history_transfers import upload_arrays
+from train.history_transfers import feature_rows, upload_arrays
+from train.history_grid import AxisMix, BeliefGrid, GridContext, GridLayer, _history_attend, attend
 from train.history_model import HistoryActor, _gumbel_argmax, segment_log_softmax
 from train.history_rank_encoder import (extract_cand_rank_weights, rank_encoder_values,
                                         rank_field_stacked, validate_rank_encoder)
@@ -129,6 +130,8 @@ def head_parameters(actor: HistoryActor) -> tuple[Tensor, ...]:
         u2 = actor.fusion[1]
         scorer_norms = tuple(p for n in _scorer_norms(actor) for p in (n.weight, n.bias))
         scorer_params = (u0.weight, u0.bias, u1.weight, u1.bias, u2.weight, u2.bias, *scorer_norms)
+    if cfg.grid_layers:
+        scorer_params += tuple(actor.grid.parameters())
     f0, f1 = actor.feed_forward[0], actor.feed_forward[2]
     if cfg.private_decoder_layers == 0 and cfg.private_obs_mode == "full":
         return (*private_params, actor.seat.weight,
@@ -265,6 +268,70 @@ def _validate_rank_frontend(actor: HistoryActor) -> None:
                              "readout")
 
 
+def _grid_modules(grid: BeliefGrid, cfg):
+    d, b, r = cfg.grid_width, cfg.candidate_router_width, cfg.private_rank_width
+    yield "readers", grid.readers, (cfg.state_width, 8 * d)
+    yield "history_kv", grid.history_kv, (cfg.width, 2 * d)
+    yield "rank", grid.rank, (r, d)
+    for i, layer in enumerate(grid.layers):
+        if (type(layer) is not GridLayer or type(layer.ff) is not nn.Sequential
+                or len(layer.ff) != 4 or type(layer.ff[2]) is not nn.GELU
+                or layer.ff[2].approximate != "none"):
+            raise ValueError("merged belief grid requires the standard grid layers")
+        for axis, mix in (("row", layer.row), ("col", layer.column)):
+            if type(mix) is not AxisMix or type(mix.qkv) is not nn.Sequential or len(mix.qkv) != 2:
+                raise ValueError("merged belief grid requires the standard axis mix")
+            yield f"l{i}_{axis}_ln", mix.qkv[0], (d,)
+            yield f"l{i}_{axis}_qkv", mix.qkv[1], (d, 3 * d)
+            yield f"l{i}_{axis}_out", mix.out, (d, d)
+        yield f"l{i}_ff_ln", layer.ff[0], (d,)
+        yield f"l{i}_ff0", layer.ff[1], (d, 2 * d)
+        yield f"l{i}_ff1", layer.ff[3], (2 * d, d)
+    yield "norm", grid.norm, (d,)
+    yield "to_state", grid.to_state, (8 * d, cfg.state_width)
+    yield "to_rank", grid.to_rank, (4 * d, r)
+    for i in sorted(grid.review_rounds):
+        query = grid.review_query[str(i)]
+        if type(query) is not nn.Sequential or len(query) != 2:
+            raise ValueError("merged belief grid requires the standard review query")
+        yield f"rev{i}_ln", query[0], (b,)
+        yield f"rev{i}_q", query[1], (b, d)
+    if grid.review_rounds:
+        yield "rev_out", grid.review_out, (4 * d, b)
+    for name, query, other in (("read", grid.read_query, (b, d)),
+                               ("write", grid.write_kv, (b, 2 * d))):
+        if type(query) is not nn.Sequential or len(query) != 2:
+            raise ValueError("merged belief grid requires the standard exchange projections")
+        yield name + "_ln", query[0], (b,)
+        yield name + ("_q" if name == "read" else "_kv"), query[1], other
+    yield "read_out", grid.read_out, (d, b)
+
+
+def _validate_grid(actor: HistoryActor, eps: float) -> None:
+    cfg, grid = actor.config, actor.grid
+    reviews = frozenset(int(r) for r in cfg.grid_reviews.split(",") if r)
+    if (type(grid) is not BeliefGrid or type(grid.layers) is not nn.Sequential
+            or len(grid.layers) != cfg.grid_layers or grid.review_rounds != reviews
+            or type(grid.review_query) is not nn.ModuleDict
+            or set(grid.review_query) != {str(r) for r in reviews}
+            or (not reviews and grid.review_out is not None)
+            or not isinstance(grid.write_gate, nn.Parameter)
+            or grid.write_gate.shape != (cfg.grid_width,)):
+        raise ValueError("merged belief grid does not match actor.config")
+    for name, module, dims in _grid_modules(grid, cfg):
+        if len(dims) == 1:
+            valid = (type(module) is nn.LayerNorm and module.eps == eps
+                     and module.normalized_shape == dims and module.elementwise_affine
+                     and module.weight is not None and module.weight.shape == dims
+                     and module.bias is not None and module.bias.shape == dims)
+        else:
+            valid = (type(module) is nn.Linear and (module.in_features, module.out_features) == dims
+                     and module.weight.shape == dims[::-1] and module.bias is not None
+                     and module.bias.shape == dims[1:])
+        if not valid:
+            raise ValueError(f"merged belief grid has an invalid {name} projection")
+
+
 def validate_actor(actor: HistoryActor) -> None:
     """Refuse configurations the merged head does not implement exactly."""
     config = actor.config
@@ -314,12 +381,27 @@ def validate_actor(actor: HistoryActor) -> None:
         raise ValueError("merged snapshot inference requires affine layer norms of the configured widths")
     if config.private_decoder_layers > 0:
         _validate_decoder(actor, actor.attention_norm.eps)
+    if config.grid_layers:
+        _validate_grid(actor, actor.attention_norm.eps)
     if any(t.dtype != torch.float32 for t in head_parameters(actor)):
         raise ValueError("merged snapshot inference is FP32 only")
     for module in actor.modules():
         if module._forward_hooks or module._forward_pre_hooks:
             raise ValueError("merged snapshot inference bypasses module calls; "
                              "actors with forward hooks are refused")
+
+
+def _router_values(actor: HistoryActor) -> dict[str, Tensor]:
+    """Pack exactly the projection layout used in the ordinary merged router."""
+    router = router_parameter_dict(actor.candidate_router)
+    for t in range(actor.config.candidate_router_rounds):
+        for target, parts in (("kv_proj_x", ("k_proj_x", "v_proj_x")),
+                              ("qkv_proj_sa", ("q_proj_sa", "k_proj_sa", "v_proj_sa")),
+                              ("kv_proj_b", ("k_proj_b", "v_proj_b"))):
+            for field in ("weight", "bias"):
+                router[f"rounds.{t}.{target}.{field}"] = torch.cat(
+                    [router.pop(f"rounds.{t}.{name}.{field}") for name in parts])
+    return {f"cr.{name}": param for name, param in router.items()}
 
 
 def _head_values(actor: HistoryActor) -> dict[str, Tensor]:
@@ -345,15 +427,7 @@ def _head_values(actor: HistoryActor) -> dict[str, Tensor]:
     if cfg.candidate_router_rounds > 0:
         # Stack once per snapshot in the same fused projection layout as the
         # live router. Only the transient cache changes, never the state dict.
-        router = router_parameter_dict(actor.candidate_router)
-        for t in range(cfg.candidate_router_rounds):
-            for target, parts in (("kv_proj_x", ("k_proj_x", "v_proj_x")),
-                                  ("qkv_proj_sa", ("q_proj_sa", "k_proj_sa", "v_proj_sa")),
-                                  ("kv_proj_b", ("k_proj_b", "v_proj_b"))):
-                for field in ("weight", "bias"):
-                    router[f"rounds.{t}.{target}.{field}"] = torch.cat(
-                        [router.pop(f"rounds.{t}.{name}.{field}") for name in parts])
-        values.update({f"cr.{name}": param for name, param in router.items()})
+        values.update(_router_values(actor))
     else:
         u0, u1 = _mlp_linears(actor.fusion[0], 2, slope, cfg.hidden_norm)
         u2 = actor.fusion[1]
@@ -370,6 +444,10 @@ def _head_values(actor: HistoryActor) -> dict[str, Tensor]:
                            "rr.norm_w": actor.cand_rank_norm.weight,
                            "rr.norm_b": actor.cand_rank_norm.bias,
                            "rr.gate": actor.cand_rank_gate})
+    if cfg.grid_layers:
+        for name, module, dims in _grid_modules(actor.grid, cfg):
+            values.update((norm if len(dims) == 1 else linear)(module, "bg." + name))
+        values["bg.write_gate"] = actor.grid.write_gate
     if cfg.private_hidden:
         values.update({
             **linear(actor.query_proj, "pq"),
@@ -478,6 +556,9 @@ def _encoder_values(actor: HistoryActor) -> dict[str, Tensor]:
 # 33: 36), not by doubling, and gives back a tail of SHRINK_SLACK or more unused slots.
 SLOT_STEP = 4
 SHRINK_SLACK = 8
+# Opt-in storage for the usual ramp in the number of live versions after
+# a resume. This is neither an identity limit nor the number of active rows.
+RESERVED_SLOTS = 24
 
 
 @dataclass
@@ -510,18 +591,45 @@ class SnapshotHeads:
     than the rest of the step's input planning.
     """
 
-    def __init__(self, capacity: int = 4, *, encoder: bool = False,
+    def __init__(self, capacity: int = 4, *, encoder: bool = False, append_graph: bool = False,
+                 decoder_graph: bool = False, router_columns: bool = False,
+                 summary_graph: bool = False, summary_pages: bool = False, shared_router=None,
+                 reserve_slots: bool = False,
                  device: str | torch.device | None = None) -> None:
         if capacity < 1:
             raise ValueError("slot capacity must be positive")
-        self.capacity = capacity
+        self.reserved = RESERVED_SLOTS if reserve_slots else 0
+        self.capacity = max(capacity, self.reserved)
         self.encoder = encoder
+        self.router_columns = router_columns
+        self.shared_router = shared_router
         # Where the stacked copy lives. ``None``: the first written actor's device.
         # An explicit device lets the source actors stay elsewhere (CPU-resident
         # population snapshots): a slot write copies their values over.
         self.device = torch.device(device) if device is not None else None
         self.tensors: dict[str, Tensor] | None = None
         self.by_span: dict[int, dict[str, Tensor]] = {}
+        # Bound to the backing weight storage. In-place writes are visible on replay.
+        self.router_graph = None
+        self.graph_attempts = self.graph_replays = self.graph_captures = 0
+        self.short_graph_replays = self.short_graph_captures = 0
+        self.readout_checks = self.readout_rejected = self.readout_replays = 0
+        self.rank_graphs = {}
+        self.rank_graph_attempts = self.rank_graph_replays = self.rank_graph_captures = 0
+        self.decoder_graph_enabled = decoder_graph
+        self.summary_graph_enabled = summary_graph
+        self.summary_pages_enabled = summary_pages
+        self.summary_page_graphs = {}
+        self.summary_page_attempts = self.summary_page_checks = self.summary_page_rejected = 0
+        self.summary_page_writes = self.summary_page_captures = 0
+        self.summary_graph = None
+        self.summary_graph_attempts = self.summary_graph_replays = self.summary_graph_captures = 0
+        self.summary_graph_checks = self.summary_graph_rejected = 0
+        self.decoder_graph = None
+        self.decoder_graph_attempts = self.decoder_graph_replays = self.decoder_graph_captures = 0
+        self.append_graph_enabled = append_graph
+        self.append_graph = None
+        self.append_graph_attempts = self.append_graph_replays = self.append_graph_captures = 0
         self.eps: float | None = None
         self.config = None
         self.slots: dict[int, _Slot] = {}
@@ -533,6 +641,14 @@ class SnapshotHeads:
     def bytes(self) -> int:
         return sum(t.numel() * t.element_size() for t in (self.tensors or {}).values())
 
+    def _drop_graphs(self) -> None:
+        """Captured kernels hold addresses in the current stacked tables."""
+        self.router_graph = self.append_graph = None
+        self.summary_graph = None
+        self.summary_page_graphs.clear()
+        self.decoder_graph = None
+        self.rank_graphs.clear()
+
     def _invalidate(self) -> None:
         """Drop the whole stacked copy after a failed resize, shrink or slot write.
 
@@ -540,10 +656,11 @@ class SnapshotHeads:
         would otherwise leave ``tensors`` half resized or a slot half written
         while ``slots`` still names live identities. Every identity is then
         rewritten from its source actor on its next ``slot`` call."""
+        self._drop_graphs()
         self.by_span.clear()
         self.tensors = None
         self.slots.clear()
-        self.capacity = SLOT_STEP
+        self.capacity = max(SLOT_STEP, self.reserved)
         self.config = None
         self.eps = None
 
@@ -560,12 +677,21 @@ class SnapshotHeads:
         dropped as soon as the new one holds its slots, so a resize never keeps
         two full stacked copies alive at once. A failure invalidates the cache."""
         device = self.device if self.device is not None else next(iter(values.values())).device
+        self._drop_graphs()
         self.by_span.clear()  # release views before resizing one tensor at a time
         old = self.tensors if self.tensors is not None else {}
         self.tensors = {}
         try:
             for name, value in values.items():
-                tensor = torch.zeros((capacity, *value.shape), dtype=value.dtype, device=device)
+                # The grouped projection kernel reads W[k, n] through explicit
+                # strides. Keep its [slot, output, input] interface and pack
+                # common router matrices just once per slot write.
+                if (self.router_columns and name.startswith("cr.") and name.endswith(".weight")
+                        and value.shape in ((384, 384), (768, 384), (1536, 384), (384, 1536))):
+                    n, k = value.shape
+                    tensor = torch.zeros((capacity, k, n), dtype=value.dtype, device=device).transpose(1, 2)
+                else:
+                    tensor = torch.zeros((capacity, *value.shape), dtype=value.dtype, device=device)
                 previous = old.pop(name, None)
                 if previous is not None:
                     kept = min(len(previous), capacity)
@@ -624,6 +750,15 @@ class SnapshotHeads:
                 raise RuntimeError(f"snapshot weights changed during frozen collection: "
                                    f"identities {changed}")
 
+    def _values(self, actor: HistoryActor) -> dict[str, Tensor]:
+        values = _head_values(actor)
+        if self.encoder:
+            values.update(_encoder_values(actor))
+        if self.decoder_graph_enabled:
+            from train.history_decoder_graph import pack_queries
+            pack_queries(values, actor.config.private_decoder_layers)
+        return values
+
     @torch.no_grad()
     def slot(self, identity: int, actor: HistoryActor) -> int:
         record = self.slots.get(int(identity))
@@ -646,9 +781,12 @@ class SnapshotHeads:
         if self.config is not None and (actor.config != self.config or eps != self.eps
                                         or actor.output_norm.eps != eps):
             raise ValueError("stacked snapshot heads require one architecture")
-        values = _head_values(actor)
-        if self.encoder:
-            values.update(_encoder_values(actor))
+        source = values = self._values(actor)
+        if self.shared_router is not None:
+            table = self.shared_router.table
+            if not table or not table.keys() <= values.keys():
+                raise RuntimeError("missing shared projection table")
+            values = {name: value for name, value in source.items() if name not in table}
         index = record.index if record is not None else self._free_index()
         if self.tensors is None:
             self._allocate(values, max(self.capacity, self._rounded(index + 1)))
@@ -665,6 +803,8 @@ class SnapshotHeads:
         # stacked copy is invalidated, so no other slot is read from it either).
         self.slots.pop(int(identity), None)
         try:
+            if self.shared_router is not None:
+                self.shared_router.bind(index, identity, actor, source)
             for name, value in values.items():
                 self.tensors[name][index].copy_(value)
         except BaseException:
@@ -689,12 +829,14 @@ class SnapshotHeads:
         record = self.slots.get(int(identity))
         if record is None or self.tensors is None:
             return []
-        values = _head_values(actor)
-        if self.encoder:
-            values.update(_encoder_values(actor))
+        values = self._values(actor)
         differs = []
         for name, value in values.items():
-            stored = self.tensors[name][record.index]
+            if self.shared_router is not None and name in self.shared_router.table:
+                physical = self.shared_router.index[record.index]
+                stored = self.shared_router.table[name][physical]
+            else:
+                stored = self.tensors[name][record.index]
             # Exact match, with NaN equal to NaN: diverged weights are not stale ones.
             differs.append(~torch.isclose(stored, value.to(stored.device), rtol=0.0, atol=0.0,
                                           equal_nan=True).all())
@@ -710,8 +852,10 @@ class SnapshotHeads:
         # Give back a long unused tail. Slots keep their indices (only slots past
         # the highest live one are cut), and the SHRINK_SLACK hysteresis against
         # SLOT_STEP growth keeps the capacity from flipping on every step.
-        need = self._rounded(max((r.index for r in self.slots.values()), default=-1) + 1)
+        live = max((r.index for r in self.slots.values()), default=-1) + 1
+        need = self._rounded(max(live, self.reserved))
         if self.capacity - need >= SHRINK_SLACK:
+            self._drop_graphs()
             self.by_span.clear()
             try:
                 for name in list(self.tensors):
@@ -723,8 +867,47 @@ class SnapshotHeads:
             self.capacity = need
 
     def metrics(self) -> dict:
-        return dict(bytes=self.bytes, capacity=self.capacity if self.tensors is not None else 0,
-                    slots=len(self.slots), writes=self.writes)
+        values = dict(bytes=self.bytes, capacity=self.capacity if self.tensors is not None else 0,
+                      slots=len(self.slots), writes=self.writes)
+        if self.shared_router is not None:
+            shared = self.shared_router
+            values.update(shared_matrix_capacity=shared.capacity,
+                          shared_matrix_bytes=shared.flat.numel() * shared.flat.element_size(),
+                          shared_matrix_writes=shared.writes, shared_matrix_allocations=shared.allocations)
+        if self.graph_attempts:
+            values.update(graph_attempts=self.graph_attempts, graph_replays=self.graph_replays,
+                          graph_captures=self.graph_captures)
+        if self.short_graph_replays:
+            values.update(short_graph_replays=self.short_graph_replays,
+                          short_graph_captures=self.short_graph_captures)
+        if self.readout_checks:
+            values.update(readout_checks=self.readout_checks, readout_rejected=self.readout_rejected,
+                          readout_replays=self.readout_replays)
+        if self.rank_graph_attempts:
+            values.update(rank_graph_attempts=self.rank_graph_attempts,
+                          rank_graph_replays=self.rank_graph_replays,
+                          rank_graph_captures=self.rank_graph_captures)
+        if self.decoder_graph_attempts:
+            values.update(decoder_graph_attempts=self.decoder_graph_attempts,
+                          decoder_graph_replays=self.decoder_graph_replays,
+                          decoder_graph_captures=self.decoder_graph_captures)
+        if self.append_graph_attempts:
+            values.update(append_graph_attempts=self.append_graph_attempts,
+                          append_graph_replays=self.append_graph_replays,
+                          append_graph_captures=self.append_graph_captures)
+        if self.summary_graph_attempts:
+            values.update(summary_graph_attempts=self.summary_graph_attempts,
+                          summary_graph_replays=self.summary_graph_replays,
+                          summary_graph_captures=self.summary_graph_captures,
+                          summary_graph_checks=self.summary_graph_checks,
+                          summary_graph_rejected=self.summary_graph_rejected)
+        if self.summary_page_attempts:
+            values.update(summary_page_attempts=self.summary_page_attempts,
+                          summary_page_checks=self.summary_page_checks,
+                          summary_page_rejected=self.summary_page_rejected,
+                          summary_page_writes=self.summary_page_writes,
+                          summary_page_captures=self.summary_page_captures)
+        return values
 
 
 @dataclass
@@ -837,8 +1020,8 @@ def merged_layout(groups, slots: list[int], prefix: np.ndarray, obs: np.ndarray,
         length = int(np.max(context_prefix[rows])) + 1
     else:
         length = max(int(p) for g in groups for p in (s.prefix for s in g.streams)) + 1
-    arrays = (obs[rows].astype(np.uint8, copy=False), seat_rows, prefix[rows],
-              cand[src].astype(np.uint8, copy=False),
+    arrays = (feature_rows(obs, rows), seat_rows, prefix[rows],
+              feature_rows(cand, src),
               row_pad, seat_pad, stream, cand_pad, cand_state_pad, cand_row,
               cand_row * K + local_cand, uniform_base, uniform_width - 1)
     return MergedLayout(rows, group_rows, group_streams, arrays, draws, S, M, Cm, K, length,
@@ -874,7 +1057,8 @@ def _slot_layout(slots: Sequence[int]) -> tuple[np.ndarray, int, int]:
 
 
 def merged_summarize(heads: SnapshotHeads, slots: Sequence[int], memory: Tensor,
-                     lengths: Tensor, pos_seat: Tensor, round_ids: Tensor) -> Tensor:
+                     lengths: Tensor, pos_seat: Tensor, round_ids: Tensor, *,
+                     check_pages: bool = False) -> Tensor:
     """Round summaries of finished rounds of several identities in one batched call.
 
     Entry ``i`` (encoded by the identity in slot ``slots[i]``) is ``memory[i]``
@@ -887,14 +1071,33 @@ def merged_summarize(heads: SnapshotHeads, slots: Sequence[int], memory: Tensor,
         raise ValueError("merged summaries need stacked round-summarizer weights")
     index_host, S, M = _slot_layout(slots)
     device = memory.device
-    index = torch.as_tensor(index_host, device=device)
+    result = None
+    if heads.summary_graph_enabled and not check_pages:
+        from train.history_summary_graph import replay_summaries
+        result = replay_summaries(heads, index_host, S, M, memory, lengths, pos_seat, round_ids)
+        shape = (S, M, memory.shape[1])
+        if result is not None and heads.summary_graph.checked.get(shape):
+            return result
+    if check_pages:
+        # This first-use control must run at its real, unpadded event length.
+        index, = upload_arrays((index_host,), device, pinned=True)
+    else:
+        index = torch.as_tensor(index_host, device=device)
     pad = lambda x: _pad(x, index, S * M).view(S, M, *x.shape[1:])
     values = {name[len(SUMMARIZER_PREFIX):]: tensor
               for name, tensor in heads.by_span[S].items() if name.startswith(SUMMARIZER_PREFIX)}
     out = summarize_stacked(values, pad(memory), pad(lengths), pad(pos_seat.long()),
                             pad(round_ids), heads=cfg.heads, tokens=cfg.round_summary_tokens,
                             layers=cfg.round_summary_layers, slope=cfg.negative_slope)
-    return out.reshape(S * M, *out.shape[2:])[index]
+    eager = out.reshape(S * M, *out.shape[2:])[index]
+    if result is not None:
+        # BLAS can select different FP32 reductions by shape. Return the
+        # original result on this first encounter and all mismatched shapes.
+        equal = torch.equal(eager.view(torch.int32), result.view(torch.int32))
+        heads.summary_graph.checked[shape] = equal
+        heads.summary_graph_checks += 1
+        heads.summary_graph_rejected += int(not equal)
+    return eager
 
 
 def decoder_extra_arrays(
@@ -959,7 +1162,7 @@ def _merged_decode_states(
     heads: SnapshotHeads,
     layout: MergedLayout,
     fields: dict[str, Tensor],
-    memory: Tensor,
+    memory: Tensor | None,
     query: Tensor,
     pos_seat: Tensor | None,
     pos_round: Tensor | None,
@@ -979,20 +1182,21 @@ def _merged_decode_states(
     width, heads_n = cfg.width, cfg.heads
     depth = width // heads_n
     rows = len(layout.rows)
-    seq_len = memory.shape[1]
+    seq_len = memory.shape[1] if memory is not None else decoder_kv.size
+    device = query.device
 
     if pos_seat is None:
-        ps_all = torch.zeros((layout.streams, seq_len), device=memory.device, dtype=torch.long)
+        ps_all = torch.zeros((layout.streams, seq_len), device=device, dtype=torch.long)
     else:
-        ps_all = pos_seat.to(device=memory.device, dtype=torch.long)
+        ps_all = pos_seat.to(device=device, dtype=torch.long)
         if ps_all.shape[1] > seq_len:
             ps_all = ps_all[:, :seq_len]
         elif ps_all.shape[1] < seq_len:
             ps_all = F.pad(ps_all, (0, seq_len - ps_all.shape[1]), value=0)
     if pos_round is None:
-        pr_all = torch.zeros((layout.streams, seq_len), device=memory.device, dtype=torch.long)
+        pr_all = torch.zeros((layout.streams, seq_len), device=device, dtype=torch.long)
     else:
-        pr_all = pos_round.to(device=memory.device, dtype=torch.long)
+        pr_all = pos_round.to(device=device, dtype=torch.long)
         if pr_all.shape[1] > seq_len:
             pr_all = pr_all[:, :seq_len]
         elif pr_all.shape[1] < seq_len:
@@ -1000,7 +1204,7 @@ def _merged_decode_states(
 
     if layout.identity_streams:
         own_ps, own_pr = ps_all, pr_all
-        stream_idx = torch.arange(rows, device=memory.device, dtype=torch.long)
+        stream_idx = torch.arange(rows, device=device, dtype=torch.long)
     else:
         stream_idx = fields["stream"]
         own_ps = ps_all[stream_idx]
@@ -1012,12 +1216,12 @@ def _merged_decode_states(
         if "eff_prefix" not in fields or fields.get("round_index") is None:
             raise ValueError("round-summary snapshot inference needs round_index and eff_prefix")
         prefix = fields["eff_prefix"]
-        raw_round = fields["round_index"].to(device=memory.device, dtype=torch.long)
+        raw_round = fields["round_index"].to(device=device, dtype=torch.long)
         bucket_round = raw_round.clamp(0, MAX_SUMMARY_ROUND)
     else:
         prefix = fields["prefix"]
         raw_round = infer_decision_rounds(fields.get("round_index"), pr_all, stream_idx, prefix)
-        raw_round = raw_round.to(device=memory.device, dtype=torch.long)
+        raw_round = raw_round.to(device=device, dtype=torch.long)
         bucket_round = None
     my_round = raw_round.clamp(0, cfg.max_rounds - 1)
     if bucket_round is None:
@@ -1056,7 +1260,7 @@ def _merged_decode_states(
             raise ValueError("cached decoder K/V does not match the merged layout")
         compact = False
     else:
-        stream_pad, ms = _resolve_stream_pad(layout, group_slots, fields, memory.device)
+        stream_pad, ms = _resolve_stream_pad(layout, group_slots, fields, device)
         # Amortize per-stream weight copies over longer prefixes.
         compact = compact_kv and seq_len >= 64 and layout.streams < S * ms
         if compact:
@@ -1197,6 +1401,7 @@ def _merged_candidate_router(
     *,
     use_triton: bool = False,
     cand_addon: Tensor | None = None,
+    exchange=None,
 ) -> Tensor:
     """Batched unpadded snapshot router forward over stacked ``SnapshotHeads`` weights.
 
@@ -1353,6 +1558,9 @@ def _merged_candidate_router(
 
     for t in range(R):
         rp = f"rounds.{t}."
+        if exchange is not None:
+            board_rows = b.view(S * M, B_slots, D).index_select(0, row_pad)
+            b = _pad(exchange(t, board_rows), row_pad, S * M).view(S, M * B_slots, D)
         b_in, x_in = b, x
 
         # Step 1: candidates report to the 8 board slots (one unpadded call across all identities).
@@ -1430,12 +1638,93 @@ def _merged_rank_addon(heads: SnapshotHeads, layout: MergedLayout, fields: dict[
     return tensors["rr.gate"][cand_slots] * normed * has_cards
 
 
+def _merged_grid_kv(heads, layout, fields, memory, group_slots, grouped):
+    """Project each public stream once, independent of how many decisions read it."""
+    tensors = heads.by_span[layout.slots]
+    w, b = tensors["bg.history_kv_w"], tensors["bg.history_kv_b"]
+    if grouped:
+        from train.history_grouped_router import _Projection
+
+        project = _Projection(group_slots, layout.group_streams, memory.device, 32,
+                              repeat=memory.shape[1])
+        packed = project(memory, w.transpose(1, 2), b[:, 0])
+    else:
+        pad, width = _resolve_stream_pad(layout, group_slots, fields, memory.device)
+        seq_len = memory.shape[1]
+        padded = _pad(memory, pad, layout.slots * width).view(layout.slots, width * seq_len, -1)
+        packed = torch.baddbmm(b, padded, w).view(layout.slots * width, seq_len, -1)[pad]
+    return packed.chunk(2, -1)
+
+
+def _merged_grid_init(cfg, layout, fields, state, ranks, grid_kv, positions, linear, norm,
+                      *, use_triton=False):
+    """BeliefGrid on real decisions with interchangeable slot projection backends."""
+    d = cfg.grid_width
+    keys, values = grid_kv
+    match = fields["stream"]
+    prefix, seat = fields["eff_prefix"], fields["seat"]
+    order = (torch.arange(len(state), device=state.device) if layout.identity_streams
+             else match.argsort(stable=True))
+    offsets = (torch.arange(len(keys) + 1, device=state.device) if layout.identity_streams
+               else torch.searchsorted(match[order], torch.arange(len(keys) + 1, device=match.device)))
+    queries = linear(state, "bg.readers").unflatten(-1, (8, d))
+    readers = queries + _history_attend(queries, keys, values, positions, match, prefix, seat,
+                                       offsets, order, use_triton=use_triton,
+                                       identity_match=layout.identity_streams)
+    cells = linear(ranks, "bg.rank")[:, None] + readers[:, :4, None]
+    cells = cells + readers[:, 4:].mean(1)[:, None, None]
+
+    def axis_mix(x, name):
+        qkv = linear(norm(x, name + "_ln"), name + "_qkv").unflatten(-1, (3, d))
+        return x + linear(attend(*qkv.unbind(-2)), name + "_out")
+
+    for i in range(cfg.grid_layers):
+        name = f"bg.l{i}"
+        cells = axis_mix(cells, name + "_row").transpose(1, 2)
+        cells = axis_mix(cells, name + "_col")
+        hidden = linear(norm(cells, name + "_ff_ln"), name + "_ff0")
+        cells = (cells + linear(F.gelu(hidden), name + "_ff1")).transpose(1, 2)
+    slots = norm(torch.cat((cells.flatten(1, 2), readers), dim=1), "bg.norm")
+    cells = BeliefGrid.cells(slots)
+    players = slots[:, 60:64] + cells.mean(2)
+    summary = torch.cat((players, slots[:, 64:]), dim=1).flatten(1)
+    ranks = linear(cells.transpose(1, 2).flatten(2), "bg.to_rank")
+    context = GridContext(slots, keys, values, positions, match, prefix, seat, offsets, order,
+                          identity_match=layout.identity_streams)
+    return state + linear(summary, "bg.to_state"), ranks, context
+
+
+def _merged_grid_exchange(cfg, context, gate, linear, norm, *, use_triton=False,
+                          four_warps=False, shared=False):
+    slots = context.slots
+    reviews = {int(r) for r in cfg.grid_reviews.split(",") if r}
+
+    def exchange(index, board):
+        nonlocal slots
+        if index in reviews:
+            name = f"bg.rev{index}"
+            query = linear(norm(board, name + "_ln"), name + "_q")
+            review = _history_attend(
+                query, context.keys, context.values, context.positions, context.match,
+                context.prefix, context.seat, context.ctx_offsets, context.ctx_dec_idx,
+                review=True, use_triton=use_triton, identity_match=context.identity_match,
+                four_warps=four_warps, shared=shared)
+            board = board + linear(review.flatten(2), "bg.rev_out")
+        if index:
+            keys, values = linear(norm(board, "bg.write_ln"), "bg.write_kv").chunk(2, -1)
+            slots = slots + gate * attend(slots, keys, values)
+        query = linear(norm(board, "bg.read_ln"), "bg.read_q")
+        return board + linear(attend(query, slots, slots), "bg.read_out")
+
+    return exchange
+
+
 @torch.no_grad()
 def merged_log_probs(
     heads: SnapshotHeads,
     layout: MergedLayout,
     fields: dict[str, Tensor],
-    memory: Tensor,
+    memory: Tensor | None,
     *,
     pos_seat: Tensor | None = None,
     pos_round: Tensor | None = None,
@@ -1443,9 +1732,22 @@ def merged_log_probs(
     compact_kv: bool = False,
     factor_scorer_input: bool = False,
     candidate_router_triton: bool = False,
+    grid_review_four_warps: bool = False,
+    grid_review_shared: bool = False,
+    tiled_feedback: bool = False,
+    split_report: bool = False,
     grouped_router: bool = False,
+    grouped_graph: bool = False,
+    short_graph: bool = False,
+    fused_readout: bool = False,
+    fused_residual: bool = False,
+    live_norm: bool = False,
+    grouped_tiles: bool = False,
+    rank_graph: bool = False,
     return_logits: bool = False,
     decoder_kv=None,
+    grid_kv: tuple[Tensor, Tensor] | None = None,
+    load_public: Callable[[], tuple] | None = None,
 ) -> Tensor | tuple[Tensor, Tensor]:
     """Log-probability of every snapshot candidate, ``[sum_k]``, in merged order.
 
@@ -1457,10 +1759,22 @@ def merged_log_probs(
     zero beyond each stream's length. ``decoder_kv`` optionally supplies the
     private decoder's cached per-layer key/value projections of that memory
     (``rollout_snapshot_decoder_kv_cache``; see ``_merged_decode_states``).
+    ``grid_kv`` supplies the grid's cached history projections, each
+    ``[streams, T, grid_width]``. Memory can be omitted when every consumer
+    of it has cached projections. A deferred public encoder takes no arguments.
+    It prepares the exact same projections once, after this decision's rank
+    work has been submitted on the calling stream.
     """
     tensors, cfg = heads.by_span[layout.slots], heads.config
     if decoder_kv is not None and not cfg.private_decoder_layers:
         raise ValueError("cached decoder K/V needs a private decoder")
+    if load_public is not None:
+        if (not (rank_graph and grouped_router and cfg.grid_layers and cfg.private_decoder_layers)
+                or torch.is_grad_enabled()
+                or any(x is not None for x in (memory, pos_seat, pos_round, decoder_kv, grid_kv))):
+            raise ValueError("load_public needs grouped rank inference and exclusive ownership of public inputs")
+    elif memory is None and (decoder_kv is None or (cfg.grid_layers and grid_kv is None)):
+        raise ValueError("memory is needed unless all history projections are cached")
     if cfg.candidate_router_rounds > 0 and factor_scorer_input:
         raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
     S, M, Cm = layout.slots, layout.rows_per_slot, layout.cands_per_slot
@@ -1471,12 +1785,37 @@ def merged_log_probs(
     slope = cfg.negative_slope
     rank_tokens = None
     rank_groups = None
+    if grouped_tiles and (not grouped_router or torch.backends.cuda.matmul.allow_tf32):
+        raise ValueError("grouped_tiles needs IEEE FP32 grouped inference")
+    if heads.router_columns and (not grouped_router or torch.backends.cuda.matmul.allow_tf32):
+        raise ValueError("router_columns needs IEEE FP32 grouped inference")
+    if rank_graph and not (grouped_router and cfg.private_rank_layers):
+        raise ValueError("rank_graph needs grouped rank inference")
+    if short_graph and not grouped_graph:
+        raise ValueError("short_graph needs grouped_graph")
+    if live_norm and not grouped_graph:
+        raise ValueError("live_norm needs grouped_graph")
+    if fused_residual and not (grouped_graph and cfg.candidate_router_width == 384
+                               and cfg.candidate_router_rounds == 4):
+        raise ValueError("fused_residual needs the grouped graph with four 384-wide rounds")
+    if fused_readout and not (grouped_graph and cfg.candidate_rank_readout
+                              and cfg.candidate_router_width == 384):
+        raise ValueError("fused_readout needs the grouped 384-wide rank readout graph")
+    if grouped_graph and not (grouped_router and cfg.grid_layers and cfg.private_decoder_layers):
+        raise ValueError("grouped_graph needs grouped grid inference and a private decoder")
+    if tiled_feedback and not grouped_router:
+        raise ValueError("tiled_feedback needs grouped_router for merged inference")
+    if split_report and not grouped_router:
+        raise ValueError("split_report needs grouped_router for merged inference")
+    if heads.shared_router is not None and not grouped_router:
+        raise ValueError("shared matrices require grouped_router")
     if grouped_router:
         if group_slots is None or not candidate_router_triton or not cfg.candidate_router_rounds:
             raise ValueError("grouped_router requires group slots and Triton attention")
-        require_router_triton(memory.device, memory.dtype, cfg.candidate_router_slots,
+        require_router_triton(obs_in.device, tensors["seat"].dtype, cfg.candidate_router_slots,
                               cfg.candidate_router_width // cfg.candidate_router_heads)
-        if torch.cuda.get_device_capability(memory.device)[0] < 8:
+        if (torch.backends.cuda.matmul.allow_tf32
+                and torch.cuda.get_device_capability(obs_in.device)[0] < 8):
             raise RuntimeError("TF32 grouped projections require NVIDIA Ampere or newer")
         # Narrow rank projections pay off only with many padded rows. Decide
         # from the current slot layout, independently of GPU model or age.
@@ -1484,20 +1823,37 @@ def merged_log_probs(
             rank_groups = fields["row_pad"] // M, group_slots, layout.group_rows
     if cfg.private_rank_layers > 0:
         pad = fields["row_pad"]
-        private, rank_tokens = rank_field_stacked(
-            tensors, obs_in if rank_groups else _pad(obs_in, pad, S * M), S, M,
-            layers=cfg.private_rank_layers, heads=cfg.private_rank_heads, slope=slope,
-            eps=heads.eps, groups=rank_groups)
-        if rank_groups:
+        compact = None
+        if rank_graph:
+            from train.history_rank_graph import replay_ranks
+            compact = replay_ranks(heads, layout, group_slots, obs_in, pad, bool(rank_groups))
+        if compact is not None:
+            private, rank_tokens = compact
+        else:
+            private, rank_tokens = rank_field_stacked(
+                tensors, obs_in if rank_groups else _pad(obs_in, pad, S * M), S, M,
+                layers=cfg.private_rank_layers, heads=cfg.private_rank_heads, slope=slope,
+                eps=heads.eps, groups=rank_groups)
+        if rank_groups or compact is not None:
             private = _pad(private[:, 0], pad, S * M).view(S, M, -1)
             rank_tokens = _pad(rank_tokens[:, 0], pad, S * M).view(S, M, *rank_tokens.shape[2:])
     else:
         private = _pad(obs_in, fields["row_pad"], S * M).view(S, M, -1)
         for index in range(cfg.private_layers if cfg.private_hidden else 2):
             private = activate(_linear(private, heads, f"p{index}", S), slope)
-    query = _linear(private, heads, "pq", S) if cfg.private_hidden else private
-    query = query + tensors["seat"].reshape(S * 4, width)[fields["seat_pad"]].view(S, M, width)
-    if cfg.private_decoder_layers > 0:
+    if load_public is not None:
+        memory, pos_seat, pos_round, decoder_kv, grid_kv = load_public()
+        if decoder_kv is None or grid_kv is None or pos_seat is None or pos_round is None:
+            raise ValueError("load_public must return seat, round, decoder and grid inputs")
+    state = None
+    if grouped_router and heads.decoder_graph_enabled:
+        from train.history_decoder_graph import replay_decoder
+        state = replay_decoder(heads, layout, group_slots, fields, private, pos_seat, pos_round,
+                               decoder_kv)
+    if state is None:
+        query = _linear(private, heads, "pq", S) if cfg.private_hidden else private
+        query = query + tensors["seat"].reshape(S * 4, width)[fields["seat_pad"]].view(S, M, width)
+    if state is None and cfg.private_decoder_layers > 0:
         base_state = _merged_decode_states(
             heads, layout, fields, memory, query, pos_seat, pos_round, group_slots, compact_kv,
             decoder_kv=decoder_kv,
@@ -1508,7 +1864,7 @@ def merged_log_probs(
             combined = _norm(torch.cat((private, state), dim=-1), heads, "tn", S, heads.eps)
             hidden = activate(_linear(combined, heads, "t0", S), slope)
             state = _norm(private + _linear(hidden, heads, "t1", S), heads, "sn", S, heads.eps)
-    else:
+    elif state is None:
         q = _linear(query, heads, "q", S).view(S, M, heads_n, depth).transpose(1, 2)
         # Keys folded into the query: [S, heads, M, width], then one row per decision.
         folded = torch.matmul(q, tensors["k_w"]) * depth ** -0.5
@@ -1525,28 +1881,83 @@ def merged_log_probs(
         state = _norm(query + attended, heads, "n1", S, heads.eps)
         hidden = _linear(activate(_linear(state, heads, "f0", S), slope), heads, "f1", S)
         state = _norm(state + hidden, heads, "n2", S, heads.eps)
-    # Real candidate features, shared by both scorer paths.
-    cand_float = fields["cand"].float()
-    actions = cand_float
-    if cfg.candidate_afterstate:
-        # The same exact-integer features as HistoryActor.candidate_features.
-        actions = torch.cat((actions, afterstate_features(fields["obs"], cand_float,
-                                                          fields["cand_row"])), dim=-1)
+    def candidate_inputs():
+        cand_float = fields["cand"].float()
+        if not cfg.candidate_afterstate:
+            return cand_float, cand_float
+        extra = afterstate_features(fields["obs"], cand_float, fields["cand_row"])
+        return cand_float, torch.cat((cand_float, extra), dim=-1)
     if cfg.candidate_router_rounds > 0:
+        prepare_grid = exchange = None
+        if cfg.grid_layers:
+            if grid_kv is None:
+                grid_kv = _merged_grid_kv(heads, layout, fields, memory, group_slots, grouped_router)
+            seq_len = memory.shape[1] if memory is not None else decoder_kv.size
+            if (pos_seat is None or pos_seat.shape != (layout.streams, seq_len)
+                    or any(k.shape != (layout.streams, seq_len, cfg.grid_width) for k in grid_kv)):
+                raise ValueError("belief grid K/V and seat positions must match the merged layout")
+            pad = fields["row_pad"]
+            grid_ranks = rank_tokens.flatten(0, 1).index_select(0, pad)
+            if grouped_graph:
+                from train.history_grouped_graph import replay_grouped
+                logits = replay_grouped(heads, layout, group_slots, fields, state, grid_ranks,
+                                        grid_kv, pos_seat, grid_review_four_warps, tiled_feedback,
+                                        grouped_tiles, grid_review_shared, short_graph, fused_readout,
+                                        fused_residual=fused_residual, live_norm=live_norm,
+                                        split_report=split_report)
+                if logits is not None:
+                    log_probs = segment_log_softmax(logits, fields["cand_row"], rows)
+                    return (log_probs, logits) if return_logits else log_probs
+            gate = tensors["bg.write_gate"][pad // M, None]
+            positions = pos_seat
+            triton_grid = False
+            if grouped_router:
+                from train.history_grid_kernel import MAX_DEPTH
+
+                triton_grid = cfg.grid_width <= MAX_DEPTH
+                if triton_grid:
+                    positions = positions.to(dtype=torch.int32)
+
+            def prepare_grid(real_state, linear, norm):
+                real_state, ranks, context = _merged_grid_init(
+                    cfg, layout, fields, real_state, grid_ranks, grid_kv, positions, linear, norm,
+                    use_triton=triton_grid)
+                grid_exchange = _merged_grid_exchange(
+                    cfg, context, gate, linear, norm, use_triton=triton_grid,
+                    four_warps=grid_review_four_warps, shared=grid_review_shared)
+                return real_state, ranks, grid_exchange
+
+            if not grouped_router:
+                def padded_op(x, name, op):
+                    padded = _pad(x, pad, S * M).reshape(S, -1, x.shape[-1])
+                    y = op(padded, name)
+                    return y.reshape(S * M, *x.shape[1:-1], y.shape[-1]).index_select(0, pad)
+
+                real_state, ranks, exchange = prepare_grid(
+                    state.flatten(0, 1).index_select(0, pad),
+                    lambda x, name: padded_op(x, name, lambda y, key: _linear(y, heads, key, S)),
+                    lambda x, name: padded_op(x, name, lambda y, key: _norm(y, heads, key, S, heads.eps)),
+                )
+                state = _pad(real_state, pad, S * M).view(S, M, -1)
+                rank_tokens = _pad(ranks, pad, S * M).view(S, M, *ranks.shape[1:])
+        cand_float, actions = candidate_inputs()
         addon = (_merged_rank_addon(heads, layout, fields, rank_tokens, cand_float)
-                 if cfg.candidate_rank_readout else None)
+                 if cfg.candidate_rank_readout and not (cfg.grid_layers and grouped_router) else None)
         if grouped_router:
             from train.history_grouped_router import grouped_logits
             logits = grouped_logits(tensors, cfg, heads.eps, layout, group_slots, fields,
-                                    state, actions, addon)
+                                    state, actions, addon, prepare_grid=prepare_grid,
+                                    tiled_feedback=tiled_feedback, grouped_tiles=grouped_tiles,
+                                    shared_router=heads.shared_router, split_report=split_report)
         else:
             logits = _merged_candidate_router(
                 heads, layout, fields, state, actions, group_slots,
-                use_triton=candidate_router_triton, cand_addon=addon,
+                use_triton=candidate_router_triton, cand_addon=addon, exchange=exchange,
             )
         log_probs = segment_log_softmax(logits, fields["cand_row"], rows)
         return (log_probs, logits) if return_logits else log_probs
     # Legacy fusion scorer: [S, Cm, features].
+    cand_float, actions = candidate_inputs()
     actions = _pad(actions, fields["cand_pad"], S * Cm).view(S, Cm, -1)
     actions = activate(_linear(actions, heads, "a0", S), slope)
     actions = activate(_linear(actions, heads, "a1", S), slope)

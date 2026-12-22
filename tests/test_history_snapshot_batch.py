@@ -759,7 +759,7 @@ def test_grouped_router_cuda_rounding_and_boundaries(block, k, n):
     torch.manual_seed(412)
     bounds = [(0, 1), (1, 1), (1, 83), (83, 84)]
     slots = [1, 0, 4, 2]
-    projection = _Projection(slots, bounds, torch.device("cuda"), block)
+    projection = _Projection(slots, bounds, torch.device("cuda"), block, tf32=True)
     x = torch.randn(84, k, device="cuda")
     b = torch.randn(5, n, device="cuda")
     w = torch.randn(5, n, k, device="cuda") / k ** 0.5

@@ -171,6 +171,10 @@ class RankFieldLayer(nn.Module):
             raise ValueError("rank field width must be divisible by heads")
         self.width, self.heads = width, heads
         self.depth = width // heads
+        self.parallel_head_norm = False
+        self.fast_head_grad = False
+        self.fast_head_stats = False
+        self.small_attention = False
         self.ln1 = nn.LayerNorm(width)
         self.qkv = nn.Linear(width, 3 * width)
         self.q_norm = nn.LayerNorm(self.depth)
@@ -189,13 +193,32 @@ class RankFieldLayer(nn.Module):
         power = self.B_power_rel.index_select(1, bucket.flatten())
         return self.B_seq[None] + power.view(self.heads, *bucket.shape).transpose(0, 1)
 
-    def forward(self, x: Tensor, bucket: Tensor) -> Tensor:
+    def bias_for_level(self, level: Tensor, power_rel_bucket: Tensor) -> Tensor:
+        """Assemble the live bias once per round level, then gather decision rows."""
+        table = self.B_seq[None] + self.B_power_rel[:, power_rel_bucket].transpose(0, 1)
+        return table.index_select(0, level)
+
+    def forward(self, x: Tensor, bucket: Tensor, *, level: Tensor | None = None) -> Tensor:
         n, heads, depth = len(x), self.heads, self.depth
         q, k, v = self.qkv(self.ln1(x)).view(n, TOKENS, 3, heads, depth).unbind(2)
-        q = self.q_norm(q).transpose(1, 2)
-        k = self.k_norm(k).transpose(1, 2)
-        v = v.transpose(1, 2)
-        x = x + self.attn_out(attention_16(q, k, v, self.bias(bucket)))
+        if self.parallel_head_norm or self.fast_head_grad or self.fast_head_stats:
+            from train.history_parallel_norm import head_norm
+            q = head_norm(self.q_norm, q, affine=self.parallel_head_norm,
+                          input_grad=self.fast_head_grad, stats=self.fast_head_stats)
+            k = head_norm(self.k_norm, k, affine=self.parallel_head_norm,
+                          input_grad=self.fast_head_grad, stats=self.fast_head_stats)
+        else:
+            q, k = self.q_norm(q), self.k_norm(k)
+        bias = (self.bias_for_level(level, bucket)
+                if level is not None and bucket.ndim == 3 and bucket.shape[0] == RANKS
+                else self.bias(bucket))
+        out = None
+        if self.small_attention:
+            from train.history_small_attention import small_attention
+            out = small_attention(q, k, v, bias)
+        if out is None:
+            out = attention_16(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), bias)
+        x = x + self.attn_out(out)
         return x + self.ffn(self.ln2(x))
 
 
@@ -231,20 +254,28 @@ class RankFieldPrivateEncoder(nn.Module):
         self.register_buffer("power_table", power_table, persistent=False)
         self.register_buffer("power_rel_bucket", rel_bucket, persistent=False)
 
-    def tokens_in(self, obs: Tensor) -> tuple[Tensor, Tensor]:
-        """Initial drawer tokens ``[n, 16, width]`` and the round level ``[n]``."""
-        nat, bj, rj, glob, level = rank_features(obs, self.card_index, self.global_index)
+    def tokens_in(self, obs: Tensor, *,
+                  precomputed: tuple[Tensor, Tensor, Tensor, Tensor, Tensor] | None = None
+                  ) -> tuple[Tensor, Tensor]:
+        """Initial drawer tokens ``[n, 16, width]`` and the round level ``[n]``.
+
+        ``precomputed``, if supplied, is ``rank_features(obs)`` for this observation.
+        """
+        if precomputed is None:
+            precomputed = rank_features(obs, self.card_index, self.global_index)
+        nat, bj, rj, glob, level = precomputed
         x = torch.cat((self.nat_in_proj(nat), self.bj_in_proj(bj)[:, None],
                        self.rj_in_proj(rj)[:, None], self.global_in_proj(glob)[:, None]), dim=1)
         ranks = self.seq_emb[None] + self.power_emb(self.power_table[level])
         position = torch.cat((ranks, self.global_emb.expand(len(obs), 1, -1)), dim=1)
         return x + position, level
 
-    def forward(self, obs: Tensor) -> tuple[Tensor, Tensor]:
-        x, level = self.tokens_in(obs)
-        bucket = self.power_rel_bucket[level]
+    def forward(self, obs: Tensor, *,
+                precomputed: tuple[Tensor, Tensor, Tensor, Tensor, Tensor] | None = None
+                ) -> tuple[Tensor, Tensor]:
+        x, level = self.tokens_in(obs, precomputed=precomputed)
         for layer in self.layers:
-            x = layer(x, bucket)
+            x = layer(x, self.power_rel_bucket, level=level)
         tokens = self.out_norm(x)
         private = activate(self.out_ln(self.out_proj(tokens.reshape(len(obs), -1))),
                            self.negative_slope)
@@ -279,8 +310,10 @@ def candidate_rank_addon(rank_proj: Tensor, rows: Tensor, cand: Tensor,
     after the LayerNorm, so a pass adds exactly zero whatever the norm's bias."""
     top_idx, w, has_cards = extract_cand_rank_weights(cand)
     index = rows[:, None] * rank_proj.shape[1] + top_idx
-    selected = rank_proj.flatten(0, 1).index_select(0, index.flatten())
-    context = (selected.view(*index.shape, rank_proj.shape[2]) * w[..., None]).sum(dim=1)
+    dtype = torch.promote_types(rank_proj.dtype, w.dtype)
+    context = F.embedding_bag(
+        index, rank_proj.flatten(0, 1).to(dtype), per_sample_weights=w.to(dtype), mode="sum"
+    )
     return gate * norm(context) * has_cards
 
 
@@ -397,6 +430,14 @@ def rank_field_stacked(tensors: dict[str, Tensor], obs: Tensor, slots: int, rows
         def norm(x: Tensor, name: str) -> Tensor:
             return _norm(x.contiguous(), tensors[f"rk.{name}_w"], tensors[f"rk.{name}_b"], slot, eps)
 
+    return _stacked_body(tensors, obs, S, M, slot, lin, norm, layers, heads, slope)
+
+
+def _stacked_body(tensors: dict[str, Tensor], obs: Tensor, S: int, M: int, slot: Tensor,
+                  lin: Callable, norm: Callable, layers: int, heads: int,
+                  slope: float) -> tuple[Tensor, Tensor]:
+    """Shared rank attention and readout, independent of slot packing."""
+    n = len(obs)
     nat, bj, rj, glob, level = rank_features(obs)
     width = tensors["rk.seq_emb"].shape[-1]
     depth = width // heads

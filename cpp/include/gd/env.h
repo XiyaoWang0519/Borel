@@ -77,6 +77,10 @@ class VecEnv {
   const EnvConfig& config() const;
   // Candidate actions of a pending row, for the Python side and for tests.
   const std::vector<Action>& row_actions(int row) const;
+  // Read-only copy of the match state behind a pending row (branch start
+  // points). The copy shares nothing with the environment; taking it changes
+  // no environment state, RNG or buffer. Privileged: it holds every hand.
+  MatchState row_state(int row) const;
 
  private:
   struct Impl;

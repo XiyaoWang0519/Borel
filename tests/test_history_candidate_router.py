@@ -330,3 +330,130 @@ def test_triton_full_router_forward_backward_and_shuffled_rows():
     torch.testing.assert_close(actions.grad, actions_ref.grad, atol=3e-5, rtol=3e-5)
     for p_tri, p_ref in zip(router_tri.parameters(), router_ref.parameters()):
         torch.testing.assert_close(p_tri.grad, p_ref.grad, atol=5e-5, rtol=5e-5)
+
+
+@pytest.mark.skipif(not router_triton_available(torch.device("cuda"), torch.float32, 8, 48),
+                    reason="CUDA and Triton required")
+@pytest.mark.parametrize("lead", [0, 1, 7, 15, 16, 17])
+def test_feedback_tiles_match_original_across_ragged_boundaries(lead):
+    from train.history_candidate_router_kernel import _launch_feedback_fwd
+
+    lengths = [lead, 16, 0, 1, 3, 15, 16, 17, 31, 32, 33, 63, 64, 65, 0, 2896, 0]
+    n, c = len(lengths), sum(lengths)
+    offsets = torch.tensor([0, *lengths], device="cuda").cumsum(0)
+    owner = torch.arange(n).repeat_interleave(torch.tensor(lengths)).cuda()
+    q = torch.randn(c, 8, 48, device="cuda", requires_grad=True)
+    kv = torch.randn(n, 8, 2, 8, 48, device="cuda", requires_grad=True)
+    k, v = kv.unbind(2)
+    dy = torch.randn_like(q)
+    ref = feedback_attention(q, k, v, owner, offsets=offsets, use_triton=True)
+    got = feedback_attention(q, k, v, owner, offsets=offsets, use_triton=True, tiled=True)
+    assert torch.equal(ref, got)
+    g0 = torch.autograd.grad(ref, (q, k, v), dy)
+    g1 = torch.autograd.grad(got, (q, k, v), dy)
+    assert all(torch.equal(x, y) for x, y in zip(g0, g1))
+    with torch.no_grad():
+        # Graph replay has spare capacity. No program may use an owner past
+        # offsets[-1], even when those indices name other valid decisions.
+        padded = torch.cat([q, torch.randn(127, 8, 48, device="cuda")])
+        rows = torch.cat([owner, owner.new_full((127,), 1)]).int()
+        expected, lse = _launch_feedback_fwd(q, k, v, offsets, True)
+        output, aux = _launch_feedback_fwd(padded, k, v, offsets, True, rows)
+        assert torch.equal(output[:c], expected) and torch.equal(aux[:c], lse)
+        eager = feedback_attention(q, k, v, owner, offsets=offsets, use_triton=True, tiled=True)
+        assert torch.equal(expected, eager)
+        with pytest.raises(ValueError, match="decision index"):
+            _launch_feedback_fwd(padded, k, v, offsets, True, owner)
+
+
+@pytest.mark.skipif(not router_triton_available(torch.device("cuda"), torch.float32, 8, 48),
+                    reason="CUDA and Triton required")
+@pytest.mark.parametrize("report", [True, False])
+@pytest.mark.parametrize("lengths", [
+    [0, 0], [1], [16, 0, 1, 2, 15, 16, 17, 31, 32, 33, 63, 64, 65, 0, 2896, 0],
+    [17, 333, 1, 0, 126, 9, 4563, 5, 7, 614, 0],
+])
+def test_candidate_partials_preserve_strided_board_and_candidate_gradients(report, lengths):
+    from train.history_candidate_router_kernel import _backward_rows
+
+    n, c = len(lengths), sum(lengths)
+    offsets = torch.tensor([0, *lengths], device="cuda").cumsum(0)
+    # Non-contiguous int32 owner, Q and KV slices with different outer strides.
+    owners = torch.arange(n).repeat_interleave(torch.tensor(lengths)).int()
+    rows = torch.stack([owners, owners], dim=1).cuda()[:, 1]
+    board = (n, 8)
+    cand = (c,)
+    qshape, kvshape = (board, cand) if report else (cand, board)
+    q = torch.randn(*qshape, 2, 8, 48, device="cuda", requires_grad=True).select(-3, 1)
+    k, v = torch.randn(*kvshape, 2, 8, 48, device="cuda", requires_grad=True).unbind(-3)
+    grad = torch.randn_like(q)
+
+    def run(partials, tiled=False):
+        if report:
+            y = report_attention(q, k, v, rows, n, offsets=offsets, use_triton=True, partials=partials)
+        else:
+            y = feedback_attention(q, k, v, rows, offsets=offsets, use_triton=True,
+                                   partials=partials, tiled=tiled)
+        return (y, *torch.autograd.grad(y, (q, k, v), grad))
+
+    reference = run(False)
+    for tiled in ([False] if report else [False, True]):
+        for actual, expected in zip(run(True, tiled), reference):
+            assert torch.equal(actual.contiguous().view(torch.int32),
+                               expected.contiguous().view(torch.int32))
+    if c:
+        b, x = (q, k) if report else (k, q)
+        assert _backward_rows(rows, b, x).is_contiguous()
+        with pytest.raises(ValueError, match="decision index"):
+            _backward_rows(rows.float(), b, x)
+        assert _backward_rows(rows, b[..., :16], x[..., :16]) is None
+        large = x[:1].expand(131073, -1, -1)
+        assert _backward_rows(rows[:1].expand(len(large)), b, large) is None
+
+
+@pytest.mark.skipif(not router_triton_available(torch.device("cuda"), torch.float32, 8, 48),
+                    reason="CUDA and Triton required")
+@pytest.mark.parametrize("report", [False, True])
+def test_candidate_partials_graph_follows_new_decision_boundaries(report):
+    # The total is fixed during graph replay. Neither owner nor span may
+    # become a captured constant, even after an empty first or last row.
+    layouts = [[64, 31, 0, 17, 17], [0, 1, 128, 0, 0], [65, 0, 0, 1, 63], [1, 15, 33, 64, 16]]
+    n, c = len(layouts[0]), sum(layouts[0])
+    qshape, kvshape = ((n, 8), (c,)) if report else ((c,), (n, 8))
+    side = torch.cuda.Stream()
+    side.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(side):
+        q = torch.randn(*qshape, 8, 48, device="cuda", requires_grad=True)
+        k = torch.randn(*kvshape, 8, 48, device="cuda", requires_grad=True)
+        v = torch.randn_like(k, requires_grad=True)
+        grad = torch.randn_like(q)
+        offsets = torch.empty(n + 1, dtype=torch.long, device="cuda")
+        owner = torch.empty(c, dtype=torch.long, device="cuda")
+
+        def fill(lengths):
+            offsets.copy_(torch.tensor([0, *lengths]).cumsum(0))
+            owner.copy_(torch.arange(n).repeat_interleave(torch.tensor(lengths)))
+            with torch.no_grad():
+                for x in (q, k, v, grad):
+                    x.normal_()
+
+        def run(split):
+            if report:
+                y = report_attention(q, k, v, owner, n, offsets=offsets, use_triton=True, partials=split)
+            else:
+                y = feedback_attention(q, k, v, owner, offsets=offsets, use_triton=True,
+                                       tiled=split, partials=split)
+            return (y, *torch.autograd.grad(y, (q, k, v), grad))
+
+        fill(layouts[0])
+        for _ in range(2):
+            run(True)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=side):
+            output = run(True)
+        for lengths in layouts[1:]:
+            fill(lengths)
+            graph.replay()
+            for actual, expected in zip(output, run(False), strict=True):
+                assert torch.equal(actual.view(torch.int32), expected.view(torch.int32))
+    torch.cuda.current_stream().wait_stream(side)

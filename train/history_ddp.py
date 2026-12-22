@@ -39,6 +39,7 @@ from pathlib import Path
 import signal
 import socket
 import sys
+import time
 from typing import Any
 
 import gd
@@ -49,6 +50,7 @@ import torch.multiprocessing as mp
 
 from infra.node_local import require_node_local
 from train import history_ppo
+from train.history_checkpoint_writer import periodic_checkpoints
 from train.history_config import (HistoryPPOConfig, add_config_argument,
                                   build_parser as base_parser, config_from_args,
                                   parse_resume_overrides)
@@ -78,27 +80,39 @@ class HistoryDDPTrainer(HistoryTrainer):
                 raise RuntimeError(f"ddp_backend={ddp_backend!r} requires CUDA")
             if parsed.index is not None:
                 torch.cuda.set_device(parsed.index)
+        self.rank, self.world_size = int(rank), int(world_size)
         super().__init__(config, output, device=device, resume=resume,
                          allow_source_change=allow_source_change,
                          allow_engine_change=allow_engine_change,
                          resume_overrides=resume_overrides)
-        self.rank, self.world_size = int(rank), int(world_size)
         self.ddp_backend = ddp_backend
         self.shared_reducer: Any = None
+        self.router_overlap: Any = None
+        self.shared_adam: Any = None
+        self.shared_router: Any = None
         if self.world_size == 1:
             return
         if self.ddp_backend == "ipc":
             from train.history_shared_reduce import SharedGpuReducer
             numel = sum(p.numel() for p in self.parameters_all()) + 1
-            self.shared_reducer = SharedGpuReducer(numel, self.device, self.rank, self.world_size)
+            self.shared_reducer = SharedGpuReducer(
+                numel, self.device, self.rank, self.world_size,
+                fused_local_sum=self.config.ddp_fused_local_sum)
+            if self.config.ddp_overlap_router:
+                from train.history_router_reduce import RouterGradientOverlap
+                self.router_overlap = RouterGradientOverlap(
+                    self.shared_reducer, self.actor, self.parameters_all())
+            if (self.config.ddp_shared_adam
+                    and all(len(peers) > 1 for peers in self.shared_reducer.groups.values())):
+                from train.history_shared_adam import SharedAdam
+                self.shared_adam = SharedAdam(self.shared_reducer)
+            if (self.config.ddp_shared_router
+                    and all(len(peers) > 1 for peers in self.shared_reducer.groups.values())):
+                from train.history_shared_router import SharedRouter
+                self.shared_router = SharedRouter(self.shared_reducer,
+                                                  reserve_slots=self.config.rollout_reserve_slots)
         self.check_precision()
         config = self.config
-        shared = [self.lineage]
-        dist.broadcast_object_list(shared, src=0)
-        if resume is not None and shared[0] != self.lineage:
-            raise RuntimeError("ranks resumed different lineages")
-        self.lineage = shared[0]
-        self.population.lineage = self.lineage
         if self.rank:
             # Rank 0 keeps the base (or exactly restored) streams; other ranks get
             # distinct deterministic streams, advanced by the update count on resume.
@@ -121,6 +135,27 @@ class HistoryDDPTrainer(HistoryTrainer):
         self.check_synchronized()
 
     # -- collectives --------------------------------------------------------------
+
+    def _resolve_lineage(self, seed: int, saved: str | None) -> str:
+        lineage = super()._resolve_lineage(seed, saved)
+        if self.world_size == 1:
+            return lineage
+        shared = [lineage]
+        dist.broadcast_object_list(shared, src=0)
+        if saved is not None and shared[0] != saved:
+            raise RuntimeError("ranks resumed different lineages")
+        return shared[0]
+
+    def trim_cuda_cache(self, point: str, trims: dict[str, dict]) -> None:
+        reducer = self.shared_reducer
+        if (point == "after_learn" and self.config.ddp_coordinated_trim
+                and reducer is not None and len(reducer.groups) < self.world_size):
+            # All ranks have synchronized the learner stream at this point.
+            start = time.perf_counter()
+            trims[point] = reducer.trim_allocator()
+            trims[point]["seconds"] = time.perf_counter() - start
+        else:
+            super().trim_cuda_cache(point, trims)
 
     def distributed_settings(self) -> dict[str, Any]:
         """Record the process layout and requested NCCL setting, not a guessed transport."""
@@ -162,6 +197,15 @@ class HistoryDDPTrainer(HistoryTrainer):
 
     def close_reducer(self) -> None:
         """Release IPC-backed gradients together, after normal completion."""
+        if getattr(self, "router_overlap", None) is not None:
+            self.router_overlap.close()
+            self.router_overlap = None
+        if getattr(self, "shared_router", None) is not None:
+            self.shared_router.close(self.collector.snapshot_heads)
+            self.collector.shared_router = self.collector.snapshot_heads = self.shared_router = None
+        if getattr(self, "shared_adam", None) is not None:
+            self.shared_adam.close()
+            self.shared_adam = None
         if self.shared_reducer is not None:
             for p in self.parameters_all():
                 p.grad = None
@@ -172,6 +216,8 @@ class HistoryDDPTrainer(HistoryTrainer):
         """Average the gradients of ranks that had a real minibatch; returns that count."""
         if self.world_size == 1:
             return super().reduce_gradients(real)
+        if self.router_overlap is not None:
+            return self.router_overlap.average(real)
         params = self.parameters_all()
         if self.ddp_backend == "ipc":
             return self.shared_reducer.average_gradients(params, real)
@@ -202,11 +248,14 @@ class HistoryDDPTrainer(HistoryTrainer):
         The buffer's advantages are fixed throughout learning. One CPU collective
         can normalize all the minibatches in this epoch before the first backward.
         """
-        totals = np.zeros((len(batches), 4), np.float64)
+        branches = history_ppo.branch_learning(self.config)
+        totals = np.zeros((len(batches), 5 if branches else 4), np.float64)
         for i, rows in enumerate(batches):
             if rows is not None:
                 advantage = self.buffer.advantage[rows].astype(np.float64)
-                totals[i] = len(advantage), advantage.sum(), np.square(advantage).sum(), 1.0
+                totals[i, :4] = len(advantage), advantage.sum(), np.square(advantage).sum(), 1.0
+                if branches:
+                    totals[i, 4] = self.branch_pairs(rows)
         if len(batches):
             dist.all_reduce(torch.from_numpy(totals))
         return totals
@@ -223,7 +272,7 @@ class HistoryDDPTrainer(HistoryTrainer):
             return 1.0
         if total is None:
             total = self._advantage_totals([rows])[0]
-        n, first, second, ranks = (float(x) for x in total)
+        n, first, second, ranks = (float(x) for x in total[:4])
         if rows is None or n == 0:
             return 1.0
         if n > 1:
@@ -233,6 +282,12 @@ class HistoryDDPTrainer(HistoryTrainer):
         return len(rows) * ranks / n
 
     # -- learning: the base PPO loop with collective hooks -------------------------
+
+    def collect(self):
+        if self.shared_router is not None:
+            self.shared_router.prepare(self.population, self.collector.snapshot_heads)
+            self.collector.shared_router = self.shared_router
+        return super().collect()
 
     def collective(self) -> bool:
         return self.world_size > 1
@@ -246,23 +301,41 @@ class HistoryDDPTrainer(HistoryTrainer):
         longest = torch.tensor([len(batches)], dtype=torch.long)
         dist.all_reduce(longest, op=dist.ReduceOp.MAX)
         batches.extend([None] * (int(longest) - len(batches)))
-        if not self.config.ddp_global_minibatch:
+        if not self.config.ddp_global_minibatch and not history_ppo.branch_learning(self.config):
             return ((rows, None) for rows in batches)
         totals = self._advantage_totals(batches)
         self.learn_mark("advantage_reduce")
         return zip(batches, totals, strict=True)
 
-    def backward_minibatch(self, rows: np.ndarray | None, totals: np.ndarray | None = None
+    def backward_minibatch(self, rows: np.ndarray | None, totals: np.ndarray | None = None, *,
+                           prepared: history_ppo._PreparedInputs | None = None
                            ) -> dict[str, torch.Tensor] | None:
         if self.world_size == 1:
-            return super().backward_minibatch(rows)
+            return super().backward_minibatch(rows, prepared=prepared)
+        branches = history_ppo.branch_learning(self.config)
+        if branches and totals is None:
+            totals = self._advantage_totals([rows])[0]
         scale = self.global_minibatch(rows, totals)
         if rows is None:
             return None
         try:
-            return self._accumulate_chunks(rows, scale=scale)
+            # Row scaling multiplies this rank's gradient by scale, then
+            # reduce_gradients divides by the number of non-padding ranks.
+            # Cancel both factors for the sum over sparse branch pairs.
+            density = None
+            if branches:
+                ranks, pairs = totals[3:5]
+                density = float(pairs * scale / (ranks * len(rows)))
+            return self._accumulate_chunks(rows, scale=scale, branch_pairs_per_row=density,
+                                           prepared=prepared)
         finally:
             self.advantage_moments = None
+
+    def learn(self) -> dict[str, Any]:
+        if getattr(self, "shared_adam", None) is None:
+            return super().learn()
+        with self.shared_adam.interval():
+            return super().learn()
 
     def update(self) -> dict[str, Any]:
         line = super().update()
@@ -273,6 +346,8 @@ class HistoryDDPTrainer(HistoryTrainer):
     def extend_metrics(self, line: dict[str, Any]) -> None:
         if self.world_size == 1:
             return
+        if self.router_overlap is not None:
+            line["router_reductions"] = self.router_overlap.counts.copy()
         # Lineage counters count every rank's data, so that a checkpoint (rank 0)
         # and a resume with another world size continue the same totals.
         local = torch.tensor([line["update_samples"], line["step_decisions"],
@@ -286,6 +361,8 @@ class HistoryDDPTrainer(HistoryTrainer):
         line.update(decisions=self.progress["decisions"], rounds=self.progress["rounds"],
                     matches=self.progress["matches"])
         local_update = float(line["collect_seconds"]) + float(line["learn_seconds"])
+        if "branch" in line:
+            local_update += line["branch"]["seconds"]
         slowest = torch.tensor([line["collect_seconds"], line["learn_seconds"], local_update],
                                dtype=torch.float64)
         dist.all_reduce(slowest, op=dist.ReduceOp.MAX)
@@ -300,25 +377,44 @@ class HistoryDDPTrainer(HistoryTrainer):
         line["global_update_decisions_per_sec"] = float(totals[1]) / max(float(slowest[2]), 1e-9)
         line["world_size"] = self.world_size
         line["ddp_backend"] = self.ddp_backend
+        if self.config.critic_calibration and "critic_calibration" in line:
+            cal = line["critic_calibration"]
+            cal_totals = torch.zeros((len(self.CALIBRATION_BUCKETS), 3), dtype=torch.float64)
+            for i, (label, _, _) in enumerate(self.CALIBRATION_BUCKETS):
+                bucket = cal[label]
+                n = int(bucket["count"])
+                if n:
+                    cal_totals[i, 0] = n
+                    cal_totals[i, 1] = float(bucket["mse"]) * n
+                    cal_totals[i, 2] = float(bucket["signed_error"]) * n
+            dist.all_reduce(cal_totals)
+            merged: dict[str, dict[str, Any]] = {}
+            for i, (label, _, _) in enumerate(self.CALIBRATION_BUCKETS):
+                n = int(round(float(cal_totals[i, 0])))
+                merged[label] = {
+                    "count": n,
+                    "mse": float(cal_totals[i, 1] / n) if n else None,
+                    "signed_error": float(cal_totals[i, 2] / n) if n else None,
+                }
+            line["critic_calibration"] = merged
 
     def run(self) -> None:
         if self.world_size == 1:
             return super().run()
-        while self.progress["updates"] < self.config.updates:
-            # A stop seen by any rank stops every rank at the same update;
-            # otherwise the others would wait in a collective forever.
-            flag = torch.tensor([float(self.stop_requested)])
-            dist.all_reduce(flag, op=dist.ReduceOp.MAX)
-            if float(flag):
-                break
-            line = self.update()
-            if self.rank == 0:
-                print(json.dumps({k: line[k] for k in ("update", "global_decisions", "global_update_samples",
-                                                        "policy_loss", "entropy",
-                                                        "global_decisions_per_sec", "mean_prefix")}), flush=True)
-                if self.progress["updates"] % self.config.checkpoint_updates == 0:
-                    self.save()
-                    self.save(self.output / f"update-{self.progress['updates']:06d}.pt")
+        with periodic_checkpoints(self) as after_update:
+            while self.progress["updates"] < self.config.updates:
+                # A stop seen by any rank stops every rank at the same update;
+                # otherwise the others would wait in a collective forever.
+                flag = torch.tensor([float(self.stop_requested)])
+                dist.all_reduce(flag, op=dist.ReduceOp.MAX)
+                if float(flag):
+                    break
+                line = self.update()
+                if self.rank == 0:
+                    keys = ("update", "global_decisions", "global_update_samples", "policy_loss",
+                            "entropy", "global_decisions_per_sec", "mean_prefix")
+                    print(json.dumps({k: line[k] for k in keys}), flush=True)
+                    after_update()
         if self.rank == 0:
             self.save()
         dist.barrier()

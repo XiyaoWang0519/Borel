@@ -92,11 +92,14 @@ def test_cached_snapshot_decoder_matches_projection(device, players, monkeypatch
     compared = []
     original = snapshot_batch.merged_log_probs
 
-    def both(*args, decoder_kv=None, **kwargs):
-        result = original(*args, decoder_kv=decoder_kv, **kwargs)
+    def both(heads, layout, fields, memory, *, decoder_kv=None, **kwargs):
+        result = original(heads, layout, fields, memory, decoder_kv=decoder_kv, **kwargs)
         if decoder_kv is not None:
-            # The same memory, decoder K/V projected afresh: the uncached path.
-            projected = original(*args, decoder_kv=None, **kwargs)
+            assert memory is None
+            # Rebuild the reference from the same page rows, projecting K/V afresh.
+            source = decoder_kv.pool.memory.index_select(0, decoder_kv.rows)
+            source = source.unflatten(0, (layout.streams, layout.length))
+            projected = original(heads, layout, fields, source, **kwargs)
             got = result[0] if isinstance(result, tuple) else result
             want = projected[0] if isinstance(projected, tuple) else projected
             torch.testing.assert_close(got, want, atol=ATOL, rtol=0)

@@ -35,6 +35,7 @@ import copy
 import gc
 from dataclasses import asdict
 from functools import partial
+from itertools import chain, pairwise
 import json
 import math
 import os
@@ -42,7 +43,7 @@ import signal
 from pathlib import Path
 import sys
 import time
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator, NamedTuple
 import uuid
 
 import gd
@@ -51,9 +52,10 @@ import torch
 from torch.nn import functional as F
 from infra.history_artifacts import engine_compatible, engine_digest, source_identity, sha256
 
-from train.ckpt import restore_rng, rng_state
+from train.ckpt import copy_checkpoint, restore_rng, rng_state
+from train.history_checkpoint_writer import periodic_checkpoints
 from train.history_config import (REWARD_SEMANTICS, RESUME_OVERRIDES, HistoryPPOConfig,  # noqa: F401
-                                  reward_semantics,
+                                  config_dict, reward_semantics,
                                   build_parser, config_from_args, optional_bool,  # noqa: F401 - compatibility export
                                   parse_resume_overrides)
 from train.history_model import (extend_actor, with_negative_slope, STAGE, TOKEN_SCHEMA_VERSION,
@@ -61,18 +63,28 @@ from train.history_model import (extend_actor, with_negative_slope, STAGE, TOKEN
                                  checkpoint_payload, config_record, count_parameters,
                                  fresh_player, load_history_checkpoint, save_history_checkpoint)
 from train.history_round_summary import RoundNextTargets
+from train.history_rank_encoder import rank_features
 from train.history_learner_graphs import LearnerGraphs
 from train.history_rollout import (EXCHANGE_PHASES, CollectStats, HistoryCollector, MatchEventStore,
-                                   SequenceRolloutBuffer, _PhaseTimer)
+                                   SequenceRolloutBuffer, TrainingBatch, _PhaseTimer, ragged_index)
 from train.history_population import (HOUSE_ACTION_SET, HistoryPopulation, behavior_fingerprint,
                                       build_behavior_probe, decision_inputs_on_device,
                                       population_config_from_state, probe_matches)
 from train.history_response import (LEAD_SCHEMA, RESPONSE_SCHEMA, next_leader_labels,
                                     opponent_response_labels)
-from train.history_aux import (belief_loss, lead_loss, next_token_loss, outcome_loss,
-                               round_outcomes)
-from train.history_transfers import configure_float32_precision, runtime_settings
+from train.history_aux import (belief_loss, can_beat_loss, can_beat_targets, lead_loss,
+                               next_token_loss, outcome_loss, rank_count_loss, round_outcomes,
+                               select_label_candidates)
+from train.history_transfers import configure_float32_precision, runtime_settings, upload_arrays
+from train.history_branch import BranchSampler, branch_batch, branch_loss, run_branches
+from train import history_exploration as exploration
 from train.public_history import TOKEN_DIM
+
+
+class _PreparedInputs(NamedTuple):
+    rows: np.ndarray
+    batch: TrainingBatch
+    play: np.ndarray | None
 
 
 def _move_optimizer_steps_to_cpu(optimizer: torch.optim.Optimizer) -> None:
@@ -117,8 +129,8 @@ def _restore_adam(optimizer: torch.optim.Adam, saved: dict[str, Any]) -> None:
 
 def load_extended_optimizers(trainer: "HistoryTrainer", payload: dict[str, Any], *,
                              keep_lr: bool) -> None:
-    """Adam moments of a checkpoint whose actor had fewer parameters: the extra
-    ones (auxiliary heads) are registered last and start fresh. ``keep_lr`` keeps the configured learning rates instead of the saved."""
+    """Restore Adam for existing parameters and start added heads with no state.
+    ``keep_lr`` keeps the configured learning rates instead of the saved ones."""
     for name, optimizer in (("actor", trainer.actor_optimizer),
                             ("critic", trainer.critic_optimizer)):
         saved = copy.deepcopy(payload["optimizer"][name])
@@ -127,9 +139,15 @@ def load_extended_optimizers(trainer: "HistoryTrainer", payload: dict[str, Any],
         if len(saved["param_groups"]) != 1 or len(known) > count or (
                 name == "critic" and len(known) != count):
             raise ValueError("saved optimizer state does not fit the extended actor")
+        if name == "actor" and trainer.actor.config.grid_layers:
+            # extend_actor preserves the order of existing parameters, but new
+            # heads precede the grid and teaching head. Skip only the new names.
+            kept = [i for i, (key, _) in enumerate(trainer.actor.named_parameters())
+                    if key in payload["model"]]
+            remap = dict(zip(known, kept, strict=True))
+            saved["state"] = {remap[i]: state for i, state in saved["state"].items()}
         saved["param_groups"][0]["params"] = list(range(count))
-        # The moments are kept by position, so a parameter registered before an
-        # existing one would hand its neighbours the wrong moments: refuse.
+        # Non-grid extensions still require new parameters to come last.
         params = optimizer.param_groups[0]["params"]
         for index, entry in saved.get("state", {}).items():
             for key in ("exp_avg", "exp_avg_sq"):
@@ -140,6 +158,29 @@ def load_extended_optimizers(trainer: "HistoryTrainer", payload: dict[str, Any],
         _restore_adam(optimizer, saved)
         if keep_lr:
             optimizer.param_groups[0]["lr"] = lr
+
+def borel2_stat_keys(config: HistoryPPOConfig) -> tuple[str, ...]:
+    """Statistics of the Borel 2 options that are on (none when all are off)."""
+    heads = config.policy_config().aux_head_names
+    keys: tuple[str, ...] = ()
+    if config.critic_teaching:
+        keys += ("teaching_loss", "teaching_coefficient")
+    if "rank_count" in heads:
+        keys += ("rank_count_loss", "rank_count_baseline", "rank_count_accuracy")
+    if "can_beat" in heads:
+        keys += ("can_beat_loss", "can_beat_class_loss", "can_beat_finish_loss",
+                 "can_beat_accuracy", "can_beat_baseline", "can_beat_labels_per_row")
+    if branch_learning(config):
+        keys += ("branch_loss", "branch_zero_loss", "branch_pairs_per_row", "branch_coefficient")
+    if exploration.weighting(config):
+        keys += ("entropy_weighted", "entropy_weight_mean", "entropy_tightened_fraction")
+    return keys
+
+
+def branch_learning(config: HistoryPPOConfig) -> bool:
+    """Branch labels are collected and their loss is on."""
+    return config.branch_points > 0 and config.branch_coef > 0
+
 
 def segment_entropy(log_probs: torch.Tensor, rows: torch.Tensor, count: int) -> torch.Tensor:
     """Entropy of each decision's full candidate distribution, ``[count]``."""
@@ -192,7 +233,6 @@ class HistoryTrainer:
                                                    **overrides)
             if config.torch_threads:
                 torch.set_num_threads(config.torch_threads)
-            self.lineage = str(payload["lineage"])
             if actor.config.negative_slope != config.negative_slope:
                 # Same weights, different hidden-unit slope (recorded in config_changes).
                 actor, critic = with_negative_slope(actor, critic, config.negative_slope)
@@ -205,8 +245,11 @@ class HistoryTrainer:
                 extended = True
         else:
             actor, critic = fresh_player(config.policy_config(), config.seed)
-            self.lineage = f"{STAGE}-{config.seed}-{uuid.uuid4().hex[:8]}"
+        saved_lineage = str(payload["lineage"]) if payload is not None else None
+        self.lineage = self._resolve_lineage(config.seed, saved_lineage)
         self.config = config
+        # Borel 2 diagnostics join the logged statistics only when switched on.
+        self.STAT_KEYS = HistoryTrainer.STAT_KEYS + borel2_stat_keys(config)
         # Process-wide FP32 precision from the explicit (possibly resumed) flag,
         # before any model computation; fails closed on NVIDIA_TF32_OVERRIDE
         # conflicts. Recorded in the manifest, every checkpoint and the log.
@@ -264,6 +307,37 @@ class HistoryTrainer:
                 self.actor.config.candidate_router_width // self.actor.config.candidate_router_heads,
             )
             self.actor.candidate_router_triton = True
+            self.actor.candidate_router.tiled_feedback = config.candidate_tiled_feedback
+            if config.candidate_split_report:
+                from train.history_candidate_gate import require_gate_stack
+                require_gate_stack(self.device, "candidate_split_report")
+                self.actor.candidate_router.split_report = True
+            self.actor.candidate_router.partials = config.learner_candidate_partials
+            if self.actor.grid is not None:
+                self.actor.grid.review_four_warps = config.grid_review_four_warps
+                self.actor.grid.review_shared = config.grid_review_shared
+                self.actor.grid.review_partials = config.learner_review_partials
+                self.actor.grid.init_partials = config.learner_grid_init_partials
+        if config.learner_small_attention:
+            from train.history_small_attention import enable_small_attention
+            enable_small_attention(self.device, self.actor, critic)
+        if config.learner_candidate_gate:
+            from train.history_candidate_gate import enable_candidate_gate
+            enable_candidate_gate(self.device, self.actor.candidate_router)
+        if config.learner_hidden_grad:
+            from train.history_candidate_ffn import enable_hidden_grad
+            enable_hidden_grad(self.device, self.actor.candidate_router)
+        if config.learner_hidden_forward:
+            from train.history_candidate_ffn import enable_hidden_forward
+            enable_hidden_forward(self.device, self.actor.candidate_router)
+        if config.rollout_fused_residual:
+            from train.history_candidate_gate import require_gate_stack
+            require_gate_stack(self.device, "rollout_fused_residual")
+        if config.learner_parallel_norm or config.learner_head_grad or config.learner_head_stats:
+            from train.history_parallel_norm import enable_parallel_norm
+            enable_parallel_norm(self.device, self.actor, critic,
+                                 affine=config.learner_parallel_norm, input_grad=config.learner_head_grad,
+                                 stats=config.learner_head_stats)
         self.learner_graphs = self.make_learner_graphs()
         self.microbatches = 0
         self.critic = critic.to(self.device).train()
@@ -291,6 +365,7 @@ class HistoryTrainer:
             archive_max_age_updates=config.population_archive_max_age_updates,
             snapshot_device=self.stacked_snapshot_device(),
         )
+        self.population.solo_share = config.solo_learner_share
         self._probe_source_obj = None
         self._probe_device_inputs = None
         self.resume_count = int(payload.get("resume_count", 0)) + 1 if payload else 0
@@ -345,6 +420,12 @@ class HistoryTrainer:
             self.generator.set_state(rng["sampler"].cpu())
         elif config.aux_heads:
             self.progress["aux_start_update"] = 0
+        if config.critic_teaching:
+            # Older checkpoints used collection iterations for the ramp.
+            self.progress.setdefault("teaching_updates",
+                                     self.progress["updates"] if self.progress["samples"] else 0)
+        if config.branch_points and "branch_start_update" not in self.progress:
+            self.progress["branch_start_update"] = int(self.progress["updates"])
         resumed = payload is not None
         if resumed:
             # Everything the trainer keeps has been copied out of the payload (the
@@ -396,7 +477,7 @@ class HistoryTrainer:
     def make_collector(self) -> HistoryCollector:
         """The rollout collector over this trainer's env, store and buffer."""
         config = self.config
-        return HistoryCollector(self.env, self.actor, self.store, self.buffer,
+        collector = HistoryCollector(self.env, self.actor, self.store, self.buffer,
                                 self.generator, self.device,
                                 seat_policy=self.population.assignment,
                                 resolve_policy=self.resolve_rollout_policy,
@@ -411,6 +492,22 @@ class HistoryTrainer:
                                 batch_snapshot_encoder=config.batch_snapshot_encoder,
                                 joint_learner=config.rollout_joint_learner,
                                 grouped_router=config.rollout_grouped_router,
+                                grouped_graph=config.rollout_grouped_graph,
+                                reserve_slots=config.rollout_reserve_slots,
+                                short_graph=config.rollout_short_graph,
+                                fused_readout=config.rollout_fused_readout,
+                                fused_residual=config.rollout_fused_residual,
+                                live_norm=config.rollout_live_norm,
+                                grouped_tiles=config.rollout_grouped_tiles,
+                                router_columns=config.rollout_router_columns,
+                                summary_graph=config.rollout_summary_graph,
+                                summary_pages=config.rollout_summary_pages,
+                                host_bytes=config.rollout_host_bytes,
+                                decoder_graph=config.rollout_decoder_graph,
+                                compact_context=config.rollout_compact_context,
+                                rank_graph=config.rollout_rank_graph,
+                                early_ranks=config.rollout_early_ranks,
+                                append_graph=config.rollout_append_graph,
                                 page_span=config.rollout_page_span,
                                 triton_paged_attention=config.rollout_triton_paged_attention,
                                 decoder_kv_cache=config.rollout_decoder_kv_cache,
@@ -421,6 +518,12 @@ class HistoryTrainer:
                                 snapshot_greedy=config.snapshot_greedy,
                                 prefill_learner_cache=config.rollout_prefill_learner_cache,
                                 tribute_policy=config.tribute_policy)
+        if config.branch_points:
+            collector.branch_sampler = BranchSampler(config.branch_points,
+                                                     config.branch_confident_share, (config.seed,))
+        if config.vrpo:
+            collector.store_cand_probs = True
+        return collector
 
     def cuda_cache_trimmed(self) -> bool:
         """Trim the allocator cache (explicit, or with merged snapshot inference)."""
@@ -439,6 +542,20 @@ class HistoryTrainer:
                       allocated_after=0)
         if self.device.type == "cuda":
             device = self.device
+            # Query device-wide headroom at the ordinary phase boundary.
+            # Other processes on this GPU may own most of the reservation.
+            if self.config.rollout_adaptive_trim:
+                free, total = torch.cuda.mem_get_info(device)
+                skip = 5 * free > total
+                record.update(free_before=free, device_total=total, skipped=skip)
+                if skip:
+                    reserved = torch.cuda.memory_reserved(device)
+                    allocated = torch.cuda.memory_allocated(device)
+                    record.update(reserved_before=reserved, allocated_before=allocated,
+                                  reserved_after=reserved, allocated_after=allocated,
+                                  seconds=time.perf_counter() - begin)
+                    trims[point] = record
+                    return
             torch.cuda.synchronize(device)
             record.update(reserved_before=torch.cuda.memory_reserved(device),
                           allocated_before=torch.cuda.memory_allocated(device))
@@ -519,6 +636,10 @@ class HistoryTrainer:
         return (self.config.profile_collection and int(self.progress["updates"])
                 - self.session_first_update >= self.config.profile_collection_warmup)
 
+    def _resolve_lineage(self, seed: int, saved: str | None) -> str:
+        """Choose the run identity before creating the population or writing any events."""
+        return saved if saved is not None else f"{STAGE}-{seed}-{uuid.uuid4().hex[:8]}"
+
     def population_event(self, event: dict) -> None:
         with (self.output / "population.jsonl").open("a") as stream:
             stream.write(json.dumps({"lineage": self.lineage,
@@ -535,7 +656,7 @@ class HistoryTrainer:
     def write_manifest(self, *, distributed: dict[str, Any] | None = None) -> None:
         manifest = {
             "stage": STAGE, "lineage": self.lineage, "init": "random", "teacher": None,
-            "config": asdict(self.config), "model_config": config_record(self.actor.config),
+            "config": config_dict(self.config), "model_config": config_record(self.actor.config),
             "engine_digest": self.run_identity["engine_digest"],
             "source": self.run_identity["source"],
             "source_changes": self.source_changes,
@@ -560,8 +681,30 @@ class HistoryTrainer:
                            "(critic storage); the acting team's round return; the seat "
                            "that leads the next trick after the executed candidate",
                 "lead_schema": LEAD_SCHEMA,
+                **({"critic_teaching": {
+                    "target": "detached normalized critic slots before flattening",
+                    "loss": "mean squared error", "coefficient": 0.10,
+                    "warmup_updates": self.config.teaching_warmup_updates,
+                }} if self.config.critic_teaching else {}),
                 "policy_input": "none: heads read the encoder/decision state only "
                                 "(lead: the executed candidate's scorer input)",
+                **({"borel2": {
+                    "rank_count": "per hidden seat, count of each rank, each joker and the "
+                                  "wild heart card (stored hidden counts; public masks)",
+                    "can_beat": "per labelled candidate and hidden seat: cannot / bomb only / "
+                                "ordinary answer and one-play finish (engine legal moves)",
+                    "can_beat_candidates": self.config.can_beat_candidates,
+                    **({"branch": "candidate value from the scorer input; value minus the "
+                                  "highest-scored candidate's fits the net-level difference "
+                                  "of greedy branches to the round end (train/history_branch.py)",
+                        "branch_points": self.config.branch_points,
+                        "branch_candidates": self.config.branch_candidates,
+                        "branch_confident_share": self.config.branch_confident_share,
+                        "branch_coef": self.config.branch_coef,
+                        "branch_warmup_updates": self.config.branch_warmup_updates}
+                       if "branch" in self.actor.aux_head_names else {})}}
+                   if {"rank_count", "can_beat", "branch"} & set(self.actor.aux_head_names)
+                   else {}),
             },
             "candidates": "full canonical set in engine order; every candidate selectable",
             "wild_usage": self.config.wild_usage,
@@ -659,6 +802,8 @@ class HistoryTrainer:
             if identity not in self.population.models or self.snapshots_stacked():
                 del self.rollout_snapshots[identity]
         self.collector.policy_decisions.clear()
+        if self.collector.branch_sampler is not None:
+            self.collector.branch_sampler.start(self.progress["updates"], getattr(self, "rank", 0))
         with self.collector.frozen_weights():
             return self.collector.collect(self.config.steps_per_update,
                                           version=self.progress["updates"])
@@ -675,20 +820,50 @@ class HistoryTrainer:
         return self.collector.seat_features(data["env"][rows], data["match"][rows],
                                             data["seat"][rows], data["version"][rows])
 
+    def _critic_host_arrays(self, data: dict[str, np.ndarray], rows: np.ndarray
+                            ) -> tuple[np.ndarray, ...]:
+        inputs = (data["obs"][rows], data["hidden"][rows])
+        seats = self.critic_seats(rows)
+        return inputs if seats is None else (*inputs, seats)
+
     @torch.no_grad()
-    def refresh_values(self, chunk: int = 4096) -> np.ndarray:
-        """Current critic value of every stored row (completed or not)."""
+    def refresh_values(self, chunk: int = 1024) -> np.ndarray:
+        """Current critic value of completed rows, and zero for unfinished rows."""
+        data = self.buffer.compact()
+        values = np.zeros(len(self.buffer), np.float32)
+        completed = np.sort(self.buffer.completed_rows())
+        for begin in range(0, len(completed), chunk):
+            rows = completed[begin:begin + chunk]
+            obs, hidden, *seats = upload_arrays(self._critic_host_arrays(data, rows), self.device)
+            values[rows] = self.critic(obs, hidden, seats[0] if seats else None).float().cpu().numpy()
+        return values
+
+    @torch.no_grad()
+    def refresh_vrpo_values(self, chunk: int = 1024) -> tuple[np.ndarray, np.ndarray]:
+        """Current ``(Q(s, a_chosen), V^pi(s))`` on completed rows, zero elsewhere."""
+        from train.q_critic import expected_value
+
         data = self.buffer.compact()
         n = len(self.buffer)
-        values = np.zeros(n, np.float32)
-        for begin in range(0, n, chunk):
-            obs = torch.as_tensor(data["obs"][begin:begin + chunk], device=self.device)
-            hidden = torch.as_tensor(data["hidden"][begin:begin + chunk], device=self.device)
-            seats = self.critic_seats(slice(begin, begin + chunk))
-            if seats is not None:
-                seats = torch.as_tensor(seats, device=self.device)
-            values[begin:begin + chunk] = self.critic(obs, hidden, seats).float().cpu().numpy()
-        return values
+        q_chosen = np.zeros(n, np.float32)
+        v_pi = np.zeros(n, np.float32)
+        completed = np.sort(self.buffer.completed_rows())
+        if not len(completed):
+            return q_chosen, v_pi
+        if "cand_probs" not in data:
+            raise RuntimeError("VRPO requires stored learner candidate probabilities")
+        for begin in range(0, len(completed), chunk):
+            rows = completed[begin:begin + chunk]
+            counts_h = data["cand_count"][rows].astype(np.int64, copy=False)
+            src = ragged_index(data["cand_start"][rows], counts_h)
+            picks_h = np.cumsum(counts_h) - counts_h + data["chosen"][rows]
+            cand, probs, counts, picks, obs, hidden, *seats = upload_arrays(
+                (data["cand"][src], data["cand_probs"][src].astype(np.float32, copy=False),
+                 counts_h, picks_h, *self._critic_host_arrays(data, rows)), self.device)
+            q_flat = self.critic.forward_all(obs, hidden, cand, counts, seats[0] if seats else None)
+            v_pi[rows] = expected_value(q_flat, probs.to(q_flat.dtype), counts).float().cpu().numpy()
+            q_chosen[rows] = q_flat[picks].float().cpu().numpy()
+        return q_chosen, v_pi
 
     def recompute_log_probs(self, rows: np.ndarray, streams=None
                             ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -703,8 +878,30 @@ class HistoryTrainer:
         return self.buffer.minibatches(cfg.minibatch_matches, self.rng,
                                        cfg.microbatch_candidates if cfg.balance_candidates else 0)
 
-    def minibatch_loss(self, rows: np.ndarray, *, graphs: LearnerGraphs | None = None
-                       ) -> dict[str, torch.Tensor]:
+    def branch_pairs(self, rows: np.ndarray) -> int:
+        """Count each labelled candidate paired with the highest-scored play."""
+        labels = self.buffer.branch_labels
+        return sum(len(labels[r][0]) - 1 for r in rows.tolist() if r in labels)
+
+    def _play_labels(self, label: Callable, rows: np.ndarray) -> np.ndarray:
+        """Only completed Play rows can reach these two auxiliary losses."""
+        cache = getattr(self, "_play_label_cache", None)
+        if cache is None:
+            return label(self.buffer, self.store, rows)
+        if label not in cache:
+            # Valid targets include zero. A missing label needs a distinct sentinel.
+            cache[label] = np.full(len(self.buffer), -1, np.int64)
+        table = cache[label]
+        targets = table[rows]
+        missing = targets < 0
+        if missing.any():
+            ids = rows[missing]
+            targets[missing] = label(self.buffer, self.store, ids)
+            table[ids] = targets[missing]
+        return targets
+
+    def _prepare_inputs(self, rows: np.ndarray) -> _PreparedInputs:
+        """Read only the finalized rollout and configuration. No model evaluation."""
         cfg = self.config
         predict = cfg.response_mode != "none"
         # The response and lead targets are defined for executed Play actions only:
@@ -722,46 +919,109 @@ class HistoryTrainer:
             full[play] = labels
             return full
 
-        extra = ({"response_target": on_play(opponent_response_labels(
-            self.buffer, self.store, play_rows), 0)} if predict else {})
+        extra = ({"response_target": on_play(self._play_labels(
+            opponent_response_labels, play_rows), 0)} if predict else {})
         if "outcome" in self.actor.aux_head_names:
             extra["outcome_target"] = round_outcomes(self.buffer, rows)
         if "lead" in self.actor.aux_head_names:
-            extra["lead_target"] = on_play(next_leader_labels(
-                self.buffer, self.store, play_rows), 0)
+            extra["lead_target"] = on_play(self._play_labels(next_leader_labels, play_rows), 0)
         if not all_play and (predict or "lead" in self.actor.aux_head_names):
             extra["play_row"] = play.astype(np.int64)
         seats = self.critic_seats(rows)
         if seats is not None:
             extra["critic_seats"] = seats
+        if exploration.weighting(cfg) and cfg.entropy_relax_period:
+            data = self.buffer.compact()
+            extra["entropy_relaxed"] = exploration.relaxed_rows(
+                cfg, getattr(self, "rank", 0), data["env"][rows], data["version"][rows]
+            ).astype(np.int64)
         # Actor inputs, stored row data and response targets: one packed upload.
         summary = (cfg.round_summary_tokens, cfg.max_rounds) if cfg.round_summary_tokens else None
         batch = self.buffer.training_batch(rows, self.store, self.device, extra=extra or None,
                                            length_groups=cfg.learner_length_groups,
                                            width=cfg.width, round_summary=summary)
-        self.learn_mark("batch_and_upload")
+        return _PreparedInputs(rows, batch, None if all_play else play)
+
+    def minibatch_loss(self, rows: np.ndarray, *, graphs: LearnerGraphs | None = None,
+                       branch_pairs_per_row: float | None = None,
+                       value_backward_scale: float | None = None,
+                       prepared: _PreparedInputs | None = None
+                       ) -> dict[str, torch.Tensor]:
+        cfg = self.config
+        predict = cfg.response_mode != "none"
+        if prepared is None:
+            prepared = self._prepare_inputs(rows)
+            self.learn_mark("batch_and_upload")
+        elif not np.array_equal(prepared.rows, rows):
+            raise RuntimeError("learner prefetch does not match the scheduled rows")
+        batch = prepared.batch
         inputs, chosen, row = batch.inputs, batch.chosen, batch.fields
         inputs.learner_graphs = graphs
+        shared_rank = None
+        rank_encoder = self.actor.rank_encoder
+        # Rank graph replay takes the original observation and owns its feature extraction.
+        if (graphs is None and rank_encoder is not None and self.actor.config.private_obs_mode == "full"
+                and getattr(self.critic, "rank_encoder", None) is not None):
+            shared_rank = rank_features(inputs.obs.float(), rank_encoder.card_index,
+                                        rank_encoder.global_index)
+        critic_targets = [] if cfg.critic_teaching else None
+        if cfg.vrpo:
+            value_pred = self.critic.forward_chosen(
+                inputs.obs, row["hidden"], inputs.cand[chosen], row.get("critic_seats"),
+                precomputed_rank_features=shared_rank)
+        elif critic_targets is not None or shared_rank is not None:
+            value_pred = self.critic(inputs.obs, row["hidden"], row.get("critic_seats"),
+                                     targets=critic_targets, precomputed_rank_features=shared_rank)
+        else:
+            value_pred = self.critic(inputs.obs, row["hidden"], row.get("critic_seats"))
+        value_loss = F.mse_loss(value_pred, row["returns"])
+        value_total = cfg.value_coef * value_loss
+        if value_backward_scale is not None:
+            self.learn_mark("forward")
+            (value_total if value_backward_scale == 1.0 else value_backward_scale * value_total).backward()
+            self.learn_mark("backward")
+            value_loss, value_total = value_loss.detach(), value_total.detach()
+            del value_pred
+
         inputs.candidate_rows = inputs.rows  # shared by the router, log-softmax and entropy
         play_mask = row["play_row"].bool() if "play_row" in row else None
         response_stats = {}
         aux_stats = {}
+        aux_branch = {}
         heads = self.actor.aux_head_names
-        if not predict and not heads:
-            all_log_probs = self.actor.candidate_log_probs(inputs)
+        teaching = [] if cfg.critic_teaching else None
+        if not predict and not heads and teaching is None:
+            all_log_probs = self.actor.candidate_log_probs(inputs, precomputed_rank_features=shared_rank)
         else:
             encoded_streams: list = []
             rank_out = self.actor.rank_out()
             state = self.actor.decision_states(None, inputs, encoded_streams if heads else None,
-                                               rank_out=rank_out)
+                                               rank_out=rank_out, precomputed_rank_features=shared_rank)
             chosen_only = cfg.learner_chosen_response
             lead_logits: list = []
+            beat_out: list = []
+            beat_select = (self.can_beat_selector(inputs, chosen, prepared.play)
+                           if "can_beat" in heads else None)
+            value_out: list = []
+            value_rows = pairs = None
+            if branch_learning(cfg):
+                flat, *pairs = branch_batch(rows, self.buffer.compact()["cand_count"][rows],
+                                            self.buffer.branch_labels)
+                value_rows = torch.as_tensor(flat, device=inputs.cand.device)
+                pairs = [torch.as_tensor(a, device=inputs.cand.device) for a in pairs]
             logits, response = self.actor.candidate_outputs(
                 state, inputs.cand, inputs.offsets, predict=predict,
                 response_rows=chosen if (predict and chosen_only) else None, rows=inputs.rows,
                 obs=inputs.obs, lead_rows=chosen if "lead" in heads else None,
-                lead_out=lead_logits, rank_tokens=self.actor.rank_tokens(rank_out))
+                teaching_out=teaching, lead_out=lead_logits, rank_tokens=self.actor.rank_tokens(rank_out),
+                beat_select=beat_select, beat_out=beat_out if beat_select else None,
+                value_rows=value_rows, value_out=value_out if value_rows is not None else None)
             all_log_probs = segment_log_softmax(logits, inputs.rows, inputs.decisions)
+            if value_rows is not None:
+                aux_branch = branch_loss(value_out[0], *pairs, len(rows),
+                                         pairs_per_row=branch_pairs_per_row)
+                aux_branch["branch_coefficient"] = aux_branch["branch_loss"].new_tensor(
+                    self.branch_coefficient()).detach()
             if predict:
                 targets = row["response_target"]
                 # Outcomes exist ONLY for executed actions.
@@ -783,11 +1043,15 @@ class HistoryTrainer:
                 if lead is not None and play_mask is not None:
                     lead = lead[play_mask]
                     row = {**row, "lead_target": row["lead_target"][play_mask]}
-                aux_stats = self.auxiliary_losses(state, inputs, row, encoded_streams, lead)
+                beat = None
+                if beat_out:
+                    picked, beat_logits = beat_out[0]
+                    beat = (beat_logits, self.can_beat_labels(inputs, row, picked))
+                aux_stats = self.auxiliary_losses(state, inputs, row, encoded_streams, lead, beat)
         log_prob = all_log_probs[chosen]
         entropy = segment_entropy(all_log_probs, inputs.rows, inputs.decisions)
         old = row["logp"]
-        advantage, returns = row["advantage"], row["returns"]
+        advantage = row["advantage"]
         log_ratio = log_prob - old
         ratio = log_ratio.exp()
         if self.advantage_moments is not None:   # data parallel: the cross-rank minibatch
@@ -798,13 +1062,26 @@ class HistoryTrainer:
                                 ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * advantage)
         surrogate = -clipped.mean()
         mean_entropy = entropy.mean()
-        policy_total = surrogate - cfg.entropy * mean_entropy
+        explore = {}
+        if exploration.weighting(cfg):
+            weight = exploration.entropy_weights(all_log_probs, inputs.rows, inputs.decisions, cfg,
+                                                 self.entropy_stage(), row.get("entropy_relaxed"))
+            explore = exploration.weighted_entropy(entropy, weight)
+            policy_total = surrogate - cfg.entropy * explore["entropy_weighted"]
+        else:
+            policy_total = surrogate - cfg.entropy * mean_entropy
         if response_stats:
             policy_total = policy_total + cfg.response_coef * response_stats["response_loss"]
         if aux_stats:
             policy_total = policy_total + aux_stats["aux_coefficient"] * aux_stats["aux_loss"]
-        value_loss = F.mse_loss(self.critic(inputs.obs, row["hidden"], row.get("critic_seats")),
-                                returns)
+        if aux_branch:
+            policy_total = policy_total + aux_branch["branch_coefficient"] * aux_branch["branch_loss"]
+        if teaching is not None:
+            loss = F.mse_loss(teaching[0], critic_targets[0])
+            warmup = max(1, cfg.teaching_warmup_updates)
+            weight = 0.10 * min(1.0, (self.progress["teaching_updates"] + 1) / warmup)
+            policy_total = policy_total + weight * loss
+            aux_stats.update(teaching_loss=loss, teaching_coefficient=loss.new_tensor(weight))
         with torch.no_grad():
             delta = ratio - 1
             approx_kl = (delta - log_ratio).mean()
@@ -812,10 +1089,11 @@ class HistoryTrainer:
             clip_fraction = (deviation > cfg.clip).float().mean()
             ratio_deviation = deviation.max()
         self.learn_mark("forward")
-        return {"policy_total": policy_total, "value_total": cfg.value_coef * value_loss,
+        return {"policy_total": policy_total, "value_total": value_total,
                 "policy_loss": surrogate, "value_loss": value_loss, "entropy": mean_entropy,
                 "approx_kl": approx_kl, "clip_fraction": clip_fraction,
-                "ratio_deviation": ratio_deviation, **response_stats, **aux_stats}
+                "ratio_deviation": ratio_deviation, **response_stats, **aux_stats, **aux_branch,
+                **explore}
 
     def aux_coefficient(self) -> float:
         """This update's auxiliary-loss weight: ``aux_coef`` ramped linearly over
@@ -826,8 +1104,75 @@ class HistoryTrainer:
         since = int(self.progress["updates"]) - int(self.progress.get("aux_start_update", 0)) + 1
         return cfg.aux_coef * min(1.0, since / cfg.aux_warmup_updates)
 
+    def entropy_stage(self) -> float:
+        """Tightening progress of the exploration schedule at this update: the lineage's
+        decisions before its collection (``progress["decisions"]`` counts every
+        process under DDP; train/history_exploration.py)."""
+        return exploration.stage(self.config, int(self.progress["decisions"]))
+
+    def branch_coefficient(self) -> float:
+        """``branch_coef`` ramped over ``branch_warmup_updates`` from the update
+        branching started (``progress["branch_start_update"]``)."""
+        cfg = self.config
+        if cfg.branch_warmup_updates == 0:
+            return cfg.branch_coef
+        start = int(self.progress.get("branch_start_update", self.progress["updates"]))
+        since = int(self.progress["updates"]) - start + 1
+        return cfg.branch_coef * min(1.0, since / cfg.branch_warmup_updates)
+
+    def play_branches(self) -> dict[str, Any]:
+        """Branches from this collection's points (train.history_branch); the
+        labels join ``buffer.branch_labels``. Returns the update's statistics."""
+        started = time.perf_counter()
+        sampler = self.collector.branch_sampler
+        points = sampler.points()
+        identities = sorted({int(x) for p in points for x in p.seats})
+        actors = {identity: self.resolve_rollout_policy(identity) for identity in identities}
+        modes = {identity: ("sample" if identity == 0 or not self.config.snapshot_greedy
+                            else "greedy") for identity in identities}
+        labels, rerun_points, results, stats = run_branches(
+            points, actors, self.store, self.config.action_config(),
+            candidates=self.config.branch_candidates, rng=sampler.rng, seat_modes=modes)
+        self.buffer.branch_labels.update(labels)
+        self.branch_last = (points, rerun_points, results)
+        stats.update(eligible=sampler.eligible,
+                     **{f"{kind}_points": len(r.items) for kind, r in sampler.reservoirs.items()},
+                     **{f"{kind}_seen": r.seen for kind, r in sampler.reservoirs.items()},
+                     labelled_rows=len(self.buffer.branch_labels),
+                     seconds=time.perf_counter() - started)
+        return stats
+
+    def can_beat_selector(self, inputs, chosen: torch.Tensor, play: np.ndarray | None):
+        """``beat_select`` for ``candidate_outputs``: the executed and most probable
+        candidates of the Play rows (``play`` None: every row is Play)."""
+        is_pass = inputs.cand[:, int(gd.ACT_TYPE)] > 0.5      # type 0 is Pass
+        decisions = (None if play is None else
+                     torch.as_tensor(np.flatnonzero(play), device=inputs.cand.device))
+
+        def select(logits: torch.Tensor) -> torch.Tensor:
+            return select_label_candidates(logits, inputs.rows, inputs.offsets, chosen, is_pass,
+                                           self.config.can_beat_candidates, decisions)
+        return select
+
+    def can_beat_labels(self, inputs, row: dict[str, torch.Tensor], picked: torch.Tensor
+                        ) -> torch.Tensor:
+        """``[k, 3, 2]`` labels of the picked candidates from the engine (on the host)."""
+        decision = inputs.rows[picked]
+        levels = self.round_levels(inputs.obs[decision])
+        labels = can_beat_targets(inputs.cand[picked].float().cpu().numpy(),
+                                  row["hidden"][decision].cpu().numpy(),
+                                  levels.cpu().numpy())
+        return torch.as_tensor(labels, device=picked.device)
+
+    @staticmethod
+    def round_levels(obs: torch.Tensor) -> torch.Tensor:
+        """The round's level rank of each observation (public)."""
+        start = int(gd.OBS_LEVELS)
+        return obs[:, start:start + 13].argmax(-1)
+
     def auxiliary_losses(self, state: torch.Tensor, inputs, row: dict[str, torch.Tensor],
-                         encoded_streams: list, lead_logits: torch.Tensor | None = None
+                         encoded_streams: list, lead_logits: torch.Tensor | None = None,
+                         beat: tuple[torch.Tensor, torch.Tensor] | None = None
                          ) -> dict[str, torch.Tensor]:
         """The configured heads' losses and diagnostics (train/history_aux.py);
         ``aux_loss`` is their sum and ``aux_coefficient`` this update's weight."""
@@ -887,23 +1232,64 @@ class HistoryTrainer:
                 raise RuntimeError("the lead head needs the executed candidates' logits")
             stats.update(lead_loss(lead_logits, row["lead_target"]))
             total = total + stats["lead_loss"]
+        if "rank_count" in heads:
+            stats.update(rank_count_loss(self.actor.rank_count_logits(state), row["hidden"],
+                                         self.round_levels(inputs.obs)))
+            total = total + stats["rank_count_loss"]
+        if "can_beat" in heads:
+            if beat is None:
+                raise RuntimeError("the can_beat head needs the picked candidates' logits")
+            stats.update(can_beat_loss(*beat))
+            labelled = (beat[1][..., 0] >= 0).sum().to(state.dtype)
+            stats["can_beat_labels_per_row"] = labelled / max(len(state), 1)
+            total = total + stats["can_beat_loss"]
         stats["aux_loss"] = total
         stats["aux_coefficient"] = state.new_tensor(self.aux_coefficient())
         return stats
 
+    CALIBRATION_BUCKETS = (("20-27", 20, 27), ("10-19", 10, 19), ("4-9", 4, 9), ("1-3", 1, 3))
+
+    def critic_calibration(self, values: np.ndarray) -> dict[str, dict[str, Any]]:
+        """Pre-update state value vs. realized team net levels on completed Play rows."""
+        data = self.buffer.compact()
+        rows = self.buffer.samples
+        rows = rows[~np.isin(data["phase"][rows], EXCHANGE_PHASES)]
+        start = int(gd.OBS_OWN_HAND)
+        sizes = data["obs"][rows, start:int(gd.OBS_UNSEEN)].sum(axis=1)
+        errors = (values[rows] - round_outcomes(self.buffer, rows)).astype(np.float64)
+        result: dict[str, dict[str, Any]] = {}
+        for label, low, high in self.CALIBRATION_BUCKETS:
+            e = errors[(sizes >= low) & (sizes <= high)]
+            result[label] = {
+                "count": int(len(e)),
+                "mse": float(np.square(e).mean()) if len(e) else None,
+                "signed_error": float(e.mean()) if len(e) else None,
+            }
+        return result
+
     def learn_summary(self) -> tuple[dict[str, Any], int]:
-        """Values, GAE and the update's data statistics; returns ``(stats, samples)``.
+        """Values, GAE (or VRPO) and the update's data statistics; returns ``(stats, samples)``.
 
         ``stats`` holds every learning key (``None`` until ``learn`` fills it).
         """
         cfg = self.config
         self.collector.invalidate_learner_cache()
-        values = self.refresh_values()
-        samples = self.buffer.finalize(values, cfg.gamma, cfg.gae_lambda)
+        if cfg.vrpo:
+            q_chosen, v_pi = self.refresh_vrpo_values()
+            values = q_chosen
+            samples = self.buffer.finalize_vrpo(q_chosen, v_pi, cfg.gamma, cfg.gae_lambda)
+        else:
+            v_pi = None
+            values = self.refresh_values()
+            samples = self.buffer.finalize(values, cfg.gamma, cfg.gae_lambda)
         stats: dict[str, Any] = {"update_samples": samples, "minibatches": 0, "microbatches": 0}
         stats.update({key: None for key in self.STAT_KEYS})
         stats.update({"mean_reward": None, "mean_abs_reward": None, "mean_return": None,
                       "explained_variance": None})
+        if cfg.vrpo:
+            stats["vrpo_q_v_abs_diff"] = None
+        if cfg.critic_calibration:
+            stats["critic_calibration"] = self.critic_calibration(v_pi if cfg.vrpo else values)
         if cfg.tribute_policy == "learned":
             stats["exchange"] = None    # filled below (all buckets empty without samples)
         if samples == 0:
@@ -911,6 +1297,8 @@ class HistoryTrainer:
                 stats["exchange"] = self.exchange_metrics()
             return stats, samples
         rows = self.buffer.samples
+        if cfg.vrpo:
+            stats["vrpo_q_v_abs_diff"] = float(np.abs(values[rows] - v_pi[rows]).mean())
         returns = self.buffer.returns[rows]
         variance = float(np.var(returns))
         stats["explained_variance"] = (1.0 - float(np.var(returns - values[rows])) / variance
@@ -987,7 +1375,22 @@ class HistoryTrainer:
         """Yield minibatch rows and optional global advantage statistics for this epoch."""
         return ((rows, None) for rows in self.minibatches())
 
-    def _accumulate_chunks(self, rows: np.ndarray, scale: float = 1.0) -> dict[str, torch.Tensor]:
+    def _batch_schedule(self, samples: int
+                        ) -> Iterator[tuple[np.ndarray | None, np.ndarray | None, np.ndarray | None]]:
+        """Yield the current step and optional next local rows, within this epoch."""
+        batches = self.epoch_batches(samples)
+        if self.config.learner_prefetch:
+            # The permutation and DDP moments are fixed before the first step.
+            # Padding on either side still participates in every reduction.
+            for (rows, moments), (following, _) in pairwise(chain(batches, [(None, None)])):
+                yield rows, moments, following
+        else:
+            for rows, moments in batches:
+                yield rows, moments, None
+
+    def _accumulate_chunks(self, rows: np.ndarray, scale: float = 1.0, *,
+                           prepared: _PreparedInputs | None = None,
+                           branch_pairs_per_row: float | None = None) -> dict[str, torch.Tensor]:
         """Forward and backward over ``rows``, splitting into match microbatches when configured."""
         # A replay reuses its output storage. Restrict it to the path where
         # backward finishes before the next forward, including across chunks.
@@ -996,15 +1399,22 @@ class HistoryTrainer:
             loss = partial(loss, graphs=self.learner_graphs)
         chunks = self.buffer.match_chunks(rows, self.config.microbatch_matches,
                                           self.config.microbatch_candidates)
+        if branch_learning(self.config):
+            if branch_pairs_per_row is None:
+                branch_pairs_per_row = self.branch_pairs(rows) / len(rows)
+            loss = partial(loss, branch_pairs_per_row=branch_pairs_per_row)
         self.microbatches += len(chunks)
         if len(chunks) == 1:
-            terms = loss(rows)
-            if scale == 1.0:
-                terms["policy_total"].backward()
-                terms["value_total"].backward()
+            terms = loss(rows, value_backward_scale=scale, prepared=prepared)
+            objective = terms["policy_total"] if scale == 1.0 else scale * terms["policy_total"]
+            overlap = getattr(self, "router_overlap", None)
+            if overlap is None:
+                objective.backward()
             else:
-                (scale * terms["policy_total"]).backward()
-                (scale * terms["value_total"]).backward()
+                # Only a single complete backward may publish gradients early.
+                # Accumulated chunks take the two reductions after the final one.
+                with overlap.watch():
+                    objective.backward()
             self.learn_mark("backward")
             return terms
         # Keep advantage normalization over the full minibatch when single-process
@@ -1018,9 +1428,10 @@ class HistoryTrainer:
         try:
             for chunk in chunks:
                 weight = float(len(chunk)) / total_rows
-                terms = loss(chunk)
-                ((scale * weight) * terms["policy_total"]).backward()
-                ((scale * weight) * terms["value_total"]).backward()
+                chunk_scale = scale * weight
+                terms = loss(chunk, value_backward_scale=chunk_scale, prepared=prepared)
+                prepared = None
+                (chunk_scale * terms["policy_total"]).backward()
                 self.learn_mark("backward")
                 for key, value in terms.items():
                     if key in ("policy_total", "value_total"):
@@ -1029,7 +1440,7 @@ class HistoryTrainer:
                     if key == "ratio_deviation":
                         combined[key] = (torch.maximum(combined[key], detached)
                                          if key in combined else detached)
-                    elif key == "aux_coefficient":
+                    elif key in ("aux_coefficient", "branch_coefficient", "teaching_coefficient"):
                         combined[key] = detached
                     else:
                         combined[key] = (combined[key] + weight * detached
@@ -1039,11 +1450,12 @@ class HistoryTrainer:
                 self.advantage_moments = None
         return combined
 
-    def backward_minibatch(self, rows: np.ndarray | None, totals: np.ndarray | None = None
+    def backward_minibatch(self, rows: np.ndarray | None, totals: np.ndarray | None = None, *,
+                           prepared: _PreparedInputs | None = None
                            ) -> dict[str, torch.Tensor] | None:
         """Loss terms of ``rows`` with their gradients accumulated."""
         assert rows is not None
-        return self._accumulate_chunks(rows, scale=1.0)
+        return self._accumulate_chunks(rows, scale=1.0, prepared=prepared)
 
     def reduce_gradients(self, real: bool) -> int:
         """Number of minibatches in the gradient about to be applied (0 skips the step)."""
@@ -1054,6 +1466,17 @@ class HistoryTrainer:
         return False
 
     def learn(self) -> dict[str, Any]:
+        if not self.config.learner_reuse_labels or self.config.epochs < 2:
+            return self._learn()
+        # A row index is meaningful only inside this finalized learner buffer.
+        # Never keep future public outcomes for collection or a new update.
+        self._play_label_cache: dict[Callable, np.ndarray] | None = {}
+        try:
+            return self._learn()
+        finally:
+            self._play_label_cache = None
+
+    def _learn(self) -> dict[str, Any]:
         cfg = self.config
         phases = CollectStats()
         mark = self.learn_mark = _PhaseTimer(phases, self.device, cfg.profile_learn)
@@ -1074,20 +1497,44 @@ class HistoryTrainer:
         count = steps = 0
         from train.history_gradients import ActorGradientClipper
         clip_actor = ActorGradientClipper(self.actor.parameters(), self.actor.stream.parameters())
+        clip_graph = None
+        fixed = getattr(self, "shared_reducer", None) is not None
+        if cfg.learner_clip_graph:
+            from train.history_clip_graph import GradientClipGraph
+            clip_graph = GradientClipGraph(clip_actor, self.critic.parameters(), cfg.grad_clip,
+                                           fixed_grads=fixed)
+        adam_graph = None
+        shared_adam = getattr(self, "shared_adam", None)
+        if cfg.learner_adam_graph:
+            from train.history_adam_graph import AdamStepGraph
+            adam_graph = AdamStepGraph(self.actor_optimizer, self.critic_optimizer,
+                                       fixed_grads=fixed or clip_graph is not None)
         for _ in range(cfg.epochs):
-            for rows, moments in self.epoch_batches(samples):
+            prepared = None
+            for rows, moments, following in self._batch_schedule(samples):
                 self.actor_optimizer.zero_grad(set_to_none=True)
                 self.critic_optimizer.zero_grad(set_to_none=True)
                 mark("minibatch_setup")
-                terms = self.backward_minibatch(rows, moments)
+                terms = self.backward_minibatch(rows, moments, prepared=prepared)
+                prepared = None
+                if following is not None:
+                    # Host packing can overlap queued backward kernels. The single
+                    # upload is ordered on this stream. Both networks wait for step().
+                    first = self.buffer.match_chunks(following, cfg.microbatch_matches,
+                                                     cfg.microbatch_candidates)[0]
+                    prepared = self._prepare_inputs(first)
+                    mark("batch_and_upload")
                 reduced = self.reduce_gradients(terms is not None)
                 mark("gradient_reduce")
                 if reduced == 0:
                     continue
                 # Reuse the actor's tensor norms for encoder diagnostics; retain
                 # their original order and the existing FP32 overflow guard.
-                actor, encoder = clip_actor(cfg.grad_clip)
-                critic = torch.nn.utils.clip_grad_norm_(self.critic.parameters(), cfg.grad_clip)
+                if clip_graph is not None:
+                    actor, critic, encoder = clip_graph()
+                else:
+                    actor, encoder = clip_actor(cfg.grad_clip)
+                    critic = torch.nn.utils.clip_grad_norm_(self.critic.parameters(), cfg.grad_clip)
                 present = [key for key in keys if terms is not None and key in terms]
                 # clip_grad_norm_ returns a CPU zero when a module has no gradient.
                 host = torch.stack([value.detach().to(self.device, torch.float32) for value in
@@ -1097,8 +1544,13 @@ class HistoryTrainer:
                 if not (math.isfinite(actor) and math.isfinite(critic)):
                     raise FloatingPointError("non-finite gradient; stopping before the step")
                 mark("norms_clip_and_stats")
-                self.actor_optimizer.step()
-                self.critic_optimizer.step()
+                if adam_graph is None:
+                    self.actor_optimizer.step()
+                    self.critic_optimizer.step()
+                elif shared_adam is not None:
+                    shared_adam.step(adam_graph)
+                else:
+                    adam_graph.step()
                 mark("optimizer")
                 steps += 1
                 if terms is None:
@@ -1113,6 +1565,16 @@ class HistoryTrainer:
                 totals["critic_grad_norm"] += critic
                 count += 1
         # Every rank took the same optimizer steps; snapshot decisions use this count.
+        if clip_graph is not None:
+            stats["clip_graph_counts"] = {"replay": clip_graph.replays,
+                                          "eager": steps - clip_graph.replays}
+        if adam_graph is not None:
+            stats["adam_graph_counts"] = {"replay": adam_graph.replays,
+                                          "eager": steps - adam_graph.replays}
+            if shared_adam is not None:
+                stats["adam_graph_counts"]["eager"] -= shared_adam.received
+                stats["adam_graph_counts"]["received"] = shared_adam.received
+                stats["adam_graph_counts"]["shared"] = shared_adam.shared
         if self.learner_graphs is not None:
             stats["learner_graph_counts"] = dict(self.learner_graphs.counts)
             self.learner_graphs.counts.clear()
@@ -1220,6 +1682,8 @@ class HistoryTrainer:
         collection_cache = self.collector.cache_metrics()
         if trim:
             self.trim_cuda_cache("after_collect", trims)
+        branch = self.play_branches() if self.collector.branch_sampler is not None else None
+        stage_used = self.entropy_stage() if exploration.weighting(self.config) else None
         t1_learn = time.perf_counter()
         with self.torch_profile("learn"):
             stats = self.learn()
@@ -1231,6 +1695,8 @@ class HistoryTrainer:
         cited = self.buffer.next_iteration()
         pruned = self.store.prune(cited)
         self.progress["updates"] += 1
+        if self.config.critic_teaching and stats["minibatches"]:
+            self.progress["teaching_updates"] += 1
         self.population.decisions.update(self.collector.policy_decisions)
         if (stats["minibatches"] and self.config.snapshot_updates
                 and self.progress["updates"] % self.config.snapshot_updates == 0):
@@ -1292,6 +1758,16 @@ class HistoryTrainer:
             "float32_precision": self.precision_record()["effective"],
         }
         line.update(stats)
+        if branch is not None:
+            line["branch"] = branch
+        if exploration.weighting(self.config):
+            line["entropy_stage"] = stage_used
+        if self.config.solo_learner_share > 0:
+            pop = self.population
+            line["tables_assigned"] = pop.tables_assigned
+            line["solo_learner_table_share"] = (pop.solo_tables / pop.tables_assigned
+                                                if pop.tables_assigned else None)
+            pop.tables_assigned = pop.solo_tables = 0
         if self.critic.config.critic_seat_identity:
             # Rows whose match the collector no longer knew (read as all-learner); expected 0.
             line["critic_seat_lookup_misses"] = self.collector.seat_lookup_misses
@@ -1317,7 +1793,7 @@ class HistoryTrainer:
             self.actor, self.critic, lineage=self.lineage, seed=self.config.seed,
             optimizer={"actor": self.actor_optimizer.state_dict(),
                        "critic": self.critic_optimizer.state_dict()},
-            config=asdict(self.config), progress=dict(self.progress), rng=rng)
+            config=config_dict(self.config), progress=dict(self.progress), rng=rng)
         payload.update(population=self.population.state_dict(), run_identity=self.run_identity,
                        resume_count=self.resume_count, source_changes=self.source_changes,
                        config_changes=self.config_changes,
@@ -1329,17 +1805,25 @@ class HistoryTrainer:
         save_history_checkpoint(path, self.payload())
         return path
 
+    def save_periodic(self) -> None:
+        """Only the writer rank calls this, at a completed update boundary."""
+        numbered = self.output / f"update-{self.progress['updates']:06d}.pt"
+        latest = self.save()
+        if self.config.checkpoint_copy:
+            copy_checkpoint(latest, numbered)
+        else:
+            self.save(numbered)
+
     def run(self) -> None:
-        while self.progress["updates"] < self.config.updates and not self.stop_requested:
-            line = self.update()
-            print(json.dumps({k: line[k] for k in ("update", "decisions", "rounds",
-                                                    "update_samples", "policy_loss",
-                                                    "value_loss", "entropy",
-                                                    "decisions_per_sec", "mean_prefix")}),
-                  flush=True)
-            if self.progress["updates"] % self.config.checkpoint_updates == 0:
-                self.save()
-                self.save(self.output / f"update-{self.progress['updates']:06d}.pt")
+        with periodic_checkpoints(self) as after_update:
+            while self.progress["updates"] < self.config.updates and not self.stop_requested:
+                line = self.update()
+                print(json.dumps({k: line[k] for k in ("update", "decisions", "rounds",
+                                                        "update_samples", "policy_loss",
+                                                        "value_loss", "entropy",
+                                                        "decisions_per_sec", "mean_prefix")}),
+                      flush=True)
+                after_update()
         self.save()
 
 # ---- diagnostics ----------------------------------------------------------------

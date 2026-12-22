@@ -27,11 +27,49 @@ allocation, since IPC handles need ordinary cudaMalloc blocks.
 """
 from __future__ import annotations
 
+from importlib.util import find_spec
 from typing import Any
 
 import torch
 import torch.distributed as dist
 from torch.multiprocessing.reductions import reduce_tensor
+
+if find_spec("triton") is not None:
+    import triton
+    import triton.language as tl
+else:
+    triton = None
+
+
+if triton is not None:
+    @triton.jit(do_not_specialize=["N"])
+    def _sum_kernel(X0, X1, X2, X3, Y, N, FOUR: tl.constexpr, BLOCK: tl.constexpr):
+        offset = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+        valid = offset < N
+        # Parallelize across elements only. The last element counts active ranks.
+        value = tl.load(X0 + offset, valid, 0.) + tl.load(X1 + offset, valid, 0.)
+        value += tl.load(X2 + offset, valid, 0.)
+        if FOUR:
+            value += tl.load(X3 + offset, valid, 0.)
+        tl.store(Y + offset, value, valid)
+
+
+def _sum_local(out: torch.Tensor, own: torch.Tensor, peers: list[torch.Tensor],
+               fused: bool) -> None:
+    """Write the ordered sum to a private accumulator. All buffers are flat FP32."""
+    if fused and len(peers) == 1:
+        torch.add(own, peers[0], out=out)
+    elif fused and len(peers) in (2, 3) and own.numel() < 2**31:
+        if triton is None:
+            raise RuntimeError("ddp_fused_local_sum requires Triton for three or four local ranks")
+        with torch.cuda.device(own.device):
+            _sum_kernel[(triton.cdiv(own.numel(), 2048),)](
+                own, peers[0], peers[1], peers[-1], out, own.numel(), len(peers) == 3,
+                2048, num_warps=8, num_stages=1, enable_fp_fusion=False)
+    else:
+        out.copy_(own)
+        for peer in peers:
+            out.add_(peer)
 
 
 def plan_groups(devices: list[int]) -> tuple[dict[int, list[int]], list[int]]:
@@ -76,12 +114,14 @@ class SharedGpuReducer:
     NCCL subgroup of the leaders, a collective call) with the same ``numel``.
     """
 
-    def __init__(self, numel: int, device: torch.device, rank: int, world_size: int) -> None:
+    def __init__(self, numel: int, device: torch.device, rank: int, world_size: int,
+                 *, fused_local_sum: bool = False) -> None:
         if device.type != "cuda":
             raise ValueError("the shared GPU reducer needs CUDA ranks")
         self.device = torch.device("cuda", device.index if device.index is not None
                                    else torch.cuda.current_device())
         self.rank, self.world_size, self.numel = int(rank), int(world_size), int(numel)
+        self.fused_local_sum = fused_local_sum
         devices: list[Any] = [None] * self.world_size
         dist.all_gather_object(devices, (self.device.index, self.numel))
         if len({n for _, n in devices}) != 1:
@@ -108,6 +148,56 @@ class SharedGpuReducer:
                              if len(self.leaders) > 1 else None)
         self.grad_views: list[torch.Tensor] | None = None
         self._self_test()
+
+    def _gather_memory(self, *values: int) -> list[list[int]]:
+        """Small CPU counters over the default Gloo group, in global rank order."""
+        mine = torch.tensor(values, dtype=torch.int64, device="cpu")
+        gathered = [torch.empty_like(mine) for _ in range(self.world_size)]
+        dist.all_gather(gathered, mine)
+        return [row.tolist() for row in gathered]
+
+    def trim_allocator(self) -> dict[str, Any]:
+        """Collective after the synchronized learner. Never evict live blocks.
+
+        Use the most conservative free-space reading on each device. Reserved
+        minus allocated is only an estimate of releasable bytes (split blocks,
+        private graph pools). Check actual free space after the first release.
+        Ranks with plenty of free memory must join all global collectives too.
+        """
+        device = self.device
+        free, total = torch.cuda.mem_get_info(device)
+        reserved = torch.cuda.memory_reserved(device)
+        allocated = torch.cuda.memory_allocated(device)
+        samples = self._gather_memory(free, total, reserved - allocated)
+        first = {
+            gpu: max(peers, key=lambda r: samples[r][2])
+            for gpu, peers in self.groups.items()
+            if any(5 * samples[r][0] <= samples[r][1] for r in peers)
+        }
+        elected = first.get(device.index)
+        release = self.rank == elected
+        fallback = False
+        after = None
+        if first:
+            if release:
+                torch.cuda.empty_cache()
+                torch.cuda.synchronize(device)
+            # Only the elected rank has observed its own completed trim.
+            reads = self._gather_memory(torch.cuda.mem_get_info(device)[0] if release else -1)
+            if elected is not None:
+                after = reads[elected][0]
+            failed = {r for r in first.values() if 5 * reads[r][0] <= samples[r][1]}
+            fallback = elected in failed
+            if fallback and not release:
+                torch.cuda.empty_cache()
+                torch.cuda.synchronize(device)
+                release = True
+            if failed:
+                dist.barrier()
+        return dict(free_before=free, device_total=total, reserved_before=reserved,
+                    allocated_before=allocated, reserved_after=torch.cuda.memory_reserved(device),
+                    allocated_after=torch.cuda.memory_allocated(device), skipped=not release,
+                    first_rank=elected, free_after_first=after, fallback=fallback)
 
     def reduce(self, flat: torch.Tensor) -> torch.Tensor:
         """The sum over ranks of ``flat`` (this rank's FP32 vector of ``numel``), as a new tensor."""
@@ -143,9 +233,7 @@ class SharedGpuReducer:
         dist.barrier()
         if self.is_leader:
             assert self.accumulator is not None
-            self.accumulator.copy_(self.buffer)
-            for peer in self.peers:
-                self.accumulator.add_(peer)
+            _sum_local(self.accumulator, self.buffer, self.peers, self.fused_local_sum)
             if self.leader_group is not None:
                 dist.all_reduce(self.accumulator, group=self.leader_group)
             torch.cuda.synchronize(self.device)

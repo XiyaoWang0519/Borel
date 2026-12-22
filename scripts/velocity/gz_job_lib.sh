@@ -252,14 +252,19 @@ gz_start_sync() {
   gz_log "sync loop pid=$GZ_SYNC_PID every ${GZ_SHM_SYNC_SECS}s (stop after $GZ_SHM_SYNC_MAX_FAILS failures or ${GZ_SHM_SYNC_MAX_AGE}s without success)"
 }
 
-# Safe to call more than once (the EXIT trap repeats it after a kit's own
-# call so late writes such as jobs.log still reach /home).
-gz_final_sync() {
+# Stop the background writer before the caller's last full copy.
+gz_stop_sync() {
   if [ -n "${GZ_SYNC_PID:-}" ]; then
     kill "$GZ_SYNC_PID" 2>/dev/null || true
     wait "$GZ_SYNC_PID" 2>/dev/null || true
     GZ_SYNC_PID=""
   fi
+}
+
+# Safe to call more than once (the EXIT trap repeats it after a kit's own
+# call so late writes such as jobs.log still reach /home).
+gz_final_sync() {
+  gz_stop_sync
   gz_sync_back || true
 }
 

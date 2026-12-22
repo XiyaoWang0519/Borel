@@ -224,11 +224,8 @@ Rollout collection is bound by the Python host thread rather than the GPU, so mo
 
 ```sh
 python -m pip install -r requirements-dev.txt -r requirements-train.txt
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$(command -v python)"
-cmake --build build -j
-./build/cpp/tests/gd_tests          # C++ unit tests
-python -m pytest -q tests           # Python suites and oracle cross-checks
-./scripts/check.sh                  # all of the above plus fuzzing and the docs check
+PY=python ./scripts/check.sh          # build and run the local checks
+PY=python ./scripts/check.sh --full   # optional full suite and longer fuzz runs
 ```
 
 | Path | Contents |

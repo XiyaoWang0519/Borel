@@ -73,6 +73,31 @@ def test_capacity_grows_in_steps_of_four(count, capacity):
     assert not heads.tensors["seat"][count:].any()
 
 
+def test_reservation_survives_shrink_and_invalidation_but_does_not_limit_growth():
+    heads = SnapshotHeads(encoder=True, reserve_slots=True)
+    actors = [small_actor(i) for i in range(29)]
+    assert not heads.slots and heads.bytes == 0 and heads.capacity == 24
+    heads.slot(0, actors[0])
+    sentinel = heads.router_graph = object()
+    first = heads.tensors["seat"]
+    for i in range(1, 24):
+        assert not first[i].any()
+        heads.retain(range(i))
+        assert heads.slot(i, actors[i]) == i
+        assert heads.tensors["seat"] is first and heads.router_graph is sentinel
+    for i in range(24, 29):
+        assert heads.slot(i, actors[i]) == i
+    assert heads.capacity == 32 and heads.router_graph is None
+    heads.retain({7})
+    assert heads.capacity == 24 and heads.slots[7].index == 7
+    assert not heads.stale(7, actors[7])
+    assert heads.slot(1, actors[1]) == 0 and not heads.stale(1, actors[1])
+    heads._invalidate()
+    assert heads.tensors is None and heads.capacity == 24
+    assert heads.slot(2, actors[2]) == 0 and heads.capacity == 24
+    assert not heads.stale(2, actors[2])
+
+
 def test_resize_holds_one_extra_tensor_at_a_time(monkeypatch):
     heads = SnapshotHeads(encoder=True)
     actors = [small_actor(i) for i in range(5)]

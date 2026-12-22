@@ -59,6 +59,10 @@ RANK_FIELD = replace(DECODER, private_obs_mode="full", private_rank_layers=2,
 CONFIGS = {"single_reader": SMALL, "decoder": DECODER, "lemma": LEMMA,
            "rank_field": RANK_FIELD}
 
+# Exercise process startup and packaging once with the full feature set.
+# NumPy/Torch parity, the judge and split tensor archives still use every actor.
+deployment_player = pytest.mark.parametrize("player", ["lemma"], indirect=True)
+
 
 def spread(actor):
     """Fresh init zeroes the trunk's last layer and shrinks the scorer's, which would
@@ -454,7 +458,8 @@ def test_judge_games_match_the_torch_policy(player, history_format):
     assert counts["agree_same"] > 200
 
 
-def test_bot_process_both_modes(player, tmp_path):
+@deployment_player
+def test_bot_process_both_modes(player):
     _, _, weights = player
     import sys
     command = f"{sys.executable} -m eval.botzone.bot --weights {weights}"
@@ -465,6 +470,7 @@ def test_bot_process_both_modes(player, tmp_path):
         assert not any(key.startswith("note_") for key in report["counts"]), report
 
 
+@deployment_player
 def test_packed_zip_runs_without_gd_or_torch(player, tmp_path):
     """The upload archive runs from a clean path: no repo, no gd, no torch."""
     import sys
@@ -495,6 +501,7 @@ def test_packed_zip_runs_without_gd_or_torch(player, tmp_path):
     assert not any(key.startswith("note_") for key in report["counts"]), report
 
 
+@deployment_player
 def test_traditional_deal_leaves_model_tensors_on_disk(player, monkeypatch, capsys):
     import io
     import sys
@@ -547,6 +554,7 @@ def test_single_file_legacy_blas(monkeypatch):
     assert target(wide, preset="user") == "user"
 
 
+@deployment_player
 def test_single_file_package_uses_versioned_weights(player, tmp_path):
     import shutil
     import subprocess

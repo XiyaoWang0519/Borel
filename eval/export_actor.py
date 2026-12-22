@@ -29,7 +29,8 @@ def export_actor(source: Path, output: Path) -> dict:
                                          "token_schema", "run_identity") if k in payload}
     artifact.update(artifact=ACTOR_FORMAT, policy_id=policy.policy_id,
                     model_config=config_record(policy.actor.config), model=policy.actor.state_dict(),
-                    config={"tribute_policy": policy.tribute_policy},
+                    config={"tribute_policy": policy.tribute_policy,
+                            "wild_usage": payload["config"].get("wild_usage", "all")},
                     progress={k: payload["progress"][k] for k in ("updates", "decisions")
                               if k in payload["progress"]})
     output.parent.mkdir(parents=True, exist_ok=True)

@@ -19,8 +19,10 @@ not rename or move them. See also [eval/](../eval/README.md),
 | File | Status | What it is |
 |---|---|---|
 | `__init__.py` | - | Package marker |
-| `history_ddp.py` | prod | `python -m train.history_ddp`: one trainer per rank, gradients averaged over ranks. At startup and after each update a single Gloo MAX over signed pairs checks the minimum and maximum FP64 sum of each parameter tensor. Nonfinite or unequal sums fail on all ranks |
+| `history_ddp.py` | prod | `python -m train.history_ddp`: one trainer per rank, gradients averaged over ranks. All ranks agree on rank 0's lineage before creating the population or writing the first event. At startup and after each update a single Gloo MAX over signed pairs checks the minimum and maximum FP64 sum of each parameter tensor. Nonfinite or unequal sums fail on all ranks |
 | `history_shared_reduce.py` | prod | `--ddp-backend ipc` packs gradients into per-rank CUDA buffers. Leaders sum locally in rank order and use NCCL between cards. Each peer owns one IPC handle per shared allocation. Release borrowed tensors before the owners exit |
+| `history_router_reduce.py` | opt-in | Reduce a complete candidate-router gradient slice while the remaining backward kernels are running |
+| `history_shared_router.py` | opt-in | Device-local storage for identical historical candidate projections, separate current-policy slots and private per-rank layouts |
 | `history_ppo.py` | prod | `HistoryTrainer`: PPO update, checkpoint, resume; also a one-process CLI |
 | `history_config.py` | prod | `HistoryPPOConfig` (one declaration per option, from which the CLI flags, `RESUME_OVERRIDES` and `policy_config` are generated), validation |
 | `checkpoint_average.py` | diag | Mean of N checkpoints of one lineage, for evaluation only (cannot be resumed) |
@@ -36,7 +38,11 @@ not rename or move them. See also [eval/](../eval/README.md),
 | `history_activation.py` | prod | ReLU or leaky ReLU, shared by actor, critic and fast paths |
 | `history_candidates.py` | prod | Extra candidate-scorer inputs (afterstate, context) and the critic's seat inputs |
 | `history_rank_encoder.py` | prod | 15-rank structured private frontend (`--private-rank-layers`): the lossless 16-drawer split of the observation, `RankFieldPrivateEncoder`, the candidate rank readout (`--candidate-rank-readout`) and the stacked forward for merged snapshots |
+| `history_critic.py` | opt-in | 16-slot four-hand rank-field critic (`--critic-rank-layers`, Borel 2 component 6a): organizes the observation and three hidden hands into 15 rank drawers plus one global drawer (training-only) |
 | `history_candidate_router.py` | prod | Multi-round ISAB candidate/board interaction head (`--candidate-router-rounds`), one independent module per round |
+| `history_parallel_norm.py` | prod | Optional FP32 Q/K LayerNorm statistics and gradients for the learner. See [runtime controls](#parallel-layernorm-gradients) |
+| `history_small_attention.py` | prod | Opt-in ordered FP32 products for the private rank encoders and the candidate board during learning |
+| `history_candidate_gate.py` | prod | Opt-in candidate residual and FP32 channel gate with first-order derivatives |
 | `history_candidate_router_kernel.py` | prod | Pure-FP32 Triton report/feedback forward and backward kernels (`--candidate-router-triton`, CUDA only) |
 | `history_aux.py` | prod | Auxiliary prediction heads and their labels and losses |
 | `history_response.py` | prod | Labels for the opponent-response and next-trick-leader heads, from public events |
@@ -49,9 +55,10 @@ not rename or move them. See also [eval/](../eval/README.md),
 | `history_rollout.py` | prod | `MatchEventStore`, `SequenceRolloutBuffer` (learner batches), `HistoryCollector` |
 | `history_population.py` | prod | Past snapshots of this lineage used as partners and opponents; archive and its behaviour probe |
 | `advantages.py` | prod | NumPy advantage estimation |
-| `q_boost.py` | diag | Q-boosting advantages and critic targets (Fan and Farina 2026), used only by `eval/q_offline.py` |
-| `q_critic.py` | diag | Candidate-scoring Q critic warm-started from the V critic, for `eval/q_offline.py` |
+| `q_boost.py` | opt-in | Q-boosting advantages and critic targets (Fan and Farina 2026), used by `eval/q_offline.py` and online `--vrpo` (`SequenceRolloutBuffer.finalize_vrpo`) |
+| `q_critic.py` | diag | Candidate-scoring Q critic warm-started from the V critic (flat MLP or structured rank critic) and `expected_value`, used by `eval/q_offline.py` and online `--vrpo` |
 | `history_gradients.py` | prod | Gradient clipping that reuses the norms for logged metrics |
+| `history_clip_graph.py` | opt-in | Replay actor and critic clipping within a PPO update. Keep the usual CPU finite check |
 
 ### Inference caches and speed paths
 
@@ -63,9 +70,12 @@ floating-point summation order). Background: [docs/topics/speed.md](../docs/topi
 | `history_inference.py` | prod | **"cache" 2**, batched KV (attention key/value) cache: one set of tensors per policy and match. Base class of 3; also used by `eval.batched` and search |
 | `history_paged_cache.py` | prod | **"cache" 3**, the same computation stored in pages of one shared pool (`--rollout-paged-cache`). With `--rollout-decoder-kv-cache` (learner) or `--rollout-snapshot-decoder-kv-cache` (snapshot seats) the pages also hold each private-decoder layer's projected key/value, written once per token instead of re-projected at every decision |
 | `history_paged_attention.py` | prod | Backend choice for attention read straight from the pages (`--rollout-triton-paged-attention`) |
-| `history_paged_attention_kernel.py` | prod | The Triton kernel behind it (CUDA only) |
+| `history_paged_attention_kernel.py` | prod | Triton IEEE FP32 paged attention (CUDA only). At depth 128, devices with less than 72 KiB shared memory per block use 32 keys per tile. All Borel 2 calls use the original 64-key tiles |
 | `history_learner_graphs.py` | opt-in | CUDA graph replay for the learner's rank encoder, causal public stream and round summarizer. Larger inputs run the original modules. Each backward completes before the next replay |
-| `history_grouped_router.py` | prod | `--rollout-grouped-router` runs the candidate router on real rows with separate projection weights per policy. The rank encoder and merged Triton paged cache reuse these kernels on real decisions and new public events when padding is heavy. Requires CUDA, Triton and explicit TF32 |
+| `history_grouped_graph.py` | prod | `--rollout-grouped-graph` replays merged grid and router calls on CUDA. See [bounds and fallback](#merged-grid-and-router-graph) |
+| `history_rank_graph.py` | prod | `--rollout-rank-graph` replays the merged private rank reader. See [bounds and fallback](#merged-grid-and-router-graph) |
+| `history_append_graph.py`, `history_append_store.py` | prod | `--rollout-append-graph` captures grouped public event projection, paged attention and masked cache writes |
+| `history_grouped_router.py` | prod | `--rollout-grouped-router` runs the candidate router and belief grid on real rows with separate projection weights per policy. The rank encoder and merged Triton paged cache reuse these kernels when padding is heavy. Requires CUDA and Triton. Grouped projections use IEEE FP32 by default |
 | `history_snapshot_batch.py` | prod | One merged actor call over the stacked weights of all snapshot opponents (`--batch-snapshot-policies`). With `--batch-snapshot-encoder` too, the stacked copy (`SnapshotHeads`, grown 4 slots at a time) is the only one on the GPU: the trainer keeps population snapshots on the CPU (`HistoryPopulation(snapshot_device="cpu")`) |
 | `history_transfers.py` | prod | Packs mixed-dtype arrays into one host/GPU copy |
 
@@ -117,6 +127,17 @@ are). The option then matters in three places:
 
 `tests/test_history_config.py` pins the generated flags, resume keys and the live recipe's
 `config_record`.
+
+`quiet=True` (Borel 2 options, December 2026) keeps an option out of the stored `config`
+of checkpoints and manifests while it holds its default (`config_dict`), so a run with
+every Borel 2 switch off writes the same records as before they existed. Loading fills
+absent keys with today's default as for any option.
+
+`_runtime_switch` declares a keyword-only performance flag with `resume=True`,
+`quiet=True` and a default of `False`. The corresponding new collector arguments
+are also keyword-only. This keeps the original positional calls to
+`HistoryPPOConfig` and `HistoryCollector` valid, including all arguments
+through `tribute_policy` on the collector.
 
 Removing an option: list its stored key and the value it always had in `RETIRED_OPTIONS`
 (`history_config.py`) or `RETIRED_POLICY_KEYS` (`history_model.py`). A stored config with
@@ -280,6 +301,218 @@ and preserves old checkpoints. The forked search cache rejects summaries. The Nu
 Botzone player supports them on decoder actors, and the DanLM arena serves round 0 only
 (a DanLM game is one round). Acceptance is `tests/test_history_round_summary.py`.
 
+## Borel 2 reference training
+
+Use a fresh lineage. The following single-process starting configuration uses the
+Lemma-sized trunk and optimizer. Supply the device, output, seed, updates, batch
+sizes and checkpoint cadence separately. A short Colab rehearsal tested this grid
+and its 100-update teaching warmup on CUDA. Record the chosen batch sizes,
+snapshot and cache settings, precision and dependencies alongside the run.
+Use the matching
+source manifest for each checkpoint. Start any new training run from scratch
+with a new seed and output directory.
+
+```sh
+--width 128 --layers 4 --heads 8 --max-rounds 16 \
+--private-decoder-layers 3 --private-query-slots 4 --round-summary-tokens 4 --round-summary-layers 2 \
+--private-hidden 1024 --private-layers 3 --trunk-hidden 2048 --private-obs-mode full \
+--private-rank-layers 4 --private-rank-width 192 --private-rank-heads 8 --candidate-rank-readout \
+--action-width 256 --fusion-width 1024 --negative-slope 0.01 --hidden-norm --candidate-afterstate \
+--candidate-router-rounds 4 --candidate-router-width 384 --candidate-router-heads 8 --candidate-router-slots 8 \
+--grid-layers 2 --grid-width 128 --grid-reviews 1,3 \
+--critic-rank-layers 4 --critic-rank-width 256 --critic-rank-heads 8 --critic-seat-identity \
+--aux-heads next,belief,outcome,lead --aux-coef 0.1 --aux-warmup-updates 0 \
+--response-mode auxiliary --response-coef 0.1 --learner-chosen-response \
+--critic-teaching --teaching-warmup-updates 100 \
+--lr 0.00015 --critic-lr 0.0003 --entropy 0.03 --clip 0.2 --value-coef 1.0 \
+--epochs 2 --gamma 1.0 --gae-lambda 0.95 --grad-clip 10 \
+--snapshot-updates 2 --population-recent 4 --snapshot-probability 0.5 --snapshot-greedy \
+--population-archive-every 32 --population-archive-size 16 --population-archive-share 0.5 \
+--population-archive-filter nearest_pair --population-archive-min-tv 0.05 \
+--rollout-kv-cache --rollout-paged-cache --rollout-decoder-kv-cache
+```
+
+[The grid](history_grid.py) starts from the private decoder state and the
+15 rank tokens. Four relative-seat readers attend to BOS and their seat's events
+and summaries. Four free readers see all visible positions. Row and column
+attention mix the 60 cells. The shared state includes all eight readers and
+per-player cell means, so pass gets grid information too. Played ranks also
+carry the four seats in order through the existing candidate readout.
+
+Each board reads the grid before scoring. After rounds 1 and 3 every advisor
+queries the same projected public keys and values with four separate seat masks.
+The three inter-round writes use a learned per-channel gate starting at 0.1.
+Use an empty `--grid-reviews ''` for no reviews on a fresh run. The per-call
+`GridContext` travels through `rank_out` and stays private. Merged snapshot
+inference can include the learner with `--rollout-joint-learner`. Paged
+decoder K/V caching also stores the grid's public history projections. With
+merged encoding, inference reads both sets of projections from the pages and
+skips gathering the encoder memory. The grouped Triton rollout path supports
+IEEE FP32 by default and TF32 with `--tf32` on NVIDIA Ampere or newer. For
+grid depths above 64, the seat-review K/V backward kernel uses four warps on
+GPUs with less than 80 KiB of opt-in shared memory per block (including T4)
+and eight elsewhere. This keeps the original FP32 arithmetic and tile sizes.
+Learner graphs cover the existing encoders. NumPy Botzone export still
+rejects grid actors.
+
+The optional teaching head reads the grid entering round 4. It predicts the
+16 normalized, detached critic slots before flattening. PPO logs `teaching_loss`
+(mean over decisions, slots and features) and `teaching_coefficient`
+(0.10 times the fraction of warmup updates reached, capped at 0.10, zero
+warmup means full weight immediately). Each collection with at least one
+optimizer step advances `progress.teaching_updates` once, regardless of the
+number of minibatches or epochs. Empty collections still count toward
+`--updates` and the checkpoint cadence. Older teaching checkpoints without
+this counter retain their previous schedule position if they have trained
+on any samples, otherwise they start at zero.
+
+Only the value loss updates the critic. Omit `--critic-teaching`
+to train the same grid without this loss. For the five-task reference with
+the same critic, also omit the three grid flags.
+
+## Borel 2 training aids (default off)
+
+Additions from the Borel 2 component brief
+([docs/reports/borel2-components-brief-2026-12-16.md](../docs/reports/borel2-components-brief-2026-12-16.md)).
+Every switch is off by default; with all of them off, initial weights, rollouts, RNG
+consumption, losses, updated weights, `config_record` and stored configs are unchanged
+(`tests/test_history_borel2_heads.py`). None of them has training evidence yet.
+
+### Card-count and can-beat heads (`--aux-heads ...,rank_count,can_beat`)
+
+Two more training-only heads in `history_aux.py`, enabled through `--aux-heads` like the
+others and weighted by the shared `--aux-coef` / `--aux-warmup-updates`:
+
+- `rank_count` reads the decision state and predicts, for each other seat, how many cards of
+  each of the 13 ranks (0-8), each joker (0-2) and the wild heart card (0-2, also counted in
+  its rank) it holds. Targets come from the stored hidden hands (`row["hidden"]`). Counts
+  that the public totals rule out (more than the seat holds, more than are unseen, fewer than
+  forced) are masked out of the softmax. `rank_count_baseline` is the loss of guessing from
+  those totals alone (hypergeometric), the number to beat.
+- `can_beat` reads the scorer input of a few candidates and predicts, per other seat, whether
+  that seat could answer the candidate on top of the trick: no answer / bomb only / an
+  ordinary answer, plus whether some answer empties the seat's hand. Labels come from the
+  engine's legal moves on the hidden hand (`gd.can_beat_labels`, `python/bindings.cpp`:
+  wild cards, straight flushes and bomb sizes as the rules generate them). Finished seats
+  are left out; pass candidates and tribute decisions are never labelled. The labelled
+  candidates are the executed one plus the highest-probability others, `--can-beat-candidates`
+  in total per decision (default 4, resumable). `can_beat_baseline` is the share of the
+  majority class.
+
+Both heads are stripped from snapshots and the Botzone export like the other auxiliary heads.
+When adding heads on resume (`extend_actor`), grid actors remap Adam state for existing
+parameters, including the grid and teaching head. New heads start with fresh optimizer
+state. On other actors, additions must follow all existing parameters in registration order.
+
+Cost: the can-beat labels are computed on the host, one copy of the picked candidates and
+hidden hands per microbatch. On a 4-core cloud CPU the labels took about 11 ms per 1000
+decisions (four candidates each); the GPU path, including learner CUDA graphs, has not been run.
+
+### Branch learning (`--branch-points N`, with `--aux-heads ...,branch`)
+
+`train/history_branch.py`, after the first version in
+[docs/reports/borel2-exploration-2026-12-14.md](../docs/reports/borel2-exploration-2026-12-14.md).
+The original matches are collected and trained exactly as before; a few learner decisions per
+update are also played on from several candidates, and a separate head learns from those results.
+
+1. **Points.** `BranchSampler` (on the collector) sees each step's learner Play rows with two or
+   more candidates and their two best sampling probabilities (`HistoryActor.act(table_out=...)`).
+   Hesitant rows (top two within `HESITANT_MARGIN` = 0.2) and confident rows (top at least
+   `CONFIDENT_TOP` = 0.9) each keep a uniform reservoir sample over the update;
+   `--branch-confident-share` (0.2) of the `--branch-points` are confident. A kept row copies its
+   state with `VecEnv.row_state(row)` (a read-only engine accessor added for this). The sampler's
+   generator is seeded by (seed, rank, update) and is separate from the rollout's.
+2. **Candidates.** After collection and before learning, `eval.rerun.SeatRerunner(prepare=False)`
+   recomputes each point's probabilities with the reference forward. Candidates: the
+   highest-scored, the executed one, then the most probable, up to `--branch-candidates` (4); with
+   probability `RARE_PROBABILITY` = 0.25 the last place is a uniformly drawn candidate outside
+   that list.
+3. **Branches.** `SeatRerunner.expand`: each candidate is forced once, then all four seats play
+   greedily with the point's models (learner with its collection weights, snapshot seats with
+   theirs) to the end of the round. Label: the mover's team net levels minus those of the
+   highest-scored candidate.
+4. **Learning.** Labels live in `SequenceRolloutBuffer.branch_labels` by buffer row and move with
+   rows carried in `next_iteration`. The `branch` head reads each labelled candidate's scorer input;
+   `value(c) - value(top)` is fitted to the label by mean squared error with weight `--branch-coef`
+   (0.05), ramped over `--branch-warmup-updates` (20) from the update branching started
+   (`progress["branch_start_update"]`). Each labelled pair has equal weight across all microbatches
+   and active ranks in an optimizer step. Ranks share the pair count in the same collective as the
+   advantage statistics. Branch results never enter rewards, advantages, returns or
+   PPO samples. With `--branch-coef 0` the branches are played and logged, and training is
+   bit-identical to a run without them (`tests/test_history_branch.py`, single thread).
+
+Metrics: `branch` in each line (points per kind, eligible and seen rows, branches, continuation
+steps, labels, seconds, labelled rows held) and `branch_loss`, `branch_zero_loss` (predicting no
+difference), `branch_pairs_per_row`, `branch_coefficient`. Refused: `tribute_policy=learned` and
+`rollout_joint_learner` (the learner must have its own actor call). The branches use the reference
+forward only (no KV cache, no merged inference). Offloaded CPU snapshots use the PyTorch router for
+branches while merged collection keeps its configured GPU backend. DDP includes `branch.seconds`
+in `global_update_seconds` and `global_update_decisions_per_sec`. On a 4-core cloud CPU the tiny
+test model took about 0.6 to 1.1 s per
+update for 5 points, 16 to 17 branches and about 1000 to 1200 continuation steps; not measured on
+a GPU.
+
+### Exploration schedule (`--entropy-floor` below 1)
+
+`train/history_exploration.py`. The owner's decision: adjust how strongly training rewards trying
+alternatives per decision, never the sampling law, so the stored `logp` still is the probability
+of the executed draw and the PPO ratio does not depend on the weights. Everything is off by
+default; with every weight 1 the loss is the global `--entropy` term exactly (the code keeps the
+old expression when off; `tests/test_history_exploration.py` checks unit weights bit for bit).
+
+- **By decision.** From the current policy's own probabilities, detached: a decision whose top
+  probability is at most `--entropy-clear-low` (0.5) keeps weight 1; at `--entropy-clear-high`
+  (0.9) or above it takes the floor; linear in between. The actor loss uses
+  `-entropy * mean(weight * entropy(d))`; the logged `entropy` stays unweighted.
+- **By stage.** The tightening scales with `progress["decisions"]` (the lineage's total; every
+  process under DDP; saved in checkpoints, so a resume continues it): none before
+  `--entropy-tighten-start` (200,000,000 decisions), full at `--entropy-tighten-end`
+  (1,000,000,000). The live recipe collects 65,536 decisions per update, so these are about
+  3,000 and 15,000 updates. `--entropy-floor` (in (0, 1], 1 = off) is the weight of a clear
+  decision at full tightening.
+- **By table.** `--solo-learner-share` puts the current model in one seat and snapshots in the
+  other three for that share of new tables (`HistoryPopulation.solo_share`, a run setting, not
+  population state). At 0 it draws nothing extra; with no snapshots the assignment is unchanged.
+- **Periodic relaxation.** `--entropy-relax-period N` (0 = off; needs `--entropy-floor` below 1)
+  cuts updates into windows of N; in window `k` the tables with
+  `uniform(seed, rank, k, table) < --entropy-relax-share` (0.2) keep weight 1. A row's window is
+  that of the update that collected it.
+
+Metrics: `entropy_weighted`, `entropy_weight_mean`, `entropy_tightened_fraction` and
+`entropy_stage` while weighting is on; `tables_assigned` and `solo_learner_table_share` while the
+solo share is positive. `update_samples` already gives the trainable samples per update.
+
+### Structured 16-slot critic (`--critic-rank-layers N`) and online calibration (`--critic-calibration`)
+
+`train/history_critic.py` (Borel 2 component 6a, default off). `--critic-rank-layers N` (> 0,
+fresh lineages only) replaces the flat MLP `HistoryCritic.tower` with `RankFieldCriticEncoder`:
+the acting seat's observation and the three hidden hands (encoded losslessly as 6 binary card
+planes) are split into 15 rank drawers (2..A, small joker, big joker) plus one global drawer
+(which carries `critic_seat_identity` when enabled), processed by `N` pre-LN QK-normalized
+16 x 16 Transformer layers reusing `RankFieldLayer`. Training-only: never enters actor inference,
+caches, merged snapshots or Botzone exports. Recommended ~4.5M configuration:
+`--critic-rank-layers 4 --critic-rank-width 256 --critic-rank-heads 8` (4,389,313 parameters
+with `critic_seat_identity`, 4,387,777 without). Works with checkpoints, resume,
+`scripts/make_slim.py`, `eval/q_offline.py` and `eval/exploration_audit.py critic`.
+
+`--critic-calibration` (default off, resumable) compares the pre-update state value with
+the acting team's realized net levels on completed Play rows. With VRPO the state value is the
+mean of candidate Q values weighted by the stored behavior probabilities. MSE and signed error
+are bucketed by own hand size (`20-27`, `10-19`, `4-9`, `1-3`) and aggregated across DDP ranks
+in `HistoryDDPTrainer.extend_metrics`.
+
+### Online VRPO / Q-boosting (`--vrpo`)
+
+Borel 2 component 6b (default off, fresh lineages only). Adds a zero-initialised candidate
+Q-head (`--vrpo-q-width`, default 256) to `HistoryCritic` (flat MLP or 16-slot structured), so
+`Q(s, c) == V(s)` at initialisation; stores every learner row's full candidate probability table
+during collection (`SequenceRolloutBuffer` `cand_probs`, carried across `next_iteration`); and
+computes advantages and Q-critic regression targets via `SequenceRolloutBuffer.finalize_vrpo`
+(reusing `train/q_boost.py`), chaining both teams' learner rows of each completed round in
+chronological order with team sign flips. Leaves the existing GAE path (`finalize`) untouched.
+Requires `--snapshot-greedy` and `--tribute-policy heuristic`, and refuses
+`--rollout-joint-learner`. Logs `vrpo_q_v_abs_diff`.
+
 ## Source identity
 
 `infra/history_artifacts.py` hashes every `.py`, `.cpp`, `.h`, `.sh` and
@@ -291,3 +524,460 @@ change needs `--allow-source-change`, and still requires a compatible engine dig
 the same token schema; `--allow-engine-change` lifts the engine requirement for edits
 that leave game dynamics unchanged, and the checkpoint records that it was used. A source archive with `source-identity.json` refuses to run if
 its files were edited.
+
+## Reusing the CUDA allocator cache
+
+`--rollout-adaptive-trim` (resume with `--resume-set rollout_adaptive_trim=true`)
+checks device-wide free memory at the two existing allocator boundaries
+after collection and learning. With more than 20% free it keeps reusable
+blocks. Otherwise it runs the ordinary trim. Enable this only with trimming
+active, either explicitly or through merged inference. It defaults to off.
+Each `cuda_trim` record includes the device capacity and free bytes observed
+before the decision and whether reclamation was skipped. Another rank on
+the same device can affect these readings. The check cannot guarantee
+headroom for a future update. Monitor the peak with a full population and
+test recovery before extending a run. The option never releases live pages,
+changes optimizer state or evicts a policy.
+
+`--ddp-coordinated-trim` optionally coordinates the after-learning decision
+across IPC ranks sharing a GPU. It requires `--rollout-adaptive-trim`.
+After synchronizing the learner, ranks exchange free, total and idle bytes
+over Gloo. At or below 20% free on any peer, the rank with the most idle
+bytes on that device releases unused blocks first. If the measured free
+space still does not exceed 20%, its peers release theirs too. The record
+adds `first_rank`, `free_after_first` and `fallback`. This has a collective
+cost even when no release is needed. Single-process jobs, one IPC rank
+per device, the host gradient backend and the after-collection decision
+keep the ordinary adaptive behavior. Both options default to off.
+
+## Packing binary decisions on the host
+
+`--rollout-host-bytes` (resume with `--resume-set rollout_host_bytes=true`)
+converts the engine's binary observation and legal action arrays to the
+existing byte storage format once, before gathering rows for inference and
+learning. The default defers conversion to the two gathers. Each destination
+owns its storage. Action order, all suits, the FP32 network inputs and the
+separate critic-only hidden counts are unchanged. This option also packs
+rows with no policy decision, so measure the net effect on actual deals.
+
+## Compact public context indices
+
+`--rollout-summary-graph` optionally replays the two-layer public round
+summarizer on CUDA. It preserves the span of model identities and the number
+of rounds per identity. Only masked time positions are padded, from 65–128
+positions including BOS up to 128. Each new shape is checked bitwise against
+eager evaluation on its first call. A difference disables replay for that
+shape. All shapes share one caller stream and graph memory pool. The limit
+is 32 graphs per stack, 16 slots, 4 entries per slot and 32 total padded
+entries per call. Larger, gradient-enabled and off-stream calls use eager
+evaluation. A table resize discards the graphs. The flag defaults to off
+and is also available as `--resume-set rollout_summary_graph=true`.
+
+`--rollout-summary-pages` adds direct public page reads and writes to
+that graph option on L40S with PyTorch 2.11.0+cu128 and Triton 3.6.0.
+It needs the snapshot decoder cache, three decoder layers, a 128-wide
+grid and the standard 64-token pages. Only 65–192 positions are eligible,
+in two width buckets of 128 and 192. Each bucket holds at most 48 graphs.
+The implementation restricts the slot span, entries per slot and actual
+length to the tested layouts. With one slot, padding across 1,440 rows
+of the cross-attention projection can change the FP32 result and is
+excluded. On a new shape the ordinary calculation at the actual event
+length supplies all writes. An asynchronous bit check compares every
+active summary, decoder and grid projection before enabling direct writes.
+Only one stream may use a graph. In-place slot updates remain visible,
+table relocation drops the graphs and pool growth never invalidates a
+captured pointer. The default is off. Resume with
+`--resume-set rollout_summary_pages=true` and the preceding graph option.
+
+`--rollout-compact-context` (resume with `--resume-set rollout_compact_context=true`)
+is off by default. With Triton paged attention, four summary tokens and
+sixteen summary slots, the retained summaries fit on a single 64-token page.
+Upload the current round number, length and public page ids per stream. A CUDA
+kernel expands the indices for the initial token, chronological summaries,
+current events and zero padding. Each call uses the current page assignment.
+Contexts over 1,024 positions and pools with other page sizes use the host path.
+The switch affects neither the page contents nor the learner.
+
+## Ordered IPC sums
+
+`--ddp-fused-local-sum` (resume with `--resume-set ddp_fused_local_sum=true`)
+is off by default. With the IPC backend, each device leader can sum the
+local FP32 gradient vectors directly into its accumulator in a single pass.
+Two ranks use an out-of-place addition. Three or four use Triton. The order
+of additions, the active-rank count, both process barriers and the inter-GPU
+NCCL step stay the same. Other group sizes keep the ordinary local sum.
+The flag has no effect on single-process training or the Gloo backend.
+
+`--ddp-overlap-router` (resume with `--resume-set ddp_overlap_router=true`)
+is a separate experiment for IPC on one or two GPUs, with the four-round
+384-wide IEEE FP32 router. It does not enable the padded learner graphs.
+For a single backward, a temporary parameter hook checks that the entire
+router interval has gradients. A worker waits for the local copy and reduces
+that interval while the main stream finishes backward. An unused parameter,
+a different autograd order or multiple microbatches defer the copy to the
+end of backward. Every rank participates in both sums in the same order,
+including padding ranks. The count is carried once in the second sum. Both
+sums finish before the normal per-rank division, clipping and Adam step.
+`router_reductions` counts early, deferred and padding cases cumulatively
+since process start. Single-process and Gloo jobs do not use overlap.
+
+With `--learner-adam-graph --ddp-shared-adam`, training on multiple IPC ranks
+per GPU first performs one ordinary paired optimizer step per learning
+interval. Before the next step it checks the FP32 bits of the parameters,
+Adam moments and counters against the local leader. It then shares their
+storage only until learning ends. Each rank still reduces and clips its own
+averaged gradient and checks for nonfinite norms. A device leader performs
+the paired step and synchronizes before any peer can read those parameters
+again. The original per-process storage is restored before a new collection
+or checkpoint. A mismatch aborts the job. Optimizer hooks during sharing,
+nonstandard state and changing optimizer settings are unsupported.
+Use `--resume-set learner_adam_graph=true --resume-set ddp_shared_adam=true`
+on resume. Sharing is off by default and inactive with Gloo, a single
+process, or any GPU with only one rank. Do not combine it with
+`learner_cuda_graphs`, whose persistent captures require fixed model storage.
+The per-rank Adam counters distinguish
+local eager calls, graph replays and steps received from another rank.
+
+## Sharing frozen candidate weights
+
+`--ddp-shared-router` is an independent storage option for IPC with multiple
+ranks per GPU. It needs the joint grouped FP32 router and
+`--rollout-router-columns`. A frozen CPU actor is verified against its saved
+weight digest before reuse. Ranks on the same device share the 52 projection
+matrices of each matching snapshot. Each process has its own current-policy
+position, local slot map, biases, observations and public caches. The logical
+slot and candidate order is unchanged. Changing the device allocation drops
+the captures that reference it. One process or any device with a single
+rank leaves the collector in its regular mode.
+
+The ordinary per-process `snapshot_heads.bytes` count excludes the shared
+allocation. Count `snapshot_heads.shared_matrix_bytes` once per GPU. The
+corresponding capacity includes reserved learner positions and unused
+headroom. This optional cache is rebuilt after a restart.
+
+`--rollout-reserve-slots` (resume with `--resume-set rollout_reserve_slots=true`)
+sets a storage floor of 24 positions for the local stacked tables and, if
+enabled, the shared projections. It requires the grouped graph and defaults
+to off. It spends device memory early to reduce table moves and graph
+recaptures as snapshots appear after a restart. The first slot write still
+allocates the tables. They can grow beyond 24 and shrink back to that floor.
+The setting does not create population members, change their selection, or
+keep retired slots live. Check device headroom with all ranks active.
+
+## Periodic checkpoint copies
+
+The opt-in `--checkpoint-copy` (or `--resume-set checkpoint_copy=true`) serializes
+the periodic save once. Rank zero first publishes `latest.pt`, then streams
+those same bytes into the numbered checkpoint. Each file has its own storage,
+file sync, atomic rename and directory sync. If the second write fails the
+trainer reports the error and the complete latest file remains usable.
+Both files represent one instant, including the elapsed time in the payload.
+Final saves, cadence, optimizer state and multi-rank barriers are unchanged.
+Budget disk space for both copies and always stage both to persistent storage.
+
+With `--checkpoint-copy --checkpoint-overlap`, the writer rank takes a private
+CPU snapshot at the same boundary and writes both files in one background
+thread. The next update can run while the files are published. Its end waits
+for completion and propagates write errors. The writer also drains on stop,
+exception and normal exit before the final synchronous save. Keep enough host
+memory for one staged checkpoint plus both training and serialization buffers.
+Resume with `--resume-set checkpoint_overlap=false` to return to synchronous
+copies. Old checkpoints default to synchronous saves. The periodic file may
+appear during the following update. Include one more interval after that
+update or time through the final save when comparing cost.
+
+## Candidate feedback
+
+`--candidate-tiled-feedback` (resume with `--resume-set candidate_tiled_feedback=true`)
+splits the feedback queries into disjoint groups of 16. The original sorted
+owner array identifies overflow blocks without a new sort, CPU synchronization
+or any change to candidate order. Each candidate still attends to all eight
+slots. Only the query axis is split. Backward retains its original reduction
+order. Requires grouped Triton inference, IEEE FP32, eight heads, eight slots
+and width 384. The switch is off by default. It applies to the learner,
+live grouped collection and replay of the merged graph.
+
+`--candidate-split-report` (resume with `--resume-set candidate_split_report=true`)
+parallelizes the opposite direction on the gated L4 and L40S stack.
+Each 64-candidate tile computes scores independently. One-tile decisions
+finish in the same kernel. Longer decisions update the running maximum,
+denominator and value sum in their original order. The final offset bounds
+the live owner array on graph replay, including a shorter batch following
+a longer batch. No new information or parameters enter the router. The
+temporary score and maximum arrays occupy at most 48.75 MiB per call.
+The option defaults to off and requires the same router geometry and
+grouped inference as tiled feedback. More than 1,024 decisions, more than
+131,072 candidates and unrecognized layouts use ordinary report attention.
+The backward implementation is independent of this choice.
+
+`--learner-candidate-partials` (resume with `--resume-set learner_candidate_partials=true`)
+splits backward in both directions of the router. Independent candidates
+write their gradients and the coefficients needed by the shared board.
+The board reduction consumes the original blocks of 64 in order, including
+the last partial block. It requires the same FP32 Triton dimensions and is
+independent of tiled feedback and merged collection. Scratch storage per
+backward call is at most 64 MiB. Above 131,072 candidates the original
+backward processes the entire batch. Inference is unchanged. Default off.
+
+## Merged grid and router graph
+
+`--rollout-router-columns` (resume with `--resume-set rollout_router_columns=true`)
+packs the common 384-wide router matrices with adjacent output columns in
+the stacked inference copy. A slot rewrite transposes the storage once.
+The grouped Triton kernel already accepts explicit strides. The parameter
+shapes, total weight bytes, optimizer and checkpoint format stay the same.
+The switch applies to both ordinary grouped calls and CUDA replay. It requires
+IEEE FP32 grouped inference with eight slots and eight heads, and defaults
+to off. Non-grouped inference cannot use a stack packed this way.
+
+For an eight-slot, 384-wide FP32 grouped router,
+`--rollout-grouped-tiles` selects 128-row candidate blocks inside the router
+and wider columns for large board projections. The action tower retains
+its original 64-row blocks. The same per-slot boundaries apply
+both inside and outside graph capture. This switch changes neither the
+learner nor the order and contents of the candidate rows.
+
+`--rollout-append-graph` applies only to compact public-history appends on
+CUDA. It requires IEEE FP32, the grouped snapshot encoder, Triton paged
+attention and cached public projections for the decoder and grid. Page
+assignment, round boundaries and summary writes stay outside the graph. A
+fresh page map and new event rows drive each replay. Only live destinations
+can be written. Page 0 stays untouched. A new pool allocation or weight
+table requires a new capture. Ordinary appends handle oversize calls
+(over 640 events, 160 streams, 64 new events per stream, a 256-position
+span or 32 consecutive slot groups) and all noncompact calls.
+
+`--rollout-decoder-graph` packs each layer's query and three relative
+projections on a slot write. Each replay reads the current private state,
+seat, round and prefix, along with indices into the existing public page
+pool. It writes no public cache. Only the standard three-layer, four-query,
+IEEE FP32 Borel 2 decoder and 1024/2048 residual trunk are eligible. The
+ordinary decoder handles one-slot calls, layouts below 96 or above 128
+decisions, fewer than 40 rows per padded slot, over 32 slots, shared streams
+and contexts over 160 positions. Page-pool or parameter reallocation requires
+new capture. Check `snapshot_heads.decoder_graph_replays` to verify coverage.
+
+The separate `--rollout-rank-graph` option packs the 16 tokens of each
+private hand into the real row order for the four-layer, 192-wide, eight-head
+Borel 2 rank encoder. It requires `--rollout-grouped-router`, 1,024 private
+outputs and IEEE FP32. Dense and heavily padded calls use separate CUDA
+graphs. Both read the live weight table, refresh every row and clear private
+scratch after returning real outputs. A resize or invalidation discards both
+graphs. Calls outside 96–128 rows or over 32 groups fall back. The dense
+graph additionally requires at most 12 slots, at least 48 rows per padded
+slot and at least 256 padded rows. No limits are placed on the legal actions.
+The `snapshot_heads` counters include attempts, captures and replays.
+
+`--rollout-early-ranks` (resume with `--resume-set rollout_early_ranks=true`)
+requires the rank graph, merged public encoder and cached decoder and grid
+projections. It queues the hand reader for this decision on the same stream
+before the host prepares the public pages. The public encoder takes only its
+original cache and stream inputs. The decoder still waits for both results.
+The order applies to fallback hand reads as well. Slot selection, random
+draws, policy version and cache lifetimes are unchanged. This option is off
+by default.
+
+`--rollout-grouped-graph` (resume with `--resume-set rollout_grouped_graph=true`)
+captures the merged grid and the four candidate rounds on CUDA. Use IEEE FP32,
+`--rollout-grouped-router`, a private decoder and grid width at most 128.
+The graph reads the same stacked weights as the ordinary grouped call. It
+is released before any resize or invalidation. Each replay refreshes the
+projection tiles, candidate spans, private inputs and public history. Only
+the real logits go to the ordinary segmented softmax and sampler.
+
+Each graph retains its real decision count to preserve board attention
+geometry. It writes the final FP32 score products and bias separately.
+Only the real candidate rows enter the final sum, since padding can change
+the reduction order on small hands. The products are cleared after use.
+Up to 16 decision counts share a private pool on one replay stream.
+Larger or unsupported layouts take the complete ordinary grouped path. This
+includes more than 128 rows, 8,192 candidates, 256 history positions or 32
+groups, and shared or reordered streams. These are capture capacities, never
+model limits. The `snapshot_heads` metrics count attempts, successful replays
+and graph captures cumulatively, including across weight table resizes.
+The graph reserves device memory per process. Verify peak use with a mature
+opponent pool before increasing ranks per GPU. The switch defaults to off.
+
+With `--rollout-short-graph`, calls with up to 5,120 candidates across the
+batch can use eight additional captures indexed by the exact decision count.
+They share input storage, the graph pool and the serial caller stream with
+the regular graphs. Once the short cache fills, new shapes follow the regular
+path. Check `short_graph_captures` and `short_graph_replays` in
+`snapshot_heads` for use. Both are subsets of the corresponding graph totals.
+The option requires `--rollout-grouped-graph` and defaults to off.
+
+`--rollout-fused-readout` gathers each action's five rank vectors directly
+into a 384-wide FP32 sum. The rank counts, indices, weights, mask, normalization
+and gate stay unchanged. This option applies only to the merged CUDA graph.
+It defaults to off. Each new graph checks the full readout bitwise on the
+warmup input before capture. A mismatch selects the original gather and sum
+for that graph. Monitor `readout_checks`, `readout_rejected` and
+`readout_replays` in `snapshot_heads`. The learner keeps its embedding bag.
+
+Two independent experiments apply only during merged graph inference.
+Both default to off and support `--resume-set`.
+
+- `--rollout-live-norm` checks the last candidate offset on device. A
+  LayerNorm program beyond the current batch returns immediately. The
+  partial final block still does the same per-vector arithmetic.
+- `--rollout-fused-residual` keeps the residual and channel gate inside
+  the two final candidate projections of each discussion round. One
+  matrix tile always belongs to one policy. Bias and gate use the
+  logical policy slot even when the weight matrix is shared. This avoids
+  expanding all four gates over every padded candidate. The two branches
+  of CUDA `lerp` retain their separate FP32 rounding. This path requires
+  four 384-wide rounds on L40S or L4 with PyTorch 2.11.0+cu128 and
+  Triton 3.6.0. The separate `--learner-candidate-gate` controls PPO.
+
+Switching either option invalidates existing router captures. Oversize
+layouts still use the ordinary grouped path with every legal candidate.
+
+## Seat review launch settings
+
+`--grid-review-shared` (resume with `--resume-set grid_review_shared=true`)
+computes the eight width-128 query-key scores once per block of 16 public
+events within one decision. Four independent masked softmax reductions keep
+the start token and the acting seat's relative position in each readout.
+The four-warp forward uses IEEE FP32 in the learner, ordinary rollout and
+merged actor, including captured graphs. It shares no state between
+decisions or discussion rounds. The original and partials backward passes
+use the same saved normalizers as before. This option defaults to off and
+requires the width-128 Triton review path.
+
+`--grid-review-four-warps` (resume with `--resume-set grid_review_four_warps=true`)
+selects four warps instead of eight per Triton program for width-128 grid
+reviews, including the merged snapshot path and learner backward pass. It
+requires `--candidate-router-triton` and enabled grid reviews. The query and
+history tile sizes, ordered context reductions, seat masks and public cache
+stay unchanged. The option defaults to off. Run `tests/test_history_grid_kernels.py`
+on the target CUDA stack to check both cached reads and gradient parity.
+
+`--learner-review-partials` (resume with `--resume-set learner_review_partials=true`)
+is an independent opt-in backward pass for the same review shapes. It saves
+the score and value derivatives while computing the query gradient, then
+sums the contributions in original decision order for each public context.
+There are no atomics. An invocation requiring more than 64 MiB of temporary
+FP32 storage takes the existing path that recomputes the derivatives.
+Collection, grid initialization and the public cache are unaffected.
+
+`--learner-grid-init-partials` (`--resume-set learner_grid_init_partials=true`)
+uses a similar split in the initial eight history reads. This path retains
+probabilities and score gradients, then computes the value gradient inside
+the ordered reduction. It has the same 64 MiB scratch limit and no effect on
+collection. Neither option adds fields to a public cache or model weights.
+
+## Fused Adam replay
+
+The separate `--learner-clip-graph` switch (resume with
+`--resume-set learner_clip_graph=true`) captures the existing FP32 clipping
+calls and encoder diagnostics after one warm-up step. IPC gradients retain
+their original views. Other gradients are staged once and can feed Adam
+replay directly. A changed gradient mask, missing network or replaced IPC
+view uses ordinary clipping for that step. Check `clip_graph_counts`. Both
+the host check for finite gradients and the optimizer run outside this graph.
+
+`--learner-adam-graph` (resume with `--resume-set learner_adam_graph=true`)
+requires `--fused-adam` on CUDA and IEEE FP32. After the first real step of
+each update, capture both optimizer calls once on a side stream. Each replay
+follows the usual reduction, clipping, statistics read and finite check.
+Optimizer state, step counters and parameters stay at stable addresses from
+capture to last replay. With device sharing the switch to IPC storage
+precedes capture.
+The shared GPU reducer supplies fixed gradient views. Other trainers copy into
+private inputs, costing up to one extra gradient buffer. Changes to the set of
+active gradients, parameter groups or attached optimizer hooks force eager steps.
+Inspect `adam_graph_counts` in the metrics. The graph lives only inside one
+`learn()` and assumes the trainer owns optimizer and tensor storage throughout
+that call. No graph state is serialized. This switch is independent of learner
+forward/backward graphs and defaults to off.
+
+## Learner input prefetch
+
+`--learner-reuse-labels` (resume with `--resume-set learner_reuse_labels=true`)
+computes each completed Play row's opponent response and next trick leader
+once per update. Subsequent epochs gather those two integer targets in their
+own shuffled order. The learner drops the tables before returning from
+`learn()`, including on error. They never enter collection, public history
+caches, checkpoints or actor features. The switch is off by default.
+
+`--learner-prefetch` (resume with `--resume-set learner_prefetch=true`) packs
+the first chunk of the next local minibatch immediately after submitting
+backward. With `GUANZERO_PINNED_UPLOAD=1` host preparation can overlap queued
+GPU work. The transfer stays on the learner stream. This uses a single
+additional packed input, never retains it across epochs or updates, and
+skips padding on ranks without local rows. Inputs contain only finalized
+rollout data and labels. Both networks, their targets, global moments, clipping
+and optimizer steps keep their original order. The option defaults to off.
+
+## Small attention products
+
+`--learner-small-attention` is off by default. Resume with
+`--resume-set learner_small_attention=true`. The kernels read the strided V
+view of the projection and write token-major output directly. There are
+separate accumulation orders for the two forward products and their four
+derivatives. Bias assembly, scaling and softmax stay in PyTorch.
+
+The implementation targets L40S and L4 on PyTorch 2.11.0+cu128 and Triton
+3.6.0 with IEEE FP32. Other stacks reject the opt-in. Batches outside
+128–512 decisions, unrecognized shapes or layouts, and inference without
+gradients use the ordinary products. Preserve the stack guard when changing
+libraries or kernels. Recheck the forward pass, all gradients and the
+optimizer on the deployment hardware before enabling it in a new recipe.
+
+## Candidate residual and gate
+
+`--learner-candidate-gate` combines the candidate FFN residual addition and
+the channel gate, saving the rounded difference for the backward pass.
+The per-channel weight gradient still uses the PyTorch reduction. This
+first-order training option defaults to off. Resume experiments can use
+`--resume-set learner_candidate_gate=true`. The implementation requires
+the same FP32 stack as the small attention products and a 384-wide router.
+It applies to contiguous candidate tensors with at least 4,096 rows.
+Strided upstream gradients use PyTorch products to preserve the reduction
+order. Other layouts, small batches, inference and the board use ordinary operations.
+
+## Candidate feed-forward activations and gradients
+
+`--learner-hidden-grad` fuses the IEEE FP32 multiplication by the second
+weight matrix during backpropagation with the derivative of the in-place
+LeakyReLU. Each candidate saves one write and one read of 1,536 floats.
+The forward uses PyTorch by default. The independent L40S-only option
+`--learner-hidden-forward` fuses the first projection with the bias and
+LeakyReLU, avoiding another temporary of the same size. Both options
+keep the second projection, parameter gradients and first input gradient
+in PyTorch.
+Both first-order options are off by default. They require the same library
+versions as the gate, width 384 and a negative slope of 0.01. Use
+`--resume-set learner_hidden_grad=true` and/or
+`--resume-set learner_hidden_forward=true` for a controlled comparison.
+
+The kernels handle 8,192 to 32,768 rows of contiguous learner inputs
+with 16-byte alignment. On L40S, cuBLAS can accumulate shorter matrices
+in a different order, including batches of 6,544 legal actions.
+Strided and misaligned gradients fall back to PyTorch, as do small or unusually
+large inputs, per-module hooks, frozen parameters, evaluation and sampling.
+The board and merged snapshots keep their existing implementations.
+
+## Parallel LayerNorm gradients
+
+`--learner-head-stats` and `--learner-head-grad` are independent, off by
+default and limited to the learner's rank encoders and candidate rounds.
+Use `--resume-set learner_head_stats=true` or `--resume-set learner_head_grad=true`.
+They select the Welford forward and the input gradient respectively for
+aligned FP32 heads of width 16, 24, 32 or 48, with 8,192 to 4,194,304 rows.
+Both follow the vector grouping of [PyTorch 2.11 CUDA](https://github.com/pytorch/pytorch/blob/v2.11.0/aten/src/ATen/native/cuda/layer_norm_kernel.cu#L124-L277)
+and its [aligned input gradient](https://github.com/pytorch/pytorch/blob/v2.11.0/aten/src/ATen/native/cuda/layer_norm_kernel.cu#L433-L542).
+The statistics path saves contiguous Q/K inputs for backward. Check peak
+memory before increasing the number of ranks. Inference keeps native LayerNorm.
+
+`--learner-parallel-norm` is an opt-in training implementation switch. For a
+full checkpoint, use `--resume-set learner_parallel_norm=true`. The default is
+off and absent from legacy configuration records. The rank encoders of both
+networks and the actor's candidate rounds keep the selected forward pass and
+input gradient. For 8,192 through 65,536 narrow heads (width 16, 24, 32 or
+48), the affine gradients use parallel FP32 reductions in Triton. These match
+the ordering of [PyTorch 2.11 CUDA](https://github.com/pytorch/pytorch/blob/v2.11.0/aten/src/ATen/native/cuda/layer_norm_kernel.cu#L897-L962)
+for these shapes. Run `tests/test_history_parallel_norm.py` when changing the
+GPU stack. The training operation supports first-order gradients. It is
+installed before optional learner graph capture. Other shapes, no-grad
+inference, snapshot evaluation and exported players use the original paths.

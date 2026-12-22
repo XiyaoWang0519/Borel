@@ -26,6 +26,26 @@ which enters the actor's inputs or scoring path (``aux_heads`` in
   on the play. The response head (``response_mode``) predicts only the first
   opposing seat's reply; this target runs to the end of the trick and counts
   the partner.
+* ``rank_count`` (Borel 2, December 2026): per hidden seat, how many cards of
+  each rank it holds, from the decision state. 13 ranks of 0..8 cards, each
+  joker 0..2, and the round's wild heart card 0..2 on its own (it also counts
+  in its rank). A full distribution per count (cross-entropy); classes the
+  public counts rule out (more than the seat holds, more than are unseen,
+  fewer than must be there) are masked. ``rank_count_baseline`` is the loss of
+  the hypergeometric guess from the hand sizes alone. Labels are the stored
+  hidden counts; no new storage.
+* ``can_beat`` (Borel 2): for a few candidates of each Play row (the executed
+  one and the most probable others, ``can_beat_candidates`` in all), whether
+  each other seat, partner included, could answer it if it were the trick's
+  top: not at all, only with a bomb, or with an ordinary play; and whether one
+  answer would empty that hand. Labels come from the engine's legal moves
+  (``gd.can_beat_labels``), which describe what a seat could do, unlike the
+  response head's record of what it did. Finished seats, pass candidates and
+  exchange rows carry no label. Like ``lead`` the head reads the scorer input
+  of those candidates.
+* ``branch`` (Borel 2): one value per candidate from the scorer input, trained
+  by ``train.history_branch`` on the results of branches played from a few
+  training decisions, with its own weight (``branch_coef``), not ``aux_coef``.
 
 Exchange rows (``tribute_policy="learned"``): ``next`` reads the public stream
 and does not depend on the decision row. ``belief`` and ``outcome`` are
@@ -38,7 +58,9 @@ before building their labels.
 Information boundary: labels are only read by the losses below, which the
 learner computes from stored rows and public streams; ``HistoryActor`` never
 receives a label. Future public events supply ``next`` labels, hidden counts
-and round results supply the other two.
+and round results supply the other two. ``rank_count`` masks and baseline use
+only public counts (hand sizes, unseen copies); ``can_beat`` picks candidates
+by the actor's own detached probabilities.
 """
 from __future__ import annotations
 
@@ -49,7 +71,7 @@ from torch import Tensor
 
 from train.public_history import TOKEN_DIM
 
-AUX_HEADS = ("next", "belief", "outcome", "lead")
+AUX_HEADS = ("next", "belief", "outcome", "lead", "rank_count", "can_beat", "branch")
 
 # Public token layout (train/public_history.py public_token, cpp/include/gd/encoder.h).
 SEAT = slice(0, 4)
@@ -73,6 +95,17 @@ NEXT_LOGITS = (sum(s.stop - s.start for _, s in ONE_HOT_FIELDS)
 NEXT_FIELDS = len(ONE_HOT_FIELDS) + len(MULTI_HOT_FIELDS) + 1   # the bomb field
 HIDDEN_SEATS = 3
 NUM_CARDS = 54
+
+# rank_count: per hidden seat 13 ranks x 9 classes (0..8), 2 jokers x 3 and the
+# wild heart card x 3 (0..2): 16 targets, 126 logits.
+RANK_CLASSES = 9
+JOKER_CLASSES = 3
+RANK_COUNT_TARGETS = 16
+RANK_COUNT_PER_SEAT = 13 * RANK_CLASSES + 3 * JOKER_CLASSES
+RANK_COUNT_LOGITS = HIDDEN_SEATS * RANK_COUNT_PER_SEAT
+# can_beat: per hidden seat 3 classes (cannot, bomb only, ordinary) + 1 finish logit.
+CAN_BEAT_CLASSES = 3
+CAN_BEAT_LOGITS = HIDDEN_SEATS * (CAN_BEAT_CLASSES + 1)
 
 
 def parse_aux_heads(spec: str) -> tuple[str, ...]:
@@ -218,3 +251,151 @@ def lead_loss(logits: Tensor, targets: Tensor) -> dict[str, Tensor]:
     return {"lead_loss": F.cross_entropy(logits, targets),
             "lead_accuracy": (logits.argmax(-1) == targets).to(logits.dtype).mean(),
             "lead_baseline": counts.max() / counts.sum()}
+
+
+# ---- Borel 2: rank_count -----------------------------------------------------------
+
+def rank_count_targets(hidden: Tensor, level: Tensor) -> dict[str, Tensor]:
+    """Targets and public bounds of the rank-count head.
+
+    ``hidden`` ``[n, 3, 54]`` (or ``[n, 162]``): the three other hands' card
+    counts (relative seats +1..+3); ``level`` ``[n]``: the round's level rank.
+    Returns ``target`` ``[n, 3, 16]`` (13 ranks, black joker, red joker, wild
+    heart card), the public ``low``/``high`` bounds of each count, ``total``
+    (copies unseen by the mover, summed over the three seats: public, since it
+    is 8 or 2 minus the mover's own and the played copies), ``size`` ``[n, 3]``
+    (each hand's size, public) and ``valid`` ``[n, 3]`` (seats still holding
+    cards).
+    """
+    counts = hidden.reshape(len(hidden), HIDDEN_SEATS, NUM_CARDS).long()
+    ranks = counts[:, :, :52].reshape(len(counts), HIDDEN_SEATS, 13, 4).sum(-1)
+    wild = counts.gather(2, (level.long() * 4 + 1)[:, None, None].expand(-1, HIDDEN_SEATS, 1))
+    target = torch.cat((ranks, counts[:, :, 52:54], wild), dim=-1)        # [n, 3, 16]
+    size = counts.sum(-1)                                                  # [n, 3]
+    total = target.sum(1, keepdim=True).expand_as(target)                  # unseen copies
+    pool = size.sum(-1)[:, None, None]
+    high = torch.minimum(total, size[:, :, None])
+    low = (size[:, :, None] + total - pool).clamp_min(0)
+    return {"target": target, "low": low, "high": high, "total": total, "size": size,
+            "valid": size > 0}
+
+
+def _log_choose(n: Tensor, k: Tensor) -> Tensor:
+    return torch.lgamma(n + 1) - torch.lgamma(k + 1) - torch.lgamma(n - k + 1)
+
+
+def rank_count_loss(logits: Tensor, hidden: Tensor, level: Tensor) -> dict[str, Tensor]:
+    """Masked cross-entropy of every count of every hand still holding cards.
+
+    ``logits`` ``[n, RANK_COUNT_LOGITS]``. ``rank_count_baseline`` is the mean
+    negative log-probability of the same targets under the hypergeometric
+    distribution of a random deal of the unseen cards into the hand sizes;
+    ``rank_count_accuracy`` the share of counts whose most probable allowed
+    class is right.
+    """
+    t = rank_count_targets(hidden, level)
+    n = len(logits)
+    per_seat = logits.float().reshape(n, HIDDEN_SEATS, RANK_COUNT_PER_SEAT)
+    ranks = per_seat[:, :, :13 * RANK_CLASSES].reshape(n, HIDDEN_SEATS, 13, RANK_CLASSES)
+    small = per_seat[:, :, 13 * RANK_CLASSES:].reshape(n, HIDDEN_SEATS, 3, JOKER_CLASSES)
+    small = F.pad(small, (0, RANK_CLASSES - JOKER_CLASSES), value=0.0)
+    scores = torch.cat((ranks, small), dim=2)                              # [n, 3, 16, 9]
+    classes = torch.arange(RANK_CLASSES, device=logits.device)
+    allowed = (classes >= t["low"][..., None]) & (classes <= t["high"][..., None])
+    log_probs = F.log_softmax(scores.masked_fill(~allowed, -1e9), dim=-1)
+    target = t["target"]
+    picked = log_probs.gather(-1, target[..., None])[..., 0]               # [n, 3, 16]
+    weight = t["valid"][..., None].expand_as(picked).to(picked.dtype)
+    count = weight.sum()
+    if float(count) == 0:
+        zero = logits.sum() * 0.0
+        return {"rank_count_loss": zero, "rank_count_baseline": zero.detach(),
+                "rank_count_accuracy": zero.detach()}
+    loss = -(picked * weight).sum() / count
+    with torch.no_grad():
+        right = (log_probs.argmax(-1) == target).to(picked.dtype)
+        accuracy = (right * weight).sum() / count
+        k = target.to(torch.float64)
+        big_k = t["total"].to(torch.float64)
+        size = t["size"][:, :, None].to(torch.float64).expand_as(k)
+        pool = t["size"].sum(-1)[:, None, None].to(torch.float64).expand_as(k)
+        hyper = (_log_choose(big_k, k) + _log_choose(pool - big_k, size - k)
+                 - _log_choose(pool, size))
+        baseline = -(hyper.to(picked.dtype) * weight).sum() / count
+    return {"rank_count_loss": loss, "rank_count_baseline": baseline,
+            "rank_count_accuracy": accuracy}
+
+
+# ---- Borel 2: can_beat --------------------------------------------------------------
+
+def select_label_candidates(logits: Tensor, rows: Tensor, offsets: Tensor, chosen: Tensor,
+                            is_pass: Tensor, total: int, decisions: Tensor | None = None
+                            ) -> Tensor:
+    """Global candidate indices to label: per decision the executed candidate and
+    the most probable others, ``total`` distinct ones in all, passes dropped.
+
+    ``logits`` ``[candidates]`` (detached inside), ``rows`` the decision of each
+    candidate, ``offsets`` ``[decisions + 1]``, ``chosen`` the executed global
+    index per decision, ``is_pass`` ``[candidates]``. ``decisions`` restricts
+    the result to those decisions (e.g. Play rows). Sorted by decision, then by
+    rank (executed first).
+    """
+    scores = logits.detach().float().clone()
+    count = len(offsets) - 1
+    # The executed candidate first, then the others by probability; never a pass.
+    scores[chosen] = float("inf")
+    scores[is_pass] = float("-inf")
+    local = torch.arange(len(scores), device=scores.device) - offsets[:-1][rows]
+    width = int((offsets[1:] - offsets[:-1]).max()) if count else 0
+    table = torch.full((count, max(width, 1)), float("-inf"), device=scores.device)
+    table[rows, local] = scores
+    k = min(int(total), table.shape[1])
+    values, top = table.topk(k, dim=1)                                     # [decisions, k]
+    keep = values > float("-inf")
+    if decisions is not None:
+        mask = torch.zeros(count, dtype=torch.bool, device=scores.device)
+        mask[decisions] = True
+        keep &= mask[:, None]
+    return (offsets[:-1][:, None] + top)[keep]
+
+
+def can_beat_targets(cand: np.ndarray, hidden: np.ndarray, levels: np.ndarray) -> np.ndarray:
+    """``[k, 3, 2]`` labels (class, finish) of ``k`` candidates against each of the
+    three other hands; class -1 marks a seat with no cards (no label)."""
+    import gd
+
+    k = len(cand)
+    hidden = np.asarray(hidden, np.uint8).reshape(k, HIDDEN_SEATS, NUM_CARDS)
+    flat = gd.can_beat_labels(np.repeat(np.asarray(cand, np.float32), HIDDEN_SEATS, axis=0),
+                              hidden.reshape(k * HIDDEN_SEATS, NUM_CARDS),
+                              np.repeat(np.asarray(levels, np.int32), HIDDEN_SEATS))
+    labels = np.asarray(flat, np.int64).reshape(k, HIDDEN_SEATS, 2)
+    labels[hidden.sum(-1) == 0] = -1
+    return labels
+
+
+def can_beat_loss(logits: Tensor, labels: Tensor) -> dict[str, Tensor]:
+    """Cross-entropy of the class and binary cross-entropy of the finish bit over
+    every (candidate, seat) with a label. ``can_beat_baseline`` is the accuracy of
+    always naming the most common class. No labelled pair: zero loss, graph kept."""
+    logits = logits.float().reshape(len(logits), HIDDEN_SEATS, CAN_BEAT_CLASSES + 1)
+    labels = labels.reshape(len(labels), HIDDEN_SEATS, 2)
+    valid = labels[..., 0] >= 0
+    if not bool(valid.any()):
+        zero = logits.sum() * 0.0
+        return {"can_beat_loss": zero, "can_beat_class_loss": zero.detach(),
+                "can_beat_finish_loss": zero.detach(), "can_beat_accuracy": zero.detach(),
+                "can_beat_baseline": zero.detach()}
+    scores = logits[valid]
+    cls = labels[..., 0][valid]
+    finish = labels[..., 1][valid].to(scores.dtype)
+    class_loss = F.cross_entropy(scores[:, :CAN_BEAT_CLASSES], cls)
+    finish_loss = F.binary_cross_entropy_with_logits(scores[:, CAN_BEAT_CLASSES], finish)
+    with torch.no_grad():
+        accuracy = (scores[:, :CAN_BEAT_CLASSES].argmax(-1) == cls).to(scores.dtype).mean()
+        classes = torch.arange(CAN_BEAT_CLASSES, device=cls.device)
+        counts = (cls[:, None] == classes).sum(0).to(scores.dtype)
+        baseline = counts.max() / counts.sum()
+    return {"can_beat_loss": class_loss + finish_loss, "can_beat_class_loss": class_loss.detach(),
+            "can_beat_finish_loss": finish_loss.detach(), "can_beat_accuracy": accuracy,
+            "can_beat_baseline": baseline}
