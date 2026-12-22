@@ -1,6 +1,6 @@
 # GuanZero: system design
 
-Updated December 13, 2026. Sections 1.2 and 9 give the current evaluation
+Updated December 22, 2026. Sections 1.2 and 9 give the current evaluation
 priorities. For the active configuration see [TRAINING.md](TRAINING.md).
 Dated notes preserve the scope of earlier proposals.
 
@@ -15,6 +15,16 @@ Rules and engine contracts: [RULES.md](RULES.md), [STATE_SPEC.md](STATE_SPEC.md)
 [MOVEGEN_SPEC.md](MOVEGEN_SPEC.md), [PY_API.md](PY_API.md).
 
 ## 1. Summary
+
+**Borel 2, December 22, 2026.** The second generation started from random
+weights. Its grid has 60 cells (four seats by 15 ranks) and eight history
+readers. The candidate scorer revisits public history by seat after rounds
+one and three of four. During training, the policy learns to predict the
+critic’s internal representation. The critic sees all hands, but its private
+inputs never enter the policy or its inference cache. The reward remains the
+team’s net level gain for the round. Full matches and Botzone are evaluations.
+See the [model and teaching schedule](../train/README.md#borel-2-reference-training)
+and [formal recipe](TRAINING.md#3-the-live-recipe).
 
 **Implementation note, December 11, 2026.** Borel inference now supports a
 separate policy artifact. Evaluation keeps the same two-leg evidence format
@@ -177,18 +187,16 @@ flowchart LR
 | Engine | Reuse C++20 `gd_core`, its independent oracle and rule tests |
 | Policy | Randomly initialized public-history Transformer with a private decision pathway |
 | Initialization | No pretrained player, teacher checkpoint or external language model |
-| Action support | Every engine-provided canonical legal candidate; no learned MLP filter |
-| RL | Cold-start PPO with a newly initialized training-only critic; inherited training machinery needs adaptation |
+| Action support | All legal plays from the engine, without an MLP filter |
+| RL | PPO from scratch with a training-only critic |
 | Population | Current and past Transformer versions, pinned opponents/partners for a match |
-| Memory | Raw public match history; per-round context is a declared ablation |
-| Internal compute | Standard decision module as control, shared-parameter looped module as experiment |
-| Auxiliary task | Optional prediction of actual later public events from the same self-play data |
-| Evaluation | Fixed MLP baselines plus Transformer crossplay and independent external tests |
+| Memory | Raw events for the current round and per-seat summaries for completed rounds |
+| Internal compute | Four candidate comparison rounds with separate weights and seat reviews after rounds 1 and 3 |
+| Auxiliary task | Predict public events, hidden card ownership, outcomes and critic features from self-play |
+| Evaluation | Paired deals against DanLM, full matches between checkpoints and mixed teams |
 | Promotion | Measured strength, robustness and cost; no mandatory belief or imitation gate |
 
-> Status 2026-11-29: two rows read differently today. *Action support*: training
-> uses the complete legal set, not a reduced "canonical" one (section 5.2).
-> *Internal compute*: there is no looped module (section 7.5).
+The table describes Borel 2. Section 7.5 records the earlier shared-weight proposal.
 
 ## 5. Rules engine
 
@@ -288,7 +296,7 @@ The encoder lives in C++ and is covered by golden tests: fixed states with check
 The 1,849-dimensional observation and 154-dimensional action encoding remain reusable engine interfaces. The new policy also receives the ordered history separately; adding it does not imply that the existing PPO collector already supplies it. Exact offsets are defined in `cpp/include/gd/encoder.h`.
 
 > Status 2026-11-29: `train/history_rollout.py` supplies the ordered history.
-> The current actor reads only part of the 1,849 values (section 7.6).
+> Sketch masked part of the observation (section 7.6). Lemma, Theorem and Borel 2 use `--private-obs-mode full`.
 
 ## 7. Models and information boundaries
 
@@ -433,20 +441,18 @@ regression at larger K is a result to retain, not a reason to tune the test.
 > shared-weight loop of this section. `train/history_candidate_router.py`
 > (`--candidate-router-rounds`) lets the candidates of one decision exchange
 > information with 8 adviser slots for several rounds before scoring
-> ([plan](reports/loop-transformer-plan-2026-12-04.md)). The live run uses 4
+> ([plan](reports/loop-transformer-plan-2026-12-04.md)). Lemma used 4
 > rounds with separate weights per round. A shared-weight switch
 > (`--candidate-share-rounds`) existed but no run used it; it was removed on
 > 2026-12-09, so the loop comparisons above remain unrun.
 
 ### 7.6 Current implementation (November 2026)
 
-> Status 2026-12-07: the model family trained under GuanZero is named **Borel**
-> (after Émile Borel). This section describes **Borel 1 Sketch** (the November 30
-> run, `u36000`, 6.9M actor parameters, the strongest finished checkpoint and the
-> default for Botzone and `play/`). The larger runs training since December 7
-> are **Borel 1 Lemma** (job 23881, codename `B+`,
-> [launch record](reports/bplus-run-2026-12-07.md)) and **Borel 1 Theorem**
-> (codename `C`, [launch record](reports/c-tier-run-2026-12-07.md)). Borel 1 Lemma changes five parts and keeps the rest: the
+> This section records the completed first generation. The tables describe
+> **Borel 1 Sketch** (6.9M actor parameters, final `u36000`). The larger models,
+> [**Borel 1 Lemma**](reports/bplus-run-2026-12-07.md) and
+> [**Borel 1 Theorem**](reports/c-tier-run-2026-12-07.md), each finished at
+> `u68722` in separate runs. Borel 1 Lemma changes five parts and keeps the rest: the
 > observation is unmasked (`--private-obs-mode full`); the candidate context is
 > replaced by the 4-round candidate router (width 384, 8 adviser slots); the
 > private decoder reads the current round's events plus 4 per-seat summaries of
@@ -731,7 +737,7 @@ Rewritten November 29, 2026. Per-directory READMEs list the modules.
 
 ## 12. Milestones
 
-The live tracker uses T0--T8 to avoid reinterpreting historical C/G identifiers.
+The archived tracker uses T0--T8 to avoid reinterpreting historical C/G identifiers.
 
 | Milestone | Deliverable | Evidence required |
 |---|---|---|

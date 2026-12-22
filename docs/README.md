@@ -2,7 +2,12 @@
 
 Start with [../AGENTS.md](../AGENTS.md) for shared project rules. Use this map
 to pick the documents your task needs.
-Updated December 13, 2026.
+Updated December 22, 2026.
+
+Borel 1 is complete. See the [final head-to-head benchmark](reports/borel1-finals-2026-12-22.md)
+and [current ladder entry](STATUS.md). For Borel 2, start with
+[the architecture](DESIGN.md#1-summary), [formal training](TRAINING.md#3-the-live-recipe)
+and [evaluation milestones](TRAINING.md#borel-2-live-figure).
 
 ## Living documents (kept true to today's code and state)
 
@@ -37,6 +42,17 @@ Reports may point into ignored `.work/` directories that exist only on the
 original checkout, and many of those from September and October are gone;
 that does not invalidate the report, but it prevents re-checking its
 artifacts.
+
+## README artwork
+
+The blue cover uses four rows of fifteen strings for the seats and ranks.
+The benchmark uses the [final paired observations](reports/data/borel1-finals-2026-12-22.json.gz)
+and the intervals in the [report](reports/borel1-finals-2026-12-22.md).
+Both languages use Newsreader for Latin text and numbers and Noto Serif SC
+for Chinese, including captions. The SVGs store outlines so the type survives
+GitHub rendering. The live chart loads the matching overrides from
+[borel2-glyphs.json](assets/borel2-glyphs.json) after the older glyph cache.
+The original December 8 banner and Sketch progress assets are historical.
 
 ## Languages
 

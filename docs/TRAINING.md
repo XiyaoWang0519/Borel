@@ -9,15 +9,15 @@ development machine. "(cluster only, not run here)" marks a command this rewrite
 
 ## 0. Today
 
-- **Borel 2** has completed a short Colab rehearsal. See the
-  [reference recipe](../train/README.md#borel-2-reference-training) for the model
-  and teaching schedule. The rehearsal used temporary weights for diagnostics.
-  Any formal run requires separate authorization, a new seed and a fresh directory.
+- **Borel 2** began formal self-play from random weights on December 21, 2026.
+  Start with [the live recipe](#3-the-live-recipe), [Velocity operations](#borel-2-on-velocity)
+  and [the evaluation schedule](#borel-2-live-figure). The earlier Colab rehearsal and
+  the two precision probes supplied no training state.
 - **Borel 1 Lemma** (43.3M parameters, `scale-bplus-2026-12-07`) finished at `u68722` on
   December 19 on two L40S GPUs. Its [launch record](reports/bplus-run-2026-12-07.md)
   describes the starting configuration on Velocity.
 - **Borel 1 Theorem** (92.2M parameters, `scale-c-2026-12-07`) finished at `u68722` on
-  December 17 on two RTX PRO 6000 Blackwell GPUs. See section 7 for the backup procedure.
+  December 17 on two RTX PRO 6000 Blackwell GPUs. That final checkpoint plays on [Botzone](topics/action-set-and-botzone.md) as confirmed on December 22. See section 7 for the backup procedure.
   Sections 3 and 6–7 document the first generation's settings and operations.
 - Both runs resumed on December 12, 2026 with the same optimizer and rollout changes, engine `83392eeff526` and source
   `3b83aea95caf`. See section 3 for the effective settings and [the speed topic](topics/speed.md) for measurements.
@@ -88,6 +88,17 @@ Module maps: [train/README.md](../train/README.md), [eval/README.md](../eval/REA
 | `python -m play.server`, `play/share.sh` | Play against a checkpoint in the browser |
 
 ## 3. The live recipe
+
+Borel 2 uses the [grid and teaching configuration](../train/README.md#borel-2-reference-training)
+with four rounds of candidate comparison at width 384, two PPO epochs and
+65,536 decisions per update (8 processes × 128 environments × 64 decisions).
+The formal run uses seed `2026122193`. It resumed from the full u13 checkpoint
+with `--preset l40s-tf32`. Keep that preset for continuations. See the
+[precision comparison](topics/speed.md) and [launcher instructions](#borel-2-on-velocity).
+
+### Borel 1 reference configurations
+
+The rest of this section records the completed runs and shared trainer options.
 
 ### What differs between the two runs
 
@@ -220,7 +231,7 @@ The exact releases on the operator machine are in
 `.work/speed-2026-12-11/deploy/fresh/theorem/`. The remote release
 directory is `rollout-3b83aea95caf` under the existing run root. It retains the prior launcher in
 `backup/`. The original December 7 kit on the operator machine remains a historical copy.
-The active Velocity script selects `gz-speed-3b83aea95caf.tar.gz` on each slice. The CloudRift supervisor
+The December 12 Velocity script selected `gz-speed-3b83aea95caf.tar.gz` on each slice. The CloudRift supervisor
 loads `speed-3b83aea95caf/` and checks the source and engine before starting the trainer.
 On December 12, the earlier fused build `9c77ebebf72c` did not always refresh the learner's inference
 weights. Its Lemma updates 21222–21417 and Theorem updates 26893–28019 are excluded. The clean restarts
@@ -393,14 +404,16 @@ paged cache, round summaries, the router (Triton included) and fully merged snap
 
 ## 4. Where we run
 
-- Velocity, the university Slurm cluster, supplies two L40S GPUs (48 GB each) for Lemma.
-  The current launcher requests 32 CPUs, 160 GB of host RAM and a 24-hour slice. It checks
+- Velocity, the university Slurm cluster, runs Borel 2 on two L40S GPUs (48 GB each).
+  See [Borel 2 on Velocity](#borel-2-on-velocity) for segment boundaries.
+- **Earlier Lemma configuration.**
+  The Lemma launcher requests 32 CPUs, 160 GB of host RAM and a 24-hour slice. It checks
   both GPUs and the MPS service, then starts eight processes. MPS lets several processes use
   one card concurrently. After a normal deadline it queues another two-GPU slice.
   Older runs used the 1/2/3-GPU layouts in `scripts/velocity/dynamic_gpu.py`. Those layouts
   and their [queue limits](reports/from-scratch-run-2026-11-27.md) are historical context.
   The December 12 launcher keeps the tested layout fixed.
-- Theorem uses an existing prepaid two-GPU CloudRift instance. The December 11–12 temporary
+- Theorem used a prepaid two-GPU CloudRift instance. The December 11–12 temporary
   speed rentals were released. Further rentals require [explicit authorization](../AGENTS.md#authorization-and-live-status).
   Keep recovery within the approved resources, budget and end time.
 
@@ -447,7 +460,7 @@ cluster through the kit's `vssh.sh` wrapper (`ssh 'command'`, `put FILES REMOTE_
 1. **Commit.** Package committed code only.
 2. **Source archive with its receipt.** The trainer refuses a tree that has neither `.git` nor `source-identity.json`. No script in the
    repository does this (`infra.history_artifacts.pack_source` leaves out docs and test fixtures). These steps reproduce a clean revision's
-   `source_sha256`. For the live December 12 runs use the matching compatibility archive in section 3.
+   `source_sha256`. For the December 12 runs use the matching compatibility archive in section 3.
 
    ```sh
    NAME=gz-my-run REV=$(git rev-parse HEAD) STAGE=$(mktemp -d)
@@ -486,6 +499,15 @@ cluster through the kit's `vssh.sh` wrapper (`ssh 'command'`, `put FILES REMOTE_
 7. Stay for several polls (section 6), then write the launch report and update STATUS.
 
 ### Borel 2 on Velocity
+
+The formal run uses four processes per GPU. Each segment covers 800 updates
+and writes numbered checkpoints every 124 updates plus a full checkpoint at
+the end. Since December 22, the external controller schedules one segment
+at a time without a fixed cumulative target or end date. It verifies all eight
+processes and the checkpoint, checks for an empty queue, more than 160 GiB
+free and no stop request before continuing. Check the controller and scheduler
+before any manual recovery. The standalone examples below use different
+resources and a separate seed.
 
 Use the standalone launcher for a finite segment of the December 20 Borel 2
 recipe. Keep it in a new directory, separate from the Lemma runs. Each process
@@ -619,7 +641,7 @@ not established) handle it, and every job must source `gz_job_env.sh` or its wra
   2026 the age default was 1,200 s, so one stalled pass stopped the job; that happened on November 29 and 30.
 - Why a pass stalls (measured November 30): while other users' jobs on the node open and close many files, every `open()` of a file on
   `/home` from that node takes about 0.44 s instead of a few milliseconds, and at times does not return for an hour or more. Writing is
-  not slow. The current kit therefore sets `GZ_SHM_SYNC_MAX_AGE=14400`, `GZ_SHM_SYNC_MAX_FAILS=12` and
+  not slow. The Borel 1 kit therefore sets `GZ_SHM_SYNC_MAX_AGE=14400`, `GZ_SHM_SYNC_MAX_FAILS=12` and
   `GZ_SHM_SYNC_RANK_LOGS_EVERY=6` (per-rank logs on every 6th pass, so a pass opens 3 log files instead of 17). To test a node, time
   `open()` on home against `/dev/shm`; scripts and numbers are in `.work/velocity-full-actions-2026-11-29/nfs-probe-2026-11-30/` and
   the [run record](reports/full-actions-run-2026-11-29.md).
@@ -631,6 +653,12 @@ Evidence: [staging report](reports/velocity-nfs-staging-2026-10-25.md); full ear
 [archive](archive/TRAINING_EVIDENCE.md#velocity-node-local-staging-october-25-2026).
 
 ## 6. Check a run
+
+For Borel 2, compare the scheduler state with the controller’s recorded job,
+start and target updates. Check the segment log and verified checkpoint before
+treating a segment as complete. A pending successor can follow a successful save.
+
+### Borel 1 monitoring examples
 
 ```sh
 bash .work/velocity-bplus-2026-12-07/poll.sh   # one read-only SSH connection
@@ -668,7 +696,7 @@ to include queuing and startup delays.
   checkpoint and queues the next slice at once (`afterany`, submitted from a node-local copy of the script), and only afterwards syncs,
   compares with home and copies to `archive/u<N>.pt`; before, it queued last and with `afterok`, so a stalled end-of-slice sync broke
   the chain. The next slice is queued only if this one stopped for the deadline and is below the target. A crash, a STOP, a TERM
-  (which is also how the sync watchdog stops a job) or a failed checkpoint check queues nothing. The current two-GPU launcher
+  (which is also how the sync watchdog stops a job) or a failed checkpoint check queues nothing. The Lemma two-GPU launcher
   stops on an error and does not retry without MPS.
 - Stop: create an empty file `STOP` in `~/guanzero/runs/<run>/`. It is checked every 15 s, the trainer saves and exits, and later jobs
   exit at once while it exists. Remove it to resume.
@@ -677,13 +705,19 @@ to include queuing and startup delays.
 
 ## 7. Resume and recover
 
+For Borel 2, follow [the segment procedure](#borel-2-on-velocity) with the
+verified full checkpoint and its matching digest. Preserve the formal seed,
+eight processes and TF32 preset. Keep diagnostic branches separate.
+
+### Borel 1 recovery reference
+
 - **Automatic:** nothing to do; the successor seeds from home and resumes `latest.pt`.
 - **Manual** (cluster only, not run here): check that no job with that name is active and `STOP` is absent, then submit
   `train-auto.sbatch` as in section 5 with `--export=ALL,GZ_SEQ_MIN_UPDATE=<update you expect>`. The job refuses an older, non-finite or
   missing-metrics checkpoint. The December 12 launchers require a full `latest.pt` and refuse a fresh initialization. Older launchers can start from random weights if the file is missing.
 - **Different source:** add `--allow-source-change` to `RESUME_ARGS`; if an engine file differs but the game dynamics do not,
   `--allow-engine-change` instead (section 3).
-- **After a sync failure with the current kit** (job 23440 on): the normal script can be submitted. At resume it first checks the node
+- **After a sync failure with the Borel 1 kit** (job 23440 on): the normal script can be submitted. At resume it first checks the node
   copy (update not below `GZ_SEQ_MIN_UPDATE`, finite), then waits up to 2 h for the sync loop to publish it until home and node hold the
   same `latest.pt`, and only then trains. On November 30 the leftover of job 23393 was instead published by hand with the job's two
   rsync commands from a short CPU job on the node.
@@ -695,14 +729,14 @@ to include queuing and startup delays.
   [Record](reports/from-scratch-run-2026-11-27.md), section 11.
 - **Loss bound:** 124 updates (about 18 minutes) plus a sync interval while sync works. During a stall nothing reaches home, so if
   the node is also lost the loss is the length of the stall, at most `GZ_SHM_SYNC_MAX_AGE` plus one stalled pass (4 h plus about
-  26 minutes in the current kit).
+  26 minutes in the Borel 1 kit).
 - **Teardown:** before anything is deleted, check that the selected checkpoints, metrics, logs and population records are local and
   their SHA-256 match. Cluster home directories are wiped each term. Rented hosts additionally need provider confirmation that the
   resource is gone: stopping Python does not stop billing.
 
 ### Theorem credit and recovery
 
-The existing CloudRift supervisor at `~/gz/kit/run-c.sh` reads the run's `deadline-epoch` on every check.
+The December 2026 CloudRift supervisor at `~/gz/kit/run-c.sh` reads the run's `deadline-epoch` on every check.
 The independent `credit.py watch` process refreshes it from the account balance after outstanding charges
 and the greater of the account rate and the current machine rate. It refreshes every five minutes and
 more often in the last hour. An unavailable reading leaves the previous stop time in force. A later
@@ -726,7 +760,7 @@ count must stay intact. A slim checkpoint cannot replace the full state.
 ## 8. Checkpoints
 
 - Files in a segment: `latest.pt` (atomically replaced), `update-NNNNNN.pt` (every 124 updates), and `archive/u<N>.pt` in the run
-  directory (slice ends). A full file of the current recipe is about 0.8–0.9 GB, mostly stored opponents, so 36,000 updates would leave
+  directory (slice ends). A full file in the earlier Sketch run is about 0.8–0.9 GB, mostly stored opponents, so 36,000 updates would leave
   roughly 240 GB of `update-*.pt` at home.
 - Keys: `stage` (`history_ppo`), `lineage`, `init`, `teacher`, `token_schema`, `seed`, `model_config`, `model`, `critic`, `optimizer`,
   `config`, `progress`, `rng`, `population`, `run_identity`, `resume_count`, `source_changes`, `config_changes`, `schema_version`; only
@@ -855,9 +889,9 @@ checkpoint (u3844, then u4229 or later, ...; equal steps on a log axis; a quarte
 (u1984, 10 runners, December 7) took 15 minutes from start to result: about 1 minute of setup, 6–9 minutes of play
 (2.4 s per round per runner core for the 43M-parameter model), and 4.5 minutes in the merge job.
 Its hourly schedule fires only a few times a day in this repository (twice in 13 hours on December 8–9), so the check is
-started by pushes to the branch `eval-request` instead, each one commit with main's tree. Since December 9 the live-figure
-loop (`scripts/live_push.sh`, every five minutes) runs `live_figures.py due` and, for each run with a checkpoint due,
-pushes a commit whose message names `prefix=<run folder>/`; the workflow then applies the usual rule to that folder.
+started by pushes to the branch `eval-request` instead, each one commit with main's tree. The historical Borel 1 live-figure
+loop (`scripts/live_push.sh`, every five minutes) ran `live_figures.py due` and, for each run with a checkpoint due,
+pushed a commit whose message named `prefix=<run folder>/`; the workflow then applies the usual rule to that folder.
 A push without `prefix=` (the Theorem machine's `milestone_publish.py`, which first publishes a chosen checkpoint's slim
 copy) evaluates the newest file under `scale-c-2026-12-07-milestones/`, forced. No laptop needs to be on. CI ignores
 the branch. Models with round summaries (Lemma, Theorem) need `pure_arena`; `scripts/eval_danlm.sh` (`batched_arena`)
@@ -922,16 +956,17 @@ therefore still needs that setup or new code. Background: [play-support review](
 ## 10. Other
 
 - **Botzone.** `eval.botzone.export` and the NumPy player both call `validate_architecture` (`eval/botzone/numpy_actor.py`). Since Dec 4, 2026
-  the NumPy player implements the decoder actor of the current run (private trunk and decoder, masked observation, leaky units, hidden
+  the NumPy player implements the Sketch decoder actor (private trunk and decoder, masked observation, leaky units, hidden
   norms, afterstate and context inputs) as well as the old single-reader one; checked against torch on u25792 (120 decisions, all argmaxes
   equal, largest logit difference 4.6e-5). Since Dec 8, 2026 it also implements the Lemma/Theorem additions (router with
   independent rounds, rank frontend and candidate rank readout, round summaries; search is refused for summary actors); checked
   against torch on Lemma u7688 and Theorem u5828 (1,000 decisions each, all argmaxes equal). Export with
-  `python -m eval.botzone.export CHECKPOINT OUT.npz` (`--dtype float16` halves the file; Theorem fits Botzone's 256 MB only
-  that way), package with `python -m eval.botzone.pack --single-file`. See
+  `python -m eval.botzone.export CHECKPOINT OUT.npz` and package with
+  `python -m eval.botzone.pack --single-file`. The earlier Theorem u36456 played with full FP32
+  precision. The NumPy player rejects Borel 2 grid models. See
   [action-set-and-botzone](topics/action-set-and-botzone.md).
-- **Play server.** [play/README.md](../play/README.md). It binds `0.0.0.0` unless `--host` is given, and its default checkpoint is an
-  October one; pass `--checkpoint`.
+- **Play server.** [play/README.md](../play/README.md). Normal play defaults to `0.0.0.0` and a local Sketch u36000 file.
+  Pass `--host 127.0.0.1` for local play and `--checkpoint` to select a downloaded model.
 - **Profiling.** `--profile-collection` and `--profile-learn` (also settable with `--resume-set`) log phase times;
   `GUANZERO_CPROFILE_DIR=DIR` writes one Python profile per rank. Never quote throughput from a profiled run. `bench.history_arms`
   compares resume-settable options inside one run. All `bench/` tools and their commands: [bench/README.md](../bench/README.md).

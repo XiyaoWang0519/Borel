@@ -11,6 +11,7 @@ not rename or move them. See also [eval/](../eval/README.md),
 
 ## Files
 
+For the current training path, see [Borel 2](#borel-2-reference-training). The labels below describe Borel 1.
 **prod** marks the path used by Lemma and Theorem in the December 13 checkpoints.
 **opt-in** marks an optional implementation. **diag** marks a diagnostic or experiment.
 
@@ -107,8 +108,7 @@ The [evaluation guide](../eval/README.md#historical-evaluations) explains how to
 There is **no config file** for the Transformer. A run is defined by command-line flags:
 `python -m train.history_ddp --help`. Each run option is a `HistoryPPOConfig` field
 (`history_config.py`) whose flag `build_parser` generates; `history_ddp.build_parser` adds
-`--world-size`, `--spread-gpus`, `--ddp-backend` and the `--ddp-global-minibatch` field. The flags of the live run are recorded in
-[docs/TRAINING.md](../docs/TRAINING.md).
+`--world-size`, `--spread-gpus`, `--ddp-backend` and the `--ddp-global-minibatch` field. See the [formal recipe](../docs/TRAINING.md#3-the-live-recipe) and [Velocity presets](../docs/TRAINING.md#borel-2-on-velocity).
 
 ## Three contracts of a config option
 
@@ -303,7 +303,8 @@ Botzone player supports them on decoder actors, and the DanLM arena serves round
 
 ## Borel 2 reference training
 
-Use a fresh lineage. The following single-process starting configuration uses the
+For the eight-process formal run and TF32 resume settings, see the
+[operator guide](../docs/TRAINING.md#borel-2-on-velocity). The following single-process starting configuration uses the
 Lemma-sized trunk and optimizer. Supply the device, output, seed, updates, batch
 sizes and checkpoint cadence separately. A short Colab rehearsal tested this grid
 and its 100-update teaching warmup on CUDA. Record the chosen batch sizes,
