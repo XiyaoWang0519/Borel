@@ -221,6 +221,12 @@ Sketch 名次据项目负责人回忆，曾进前十。榜上只能留一个版�
 | 某次实验的数据 | [报告索引](../reports/README.md) |
 | 更早的进展 | [archive/STATUS_HISTORY.md](STATUS_HISTORY.md) |
 
+## 2026-12-12 Theorem 重新租用原节点前的进度
+
+| 作业 | 做什么 | 状态 | 怎么查 |
+|---|---|---|---|
+| CloudRift（`scale-c-2026-12-07`） | **Borel 1 Theorem**，两张 RTX PRO 6000 Blackwell | **在跑**，从 u26892 接续。12-12 15:06 已完成第 29,231 次更新。4,582 → 6,352 决策/秒 | `bash .work/cloudrift-c-2026-12-07/poll.sh` 或 W&B 的 `-refresh` 记录 |
+
 ## 2026-12-12 替换的训练进度读数
 
 | 作业 | 做什么 | 状态 | 怎么查 |

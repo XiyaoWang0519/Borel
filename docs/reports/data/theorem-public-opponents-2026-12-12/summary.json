@@ -1,0 +1,476 @@
+{
+  "git_commit": "98e923b0074a561d2d73a374c8091e2ac36f845d",
+  "source_sha256": "186936239b1ced21aaabef80ce2b3f589f43638bd92b09d1f4e31fabfcfdebb2",
+  "source": {
+    "bridge.py": "6429669c5fa92325bb1b9758666e3b7f283105ef43cb8d55ad885a936ddd7410",
+    "arena_run.py": "f8b6d2df450a01302c60080f6c2b8595f3a72d095178d4e67126917dce9de82b",
+    "perfect.py": "3290b1d2acb507d19bbffc2842a2638143f4a4d59094e3bac1919037197d6751",
+    "bulk.py": "4ab0efe437cdb7eaf3f6d2fb9671fde9bc942df586b6caf73b3bda1d82b98af2",
+    "covers.cpp": "a5f2e7f2c902b32a5edb17008281f789627e201fa37c0bcc2d05d6f79aaa23aa",
+    "fast_dk.py": "cc15657f5ee201ea7d1a9b90ede85723754dd9b7f0cada08e486fd7015aeccf0",
+    "score.py": "732e09e5d7c612cd7530a259eeff7f2419566714b0b3aa4a26579fa59bc81f9a",
+    "privacy.py": "cc97bcdde3524e3e537b9edf08b3dfd1b31c68bdd2dffdefeb6c436830484207",
+    "check_covers.py": "7e9c93ff691d42ec3f6f7e6de5f07e999bd1cb95b67fcf17ad2590e9b5407fde",
+    "verify_perfect.py": "5b339a9328d3f1d6cbe8143a7d5228efa940d233dfb4b6ce70c80e84de06fbf0",
+    "exceptions.py": "ce1ba9766ebd46e67874dc0ab3de90d480aeb087452772a019938ef289ff86ec",
+    "audit_export.py": "74608b9415714b7327934c7bfe1e27f50a7d242d9505997b1208ce52eb3098d0",
+    "inspect_iluman.py": "e5952fa0803355c14f3deb11e50bae58104e15e035b579b0bff2b737eb35ef75",
+    "evidence_bundle.py": "880a8afb69d775ce55b00a69db1ea6944c690e5b3aab86c54e37b782f493de83"
+  },
+  "evaluated_points": 26,
+  "expected_deals": 4000,
+  "seed": 2026111001,
+  "tribute_fraction": 0.5,
+  "bootstrap_samples": 5000,
+  "baseline": {
+    "checkpoint_id": "70adefeac0eb25d277f7a58ab3b2c096430ab3b85cdb4600e43d3f0ec33a0320",
+    "policy_id": "9c9b1ab4f5d4f0167a6d9cb2b2748a1a7f49edfc96f28ba937937a0e992c8d09",
+    "engine_digest": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594",
+    "checkpoint_sha256": "1185ee65bf9d2627547afbbf4635028236535c9031b24d86b36f5f9854606a94",
+    "levels_per_round": 0.597125,
+    "levels_per_round_ci95": [
+      0.564121875,
+      0.631
+    ],
+    "round_win_rate": 0.56325,
+    "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e"
+  },
+  "privacy": {
+    "states": 1297,
+    "by_seat": {
+      "3": 309,
+      "0": 346,
+      "1": 338,
+      "2": 304
+    },
+    "by_tribute": {
+      "single": 420,
+      "double": 127,
+      "none": 657,
+      "anti": 93
+    },
+    "stats": {
+      "hidden_changed": 1256,
+      "candidate_rows": 153462,
+      "double_exchange_held": 56
+    },
+    "disagreements": 0
+  },
+  "cover_checks": {
+    "seconds": 3.4509967909543775,
+    "parity": {
+      "beam_top": 208,
+      "full_search_all": 468
+    },
+    "heart_level_counts": {
+      "0": 532,
+      "1": 140,
+      "2": 4
+    },
+    "levels": {
+      "0": 4,
+      "1": 4,
+      "2": 4,
+      "3": 4,
+      "4": 4,
+      "5": 4,
+      "6": 4,
+      "7": 4,
+      "8": 4,
+      "9": 4,
+      "10": 4,
+      "11": 4,
+      "12": 4
+    },
+    "mismatches": 0
+  },
+  "exception_checks": {
+    "masked_rows": 0,
+    "matched_actions": 2639,
+    "seat_1": 605,
+    "nonforced": 1941,
+    "seat_3": 797,
+    "passes": 1971,
+    "legs": 60,
+    "seat_2": 622,
+    "seat_0": 615,
+    "disagreements": 0
+  },
+  "onnx_file_check": {
+    "file": "v8p2b_best_step850k_wr640.onnx",
+    "sha256": "7863ddfd22ed2b7e4855631bd19b5afcc021bca1223f8f215d04bbdbced1a3be",
+    "bytes": 84565606,
+    "repository_sha": "79f596283a683b3154100f4b0a933994bb91ca84",
+    "files": [
+      ".gitattributes",
+      "README.md",
+      "guandan_dmc_v5.onnx",
+      "models/v8_best_step3810k_wr585.onnx",
+      "models/v8p2b_best_step850k_wr640.onnx",
+      "models/v8p2b_best_wr625.onnx"
+    ],
+    "runtime": "1.30.0",
+    "providers": [
+      "CPUExecutionProvider"
+    ],
+    "tensors": [
+      [
+        "history",
+        [
+          "batch_size",
+          15,
+          62
+        ],
+        "tensor(float)"
+      ],
+      [
+        "state_action",
+        [
+          "batch_size",
+          770
+        ],
+        "tensor(float)"
+      ],
+      [
+        "q_value",
+        [
+          "batch_size",
+          1
+        ],
+        "tensor(float)"
+      ]
+    ],
+    "metadata": {},
+    "description": "",
+    "graph_description": "",
+    "diagnostic": "zero tensor shape check only",
+    "finite": true,
+    "zeros_output": [
+      [
+        -0.042944006621837616
+      ],
+      [
+        -0.042944006621837616
+      ]
+    ],
+    "reference_discussion_num": 1,
+    "comments": 1,
+    "rounds": 0,
+    "scored": false
+  },
+  "perfectdan": {
+    "scored_deals": 4000,
+    "excluded_deals_mirror_failed": 0,
+    "excluded_deal_ids": [],
+    "failed_legs_by_kind": {},
+    "levels_per_round": 2.99325,
+    "levels_per_round_ci95": [
+      2.990125,
+      2.996
+    ],
+    "round_win_rate": 0.999,
+    "round_legs": 8000,
+    "by_tribute": {
+      "single": {
+        "deals": 1247,
+        "levels_per_round": 2.9951884522854852
+      },
+      "double": {
+        "deals": 520,
+        "levels_per_round": 2.996153846153846
+      },
+      "none": {
+        "deals": 1981,
+        "levels_per_round": 2.990661282180717
+      },
+      "anti": {
+        "deals": 252,
+        "levels_per_round": 2.998015873015873
+      }
+    },
+    "first128_reference": {
+      "masked_rows": 0,
+      "matched_actions": 10950,
+      "seat_1": 2791,
+      "nonforced": 7472,
+      "seat_3": 2785,
+      "passes": 8606,
+      "legs": 256,
+      "seat_0": 2680,
+      "seat_2": 2694,
+      "disagreements": 0
+    },
+    "opponent": "pd",
+    "opponent_sha256": "2ab758e44da01498be4a7537f9222efbcdf32e1a7b2ebd40a0a90263998551bb",
+    "checkpoint_sha256": "1185ee65bf9d2627547afbbf4635028236535c9031b24d86b36f5f9854606a94",
+    "policy_id": "9c9b1ab4f5d4f0167a6d9cb2b2748a1a7f49edfc96f28ba937937a0e992c8d09",
+    "checkpoint_id": "70adefeac0eb25d277f7a58ab3b2c096430ab3b85cdb4600e43d3f0ec33a0320",
+    "engine_digest": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594",
+    "deals": 4000,
+    "seed": 2026111001,
+    "tribute_fraction": 0.5,
+    "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+    "bootstrap_samples": 5000,
+    "round_win_rate_ci95": [
+      0.99825,
+      0.999625
+    ],
+    "wins": 7992,
+    "level_histogram": {
+      "-1": 8,
+      "2": 22,
+      "3": 7970
+    },
+    "elapsed_worker_s": 2992.7030575315584,
+    "wall_s_span": 3193.3348677158356,
+    "stats": {
+      "ours_Straight": 8516,
+      "gd_candidates": 8774277,
+      "upstream_candidates": 8684451,
+      "mapped_rows": 8684451,
+      "gd_only": 89826,
+      "mapped_pass_only": 0,
+      "network": 339426,
+      "opp_Straight": 3022,
+      "ours_Pass": 142401,
+      "opp_StraightFlush": 4733,
+      "opp_Pass": 266102,
+      "opp_Pair": 11316,
+      "opp_Bomb": 9660,
+      "opp_Single": 33759,
+      "ours_Single": 77516,
+      "opp_Triple": 4064,
+      "ours_Bomb": 22904,
+      "ours_Pair": 22944,
+      "ours_FullHouse": 19389,
+      "opp_Tube": 1740,
+      "ours_Tube": 4444,
+      "ours_Triple": 7636,
+      "ours_StraightFlush": 2340,
+      "ours_Plate": 1924,
+      "opp_FullHouse": 4526,
+      "opp_Plate": 460,
+      "ours_JokerBomb": 83,
+      "opp_JokerBomb": 44
+    },
+    "checks": {
+      "Tribute": 4574,
+      "actions": 658671,
+      "BackTribute": 4574,
+      "play": 649523,
+      "opponent_can_answer_rival": 179350,
+      "ours_can_answer_rival": 88107,
+      "ours_passed_to_rival": 44880,
+      "voluntary_pass": 281174,
+      "opponent_can_answer_partner": 27734,
+      "plays_using_heart_level": 14510,
+      "forced_pass": 127329,
+      "ours_can_answer_partner": 93688,
+      "ours_passed_to_partner": 77217,
+      "opponent_passed_to_partner": 18954,
+      "opponent_passed_to_rival": 140123,
+      "legs": 8000
+    },
+    "invalid": 0,
+    "failures": 0,
+    "levels_covered": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "source": {
+      "bridge.py": "6429669c5fa92325bb1b9758666e3b7f283105ef43cb8d55ad885a936ddd7410",
+      "arena_run.py": "f8b6d2df450a01302c60080f6c2b8595f3a72d095178d4e67126917dce9de82b",
+      "perfect.py": "3290b1d2acb507d19bbffc2842a2638143f4a4d59094e3bac1919037197d6751"
+    },
+    "smoke_picks": 174,
+    "smoke_theorem": 150,
+    "wins_per_pair": {
+      "2": 3992,
+      "1": 8
+    },
+    "passed_to_rival": {
+      "ours": {
+        "can_beat_rival": 88107,
+        "passed": 44880,
+        "pass_rate": 0.50938063944976
+      },
+      "opponent": {
+        "can_beat_rival": 179350,
+        "passed": 140123,
+        "pass_rate": 0.7812824086980764
+      }
+    },
+    "first_shard_start": "2026-12-12T19:13:56-05:00",
+    "last_shard_end": "2026-12-12T20:07:10-05:00",
+    "csv_sha256": "80cd740aa0bbdd2761051ae644e2c34cee7fe00b4fa17453440e4198c829a8dc"
+  },
+  "danks": {
+    "scored_deals": 4000,
+    "excluded_deals_mirror_failed": 0,
+    "excluded_deal_ids": [],
+    "failed_legs_by_kind": {},
+    "levels_per_round": 0.690625,
+    "levels_per_round_ci95": [
+      0.651996875,
+      0.7295
+    ],
+    "round_win_rate": 0.578625,
+    "round_legs": 8000,
+    "by_tribute": {
+      "single": {
+        "deals": 1247,
+        "levels_per_round": 0.7193263833199679
+      },
+      "double": {
+        "deals": 520,
+        "levels_per_round": 0.6634615384615384
+      },
+      "none": {
+        "deals": 1981,
+        "levels_per_round": 0.6779404341241797
+      },
+      "anti": {
+        "deals": 252,
+        "levels_per_round": 0.7043650793650794
+      }
+    },
+    "matched_reference": {
+      "deals": 16,
+      "actions": 2938,
+      "picks": 1176,
+      "original_s": 335.85394554195227,
+      "local_s": 17.182951126014814
+    },
+    "opponent": "dk",
+    "opponent_sha256": "91356edfd46ccfd54d03d5ce8bf181d3b31326d5650897a5a3d0c29e1bcedb08",
+    "checkpoint_sha256": "1185ee65bf9d2627547afbbf4635028236535c9031b24d86b36f5f9854606a94",
+    "policy_id": "9c9b1ab4f5d4f0167a6d9cb2b2748a1a7f49edfc96f28ba937937a0e992c8d09",
+    "checkpoint_id": "70adefeac0eb25d277f7a58ab3b2c096430ab3b85cdb4600e43d3f0ec33a0320",
+    "engine_digest": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594",
+    "deals": 4000,
+    "seed": 2026111001,
+    "tribute_fraction": 0.5,
+    "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+    "bootstrap_samples": 5000,
+    "round_win_rate_ci95": [
+      0.569625,
+      0.587875
+    ],
+    "wins": 4629,
+    "level_histogram": {
+      "-3": 951,
+      "-2": 508,
+      "-1": 1912,
+      "1": 776,
+      "2": 1029,
+      "3": 2824
+    },
+    "elapsed_worker_s": 5382.15476930025,
+    "wall_s_span": 2934.778012752533,
+    "stats": {
+      "ours_Straight": 8939,
+      "gd_candidates": 13445502,
+      "upstream_candidates": 13212815,
+      "mapped_rows": 13212815,
+      "gd_only": 1589495,
+      "mapped_pass_only": 0,
+      "network": 278911,
+      "opp_Straight": 11152,
+      "ours_Pass": 184816,
+      "opp_Pass": 197804,
+      "opp_Pair": 20589,
+      "ours_Pair": 24102,
+      "ours_Bomb": 22948,
+      "opp_Bomb": 18905,
+      "opp_Single": 66752,
+      "ours_Single": 75305,
+      "ours_StraightFlush": 2156,
+      "ours_Tube": 4369,
+      "ours_Triple": 5382,
+      "opp_Triple": 3527,
+      "ours_FullHouse": 16546,
+      "opp_FullHouse": 14080,
+      "opp_Tube": 4494,
+      "opp_StraightFlush": 4019,
+      "ours_Plate": 1772,
+      "opp_Plate": 1514,
+      "opp_JokerBomb": 96,
+      "ours_JokerBomb": 39
+    },
+    "checks": {
+      "Tribute": 4574,
+      "actions": 698454,
+      "BackTribute": 4574,
+      "play": 689306,
+      "opponent_can_answer_rival": 176013,
+      "ours_can_answer_rival": 168288,
+      "ours_passed_to_rival": 78603,
+      "voluntary_pass": 270348,
+      "opponent_can_answer_partner": 55242,
+      "opponent_passed_to_partner": 47697,
+      "opponent_passed_to_rival": 88093,
+      "ours_can_answer_partner": 64913,
+      "ours_passed_to_partner": 55955,
+      "forced_pass": 112272,
+      "plays_using_heart_level": 15244,
+      "legs": 8000
+    },
+    "invalid": 0,
+    "failures": 0,
+    "levels_covered": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "source": {
+      "bridge.py": "6429669c5fa92325bb1b9758666e3b7f283105ef43cb8d55ad885a936ddd7410",
+      "arena_run.py": "f8b6d2df450a01302c60080f6c2b8595f3a72d095178d4e67126917dce9de82b"
+    },
+    "smoke_picks": 63,
+    "smoke_theorem": 75,
+    "wins_per_pair": {
+      "1": 2547,
+      "2": 1041,
+      "0": 412
+    },
+    "passed_to_rival": {
+      "ours": {
+        "can_beat_rival": 168288,
+        "passed": 78603,
+        "pass_rate": 0.46707430119794635
+      },
+      "opponent": {
+        "can_beat_rival": 176013,
+        "passed": 88093,
+        "pass_rate": 0.5004914409731099
+      }
+    },
+    "first_shard_start": "2026-12-12T19:17:25-05:00",
+    "last_shard_end": "2026-12-12T20:06:20-05:00",
+    "csv_sha256": "c3f4691ddbfc45c58284cb6c72a271c234224affd04ea9d1f3b8c41292e8a249"
+  },
+  "start": "2026-12-12T19:13:56-05:00",
+  "end": "2026-12-12T20:07:10-05:00",
+  "elapsed_span_s": 3193.3348677158356
+}

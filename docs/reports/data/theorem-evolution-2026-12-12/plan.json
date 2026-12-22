@@ -1,0 +1,30 @@
+{
+  "selected": [
+    124,
+    620,
+    1116,
+    4588,
+    9920,
+    10912,
+    15624,
+    24304,
+    29636
+  ],
+  "duel_seed": 2026121203,
+  "probe_seed": 2026121204,
+  "probe": "Two lineups, 32 deals each with seat swap. 0..31 u29636 vs u124, 32..63 u15624 vs u4588. All decisions with >1 legal action. Original moves forced after recording independent answers, including explicit passes. Cluster both legs by deal.",
+  "denominators": {
+    "mate": "Partner top, partner still holds cards, at least one legal non-pass. Play pass.",
+    "mateout": "Partner top and out, can beat. Play pass.",
+    "enemy": "Enemy top, can beat. Play pass.",
+    "bomb": "Enemy top, bomb (incl straight flush and joker bomb) available. Use bomb.",
+    "urgent": "Enemy top has 1-2 cards remaining, bomb available. Use bomb.",
+    "ordinary": "Enemy top has >=6 cards left, bomb available. Use bomb.",
+    "block": "Leading with next clockwise player holding one card; single and multi available. Lead multiple cards.",
+    "early": "Leading with >=15 cards, ordinary straight and other types available. Lead ordinary straight.",
+    "combo": "Leading with >=15, a non-bomb of >=5 available. Lead non-bomb of >=5.",
+    "exit": "Can empty own hand with a single legal action, also other choices leaving cards. Empty now.",
+    "breakbomb": "Leading with >=4 of a natural rank. Split a natural four-or-more group by playing a strict subset in a non-bomb."
+  },
+  "bootstrap": "10000 deal-level bootstrap resamples, same draw for all models. Report adjacent differences. Descriptive, no multiplicity correction."
+}

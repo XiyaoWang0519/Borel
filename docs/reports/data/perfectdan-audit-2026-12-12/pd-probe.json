@@ -1,0 +1,6 @@
+{
+  "different_table_same_vector": true,
+  "different_level_same_vector": true,
+  "big_joker_equals_empty_hand_block": true,
+  "small_joker_equals_empty_hand_block": false
+}

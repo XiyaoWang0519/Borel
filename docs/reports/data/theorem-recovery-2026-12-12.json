@@ -1,0 +1,246 @@
+{
+  "run": "scale-c-2026-12-07",
+  "time_zone": "America/Toronto",
+  "training_source_sha256": "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71",
+  "engine_sha256": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+  "incident": {
+    "kernel": [
+      [
+        "2026-12-12T19:45:21-05:00",
+        "NVRM: Xid (PCI:0000:01:00): 79, GPU has fallen off the bus."
+      ],
+      [
+        "2026-12-12T19:45:21-05:00",
+        "NVRM: GPU 0000:01:00.0: GPU has fallen off the bus."
+      ],
+      [
+        "2026-12-12T19:45:21-05:00",
+        "NVRM: Xid (PCI:0000:01:00): 154, GPU recovery action changed from 0x0 (None) to 0x2 (Node Reboot Required)"
+      ],
+      [
+        "2026-12-12T19:45:21-05:00",
+        "NVRM: Xid (PCI:0000:06:00): 154, GPU recovery action changed from 0x0 (None) to 0x2 (Node Reboot Required)"
+      ]
+    ],
+    "error_counts": {
+      "cuda_launch_failure": 4,
+      "closed_by_peer": 4,
+      "oom": 0
+    },
+    "trainer_exit_rc": 1,
+    "trainer_exit_recorded": "2026-12-12T19:45:58-05:00",
+    "all_last_updates": [
+      30836,
+      30836,
+      30836,
+      30836,
+      30836,
+      30836,
+      30836,
+      30836
+    ],
+    "previous_gpu_temperature_c": {
+      "samples": 1323,
+      "median": [
+        92,
+        81
+      ],
+      "max": [
+        94,
+        83
+      ],
+      "last": [
+        92,
+        82
+      ],
+      "last_at": "2026-12-12T19:44:47-05:00"
+    },
+    "previous_disk_last_used": "2026-12-12T19:58:49-05:00",
+    "prior_resources_released": true,
+    "prior_status": "Inactive"
+  },
+  "resume": {
+    "last_saved_update": 30752,
+    "excluded_old_only": [
+      30753,
+      30836
+    ],
+    "full_file_sha256": "1c3a0272329fb2fb630b37aa20408b9a469abc2a056ac23c694dc39921d52723",
+    "full_bytes": 9465814703,
+    "model_sha256": "d37eb74b74171ac6392169063b71a107c3f64dd903866c0aba94ae52e3d0f58b",
+    "optimizer_validation": {
+      "actor": {
+        "adam_states": 767,
+        "steps": [
+          934662
+        ],
+        "parameters": 75422915
+      },
+      "critic": {
+        "adam_states": 18,
+        "steps": [
+          934662
+        ],
+        "parameters": 16740353
+      }
+    },
+    "snapshots": 28,
+    "archive": 16,
+    "gpu_tests": [
+      "11 passed, 16 deselected in 9.20s",
+      "11 passed, 16 deselected in 8.36s"
+    ],
+    "training_restart": "2026-12-12T23:16:18-05:00",
+    "same_node": true,
+    "supervisor": "kit/run-c.sh",
+    "world_size": 8,
+    "device_count": 2,
+    "first_new_heartbeat": "2026-12-12T23:16:18-05:00",
+    "armed": true
+  },
+  "cost_controls": {
+    "verified": "2026-12-12T23:41:45-05:00",
+    "instances_billing": 1,
+    "hourly_usd": 3.98,
+    "reserved_at": "2026-12-12T23:10:12-05:00",
+    "old_training_stop": "2026-12-17T23:11:11-05:00",
+    "stop_by": "2026-12-17T18:56:42-05:00",
+    "release_request_by": "2026-12-17T19:18:42-05:00",
+    "watchdog_rebound": true,
+    "poll_rebound": true
+  },
+  "first_new_checkpoint": {
+    "verified": "2026-12-12T23:41:36-05:00",
+    "offsite_verified": "2026-12-12T23:42:01-05:00",
+    "full_sha256": "7e87f06466ef7decc41121255f3e318dbdc068b116cd823188d5c5f08d96baf6",
+    "model_sha256": "1f494e40e9d7c2446594e017643bba7a34f4c2b72becfba4151efa67e9b82611",
+    "full_bytes": 9465815855,
+    "updates": 30876,
+    "global_decisions": 2023489536,
+    "adam_min_steps": {
+      "actor": 938370,
+      "critic": 938370
+    },
+    "snapshots": 28,
+    "archive": 16,
+    "pinned_backup_revision": "055ba4792a8ac55f5f8e6a066b2f5c47903b40a8",
+    "rank_checks": [
+      {
+        "rank": 0,
+        "updates": 124,
+        "non_increasing": 0,
+        "retries": 0,
+        "last": 30876
+      },
+      {
+        "rank": 1,
+        "updates": 124,
+        "non_increasing": 0,
+        "retries": 0,
+        "last": 30876
+      },
+      {
+        "rank": 2,
+        "updates": 124,
+        "non_increasing": 0,
+        "retries": 0,
+        "last": 30876
+      },
+      {
+        "rank": 3,
+        "updates": 124,
+        "non_increasing": 0,
+        "retries": 0,
+        "last": 30876
+      },
+      {
+        "rank": 4,
+        "updates": 124,
+        "non_increasing": 0,
+        "retries": 0,
+        "last": 30876
+      },
+      {
+        "rank": 5,
+        "updates": 124,
+        "non_increasing": 0,
+        "retries": 0,
+        "last": 30876
+      },
+      {
+        "rank": 6,
+        "updates": 124,
+        "non_increasing": 0,
+        "retries": 0,
+        "last": 30876
+      },
+      {
+        "rank": 7,
+        "updates": 124,
+        "non_increasing": 0,
+        "retries": 0,
+        "last": 30876
+      }
+    ],
+    "wandb_last": 30897,
+    "progress_check": {
+      "first": 30754,
+      "last": 30896,
+      "updates": 143,
+      "seconds": 1471.766,
+      "decisions_s": 6367.62,
+      "samples_s": 3804.674,
+      "optimizer_s": 2.916,
+      "microbatch_matches": 8,
+      "gpu_leaders": [
+        0,
+        1
+      ],
+      "nccl": [
+        2,
+        28,
+        9
+      ],
+      "nccl_copy_request": null,
+      "rank_retries": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "peak_allocated_mib_per_rank": [
+        20399,
+        20884,
+        19753,
+        20487,
+        20895,
+        20964,
+        19987,
+        19983
+      ],
+      "issues": []
+    },
+    "hardware": {
+      "xid_since_restart": 0,
+      "observations": 47,
+      "first_sample": "2026-12-12T23:21:55-05:00",
+      "last_sample": "2026-12-12T23:41:08-05:00",
+      "max_temp_c": [
+        93,
+        79
+      ],
+      "throttle_samples": [
+        0,
+        0
+      ]
+    }
+  },
+  "poll_result": {
+    "update": 30899,
+    "time": "2026-12-12T23:41:50-05:00"
+  }
+}
