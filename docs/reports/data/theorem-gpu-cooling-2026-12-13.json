@@ -1,0 +1,454 @@
+{
+  "timezone": "America/Toronto",
+  "recorded_until": "2026-12-13T06:30:50-05:00",
+  "last_update": 32549,
+  "cause_check": {
+    "card_limits_C": {
+      "max_operating": 93,
+      "slowdown": 95,
+      "shutdown": 98
+    },
+    "gpu0_temperature": {
+      "before_speedup_u25891_26892": {
+        "samples": 466,
+        "at_least_93_C": 1,
+        "median_C": 91.0,
+        "max_C": 93,
+        "gpu0_utilisation_mean_pct": 85.7
+      },
+      "eleven_hours_before_first_fault_u26895_30833": {
+        "samples": 1323,
+        "at_least_93_C": 197,
+        "median_C": 92,
+        "max_C": 94,
+        "start": "2026-12-12T08:23:26-05:00",
+        "end": "2026-12-12T19:44:47-05:00",
+        "last_seven_C": [
+          94,
+          94,
+          94,
+          93,
+          93,
+          90,
+          92
+        ]
+      },
+      "three_hours_before_second_fault_u30837_31824": {
+        "samples": 332,
+        "at_least_93_C": 85,
+        "median_C": 92.0,
+        "max_C": 94,
+        "gpu0_utilisation_mean_pct": 91.1
+      }
+    },
+    "hours": {
+      "start_to_speedup_without_fault": 105.4,
+      "speedup_to_first_fault": 14.8,
+      "restart_to_second_fault": 3.1,
+      "chance_both_in_last_17_9_of_123_3_hours_if_unrelated": 0.021
+    },
+    "fault_position_seconds_after_previous_update": {
+      "first": 3.18,
+      "second": 8.95
+    },
+    "fans_automatic_pct_at_425w": {
+      "gpu0": 52,
+      "gpu1": 41,
+      "range_pct": [
+        30,
+        100
+      ],
+      "fans_per_card": 2
+    },
+    "half_second_sampling_under_425w_cap": {
+      "gpu0_C": [
+        84,
+        87
+      ],
+      "gpu0_margin_C": [
+        6,
+        10
+      ],
+      "gpu1_C": [
+        62,
+        71
+      ],
+      "low_W": 105,
+      "peaks_W": [
+        530,
+        598
+      ]
+    },
+    "pcie_after_recovery": {
+      "speed": "32 GT/s (Gen5)",
+      "width": "x8",
+      "replay_counter": 0,
+      "error_bits_set": 0
+    },
+    "kernel_log_before_faults": "only \"LTR is disabled\" notices (28 in five days, then 6); no AER, thermal or out-of-memory line",
+    "cuda_allocation_retries_before_faults": 0,
+    "temperature_vs_learn_seconds_correlation": 0.02,
+    "sources": "probe2.out to probe6.out and temperatures.json in .work/theorem-incident-20261213-rootcause/; pre.json and wb.json in .work/theorem-incident-20261213/"
+  },
+  "fans": {
+    "gpu0_manual_100pct_since": "2026-12-13T05:13:13-05:00",
+    "gpu1_manual_100pct_since": "2026-12-13T05:18:20-05:00",
+    "tool": "~/gz/fan-1213/fan.py on the machine"
+  },
+  "restart": {
+    "stop_requested": "2026-12-13T05:33:15-05:00",
+    "trainer_exited": "2026-12-13T05:33:43-05:00",
+    "saved_update": 32262,
+    "upload_receipts_checked": "slim and full u32262, 05:37:57",
+    "supervisor_started": "2026-12-13T05:38:45-05:00",
+    "trainer_started": "2026-12-13T05:39:16-05:00",
+    "start_id": 1797158325,
+    "limit_500w": "2026-12-13T05:41:23-05:00",
+    "limit_550w": "2026-12-13T05:43:28-05:00",
+    "limit_600w": "2026-12-13T05:45:38-05:00",
+    "verified_marker_written": "2026-12-13T05:59:10-05:00",
+    "first_periodic_checkpoint": 32364,
+    "source": "3b83aea95caf",
+    "trim_cuda_cache": true
+  },
+  "guard": {
+    "change": "limit above 600 W requests a stop (was 425 W); fans below 90% are set back to 100%; margin and instantaneous power are logged",
+    "files": {
+      "kit/flight.py": {
+        "at_recovery": "eca50058ac57fd6b15a4f3e4ca484ce032704e4eee1f4a60c880371a9f5f52ee",
+        "since_0538": "71eeb79c1cf32b4cc976640ca537265a510b4c56e4e8c5d30a53dcf708c92d23"
+      },
+      "kit/run-c.sh": "2bbef804c3dae49ff8013b1f36d442151f4cb965a00ce8b7eaf6b61468ddd09c",
+      "kit/heartbeat.py": "46719a7b173f8b83c52f298db64bd0dd2aad6aebe54251d4119d8e70c4cef724"
+    }
+  },
+  "temperature": [
+    {
+      "window": "425 W, fans automatic, after warm-up",
+      "start": "2026-12-13T03:55:31-05:00",
+      "end": "2026-12-13T05:13:11-05:00",
+      "samples": 464,
+      "flags": [
+        "None"
+      ],
+      "gpu0": {
+        "median_C": 84.0,
+        "max_C": 86.0,
+        "at_least_93_C": 0,
+        "max_GiB": 82.58,
+        "watts_median": 425,
+        "watts_max": 442,
+        "fan_pct": [
+          50.0,
+          52.0
+        ],
+        "limit_w": [
+          425.0
+        ]
+      },
+      "gpu1": {
+        "median_C": 68.0,
+        "max_C": 71.0,
+        "at_least_93_C": 0,
+        "max_GiB": 83.14,
+        "watts_median": 409,
+        "watts_max": 443,
+        "fan_pct": [
+          39.0,
+          41.0
+        ],
+        "limit_w": [
+          425.0
+        ]
+      }
+    },
+    {
+      "window": "425 W, fans 100%",
+      "start": "2026-12-13T05:21:20-05:00",
+      "end": "2026-12-13T05:33:19-05:00",
+      "samples": 72,
+      "flags": [
+        "None"
+      ],
+      "gpu0": {
+        "median_C": 69.0,
+        "max_C": 71.0,
+        "at_least_93_C": 0,
+        "max_GiB": 81.88,
+        "watts_median": 425,
+        "watts_max": 442,
+        "fan_pct": [
+          100.0,
+          100.0
+        ],
+        "limit_w": [
+          425.0
+        ]
+      },
+      "gpu1": {
+        "median_C": 60.0,
+        "max_C": 63.0,
+        "at_least_93_C": 0,
+        "max_GiB": 81.73,
+        "watts_median": 413,
+        "watts_max": 438,
+        "fan_pct": [
+          100.0,
+          100.0
+        ],
+        "limit_w": [
+          425.0
+        ]
+      }
+    },
+    {
+      "window": "500 W, fans 100%, 2 min",
+      "start": "2026-12-13T05:41:38-05:00",
+      "end": "2026-12-13T05:43:19-05:00",
+      "samples": 10,
+      "flags": [
+        "None"
+      ],
+      "gpu0": {
+        "median_C": 70.0,
+        "max_C": 73.0,
+        "at_least_93_C": 0,
+        "max_GiB": 74.99,
+        "watts_median": 496,
+        "watts_max": 507,
+        "fan_pct": [
+          100.0,
+          100.0
+        ],
+        "limit_w": [
+          500.0
+        ],
+        "margin_min_C": 20.0,
+        "instant_watts_max": 605
+      },
+      "gpu1": {
+        "median_C": 61.5,
+        "max_C": 63.0,
+        "at_least_93_C": 0,
+        "max_GiB": 76.02,
+        "watts_median": 468,
+        "watts_max": 503,
+        "fan_pct": [
+          100.0,
+          100.0
+        ],
+        "limit_w": [
+          500.0
+        ],
+        "margin_min_C": 30.0,
+        "instant_watts_max": 587
+      }
+    },
+    {
+      "window": "550 W, fans 100%, 2 min",
+      "start": "2026-12-13T05:43:43-05:00",
+      "end": "2026-12-13T05:45:30-05:00",
+      "samples": 11,
+      "flags": [
+        "None"
+      ],
+      "gpu0": {
+        "median_C": 77.0,
+        "max_C": 79.0,
+        "at_least_93_C": 0,
+        "max_GiB": 79.96,
+        "watts_median": 550,
+        "watts_max": 556,
+        "fan_pct": [
+          100.0,
+          100.0
+        ],
+        "limit_w": [
+          550.0
+        ],
+        "margin_min_C": 14.0,
+        "instant_watts_max": 639
+      },
+      "gpu1": {
+        "median_C": 66.0,
+        "max_C": 67.0,
+        "at_least_93_C": 0,
+        "max_GiB": 79.07,
+        "watts_median": 524,
+        "watts_max": 553,
+        "fan_pct": [
+          100.0,
+          100.0
+        ],
+        "limit_w": [
+          550.0
+        ],
+        "margin_min_C": 25.0,
+        "instant_watts_max": 617
+      }
+    },
+    {
+      "window": "600 W, fans 100%",
+      "start": "2026-12-13T05:48:38-05:00",
+      "end": "2026-12-13T06:30:48-05:00",
+      "samples": 252,
+      "flags": [
+        "None"
+      ],
+      "gpu0": {
+        "median_C": 84.0,
+        "max_C": 87.0,
+        "at_least_93_C": 0,
+        "max_GiB": 82.62,
+        "watts_median": 580,
+        "watts_max": 606,
+        "fan_pct": [
+          100.0,
+          100.0
+        ],
+        "limit_w": [
+          600.0
+        ],
+        "margin_min_C": 7.0,
+        "instant_watts_max": 676
+      },
+      "gpu1": {
+        "median_C": 70.0,
+        "max_C": 72.0,
+        "at_least_93_C": 0,
+        "max_GiB": 83.19,
+        "watts_median": 526,
+        "watts_max": 605,
+        "fan_pct": [
+          100.0,
+          100.0
+        ],
+        "limit_w": [
+          600.0
+        ],
+        "margin_min_C": 21.0,
+        "instant_watts_max": 627
+      }
+    }
+  ],
+  "at_600w_ten_minute_blocks": {
+    "columns": [
+      "minute",
+      "gpu0_median_C",
+      "gpu0_max_C",
+      "gpu0_margin_min_C",
+      "gpu1_max_C"
+    ],
+    "rows": [
+      [
+        3,
+        84.0,
+        85.0,
+        8.0,
+        70.0
+      ],
+      [
+        13,
+        84.0,
+        86.0,
+        7.0,
+        71.0
+      ],
+      [
+        23,
+        85.0,
+        86.0,
+        7.0,
+        71.0
+      ],
+      [
+        33,
+        84.0,
+        87.0,
+        7.0,
+        72.0
+      ],
+      [
+        43,
+        86.0,
+        86.0,
+        7.0,
+        71.0
+      ]
+    ]
+  },
+  "steps_median_seconds_per_update": {
+    "500 W, u32272-32282": 10.86,
+    "550 W, u32284-32294": 10.69
+  },
+  "speed": {
+    "method": "training clock differences per update; 425 W: u32015-32262, 600 W: u32300-32547; each window holds two periodic saves when complete; independent circular block bootstrap, blocks of 8 updates, 10,000 draws, seed 20261213",
+    "capped_425w": {
+      "first": 32015,
+      "last": 32262,
+      "updates": 248,
+      "decisions_per_second": 5259.4,
+      "mean_seconds": 12.461,
+      "median_seconds": 12.358,
+      "slowest_seconds": [
+        13.3,
+        23.5,
+        23.7
+      ],
+      "collect_median": 3.414,
+      "learn_median": 8.897,
+      "update_median": 11.866,
+      "retries": 0
+    },
+    "at_600w": {
+      "first": 32300,
+      "last": 32547,
+      "updates": 248,
+      "decisions_per_second": 6135.6,
+      "mean_seconds": 10.681,
+      "median_seconds": 10.555,
+      "slowest_seconds": [
+        15.0,
+        22.2,
+        23.4
+      ],
+      "collect_median": 2.858,
+      "learn_median": 7.37,
+      "update_median": 10.062,
+      "retries": 0
+    },
+    "change_pct": 16.66,
+    "interval95": [
+      14.48,
+      18.77
+    ],
+    "without_updates_longer_than_1_5x_median": {
+      "capped": 5298.0,
+      "at_600w": 6192.6,
+      "dropped": [
+        2,
+        2
+      ],
+      "change_pct": 16.89,
+      "interval95": [
+        15.62,
+        18.04
+      ]
+    },
+    "before_incident_no_save": {
+      "first": 31761,
+      "last": 31824,
+      "updates": 64,
+      "decisions_per_second": 6429.6,
+      "mean_seconds": 10.193,
+      "collect_median": 2.87,
+      "learn_median": 7.21,
+      "update_median": 9.877
+    },
+    "at_600w_vs_before_incident_pct": -3.69
+  },
+  "run_state": {
+    "stop_files": [],
+    "gpu_event_log": false
+  }
+}

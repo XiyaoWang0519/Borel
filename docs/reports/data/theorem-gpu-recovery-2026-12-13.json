@@ -1,0 +1,477 @@
+{
+  "timezone": "America/Toronto",
+  "old_fault": "2026-12-12T19:45:21-05:00",
+  "new_fault": "2026-12-13T02:22:14-05:00",
+  "same_gpu": true,
+  "new_kernel": {
+    "xid": [
+      [
+        "1797146534.420639",
+        "79"
+      ],
+      [
+        "1797146534.422500",
+        "154"
+      ],
+      [
+        "1797146534.422541",
+        "154"
+      ]
+    ],
+    "bus": true,
+    "oom": false,
+    "lines": 3852056,
+    "thermal": false
+  },
+  "stage": "learn",
+  "signals": [
+    "unspecified launch failure",
+    "connection closed by peer",
+    "cuda error",
+    "RuntimeError",
+    "Traceback"
+  ],
+  "metrics": [
+    {
+      "update": 31824,
+      "cuda_peak_reserved_bytes": 22921871360,
+      "cuda_allocation_retries": 0,
+      "global_update_seconds": 10.17853073399965
+    },
+    {
+      "update": 31824,
+      "cuda_peak_reserved_bytes": 22777167872,
+      "cuda_allocation_retries": 0,
+      "global_update_seconds": 10.17853073399965
+    },
+    {
+      "update": 31824,
+      "cuda_peak_reserved_bytes": 21315452928,
+      "cuda_allocation_retries": 0,
+      "global_update_seconds": 10.17853073399965
+    },
+    {
+      "update": 31824,
+      "cuda_peak_reserved_bytes": 22412263424,
+      "cuda_allocation_retries": 0,
+      "global_update_seconds": 10.17853073399965
+    },
+    {
+      "update": 31824,
+      "cuda_peak_reserved_bytes": 22615687168,
+      "cuda_allocation_retries": 0,
+      "global_update_seconds": 10.17853073399965
+    },
+    {
+      "update": 31824,
+      "cuda_peak_reserved_bytes": 22437429248,
+      "cuda_allocation_retries": 0,
+      "global_update_seconds": 10.17853073399965
+    },
+    {
+      "update": 31824,
+      "cuda_peak_reserved_bytes": 22299017216,
+      "cuda_allocation_retries": 0,
+      "global_update_seconds": 10.17853073399965
+    },
+    {
+      "update": 31824,
+      "cuda_peak_reserved_bytes": 22573744128,
+      "cuda_allocation_retries": 0,
+      "global_update_seconds": 10.17853073399965
+    }
+  ],
+  "trainer_exit": "{\"rc\": 1, \"reason\": \"exited\", \"time\": \"2026-12-13T07:22:57Z\"}",
+  "last_wandb_sample": "2026-12-13T02:22:06-05:00",
+  "thermal_before": [
+    {
+      "n": 466,
+      "median_C": 91.0,
+      "max_C": 93,
+      "at_least_93_C": 1,
+      "max_GiB": 75.39
+    },
+    {
+      "n": 466,
+      "median_C": 76.0,
+      "max_C": 78,
+      "at_least_93_C": 0,
+      "max_GiB": 75.04
+    }
+  ],
+  "thermal_failed": [
+    {
+      "n": 332,
+      "median_C": 92.0,
+      "max_C": 94,
+      "at_least_93_C": 85,
+      "max_GiB": 85.92
+    },
+    {
+      "n": 332,
+      "median_C": 80.0,
+      "max_C": 82,
+      "at_least_93_C": 0,
+      "max_GiB": 86.9
+    }
+  ],
+  "thermal_canary": [
+    {
+      "n": 213,
+      "median_C": 83,
+      "max_C": 86,
+      "at_least_93_C": 0,
+      "max_GiB": 80.9
+    },
+    {
+      "n": 213,
+      "median_C": 67,
+      "max_C": 71,
+      "at_least_93_C": 0,
+      "max_GiB": 81.32
+    }
+  ],
+  "speed": {
+    "previous": 6429.6,
+    "current": 5334.7,
+    "delta_pct": -17.03,
+    "interval95": [
+      -17.66,
+      -16.31
+    ],
+    "prior_seconds": [
+      10.264836110989563,
+      10.070444368990138,
+      9.916668987018056,
+      10.286507940967567,
+      9.941365552018397,
+      10.182549681980163,
+      9.864879707049113,
+      10.274664379947353,
+      10.287312444008421,
+      10.426327419001609,
+      10.038435208029114,
+      10.360581348999403,
+      10.014652455982286,
+      10.385083404020406,
+      9.795574702962767,
+      10.497244699043222,
+      10.066662176977843,
+      10.297700240975246,
+      10.249378678039648,
+      10.472214385983534,
+      10.349871120997705,
+      10.406710028008092,
+      10.024780759995338,
+      10.114913062017877,
+      10.201720682962332,
+      10.458523758046795,
+      9.829752034973353,
+      10.236777619982604,
+      10.047419838025235,
+      10.506034570978954,
+      10.206581121019553,
+      10.638515894010197,
+      10.423323024006095,
+      10.461010707949754,
+      10.237185451027472,
+      10.281618378998246,
+      10.226465646002907,
+      9.986050649022218,
+      9.776558990997728,
+      10.05412292497931,
+      10.106738474976737,
+      10.255346918012947,
+      9.842942988034338,
+      10.179668706958182,
+      10.038935863994993,
+      10.144120617012959,
+      10.391627977020107,
+      10.188689581002109,
+      9.842507760971785,
+      10.277927339018788,
+      10.012015738000628,
+      9.932548323995434,
+      10.049227950978093,
+      10.70101010199869,
+      9.979842405009549,
+      10.436566223041154,
+      9.7846943239565,
+      10.266719178005587,
+      10.171166046988219,
+      10.440788520034403,
+      9.955032787984237,
+      10.349670829018578,
+      10.250401603989303,
+      10.581882655969821
+    ],
+    "current_seconds": [
+      11.77541368897073,
+      11.990923146018758,
+      11.231946112005971,
+      11.99580983899068,
+      11.677401888009626,
+      11.801285047025885,
+      12.65163198998198,
+      12.123687268991489,
+      12.149966357974336,
+      12.03978096100036,
+      12.568034432013519,
+      12.524387192039285,
+      12.364830771984998,
+      12.569458089012187,
+      12.071512895985506,
+      12.230277112976182,
+      12.352973859990016,
+      12.23597449803492,
+      12.55633188696811,
+      12.153448317025322,
+      12.429539068019949,
+      12.488318742951378,
+      11.833743853028864,
+      12.75087149697356,
+      12.232359587040264,
+      12.566439759975765,
+      12.198272449022625,
+      13.126496567972936,
+      12.258264159027021,
+      12.202680795977358,
+      12.108403475023806,
+      12.60352599795442,
+      11.951785858022049,
+      12.620183470018674,
+      12.017700075986795,
+      12.500636256008875,
+      11.877324713976122,
+      12.791592182009481,
+      12.023131037014537,
+      12.392662963015027,
+      12.460877952980809,
+      12.629142466990743,
+      12.081529803981539,
+      12.47479906101944,
+      12.239071534015238,
+      12.272548044973519,
+      12.110736651986372,
+      12.343141015036963,
+      12.004095197014976,
+      12.229883960972074,
+      12.173791298992,
+      12.830593482998665,
+      12.183241237013135,
+      12.487695408985019,
+      12.373759518028237,
+      12.433399274013937,
+      12.10846675594803,
+      12.651176278013736,
+      12.045504931011237,
+      12.233766063000076,
+      12.433474174002185,
+      12.548794691974763,
+      12.315059721993748,
+      12.522819704026915
+    ]
+  },
+  "restore": {
+    "update": 31744,
+    "source": "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71",
+    "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+    "actor": {
+      "adam_states": 767,
+      "steps": [
+        964342
+      ],
+      "parameters": 75422915
+    },
+    "critic": {
+      "adam_states": 18,
+      "steps": [
+        964342
+      ],
+      "parameters": 16740353
+    },
+    "sha256": "74205023ed14ada13560f8663faa27ba75c5d367bdb1b12dda19fb583bc19401",
+    "bytes": 10361117315,
+    "decisions": 2080374784,
+    "resume_count": 3,
+    "model": "1779f384dff29c4563b8f20c6a8d7d41e7b6ed3e42c1ccb091087f2311a116cd",
+    "legal": [
+      10,
+      303
+    ],
+    "snapshots": 31,
+    "archive": 16,
+    "sampler": "cuda"
+  },
+  "canary": {
+    "model_sha256": "4641a6cdec0806f3c7358890be4deaf38fbd7ad4d43e9a5d3b42d87f14d6f9ea",
+    "verified_at": 1797153433,
+    "sha256": "1c04bd3dfa91d785ed0aed4b42261802c707d9ed699cfb72f0a16edb896ece31",
+    "num_bytes": 10062686247,
+    "updates": 31868,
+    "decisions": 2088501248,
+    "optimizer_min_step": {
+      "actor": 967976,
+      "critic": 967976
+    },
+    "archive": 16,
+    "snapshots": 30,
+    "rank_checks": [
+      {
+        "rank": 0,
+        "updates": 124,
+        "non_increasing": 0,
+        "retries": 0,
+        "last": 31868
+      },
+      {
+        "rank": 1,
+        "updates": 124,
+        "non_increasing": 0,
+        "retries": 0,
+        "last": 31868
+      },
+      {
+        "rank": 2,
+        "updates": 124,
+        "non_increasing": 0,
+        "retries": 0,
+        "last": 31868
+      },
+      {
+        "rank": 3,
+        "updates": 124,
+        "non_increasing": 0,
+        "retries": 0,
+        "last": 31868
+      },
+      {
+        "rank": 4,
+        "updates": 124,
+        "non_increasing": 0,
+        "retries": 0,
+        "last": 31868
+      },
+      {
+        "rank": 5,
+        "updates": 124,
+        "non_increasing": 0,
+        "retries": 0,
+        "last": 31868
+      },
+      {
+        "rank": 6,
+        "updates": 124,
+        "non_increasing": 0,
+        "retries": 0,
+        "last": 31868
+      },
+      {
+        "rank": 7,
+        "updates": 124,
+        "non_increasing": 0,
+        "retries": 0,
+        "last": 31868
+      }
+    ],
+    "hardware": {
+      "xid_since_restart": 0,
+      "observations": 189,
+      "first_sample": 1797151537,
+      "last_sample": 1797153429,
+      "max_temp_c": [
+        86,
+        71
+      ],
+      "throttle_samples": [
+        0,
+        0
+      ],
+      "max_used_mib": [
+        82841.0,
+        83271.0
+      ],
+      "max_watts": [
+        441.69,
+        437.62
+      ]
+    },
+    "check_progress": {
+      "first": 31746,
+      "last": 31894,
+      "updates": 149,
+      "seconds": 1841.886,
+      "decisions_s": 5301.558,
+      "samples_s": 3174.599,
+      "optimizer_s": 2.387,
+      "microbatch_matches": 8,
+      "gpu_leaders": [
+        0,
+        1
+      ],
+      "nccl": [
+        2,
+        28,
+        9
+      ],
+      "nccl_copy_request": null,
+      "rank_retries": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "peak_allocated_mib_per_rank": [
+        20197,
+        20256,
+        20748,
+        19831,
+        19692,
+        20866,
+        19802,
+        20162
+      ],
+      "issues": []
+    },
+    "guard": {
+      "ceiling": 1797553302,
+      "stop": 1797551802,
+      "release": 1797553122
+    },
+    "last_refresh": 1797153171,
+    "wandb_last": 31895
+  },
+  "offsite": {
+    "revision": "0943e91b7f7c3285c2885507cb42d8fcaefcf795",
+    "sha256": "1c04bd3dfa91d785ed0aed4b42261802c707d9ed699cfb72f0a16edb896ece31",
+    "full_bytes": 10062686247
+  },
+  "live_at": "2026-12-13T04:21:17-05:00",
+  "latest_update": 31915,
+  "cost_controls": {
+    "time": 1797153458,
+    "old": "Inactive",
+    "released": true,
+    "new": "Active",
+    "new_released": false,
+    "same_node": true,
+    "active_count": 1,
+    "gpu_limit": 2,
+    "hourly_cents": 398.0,
+    "balance_cents": 47828,
+    "pending_cents": -238.79394697277777,
+    "aggregate_rate_cents": 398.0,
+    "watchdog_bound": true,
+    "operator_bound": true
+  },
+  "files": {
+    "kit/run-c.sh": "2bbef804c3dae49ff8013b1f36d442151f4cb965a00ce8b7eaf6b61468ddd09c",
+    "kit/heartbeat.py": "46719a7b173f8b83c52f298db64bd0dd2aad6aebe54251d4119d8e70c4cef724",
+    "kit/flight.py": "eca50058ac57fd6b15a4f3e4ca484ce032704e4eee1f4a60c880371a9f5f52ee",
+    "credit.py": "9bb89015fd16b0c1c6a9490acd09c5394bcebbb1469c35075553d70c9c4fd217"
+  }
+}
