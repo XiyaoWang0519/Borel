@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 if __package__:
@@ -93,10 +94,17 @@ def _render(data: dict, zh: bool, dark: bool) -> str:
         label(val, x, 138, "value")
     label(t["strength"], 32, 205, "head")
     label(t["yaxis"], 32, 229, "axis", muted)
-    for i, name in enumerate(["Sketch", "Lemma", "Theorem", "Borel 2"]):
+    names = ["Sketch", "Lemma", "Theorem", "Borel 2"]
+    widths = [1.4, 2, 2, 2.9]
+    radii = [2.4, 3.8, 2.6, 3.4]
+    dash = ' stroke-dasharray="5 5"'
+    for i, name in enumerate(names):
         x = 44 + i * 209
         color = (colors + [accent])[i]
-        add(rf.string(x, 267, 16, 1 if i < 3 else .5, color, seed=3 + i, up=True))
+        add(f'<path d="M{x-12} 267h26" stroke="{color}" stroke-width="{widths[i]}"'
+            f'{dash if i == 1 else ""}/>')
+        add(f'<circle cx="{x+1}" cy="267" r="{radii[i]}" fill="{bg if i == 1 else color}" '
+            f'stroke="{color}" stroke-width="{1.5 if i == 1 else 0}"/>')
         label(name, x + 20, 273, "name", color)
 
     # The source at live@b410224 doubles every 83.5 pixels, with zero
@@ -111,7 +119,7 @@ def _render(data: dict, zh: bool, dark: bool) -> str:
         return 310 + (b * step - v) * scale
 
     span = max(8, math.ceil(math.log2(max(1, u * STEP) / 62500000)))
-    dx = 744 / span
+    dx = 640 / span
 
     def sx(dec):
         return 76 + dx * math.log2(dec / 62500000)
@@ -119,36 +127,79 @@ def _render(data: dict, zh: bool, dark: bool) -> str:
     for i in range(a, b + 1):
         y = sy(i * step)
         if i:
-            add(f'<path d="M76 {y}H820" stroke="{line}"/>')
+            add(f'<path d="M76 {y}H716" stroke="{line}"/>')
         label(f"{step*i:+.1f}".replace("-", "−") if i else "0", 66, y + 4,
               "tick", muted if i else fg, "end")
     for i in range(span + 1):
         x = 76 + i * dx
         add(f'<path d="M{x} 310V528" stroke="{line}" opacity=".6"/>')
         label(live._fmt_tick(.0625 * 2**i), x, 550, "tick", muted, "middle")
-    add(f'<path d="M76 {sy(0)}H820" stroke="{fg}" stroke-width="1.5"/>')
-    label(t["decisions"] + tr(" (log scale)", "（对数坐标）"), 448, 581, "axis", muted, "middle")
-    traces = "\n".join(TRACES.read_text().splitlines()[1:-1])
-    for old_color, color in zip(old, colors):
-        traces = traces.replace(old_color, color)
+    add(f'<path d="M76 {sy(0)}H716" stroke="{fg}" stroke-width="1.5"/>')
+    label(t["decisions"] + tr(" (log scale)", "（对数坐标）"), 396, 581, "axis", muted, "middle")
+    # Paint the dashed line over the solid one. Green dots remain visible
+    # through the blue rings even at exactly coincident observations.
+    layers = [[], [], []]
+    green_dots = []
+    ends = []
+    for node in ET.parse(TRACES).getroot():
+        kind = node.tag.split("}")[-1]
+        node.tag = kind
+        key = "stroke" if "stroke" in node.attrib else "fill"
+        i = old.index(node.attrib[key])
+        node.set(key, colors[i])
+        if kind == "path":
+            node.set("stroke-width", str(widths[i]))
+            if i == 1:
+                node.set("stroke-dasharray", "5 5")
+            # The original paths retain hundredths of a pixel, enough for
+            # the two-decimal scores displayed on the source chart.
+            px, py = map(float, node.attrib["d"].split()[-1].split(","))
+            ends.append((76 + (px - 76) * dx / 83.5, (460.8 - py) / 109, i))
+        elif kind == "circle" and key == "fill":
+            node.set("r", str(radii[i]))
+            if i == 1:
+                node.attrib.update({"fill": bg, "stroke": colors[i], "stroke-width": "1.5"})
+            elif i == 2:
+                green_dots.append(ET.tostring(node, encoding="unicode"))
+                continue
+        layers[i].append(ET.tostring(node, encoding="unicode"))
     add(f'<g transform="translate(76 {sy(0)}) scale({dx/83.5} {scale/109}) translate(-76 -460.8)">')
-    add(traces)
-    add('</g>')
+    for i in (0, 2, 1):
+        add(f'<g id="{names[i]}">')
+        parts.extend(layers[i])
+        add('</g>')
+    add('<g id="Theorem-points">')
+    parts.extend(green_dots)
+    add('</g></g>')
     if pts:
         path = live._curve([(sx(n * STEP), sy(m)) for n, m, _, _ in pts])
-        add(f'<path d="{path}" fill="none" stroke="{accent}" stroke-width="2.2"/>')
+        add(f'<path d="{path}" fill="none" stroke="{accent}" stroke-width="{widths[3]}"/>')
         for n, m, lo, hi in pts:
             x = sx(n * STEP)
             add(f'<path d="M{x} {sy(lo)}V{sy(hi)}" stroke="{accent}" stroke-width="1.5" opacity=".55"/>')
-            add(f'<circle cx="{x}" cy="{sy(m)}" r="3.2" fill="{accent}"/>')
+            add(f'<circle cx="{x}" cy="{sy(m)}" r="{radii[3]}" fill="{accent}"/>')
         add(f'<circle cx="{x}" cy="{sy(m)}" r="6.2" fill="none" stroke="{accent}" stroke-width="1.4"/>')
+        ends.append((x, m, 3))
         status = f"u{n:,}   {m:+.3f}  [{lo:+.3f}, {hi:+.3f}]".replace("-", "−")
     else:
         status = tr("First evaluation from u1,400", "首次评测从 u1,400 开始")
     label(status, 848, 205, "series", accent, "end")
     if data.get("evaluating"):
         label(tr("Evaluating ", "评测中 ") + f"u{data['evaluating']:,}", 848, 229, "axis", muted, "end")
-    desc = " / ".join([when, *(f"{k} {v}" for _, k, v in fields), t["yaxis"], status])
+    # Stagger labels in the right margin without moving the measurements.
+    captions = []
+    previous_y = 290
+    for j, (x, score, i) in enumerate(sorted(ends, key=lambda end: -end[1])):
+        y = sy(score)
+        row = min(max(previous_y + 21, y), 526 - 21 * (len(ends) - j - 1))
+        previous_y = row
+        color = (colors + [accent])[i]
+        caption = f"{names[i]} {score:+.2f}".replace("-", "−")
+        captions.append(caption)
+        add(f'<path d="M{x+10:.1f} {y:.1f}L{x+24:.1f} {row:.1f}H735" '
+            f'fill="none" stroke="{color}" stroke-width="1" opacity=".55"/>')
+        label(caption, 742, row + 5, "series", color)
+    desc = " / ".join([when, *captions, *(f"{k} {v}" for _, k, v in fields), t["yaxis"], status])
     return rf.svg(880, 625, title, desc, parts)
 
 

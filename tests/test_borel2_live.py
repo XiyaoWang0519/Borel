@@ -32,7 +32,17 @@ def test_svg(tmp_path, points):
     assert len(files) == 4
     for p in files:
         root = ET.parse(p).getroot()
-        assert len(root.findall(".//{*}circle")) == 79 + len(points) + bool(points)
+        assert len(root.findall(".//{*}circle")) == 79 + 4 + len(points) + bool(points)
+        lemma = root.find(".//{*}g[@id='Lemma']")
+        theorem = root.find(".//{*}g[@id='Theorem']")
+        assert lemma.find("{*}path").get("stroke-dasharray")
+        assert not theorem.find("{*}path").get("stroke-dasharray")
+        assert lemma.find("{*}circle").get("fill") == root.find("{*}rect").get("fill")
+        dots = root.find(".//{*}g[@id='Theorem-points']")
+        assert dots.find("{*}circle").get("fill") == theorem.find("{*}path").get("stroke")
+        for caption in ("Sketch +0.20", "Lemma +0.74", "Theorem +0.78"):
+            assert caption in root.findtext("{*}desc")
+        assert ("Borel 2 " in root.findtext("{*}desc")) == bool(points)
         assert root.get("viewBox") == "0 0 880 625"
         assert not root.findall(".//{*}text")
         assert root.findall(".//{*}path[@transform]")
