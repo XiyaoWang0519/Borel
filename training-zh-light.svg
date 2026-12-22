@@ -1,15 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600" width="900" height="600" role="img">
-<title>Borel 2 · 自我对弈 · u679 · 2026-12-22 01:19 Toronto</title>
+<title>Borel 2 · 自我对弈 · u703 · 2026-12-22 01:24 Toronto</title>
 <rect width="900" height="600" rx="12" fill="#f8fafc"/>
 <text x="32" y="44" font-family="Arial, sans-serif" font-size="25" font-weight="700" fill="#13283b" text-anchor="start">Borel 2 · 自我对弈</text>
-<text x="868" y="43" font-family="Arial, sans-serif" font-size="14" font-weight="400" fill="#506479" text-anchor="end">多伦多  2026-12-22 01:19</text>
+<text x="868" y="43" font-family="Arial, sans-serif" font-size="14" font-weight="400" fill="#506479" text-anchor="end">多伦多  2026-12-22 01:24</text>
 <path d="M32 63H868 M32 157H868" stroke="#dae3eb"/>
 <text x="32" y="94" font-family="Arial, sans-serif" font-size="14" font-weight="400" fill="#506479" text-anchor="start">更新次数</text>
-<text x="32" y="131" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#bb4313" text-anchor="start">679</text>
+<text x="32" y="131" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#bb4313" text-anchor="start">703</text>
 <text x="210" y="94" font-family="Arial, sans-serif" font-size="14" font-weight="400" fill="#506479" text-anchor="start">自博弈决策</text>
-<text x="210" y="131" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#13283b" text-anchor="start">44,498,944</text>
+<text x="210" y="131" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#13283b" text-anchor="start">46,071,808</text>
 <text x="456" y="94" font-family="Arial, sans-serif" font-size="14" font-weight="400" fill="#506479" text-anchor="start">有效学习样本</text>
-<text x="456" y="131" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#13283b" text-anchor="start">27,162,690</text>
+<text x="456" y="131" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#13283b" text-anchor="start">28,110,626</text>
 <text x="692" y="94" font-family="Arial, sans-serif" font-size="14" font-weight="400" fill="#506479" text-anchor="start">最新存档</text>
 <text x="692" y="131" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#13283b" text-anchor="start">u620</text>
 <text x="32" y="197" font-family="Arial, sans-serif" font-size="19" font-weight="700" fill="#13283b" text-anchor="start">对 DanLM v1 每局净升级数</text>
