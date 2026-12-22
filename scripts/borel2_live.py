@@ -4,10 +4,14 @@ from __future__ import annotations
 import json
 import math
 import sys
-from datetime import datetime
-from html import escape
 from pathlib import Path
-from zoneinfo import ZoneInfo
+
+if __package__:
+    from . import live_figures as live
+else:
+    import live_figures as live
+
+rf = live.rf
 
 DEALS = 4000
 SEED = 2026111001
@@ -41,15 +45,27 @@ def point(report: dict, receipt: dict, engine: str) -> list:
 
 
 def render(data: dict, zh: bool, dark: bool) -> str:
+    previous = rf.GLYPHS
+    try:
+        rf.GLYPHS = json.loads(TRACES.with_name("live-glyphs.json").read_text())
+        rf.GLYPHS.update(json.loads(TRACES.with_name("borel2-glyphs.json").read_text()))
+        return _render(data, zh, dark)
+    finally:
+        rf.GLYPHS = previous
+
+
+def _render(data: dict, zh: bool, dark: bool) -> str:
     """Keep the original Borel 1 vector traces, including the measured error bars."""
     def tr(en, cn):
         return cn if zh else en
 
-    bg, fg, muted, line, accent = (
-        ("#101924", "#eef4ff", "#b3c4d6", "#2c3b50", "#ffab73") if dark else
-        ("#f8fafc", "#13283b", "#506479", "#dae3eb", "#bb4313"))
+    lang = "zh" if zh else "en"
+    t = live.T[lang]
+    c = rf.THEMES["dark" if dark else "light"]
+    bg, fg, muted, line = (c[k] for k in ("raised", "ink", "muted", "hairline"))
+    accent = "#ffad77" if dark else "#b54616"
     old = ["#7d8892", "#1f66ad", "#345a3a"]
-    colors = ["#a7b3c3", "#8fc9ff", "#90cc9c"] if dark else old
+    colors = ["#7a858f", c["string_ink"], c["leaf"]] if dark else old
     u = data["update"]
     pts = data["evals"]
     last = 0
@@ -57,81 +73,83 @@ def render(data: dict, zh: bool, dark: bool) -> str:
         if not threshold(last) <= n <= u or not -3 <= low <= mean <= high <= 3:
             raise ValueError("invalid curve order or score")
         last = n
-    when = datetime.fromtimestamp(data["time"], ZoneInfo("America/Toronto")).strftime("%Y-%m-%d %H:%M")
-    title = tr("Borel 2 · Self-play", "Borel 2 · 自我对弈")
-    parts = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600" width="900" height="600" role="img">',
-             f'<title>{title} · u{u} · {when} Toronto</title>',
-             f'<rect width="900" height="600" rx="12" fill="{bg}"/>']
+    when = t["updated"].format(when=live._when(data["time"], lang))
+    title = tr("Borel 2, training now", "Borel 2 正在训练")
+    parts = [f'<rect width="880" height="625" rx="3" fill="{bg}"/>']
     add = parts.append
 
-    def label(x, y, value, size=14, color=muted, anchor="start", weight=400):
-        add(f'<text x="{x}" y="{y}" font-family="Arial, sans-serif" font-size="{size}" '
-            f'font-weight="{weight}" fill="{color}" text-anchor="{anchor}">{escape(str(value))}</text>')
+    def label(value, x, y, style, color=fg, anchor="start"):
+        add(rf.text(value, x, y, style, color, anchor))
 
-    label(32, 44, title, 25, fg, weight=700)
-    label(868, 43, tr("Toronto  ", "多伦多  ") + when, 14, muted, "end")
-    add(f'<path d="M32 63H868 M32 157H868" stroke="{line}"/>')
+    label(title, 32, 48, "headline")
+    label(when, 848, 47, "unit", muted, "end")
+    add(f'<path d="M32 68.5H848 M32 167.5H848" stroke="{line}"/>')
     fields = [(32, tr("Updates", "更新次数"), f"{u:,}"),
-              (210, tr("Self-play decisions", "自博弈决策"), f"{u * STEP:,}"),
-              (456, tr("Learning samples", "有效学习样本"), format(data["samples"], ",")),
-              (692, tr("Latest save", "最新存档"), f"u{data['saved']:,}")]
+              (210, t["decisions"], f"{u * STEP:,}"),
+              (454, tr("Learning samples", "有效学习样本"), f"{data['samples']:,}"),
+              (696, tr("Latest save", "最新存档"), f"u{data['saved']:,}")]
     for x, name, val in fields:
-        label(x, 94, name)
-        label(x, 131, val, 24, accent if x == 32 else fg, weight=700)
-    label(32, 197, tr("Net levels per round vs DanLM v1", "对 DanLM v1 每局净升级数"), 19, fg, weight=700)
-    label(868, 196, tr("Bars show 95% intervals", "竖线表示 95% 区间"), 13, muted, "end")
+        label(name, x, 103, "head", muted)
+        label(val, x, 138, "value")
+    label(t["strength"], 32, 205, "head")
+    label(t["yaxis"], 32, 229, "axis", muted)
     for i, name in enumerate(["Sketch", "Lemma", "Theorem", "Borel 2"]):
-        x = 42 + i * 205
+        x = 44 + i * 209
         color = (colors + [accent])[i]
-        add(f'<circle cx="{x}" cy="230" r="5" fill="{color}"/>')
-        label(x + 13, 235, name, 15, color, weight=700)
-    # Source plot at live@b410224. The log axis doubles every 83.5 pixels.
-    # Its zero is y=460.8, with 109 pixels per level. Preserve the geometry.
+        add(rf.string(x, 267, 16, 1 if i < 3 else .5, color, seed=3 + i, up=True))
+        label(name, x + 20, 273, "name", color)
+
+    # The source at live@b410224 doubles every 83.5 pixels, with zero
+    # at 460.8 and 109 pixels per level. Retain its measured intervals.
     bottom = min([-0.8] + [lo for _, _, lo, _ in pts])
     top = max([1.2] + [hi for _, _, _, hi in pts])
     step = .4 if top - bottom <= 2.8 else .8
     a, b = math.floor(bottom / step), math.ceil(top / step)
-    scale = 232 / ((b - a) * step)
+    scale = 218 / ((b - a) * step)
 
     def sy(v):
-        return 265 + (b * step - v) * scale
+        return 310 + (b * step - v) * scale
+
+    span = max(8, math.ceil(math.log2(max(1, u * STEP) / 62500000)))
+    dx = 744 / span
 
     def sx(dec):
-        return 76 + 96 * math.log2(dec / 62500000)
+        return 76 + dx * math.log2(dec / 62500000)
 
     for i in range(a, b + 1):
         y = sy(i * step)
-        add(f'<path d="M76 {y}H844" stroke="{muted if i == 0 else line}"/>')
-        label(63, y + 5, f"{step*i:+.1f}" if i else "0", 13, muted, "end")
-    for i, tick in enumerate(["62.5M", "125M", "250M", "500M", "1B", "2B", "4B", "8B", "16B"]):
-        x = 76 + i * 96
-        add(f'<path d="M{x} 265V497" stroke="{line}"/>')
-        label(x, 519, tick, 13, muted, "middle")
+        if i:
+            add(f'<path d="M76 {y}H820" stroke="{line}"/>')
+        label(f"{step*i:+.1f}".replace("-", "−") if i else "0", 66, y + 4,
+              "tick", muted if i else fg, "end")
+    for i in range(span + 1):
+        x = 76 + i * dx
+        add(f'<path d="M{x} 310V528" stroke="{line}" opacity=".6"/>')
+        label(live._fmt_tick(.0625 * 2**i), x, 550, "tick", muted, "middle")
+    add(f'<path d="M76 {sy(0)}H820" stroke="{fg}" stroke-width="1.5"/>')
+    label(t["decisions"] + tr(" (log scale)", "（对数坐标）"), 448, 581, "axis", muted, "middle")
     traces = "\n".join(TRACES.read_text().splitlines()[1:-1])
     for old_color, color in zip(old, colors):
         traces = traces.replace(old_color, color)
-    add(f'<g transform="translate(76 {sy(0)}) scale({96/83.5} {scale/109}) translate(-76 -460.8)">')
+    add(f'<g transform="translate(76 {sy(0)}) scale({dx/83.5} {scale/109}) translate(-76 -460.8)">')
     add(traces)
     add('</g>')
     if pts:
-        path = " ".join(f"{sx(n*STEP):.2f},{sy(m):.2f}" for n, m, _, _ in pts)
-        add(f'<polyline points="{path}" fill="none" stroke="{accent}" stroke-width="3"/>')
+        path = live._curve([(sx(n * STEP), sy(m)) for n, m, _, _ in pts])
+        add(f'<path d="{path}" fill="none" stroke="{accent}" stroke-width="2.2"/>')
         for n, m, lo, hi in pts:
             x = sx(n * STEP)
-            add(f'<path d="M{x} {sy(lo)}V{sy(hi)}" stroke="{accent}" stroke-width="2"/>')
-            add(f'<circle cx="{x}" cy="{sy(m)}" r="4" fill="{accent}"/>')
-    label(450, 544, tr("Self-play decisions · logarithmic scale", "自博弈决策次数 · 对数坐标"), 13, muted, "middle")
-    if pts:
-        n, m, lo, hi = pts[-1]
-        status = f"Borel 2  ·  u{n:,}    {m:+.3f}  [{lo:+.3f}, {hi:+.3f}]"
+            add(f'<path d="M{x} {sy(lo)}V{sy(hi)}" stroke="{accent}" stroke-width="1.5" opacity=".55"/>')
+            add(f'<circle cx="{x}" cy="{sy(m)}" r="3.2" fill="{accent}"/>')
+        add(f'<circle cx="{x}" cy="{sy(m)}" r="6.2" fill="none" stroke="{accent}" stroke-width="1.4"/>')
+        status = f"u{n:,}   {m:+.3f}  [{lo:+.3f}, {hi:+.3f}]".replace("-", "−")
     else:
-        status = tr("First score after u1,400", "第 1,400 次更新后首次评测")
+        status = tr("First evaluation from u1,400", "首次评测从 u1,400 开始")
+    label(status, 848, 205, "series", accent, "end")
     if data.get("evaluating"):
-        status += tr("   ·   Evaluating ", "   ·   评测中 ") + f"u{data['evaluating']:,}"
-    label(32, 580, status, 14, accent, weight=700)
-    label(868, 580, tr("4,000 deals · seats swapped", "4,000 副牌 · 双方换座"), 14, muted, "end")
-    add("</svg>")
-    return "\n".join(parts) + "\n"
+        label(tr("Evaluating ", "评测中 ") + f"u{data['evaluating']:,}", 848, 229, "axis", muted, "end")
+    desc = " / ".join([when, *(f"{k} {v}" for _, k, v in fields), t["yaxis"], status])
+    return rf.svg(880, 625, title, desc, parts)
 
 
 def publish_files(data: dict, out: Path) -> None:

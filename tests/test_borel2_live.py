@@ -26,14 +26,17 @@ def test_verified_point():
 
 @pytest.mark.parametrize("points", [[], [[1488, -1.3, -1.5, -1.1]], [[1488, .1, .05, .2], [1736, .2, .1, .3]]])
 def test_svg(tmp_path, points):
-    data = dict(time=1797900000, samples=65000000, update=1800, saved=1736, evals=points)
+    data = dict(time=1797900000, samples=65000000, update=1800, saved=1736, evals=points, evaluating=1736)
     publish_files(data, tmp_path)
     files = list(tmp_path.glob("*.svg"))
     assert len(files) == 4
     for p in files:
         root = ET.parse(p).getroot()
-        assert len(root.findall(".//{*}circle")) == 79 + 4 + len(points)
-        assert "117,964,800" in p.read_text()
-        assert ("1,400" in p.read_text()) == (not points)
+        assert len(root.findall(".//{*}circle")) == 79 + len(points) + bool(points)
+        assert root.get("viewBox") == "0 0 880 625"
+        assert not root.findall(".//{*}text")
+        assert root.findall(".//{*}path[@transform]")
+        assert "117,964,800" in root.findtext("{*}desc")
+        assert ("1,400" in root.findtext("{*}desc")) == (not points)
     with pytest.raises(ValueError):
         publish_files(dict(data, evals=[[1488, 0, -.1, .1]] * 2), tmp_path)
