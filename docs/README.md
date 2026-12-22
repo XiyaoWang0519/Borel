@@ -31,6 +31,8 @@ Code directories carry their own maps: [train](../train/README.md),
 
 | Location | What it holds |
 |---|---|
+| [Borel 2 design and training plan](reports/borel2-design-2026-12-18.md) | December 18 design decisions, planned training losses and validation. See the operator guide for the existing trainer. |
+| [Borel 2 Colab rehearsal](reports/borel2-colab-2026-12-20.md) | CUDA checks, the measured training recipe, restart tests, memory use with historical opponents and the reproducible launch kit. |
 | [reports/](reports/README.md) | One Markdown file per experiment, plan or review, named `<topic>-YYYY-MM-DD.md`. Data files in `reports/data/`, figures in `reports/assets/` |
 | [archive/](archive/) | Trackers and logs of finished stages: [STATUS_HISTORY](archive/STATUS_HISTORY.md) (earlier status pages), [TRAINING_EVIDENCE](archive/TRAINING_EVIDENCE.md) (dated training notes moved out of the guide), [STAGE_C_TODO](archive/STAGE_C_TODO.md) (T0–T8 milestones), [PERF_TODO](archive/PERF_TODO.md), [COMPUTE_GUIDE](archive/COMPUTE_GUIDE.md), [M0](archive/M0_TODO.md), [M1](archive/M1_TODO.md), [M2](archive/M2_TODO.md), [Stage B](archive/STAGE_B_TODO.md), [WORK_LOG](archive/WORK_LOG.md). Their "TODO" names are historical; none is an active queue |
 | [ogd_parity_probes.md](ogd_parity_probes.md), [ogd_profile_findings.md](ogd_profile_findings.md) | Evidence for the OpenGuanDan rule profile; cited by the engine config and `eval/ogd_adapter/` |
