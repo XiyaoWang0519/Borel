@@ -90,15 +90,6 @@ def all_greedy(seats: Sequence[SeatSpec]) -> tuple[SeatSpec, ...]:
     return tuple(SeatSpec(s.model, True) for s in seats)
 
 
-def copy_stream(stream: PublicStream) -> PublicStream:
-    """An independent stream with the same events (no shared buffer)."""
-    out = PublicStream(stream.match_id)
-    tokens, rounds, phases = stream.arrays()
-    if len(tokens):
-        out.extend_tokens(np.array(tokens), np.array(rounds), np.array(phases))
-    return out
-
-
 def stream_record(stream: PublicStream) -> dict[str, np.ndarray]:
     tokens, rounds, phases = stream.arrays()
     return {"tokens": np.array(tokens), "rounds": np.array(rounds), "phases": np.array(phases),
