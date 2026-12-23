@@ -267,18 +267,6 @@ def round_bounds(rounds: np.ndarray, length: int, round_index: int) -> tuple[int
             int(np.searchsorted(head, round_index, side="right")))
 
 
-def effective_prefixes(streams: Sequence[PublicStream], round_index: np.ndarray,
-                       prefix: np.ndarray, tokens: int, max_rounds: int) -> np.ndarray:
-    """Positions of its compact context each decision reads: ``min(r, max_rounds)`` rounds of
-    ``tokens`` summaries, then the ``prefix - start`` events of its own round ``r``.
-    ``streams[i]`` is decision ``i``'s match stream."""
-    out = np.empty(len(streams), np.int64)
-    for i, (stream, r, p) in enumerate(zip(streams, round_index.tolist(), prefix.tolist())):
-        check_decision_round(stream, r)
-        out[i] = min(r, max_rounds) * tokens + p - round_bounds(stream.rounds, p, r)[0]
-    return out
-
-
 @dataclass
 class RoundPlan:
     """Host layout of one reference forward: which rounds to encode and how the
