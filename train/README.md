@@ -1,9 +1,10 @@
 # train/: module map
 
-The production path is `train.history_ddp` → `HistoryDDPTrainer(HistoryTrainer)` in
-`train.history_ppo` → `HistoryCollector` in `train.history_rollout` → `gd.VecEnv`.
-"history" is simply the name of the current model family (a Transformer that reads the
-public event history of a match), not a sub-feature.
+Borel 1 and 2 run [distributed training](history_ddp.py) over the
+[history PPO trainer](history_ppo.py). Its [collector](history_rollout.py)
+drives `gd.VecEnv`. Borel 3 has its own [trainer](borel3/ppo.py) and
+[collector](borel3/rollout.py). Both paths start from self-play and score
+every legal candidate.
 
 Training owns the public event stream, seat replay and training targets. Keep
 opponent adapters and checkpoint selection in `eval/`. Benchmarks import the
@@ -12,6 +13,27 @@ same runtime switches that the launcher uses.
 Modules are called by path from cluster job scripts and local evaluation kits, so do
 not rename or move them. See also [eval/](../eval/README.md),
 [tests/](../tests/README.md) and [docs/TRAINING.md](../docs/TRAINING.md).
+
+## Shared training code
+
+Use these modules directly when adding a model or evaluator. The history
+model, collector and trainer still export the old names for existing callers.
+
+| Change | Owning module |
+|---|---|
+| Public event tokens and match prefixes | [public_history.py](public_history.py) |
+| Padded streams, decision inputs, length groups and position encodings | [common/inputs.py](common/inputs.py) |
+| Candidate log probabilities and entropy per decision | [common/segments.py](common/segments.py) |
+| Public event store, decision rows, trajectory boundaries and learner batches | [common/buffer.py](common/buffer.py) |
+| Advantage estimation and simultaneous exchange handling | [advantages.py](advantages.py) |
+| Hidden hand counts and team returns | [rollout_targets.py](rollout_targets.py) |
+| Value network and optional action values | [common/critic.py](common/critic.py) and [rank encoder](history_critic.py) |
+
+The actor receives the public prefix, the acting seat's own observation and
+the legal candidates. The buffer stores the three other hands separately for
+the critic and training targets. Each trainer owns its sampling, loss weights,
+advantage normalization and checkpoint format. Keep the Borel 3 path independent
+of the history actor, collector, trainer and snapshot runtime.
 
 ## Borel 3 reference
 
@@ -95,13 +117,16 @@ For the current training path, see [Borel 2](#borel-2-reference-training). The l
 | `history_shared_router.py` | opt-in | Device-local storage for identical historical candidate projections, separate current-policy slots and private per-rank layouts |
 | `history_ppo.py` | prod | `HistoryTrainer`: PPO update, checkpoint, resume; also a one-process CLI |
 | `history_config.py` | prod | `HistoryPPOConfig` (one declaration per option, from which the CLI flags, `RESUME_OVERRIDES` and `policy_config` are generated), validation |
+| `history_reporting.py` | prod | Effective run manifest, critic calibration and learned tribute metrics |
+| `history_profiling.py` | diag | Optional cProfile runs and per-phase torch profiles |
 | `checkpoint_average.py` | diag | Mean of N checkpoints of one lineage, for evaluation only (cannot be resumed) |
 
 ### Model and inputs
 
 | File | Status | What it is |
 |---|---|---|
-| `history_model.py` | prod | **Reference forward pass**: `HistoryPolicyConfig`, `DecisionInputs`, actor, critic, checkpoint read/write |
+| `history_policy_config.py` | prod | Stored architecture, compatibility defaults and `config_record` |
+| `history_model.py` | prod | History actor, reference forward pass and checkpoint read/write |
 | `history_decoder.py` | prod | Multi-layer private cross-attention decoder; observation masking (`--private-obs-mode`); the extra step bucket for round summaries |
 | `history_round_summary.py` | prod | **Round summaries** (`--round-summary-tokens`): the `RoundSummarizer`, the host planner and reference forward that cut a match into rounds, and the pieces the caches share (`RoundStreamView`, `extend_round_items`). See [round summaries](#round-summaries) |
 | `history_attention.py` | prod | Causal and private attention calls (SDPA, PyTorch's attention kernel) |
@@ -122,7 +147,7 @@ For the current training path, see [Borel 2](#borel-2-reference-training). The l
 
 | File | Status | What it is |
 |---|---|---|
-| `history_rollout.py` | prod | `MatchEventStore`, `SequenceRolloutBuffer` (learner batches), `HistoryCollector` |
+| `history_rollout.py` | prod | `HistoryCollector` dispatches per-seat policies, manages caches and writes to the shared buffer |
 | `history_population.py` | prod | Past snapshots of this lineage used as partners and opponents; archive and its behaviour probe |
 | `advantages.py` | prod | NumPy advantage estimation |
 | `q_boost.py` | opt-in | Q-boosting advantages and critic targets (Fan and Farina 2026), used by `eval/q_offline.py` and online `--vrpo` (`SequenceRolloutBuffer.finalize_vrpo`) |
@@ -146,6 +171,9 @@ floating-point summation order). Background: [docs/topics/speed.md](../docs/topi
 | `history_rank_graph.py` | prod | `--rollout-rank-graph` replays the merged private rank reader. See [bounds and fallback](#merged-grid-and-router-graph) |
 | `history_append_graph.py`, `history_append_store.py` | prod | `--rollout-append-graph` captures grouped public event projection, paged attention and masked cache writes |
 | `history_grouped_router.py` | prod | `--rollout-grouped-router` runs the candidate router and belief grid on real rows with separate projection weights per policy. The rank encoder and merged Triton paged cache reuse these kernels when padding is heavy. Requires CUDA and Triton. Grouped projections use IEEE FP32 by default |
+| [history_snapshot_weights.py](history_snapshot_weights.py) | prod | Validate architectures and maintain the stacked weight slots in `SnapshotHeads` |
+| [history_snapshot_layout.py](history_snapshot_layout.py) | prod | Plan row, stream and candidate indices and padding for merged calls |
+| [history_snapshot_router.py](history_snapshot_router.py) | prod | Bucket candidates and run the stacked candidate router |
 | `history_snapshot_batch.py` | prod | One merged actor call over the stacked weights of all snapshot opponents (`--batch-snapshot-policies`). With `--batch-snapshot-encoder` too, the stacked copy (`SnapshotHeads`, grown 4 slots at a time) is the only one on the GPU: the trainer keeps population snapshots on the CPU (`HistoryPopulation(snapshot_device="cpu")`) |
 | `history_transfers.py` | prod | Packs mixed-dtype arrays into one host/GPU copy |
 
@@ -194,7 +222,7 @@ are). The option then matters in three places:
 | Contract | Where | Consequence |
 |---|---|---|
 | Fresh run | The `_opt` declaration; validation in `HistoryPPOConfig.__post_init__`, architecture rules in `check_architecture` (shared with `HistoryPolicyConfig`) | Defines a new lineage |
-| Stored architecture | A `HistoryPolicyConfig` field (`history_model.py`) of the same name, filled by `policy_config` and saved as `model_config` through `config_record`; declare it with `_arch(default)` so the record omits it while it is off (`_arch(default, "switch")`: while that switch is off) | Loading calls `HistoryPolicyConfig.from_record(model_config)`: removing or renaming a saved field breaks old checkpoints unless it is listed in `RETIRED_POLICY_KEYS`; changing a default changes the meaning of checkpoints that omit it |
+| Stored architecture | A `HistoryPolicyConfig` field (`history_policy_config.py`) of the same name, filled by `policy_config` and saved as `model_config` through `config_record`; declare it with `_arch(default)` so the record omits it while it is off (`_arch(default, "switch")`: while that switch is off) | Loading calls `HistoryPolicyConfig.from_record(model_config)`: removing or renaming a saved field breaks old checkpoints unless it is listed in `RETIRED_POLICY_KEYS`; changing a default changes the meaning of checkpoints that omit it |
 | Resume | `resume=True`, used via `--resume-set KEY=VALUE`, typed by the field's annotation | The saved `config` replaces the command-line one; only `--updates` and these keys can change it. Absent saved keys take today's defaults, unknown ones are ignored (`HistoryPPOConfig.from_payload`) |
 
 `tests/test_history_config.py` pins the generated flags, resume keys and the live recipe's
@@ -217,7 +245,7 @@ checks its own recipe and precision constraints. General `--resume-set`
 eligibility comes from the config fields' `resume` metadata.
 
 Removing an option: list its stored key and the value it always had in `RETIRED_OPTIONS`
-(`history_config.py`) or `RETIRED_POLICY_KEYS` (`history_model.py`). A stored config with
+(`history_config.py`) or `RETIRED_POLICY_KEYS` (`history_policy_config.py`). A stored config with
 that value loads with the key dropped; any other value is refused with an error naming the
 key. `tests/test_history_config.py` rebuilds the stored configs of the kept checkpoints
 under `.work/` (skipped where absent). Options removed on December 9, 2026: the window
@@ -286,12 +314,12 @@ Steps, in order:
 2. **Config:** `history_config.py`: one `_opt` field with `policy=True` (flag and
    `policy_config` follow), validation including incompatible combinations (architecture
    rules in `check_architecture`), `resume=True` only if switching mid-run is intended.
-3. **Reference model:** `history_model.py` (`HistoryPolicyConfig`, `config_record`,
-   actor/critic modules, `decision_states`, `candidate_features`, `candidate_outputs`),
-   plus `history_decoder.py` if the decoder reads it.
-4. **A new per-decision tensor** goes into `DecisionInputs` and every place that builds
+3. Update the stored architecture in `history_policy_config.py`, the actor in
+   `history_model.py` (`decision_states`, `candidate_features`, `candidate_outputs`),
+   and the affected readers in `common/critic.py` or `history_decoder.py`.
+4. **A new per-decision tensor** goes into `common/inputs.py` (`DecisionInputs`) and every place that builds
    or copies one:
-   - training: `history_rollout.py` (buffer storage, `training_batch`, `_infer_group`),
+   - training: `common/buffer.py` (storage and `training_batch`), `history_rollout.py` (`_infer_group`),
      `history_population.py` (`freeze_decision_inputs`, `decision_inputs_on_device`,
      `serialize_`/`deserialize_decision_inputs`: the behaviour probe is saved in
      checkpoints);
@@ -301,7 +329,7 @@ Steps, in order:
 
    | Implementation | What to do |
    |---|---|
-   | `history_snapshot_batch.py` | Reimplements the decision path over stacked weights. Update `merged_log_probs`, the stacked parameter lists and `validate_actor` |
+   | `history_snapshot_batch.py` | Reimplements the decision path over stacked weights. Update `merged_log_probs` and check the layout, router and the parameter lists and `validate_actor` in `history_snapshot_weights.py` |
    | `history_grouped_router.py` | Keep the grouped projection layout and the choice of row or candidate identity in sync with the router. Check slot reuse, gaps, unequal candidate counts, logits, rank features and new event projections against the padded path |
    | `history_learner_graphs.py` | If the rank encoder, public stream or round summarizer changes, check the live parameter list, static input shapes, padding and gradient accumulation across replay and eager chunks |
    | `history_inference.py`, `history_paged_cache.py` (`_append`, `_merged_append`), `SlabHistoryCache` in `eval/danlm/batched_arena.py` | Only if the public stream **encoder** changes: each has its own incremental append |

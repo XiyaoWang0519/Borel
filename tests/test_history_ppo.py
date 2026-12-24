@@ -19,7 +19,8 @@ from train.history_rollout import HIDDEN_DIM, MatchEventStore, SequenceRolloutBu
 from tests.helpers import small_trainer as small_config
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCES = (ROOT / "train" / "history_ppo.py", ROOT / "train" / "history_rollout.py")
+SOURCES = (ROOT / "train" / "history_ppo.py", ROOT / "train" / "history_rollout.py",
+           ROOT / "train" / "common" / "buffer.py")
 BANNED = ("StageBPolicy", "prune_candidates", "top_k", "reference", "load_policy",
           "train.policy", "train.model.GuandanModel")
 

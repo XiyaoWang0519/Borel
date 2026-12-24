@@ -30,7 +30,6 @@ Usage::
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
 import copy
 import gc
 from dataclasses import asdict
@@ -38,7 +37,6 @@ from functools import partial
 from itertools import chain, pairwise
 import json
 import math
-import os
 import signal
 from pathlib import Path
 import sys
@@ -50,35 +48,37 @@ import gd
 import numpy as np
 import torch
 from torch.nn import functional as F
-from infra.history_artifacts import engine_compatible, engine_digest, source_identity, sha256
+from infra.history_artifacts import engine_compatible, engine_digest, source_identity
 
+from train import history_exploration as exploration
+from train import history_reporting as reporting
 from train.ckpt import copy_checkpoint, restore_rng, rng_state
+from train.common.buffer import (EXCHANGE_PHASES, MatchEventStore, SequenceRolloutBuffer,
+                                 TrainingBatch, ragged_index)
+from train.common.segments import segment_entropy, segment_log_softmax
 from train.history_checkpoint_writer import periodic_checkpoints
 from train.history_config import (REWARD_SEMANTICS, RESUME_OVERRIDES, HistoryPPOConfig,  # noqa: F401
-                                  config_dict, reward_semantics,
+                                  config_dict, reward_semantics,  # noqa: F401 - compatibility export
                                   build_parser, config_from_args, optional_bool,  # noqa: F401 - compatibility export
                                   parse_resume_overrides)
-from train.history_model import (extend_actor, with_negative_slope, STAGE, TOKEN_SCHEMA_VERSION,
-                                 segment_log_softmax,
-                                 checkpoint_payload, config_record, count_parameters,
-                                 fresh_player, load_history_checkpoint, save_history_checkpoint)
+from train.history_model import (STAGE, checkpoint_payload, extend_actor, fresh_player,
+                                 load_history_checkpoint, save_history_checkpoint, with_negative_slope)
 from train.history_round_summary import RoundNextTargets
 from train.history_rank_encoder import rank_features
 from train.history_learner_graphs import LearnerGraphs
-from train.history_rollout import (EXCHANGE_PHASES, CollectStats, HistoryCollector, MatchEventStore,
-                                   SequenceRolloutBuffer, TrainingBatch, _PhaseTimer, ragged_index)
-from train.history_population import (HOUSE_ACTION_SET, HistoryPopulation, behavior_fingerprint,
+from train.history_rollout import CollectStats, HistoryCollector, _PhaseTimer
+from train.history_population import (HistoryPopulation, behavior_fingerprint,
                                       build_behavior_probe, decision_inputs_on_device,
                                       population_config_from_state, probe_matches)
-from train.history_response import (LEAD_SCHEMA, RESPONSE_SCHEMA, next_leader_labels,
-                                    opponent_response_labels)
+from train.history_profiling import (CPROFILE_BUILTINS_ENV, CPROFILE_ENV, TORCH_PROFILE_ENV,  # noqa: F401
+                                     TORCH_PROFILE_UPDATES_ENV, profile_phase, run_profiled)
+from train.history_response import next_leader_labels, opponent_response_labels
 from train.history_aux import (belief_loss, can_beat_loss, can_beat_targets, lead_loss,
                                next_token_loss, outcome_loss, rank_count_loss, round_outcomes,
                                select_label_candidates)
-from train.history_transfers import configure_float32_precision, runtime_settings, upload_arrays
+from train.history_transfers import configure_float32_precision, runtime_settings, upload_arrays  # noqa: F401
 from train.history_branch import BranchSampler, branch_batch, branch_loss, run_branches
-from train import history_exploration as exploration
-from train.public_history import TOKEN_DIM
+from train.public_history import TOKEN_SCHEMA_VERSION
 
 
 class _PreparedInputs(NamedTuple):
@@ -181,12 +181,6 @@ def branch_learning(config: HistoryPPOConfig) -> bool:
     """Branch labels are collected and their loss is on."""
     return config.branch_points > 0 and config.branch_coef > 0
 
-
-def segment_entropy(log_probs: torch.Tensor, rows: torch.Tensor, count: int) -> torch.Tensor:
-    """Entropy of each decision's full candidate distribution, ``[count]``."""
-    terms = -(log_probs.exp() * log_probs)
-    return torch.zeros(count, device=log_probs.device, dtype=log_probs.dtype).index_add_(
-        0, rows, terms)
 
 class HistoryTrainer:
     """Collect, learn, checkpoint. ``update()`` is one PPO iteration."""
@@ -566,70 +560,10 @@ class HistoryTrainer:
         record["seconds"] = time.perf_counter() - begin
         trims[point] = record
 
-    @contextmanager
     def torch_profile(self, phase: str):
-        """Diagnostic, off by default: with ``GUANZERO_TORCH_PROFILE_DIR`` set, the
-        updates of this process listed in ``GUANZERO_TORCH_PROFILE_UPDATES`` (comma
-        separated, 0 = the first update after start or resume) run ``phase`` under
-        ``torch.profiler`` and write per-operator and per-kernel totals to
-        ``<dir>/rank-<r>-update-<n>-<phase>.json``. Nothing trained or sampled
-        changes; that update's timings include the profiler's overhead."""
-        directory = os.environ.get(TORCH_PROFILE_ENV)
-        index = int(self.progress["updates"]) - self.session_first_update
-        wanted = {int(item) for item in
-                  os.environ.get(TORCH_PROFILE_UPDATES_ENV, "").split(",") if item.strip()}
-        if not directory or index not in wanted:
-            yield
-            return
-        from torch.profiler import ProfilerActivity, profile
-        cuda = self.device.type == "cuda"
-        path = Path(directory) / (f"rank-{getattr(self, 'rank', 0)}-update-{index}-{phase}.json")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        record = dict(phase=phase, update=int(self.progress["updates"]), process_update=index,
-                      cuda=cuda, torch=torch.__version__)
-
-        def failed(stage: str, error: Exception) -> None:
-            # A diagnostic must not end the run: record why there is no profile.
-            path.write_text(json.dumps(dict(record, events=[], error=(
-                f"{stage}: {type(error).__name__}: {error}")[:500]), indent=1) + "\n")
-
-        activities = [ProfilerActivity.CPU] + ([ProfilerActivity.CUDA] if cuda else [])
-        try:
-            if cuda:
-                torch.cuda.synchronize()
-            profiler = profile(activities=activities)
-            profiler.__enter__()
-        except Exception as error:
-            failed("start", error)
-            yield
-            return
-        begin = time.perf_counter()
-        try:
-            yield
-        finally:
-            try:
-                if cuda:
-                    torch.cuda.synchronize()
-                seconds = time.perf_counter() - begin
-                profiler.__exit__(None, None, None)
-                pick = lambda event, *names: next((getattr(event, name) for name in names
-                                                   if hasattr(event, name)), 0)
-                events = [dict(name=event.key, count=event.count,
-                               device=str(getattr(event, "device_type", "")).rsplit(".", 1)[-1],
-                               self_cpu_us=event.self_cpu_time_total,
-                               cpu_us=event.cpu_time_total,
-                               self_device_us=pick(event, "self_device_time_total",
-                                                   "self_cuda_time_total"),
-                               device_us=pick(event, "device_time_total", "cuda_time_total"))
-                          for event in profiler.key_averages()]
-                events.sort(key=lambda row: -(row["self_device_us"] or row["self_cpu_us"]))
-                path.write_text(json.dumps(dict(
-                    record, wall_seconds=seconds,
-                    self_device_seconds=sum(row["self_device_us"] for row in events) / 1e6,
-                    self_cpu_seconds=sum(row["self_cpu_us"] for row in events) / 1e6,
-                    events=events), indent=1) + "\n")
-            except Exception as error:
-                failed("finish", error)
+        return profile_phase(phase, update=int(self.progress["updates"]),
+                             first_update=self.session_first_update,
+                             rank=getattr(self, "rank", 0), device=self.device)
 
     def collection_profiled(self) -> bool:
         """Profile this update's collection: on, after this process's warmup updates."""
@@ -654,118 +588,7 @@ class HistoryTrainer:
     # -- manifest ---------------------------------------------------------------
 
     def write_manifest(self, *, distributed: dict[str, Any] | None = None) -> None:
-        manifest = {
-            "stage": STAGE, "lineage": self.lineage, "init": "random", "teacher": None,
-            "config": config_dict(self.config), "model_config": config_record(self.actor.config),
-            "engine_digest": self.run_identity["engine_digest"],
-            "source": self.run_identity["source"],
-            "source_changes": self.source_changes,
-            "config_changes": self.config_changes,
-            "engine_binary_sha256": sha256(Path(gd._gd_core.__file__)),
-            "token_schema": {"version": TOKEN_SCHEMA_VERSION, "dim": int(TOKEN_DIM),
-                             "forced_bit": False, "private_tribute_flags": False},
-            "reward": reward_semantics(self.config.tribute_policy),
-            "tribute_policy": self.config.tribute_policy,
-            "response_prediction": {
-                "schema": RESPONSE_SCHEMA, "mode": self.config.response_mode,
-                "coefficient": self.config.response_coef,
-                "target_source": "executed actions and future public events in own-lineage self-play",
-                "policy_input": "none",
-                "target_seat_or_future_events_in_actor_input": False,
-            },
-            "auxiliary_heads": {
-                "heads": list(self.actor.aux_head_names), "coefficient": self.config.aux_coef,
-                "warmup_updates": self.config.aux_warmup_updates,
-                "start_update": self.progress.get("aux_start_update"),
-                "targets": "next public token at every stream position; hidden-hand counts "
-                           "(critic storage); the acting team's round return; the seat "
-                           "that leads the next trick after the executed candidate",
-                "lead_schema": LEAD_SCHEMA,
-                **({"critic_teaching": {
-                    "target": "detached normalized critic slots before flattening",
-                    "loss": "mean squared error", "coefficient": 0.10,
-                    "warmup_updates": self.config.teaching_warmup_updates,
-                }} if self.config.critic_teaching else {}),
-                "policy_input": "none: heads read the encoder/decision state only "
-                                "(lead: the executed candidate's scorer input)",
-                **({"borel2": {
-                    "rank_count": "per hidden seat, count of each rank, each joker and the "
-                                  "wild heart card (stored hidden counts; public masks)",
-                    "can_beat": "per labelled candidate and hidden seat: cannot / bomb only / "
-                                "ordinary answer and one-play finish (engine legal moves)",
-                    "can_beat_candidates": self.config.can_beat_candidates,
-                    **({"branch": "candidate value from the scorer input; value minus the "
-                                  "highest-scored candidate's fits the net-level difference "
-                                  "of greedy branches to the round end (train/history_branch.py)",
-                        "branch_points": self.config.branch_points,
-                        "branch_candidates": self.config.branch_candidates,
-                        "branch_confident_share": self.config.branch_confident_share,
-                        "branch_coef": self.config.branch_coef,
-                        "branch_warmup_updates": self.config.branch_warmup_updates}
-                       if "branch" in self.actor.aux_head_names else {})}}
-                   if {"rank_count", "can_beat", "branch"} & set(self.actor.aux_head_names)
-                   else {}),
-            },
-            "candidates": "full canonical set in engine order; every candidate selectable",
-            "wild_usage": self.config.wild_usage,
-            "action_set": HOUSE_ACTION_SET,
-            "seats": "match-pinned current/own-lineage snapshot seats; learner rows only",
-            "population": {"snapshot_updates": self.config.snapshot_updates,
-                           "recent": self.config.population_recent,
-                           "snapshot_probability": self.config.snapshot_probability,
-                           "snapshot_play": ("greedy" if self.config.snapshot_greedy
-                                             else "sampled"),
-                           "archive_every": self.config.population_archive_every,
-                           "archive_size": self.config.population_archive_size,
-                           "archive_share": self.config.population_archive_share,
-                           "archive_filter": self.config.population_archive_filter,
-                           "archive_min_tv": self.config.population_archive_min_tv,
-                           "archive_max_age_updates": self.config.population_archive_max_age_updates,
-                           "behavior_probe_rows": self.config.population_behavior_probe_rows,
-                           "behavior_probe_seed": self.config.population_behavior_probe_seed,
-                           "guaranteed_learner_seats": 1},
-            "float32_precision": self.precision_record(),
-            "inference": {**runtime_settings(self.device),
-                          "causal_sdpa": self.actor.causal_sdpa,
-                          "rollout_kv_cache": self.collector.kv_cache,
-                          "rollout_batched_attention": self.actor.batched_private_attention,
-                          "rollout_wide_projection": self.actor.wide_private_projection,
-                          "learner_batched_attention": self.actor.batched_match_attention,
-                          "learner_length_groups": self.config.learner_length_groups,
-                          "learner_chosen_response": self.config.learner_chosen_response,
-                          "factor_scorer_input": self.actor.factor_scorer_input,
-                          "candidate_router_triton": self.actor.candidate_router_triton,
-                          "rollout_paged_cache": self.collector.paged_cache,
-                          "batch_snapshot_encoder": self.collector.batch_snapshot_encoder,
-                          "rollout_joint_learner": self.collector.joint_learner,
-                          "rollout_grouped_router": self.collector.grouped_router,
-                          "rollout_page_span": self.collector.page_span,
-                          "rollout_triton_paged_attention": self.collector.triton_paged_attention,
-                          "rollout_decoder_kv_cache": self.collector.decoder_kv_cache,
-                          "rollout_snapshot_decoder_kv_cache":
-                              self.collector.snapshot_decoder_kv_cache,
-                          "rollout_compact_snapshot_kv": self.collector.compact_snapshot_kv,
-                          "rollout_prefill_learner_cache":
-                              self.collector.prefill_learner_cache,
-                          "batch_snapshot_policies": self.config.batch_snapshot_policies,
-                          "rollout_trim_cuda_cache": self.config.rollout_trim_cuda_cache,
-                          "cuda_cache_trim": "torch.cuda.empty_cache() after collect and after "
-                                             "learn (None: with merged snapshot inference); "
-                                             "allocator timing only",
-                          "snapshot_batching": "merged head over stacked snapshot weights; "
-                                               "per-identity public KV cache",
-                          "reuse_cache_lengths": self.collector.reuse_cache_lengths,
-                          "cache_boundary": "public-only; separate policy/env/match; learner invalidated before learn"},
-            "resume": "restore optimizer/RNG/population; discard partial rounds and assignments; "
-                      "restart environments and public histories; no persistent cache",
-            "parameters": {"actor": count_parameters(self.actor),
-                           "critic": count_parameters(self.critic)},
-            "torch": torch.__version__, "device": str(self.device),
-            "weight_transfer": "before each collection; included in collection timing",
-            "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        }
-        if distributed is not None:
-            manifest["distributed"] = distributed
+        manifest = reporting.run_manifest(self, distributed=distributed)
         (self.output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
     # -- one iteration ----------------------------------------------------------
@@ -1247,25 +1070,10 @@ class HistoryTrainer:
         stats["aux_coefficient"] = state.new_tensor(self.aux_coefficient())
         return stats
 
-    CALIBRATION_BUCKETS = (("20-27", 20, 27), ("10-19", 10, 19), ("4-9", 4, 9), ("1-3", 1, 3))
+    CALIBRATION_BUCKETS = reporting.CALIBRATION_BUCKETS
 
     def critic_calibration(self, values: np.ndarray) -> dict[str, dict[str, Any]]:
-        """Pre-update state value vs. realized team net levels on completed Play rows."""
-        data = self.buffer.compact()
-        rows = self.buffer.samples
-        rows = rows[~np.isin(data["phase"][rows], EXCHANGE_PHASES)]
-        start = int(gd.OBS_OWN_HAND)
-        sizes = data["obs"][rows, start:int(gd.OBS_UNSEEN)].sum(axis=1)
-        errors = (values[rows] - round_outcomes(self.buffer, rows)).astype(np.float64)
-        result: dict[str, dict[str, Any]] = {}
-        for label, low, high in self.CALIBRATION_BUCKETS:
-            e = errors[(sizes >= low) & (sizes <= high)]
-            result[label] = {
-                "count": int(len(e)),
-                "mse": float(np.square(e).mean()) if len(e) else None,
-                "signed_error": float(e.mean()) if len(e) else None,
-            }
-        return result
+        return reporting.critic_calibration(self.buffer, values)
 
     def learn_summary(self) -> tuple[dict[str, Any], int]:
         """Values, GAE (or VRPO) and the update's data statistics; returns ``(stats, samples)``.
@@ -1317,57 +1125,10 @@ class HistoryTrainer:
             stats["exchange"] = self.exchange_metrics()
         return stats, samples
 
-    EXCHANGE_BUCKETS = ("tribute_partner", "tribute_opponent",
-                        "back_tribute_partner", "back_tribute_opponent")
+    EXCHANGE_BUCKETS = reporting.EXCHANGE_BUCKETS
 
-    @torch.no_grad()
     def exchange_metrics(self, chunk: int = 2048) -> dict[str, dict[str, Any]]:
-        """Learned tribute monitoring over this update's trainable exchange rows
-        with two or more candidates, before the update (the collecting policy).
-
-        Four buckets by phase and by whether the card goes to the partner
-        (``obs[OBS_ROLES + 5]``): ``count``; ``norm_entropy``, the mean of
-        ``H / ln K``; ``rule_agree``, the fraction whose highest-scored candidate
-        is the engine's fixed rule (``greedy_choice``); ``adv_mean``/``adv_std``
-        of the raw GAE advantages. Logging only: the loss is unchanged.
-        """
-        from train.model import select_actions
-        data = self.buffer.compact()
-        rows = self.buffer.samples
-        phase = data["phase"][rows]
-        pick = rows[np.isin(phase, EXCHANGE_PHASES) & (data["cand_count"][rows] > 1)]
-        greedy = np.zeros(len(pick), np.int64)
-        norm_entropy = np.zeros(len(pick), np.float64)
-        for begin in range(0, len(pick), chunk):
-            part = pick[begin:begin + chunk]
-            inputs, _ = self.buffer.decision_inputs(part, self.store, self.device)
-            rank_out = self.actor.rank_out()
-            state = self.actor.decision_states(None, inputs, rank_out=rank_out)
-            logits = self.actor.candidate_logits(state, inputs.cand, inputs.offsets,
-                                                 rows=inputs.rows, obs=inputs.obs,
-                                                 rank_tokens=self.actor.rank_tokens(rank_out))
-            log_probs = segment_log_softmax(logits, inputs.rows, inputs.decisions)
-            entropy = segment_entropy(log_probs, inputs.rows, inputs.decisions)
-            greedy[begin:begin + len(part)] = select_actions(logits, inputs.offsets).cpu().numpy()
-            norm_entropy[begin:begin + len(part)] = (
-                entropy.double().cpu().numpy() / np.log(data["cand_count"][part]))
-        partner = data["obs"][pick, int(gd.OBS_ROLES) + 5] > 0
-        tribute = data["phase"][pick] == int(gd.Phase.Tribute)
-        rule = data["rule_choice"][pick] if "rule_choice" in data else None
-        advantage = self.buffer.advantage[pick].astype(np.float64)
-        out: dict[str, dict[str, Any]] = {}
-        for name, mask in zip(self.EXCHANGE_BUCKETS, (tribute & partner, tribute & ~partner,
-                                                      ~tribute & partner, ~tribute & ~partner)):
-            n = int(mask.sum())
-            out[name] = {
-                "count": n,
-                "norm_entropy": float(norm_entropy[mask].mean()) if n else None,
-                "rule_agree": (float((greedy[mask] == rule[mask]).mean())
-                               if n and rule is not None else None),
-                "adv_mean": float(advantage[mask].mean()) if n else None,
-                "adv_std": float(advantage[mask].std()) if n else None,
-            }
-        return out
+        return reporting.exchange_metrics(self.buffer, self.store, self.actor, self.device, chunk)
 
     # Hooks that data-parallel training overrides (train/history_ddp.py).
 
@@ -1826,42 +1587,6 @@ class HistoryTrainer:
                 after_update()
         self.save()
 
-# ---- diagnostics ----------------------------------------------------------------
-
-CPROFILE_ENV = "GUANZERO_CPROFILE_DIR"
-TORCH_PROFILE_ENV = "GUANZERO_TORCH_PROFILE_DIR"
-TORCH_PROFILE_UPDATES_ENV = "GUANZERO_TORCH_PROFILE_UPDATES"
-CPROFILE_BUILTINS_ENV = "GUANZERO_CPROFILE_BUILTINS"
-
-def run_profiled(trainer: "HistoryTrainer", rank: int = 0) -> None:
-    """``trainer.run()``; with ``GUANZERO_CPROFILE_DIR`` set, under cProfile.
-
-    Diagnostic only and off by default: the profile of this process's main
-    thread is written to ``<dir>/rank-<rank>.prof`` (``pstats`` format) when
-    ``run`` returns, including after a SIGTERM/SIGINT stop request, or raises.
-    It changes nothing that is trained or sampled, but the profiler's per-call
-    overhead makes the run's timings unusable for throughput comparisons.
-
-    C functions are not entries by default: their time counts in the calling
-    Python function's own time. Under Python 3.12 recording them
-    (``GUANZERO_CPROFILE_BUILTINS=1``) drops every enclosing frame of some
-    torch C calls (``torch.save``'s zip writer, calls inside collection) from
-    the call tree, so ``run``/``update``/``collect`` would be missing.
-    """
-    directory = os.environ.get(CPROFILE_ENV)
-    if not directory:
-        trainer.run()
-        return
-    import cProfile
-    path = Path(directory) / f"rank-{rank}.prof"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    profiler = cProfile.Profile(builtins=os.environ.get(CPROFILE_BUILTINS_ENV) == "1")
-    profiler.enable()
-    try:
-        trainer.run()
-    finally:
-        profiler.disable()
-        profiler.dump_stats(str(path))
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)

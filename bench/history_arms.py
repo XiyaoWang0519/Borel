@@ -39,7 +39,7 @@ import torch.distributed as dist
 import torch.multiprocessing as mp
 
 from train.history_config import RESUME_OVERRIDES, parse_resume_overrides
-from train.history_ppo import TORCH_PROFILE_ENV, TORCH_PROFILE_UPDATES_ENV
+from train.history_profiling import TORCH_PROFILE_ENV, TORCH_PROFILE_UPDATES_ENV
 
 
 # Options ``switch`` applies to a live trainer. Other resume overrides (batch

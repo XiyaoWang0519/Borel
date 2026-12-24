@@ -30,6 +30,8 @@ For the [Borel 3 CPU reference](../train/README.md#borel-3-reference), run
 forward, ragged attention gradients, privacy, summaries, physical rank labels,
 public count bounds, a small self-play update in each layout, checkpoint
 restore with and without the count head and legacy path rejection.
+A clean Python process constructs the Borel 3 trainer and plays an evaluation
+decision without importing the history actor, collector, trainer or snapshot runtime.
 [`test_borel3_fast.py`](test_borel3_fast.py) checks the opt-in 64-position
 batching path, causal reads, shared public gradients, projected history,
 mixed-depth draws, per-cycle active rows, resume and the TF32 device guard.
@@ -129,7 +131,7 @@ All names are `tests/<name>`.
 | `test_history_snapshot_greedy.py`, `test_history_rank_encoder.py`, `test_history_round_summary.py` | Joint learner sampling and slot refresh, action probabilities replayed from raw history across weight updates and a full resume, stale-slot refusal, CUDA graph gradients, prefill, grouped projections across sparse slots, pages and round boundaries |
 | `test_history_shared_reduce.py` | GPU grouping and CUDA IPC gradients. Covers fused local sums, idle ranks, missing gradients, independent clipping and release of shared buffers |
 | `test_history_router_reduce.py` | Ordered two-part IPC reduction, complete backward versus multiple chunks, mixed participation, stable gradient storage and per-rank clipping |
-| `test_history_rollout.py`, `test_history_public_batch.py`, `test_history_batch_grouping.py` | Event store, prefixes, privacy, learner batches |
+| `test_history_rollout.py`, `test_history_public_batch.py`, `test_history_batch_grouping.py` | Shared buffer exports, event store, prefixes, privacy, learner batches |
 | `test_history_population.py`, `test_history_population_filter.py` | Snapshot opponents, archive, behaviour probe |
 | `test_history_gradients.py` | Gradient clipping |
 | `test_history_adam_graph.py` | Gradient clipping and fused Adam replay, changing gradient sets, hooks, state reload, learning rates and private or reused gradient storage |
@@ -142,7 +144,7 @@ All names are `tests/<name>`.
 | `test_history_inference.py`, `test_history_paged_cache.py` § | The batched and paged rollout KV caches, including exact public context row indices across page boundaries and summary wraparound |
 | `test_history_host_cache.py`, `test_history_host_rollout.py`, `test_history_preuploaded_lengths.py`, `test_history_transfers.py` | Host-side indexing and host/device copies |
 | `test_history_prefill.py`, `test_history_frozen_collection.py`, `test_history_trim.py` | Learner cache prefill, frozen-weight scopes, fixed and free-memory-based CUDA cache trims |
-| `test_history_snapshot_batch.py` §, `test_history_snapshot_layout.py`, `test_history_wide_projection.py`, `test_history_cached_sampling.py` | Merged opponent inference, joint learner sampling, grouped CUDA projections, uneven rank layouts and slot reuse |
+| `test_history_snapshot_batch.py` §, `test_history_snapshot_layout.py`, `test_history_wide_projection.py`, `test_history_cached_sampling.py` | Merged opponent inference, joint learner sampling, grouped CUDA projections, uneven rank layouts, stream padding, weight slots and reuse |
 | `test_history_learner_attention.py`, `test_history_learner_layout.py`, `test_history_length_groups.py` | Learner attention batching |
 | `test_history_fused_adam.py` | CUDA Adam switches, preservation of moments and counters, extended actor resume |
 | `test_history_scorer_and_adam.py` | Factorized candidate scorer first layer, auxiliary zero-bridge cleanup, resumed Adam CPU steps |
