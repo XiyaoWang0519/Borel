@@ -182,7 +182,9 @@ For the current training path, see [Borel 2](#borel-2-reference-training). The l
 | `rollout/seats.py`, `rollout/planning.py` | prod | Assign one policy per seat and match. Keep hidden targets for storage, explicitly select public history, acting-seat inputs and all legal candidates for upload |
 | `rollout/inference.py`, `rollout/cache.py` | prod | Score separate and merged groups in sampling order. Keep cache entries per policy, release stale pages and invalidate the learner after each update |
 | `rollout/validation.py`, `rollout/metrics.py` | prod | Validate the actual collector, device and kernels. Track collection counts and optional phase timings |
-| `history_population.py` | prod | Past snapshots of this lineage used as partners and opponents; archive and its behaviour probe |
+| `history_population.py` | prod | Own-lineage snapshot assignment, admission, counters and lifetime. A failed snapshot cannot consume an identity or become eligible for play |
+| `population/archive.py`, `population/probe.py` | prod | Deterministic archive selection, self-play probe sampling and public probe inputs. Preserve slot order and tie breaks when replacing a member |
+| `population/weights.py`, `population/checkpoint.py` | prod | Frozen actor copies, historical weight digests, exact population restore and adoption under changed archive settings |
 | `advantages.py` | prod | NumPy advantage estimation |
 | `q_boost.py` | opt-in | Q-boosting advantages and critic targets (Fan and Farina 2026), used by `eval/q_offline.py` and online `--vrpo` (`SequenceRolloutBuffer.finalize_vrpo`) |
 | `q_critic.py` | diag | Candidate-scoring Q critic warm-started from the V critic (flat MLP or structured rank critic) and `expected_value`, used by `eval/q_offline.py` and online `--vrpo` |
@@ -365,7 +367,7 @@ Steps, in order:
 4. **A new per-decision tensor** goes into `common/inputs.py` (`DecisionInputs`) and every place that builds
    or copies one:
    - training: `common/buffer.py` (storage and `training_batch`), `rollout/planning.py` (uploads), `rollout/inference.py` (`_infer_group`),
-     `history_population.py` (`freeze_decision_inputs`, `decision_inputs_on_device`,
+     `population/probe.py` (`freeze_decision_inputs`, `decision_inputs_on_device`,
      `serialize_`/`deserialize_decision_inputs`: the behaviour probe is saved in
      checkpoints);
    - evaluation: `eval/history_policy.py` (`decision_inputs`, `batch_inputs`),
@@ -390,7 +392,7 @@ Steps, in order:
    |---|---|
    | `candidate_outputs` | `history_losses.py` (`minibatch_loss`) |
    | `candidate_logits` | `eval/batched.py`, `eval/danlm/batched_arena.py`, `eval/search.py` |
-   | `candidate_log_probs` (wraps the above) | `history_model.py` (`act`), `history_losses.py`, `history_learner.py`, `history_population.py`, `play/server.py` |
+   | `candidate_log_probs` (wraps the above) | `history_model.py` (`act`), `history_losses.py`, `history_learner.py`, `population/probe.py`, `play/server.py` |
 
    An actor with `candidate_rank_readout` needs the rank tokens of the same call: pass
    `rank_out=actor.rank_out()` to `decision_states` and `rank_tokens=actor.rank_tokens(rank_out)`

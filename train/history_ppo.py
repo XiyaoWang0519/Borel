@@ -53,8 +53,9 @@ from train.history_checkpoint_writer import periodic_checkpoints
 from train.history_config import HistoryPPOConfig, build_parser, config_from_args, parse_resume_overrides
 from train.history_learner import HistoryLearner
 from train.history_model import STAGE, fresh_player, save_history_checkpoint
-from train.history_population import (HistoryPopulation, behavior_fingerprint, build_behavior_probe,
-                                      decision_inputs_on_device, probe_matches)
+from train.history_population import HistoryPopulation
+from train.population.probe import (behavior_fingerprint, build_behavior_probe,
+                                    decision_inputs_on_device, probe_matches)
 from train.history_profiling import profile_phase, run_profiled
 from train.history_resume import (load_resume, restore_training_state, resume_changes,
                                   run_identity, training_payload)
@@ -67,7 +68,7 @@ from train.common.segments import segment_entropy as segment_entropy
 from train.history_config import (REWARD_SEMANTICS, RESUME_OVERRIDES, config_dict,  # noqa: F401
                                   optional_bool, reward_semantics)
 from train.history_learner import borel2_stat_keys as borel2_stat_keys
-from train.history_losses import PreparedInputs as _PreparedInputs, branch_learning as branch_learning
+from train.history_losses import PreparedInputs as _PreparedInputs, branch_learning as branch_learning  # noqa: F401
 from train.history_optimizer import (_move_optimizer_steps_to_cpu, _own_optimizer_state,  # noqa: F401
                                      _restore_adam, load_extended_optimizers)
 from train.history_profiling import (CPROFILE_BUILTINS_ENV, CPROFILE_ENV, TORCH_PROFILE_ENV,  # noqa: F401

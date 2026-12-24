@@ -19,7 +19,7 @@ from train.history_config import RESUME_OVERRIDES, HistoryPPOConfig, config_dict
 from train.history_model import (HistoryActor, checkpoint_payload, extend_actor,
                                  load_history_checkpoint, with_negative_slope)
 from train.history_optimizer import restore_optimizers
-from train.history_population import population_config_from_state
+from train.population.checkpoint import population_config_from_state
 from train.public_history import TOKEN_SCHEMA_VERSION
 
 if TYPE_CHECKING:

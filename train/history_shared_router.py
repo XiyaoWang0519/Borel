@@ -14,7 +14,7 @@ import torch
 import torch.distributed as dist
 from torch.multiprocessing.reductions import reduce_tensor
 
-from train.history_population import snapshot_weights, weights_digest
+from train.population.weights import snapshot_weights, weights_digest
 from train.history_shared_reduce import _ipc_buffer, _open
 
 if TYPE_CHECKING:

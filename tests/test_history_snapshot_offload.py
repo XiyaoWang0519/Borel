@@ -466,7 +466,7 @@ def test_resume_is_cpu_first_and_restores_the_exact_state(tmp_path, device, monk
     trainer, _ = train(tmp_path / "run", device, monkeypatch, offload=True)
     checkpoint = trainer.save()
     saved = torch.load(checkpoint, map_location="cpu", weights_only=False)
-    from train import history_population
+    from train.population import checkpoint as population_checkpoint
     from train.history_population import snapshot_weights
 
     loads, moved = [], []
@@ -476,14 +476,14 @@ def test_resume_is_cpu_first_and_restores_the_exact_state(tmp_path, device, monk
         loads.append(kwargs.get("map_location"))
         return real_load(*args, **kwargs)
 
-    real_copy_actor = history_population.copy_actor
+    real_copy_actor = population_checkpoint.copy_actor
 
     def spying_copy(actor, target=None):
         moved.append(None if target is None else torch.device(target).type)
         return real_copy_actor(actor, target)
 
     monkeypatch.setattr(ckpt.torch, "load", spying_load)
-    monkeypatch.setattr(history_population, "copy_actor", spying_copy)
+    monkeypatch.setattr(population_checkpoint, "copy_actor", spying_copy)
     monkeypatch.setattr(HistoryTrainer, "stacked_snapshot_device", lambda self: "cpu")
     resumed = [HistoryTrainer(trainer_config(updates=3), tmp_path / f"resumed{k}", device=device,
                               resume=checkpoint) for k in range(2)]

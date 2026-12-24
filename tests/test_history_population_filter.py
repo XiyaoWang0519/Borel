@@ -392,3 +392,42 @@ def test_state_dict_legacy_rebind_and_adopt_state_dict() -> None:
     no_seed_meta = copy.deepcopy(adopted_match)
     no_seed_meta.set_behavior_probe(probe2, meta={"decisions": 20})
     assert not no_seed_meta.needs_probe_rebind(expected_decisions=20, expected_seed=999)
+
+
+@pytest.mark.parametrize("mode", ["nearest_pair", "strength_behavior"])
+def test_failed_admission_does_not_publish_a_snapshot(mode):
+    actor, _ = fresh_player(HistoryPolicyConfig(**BASE), 2)
+    pool = HistoryPopulation(actor, "lineage", 42, archive_every=1, archive_filter=mode,
+                             snapshot_probability=1, archive_max_age_updates=1)
+    with pytest.raises(ValueError, match="fingerprint"):
+        pool.snapshot(1)
+    assert not pool.models and not pool.metadata and pool.next_id == 1
+    assert pool.assignment(0, 0) == [0] * 4
+
+    first = pool.snapshot(1, _prob_vec([[1, 0]]), 1)
+    with pytest.raises(ValueError, match="layout"):
+        pool.snapshot(10, _prob_vec([[0, 0, 1]]), 1)
+    assert list(pool.models) == list(pool.metadata) == pool.archive == [first]
+    assert pool.archive_age_evictions == 0 and pool.next_id == first + 1
+    assert pool.snapshot(10, _prob_vec([[0, 1]]), 1) == first + 1
+    assert pool.archive == [first + 1] and pool.archive_age_evictions == 1
+
+
+@pytest.mark.parametrize("adopt", [False, True])
+def test_invalid_sampler_state_leaves_resident_population_intact(adopt):
+    actor, _ = fresh_player(HistoryPolicyConfig(**BASE), 2)
+    current = HistoryPopulation(actor, "lineage", 19)
+    current.snapshot(10)
+    current.assignment(0, 0)
+    previous = current.models[1]
+    metrics, rng = current.metrics(), current.rng.bit_generator.state
+    incoming = HistoryPopulation(actor, "lineage", 43)
+    incoming.snapshot(20)
+    incoming.snapshot(40)
+    saved = incoming.state_dict()
+    saved["rng"] = {"bit_generator": "unknown"}
+    with pytest.raises(ValueError):
+        (current.adopt_state_dict if adopt else current.load_state_dict)(saved)
+    assert current.models == {1: previous} and current.next_id == 2
+    assert current.metadata[1]["update"] == 10 and current.metrics() == metrics
+    assert current.rng.bit_generator.state == rng

@@ -16,7 +16,7 @@ from train.history_aux import round_outcomes
 from train.history_config import config_dict, reward_semantics
 from train.history_model import STAGE, count_parameters
 from train.history_policy_config import config_record
-from train.history_population import HOUSE_ACTION_SET
+from train.population.probe import HOUSE_ACTION_SET
 from train.history_response import LEAD_SCHEMA, RESPONSE_SCHEMA
 from train.history_transfers import runtime_settings
 from train.public_history import TOKEN_DIM, TOKEN_SCHEMA_VERSION
