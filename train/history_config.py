@@ -527,7 +527,7 @@ class HistoryPPOConfig:
               "only; without it reserved memory only ratchets upward); auto follows "
               "--batch-snapshot-policies", resume=True)
     rollout_adaptive_trim: bool = _runtime_switch(
-        "skip allocator trims while more than 20% of device memory is free")
+        "skip allocator trims while more than 20%% of device memory is free")
     tf32: bool = _opt(
         False, "let CUDA FP32 matmuls (cuBLAS) and cuDNN use TF32 Tensor Cores (default: "
                "IEEE FP32, matmul precision 'highest'; train.history_transfers."

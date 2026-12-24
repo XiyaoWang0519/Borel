@@ -59,6 +59,15 @@ def test_configuration_import_and_parsing_need_only_standard_library():
     assert done.returncode == 0, done.stderr
 
 
+def test_cli_help_renders_literal_percentages():
+    from train.history_ddp import build_parser as distributed_parser
+
+    for parser in (build_parser(), distributed_parser()):
+        help_text = " ".join(parser.format_help().split())
+        assert "20% of device memory" in help_text
+        assert "--resume-set" in help_text
+
+
 def test_trainer_keeps_configuration_imports_compatible():
     from train import history_config, history_ppo
 
