@@ -2,12 +2,14 @@
 
 Start with [../AGENTS.md](../AGENTS.md) for shared project rules. Use this map
 to pick the documents your task needs.
-Updated December 22, 2026.
+Updated December 24, 2026.
 
 Borel 1 is complete. See the [final head-to-head benchmark](reports/borel1-finals-2026-12-22.md)
 and [current ladder entry](STATUS.md). For Borel 2, start with
 [the architecture](DESIGN.md#1-summary), [formal training](TRAINING.md#3-the-live-recipe)
-and [evaluation milestones](TRAINING.md#borel-2-live-figure).
+[handoff checks](TRAINING.md#formal-run-handoff) and [evaluation milestones](TRAINING.md#borel-2-live-figure).
+For Borel 3 see [the reference model](../train/README.md#borel-3-reference)
+and [GPU checks](TRAINING.md#borel-3-reference-and-gpu-checks).
 
 ## Living documents (kept true to today's code and state)
 
@@ -44,6 +46,14 @@ Reports may point into ignored `.work/` directories that exist only on the
 original checkout, and many of those from September and October are gone;
 that does not invalidate the report, but it prevents re-checking its
 artifacts.
+
+Use `python scripts/check_docs.py --check-work` on the machine holding the
+evidence. On December 24 the VPS lacked seven targets across the
+[return trial](reports/back-return-trial-2026-11-29.md),
+[table checks](reports/play-information-2026-11-29.md),
+[opponent replays](reports/theorem-public-opponents-2026-12-12.md) and
+[DanZero comparison](topics/deal-luck-and-strength.md). The archived summaries
+remain available. Step-by-step reproduction requires the original local files.
 
 ## README artwork
 

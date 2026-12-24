@@ -6,11 +6,10 @@ Run from the repo root. `.sh` and `.py` files here are part of the
 | Script | What it does | Invoke |
 |---|---|---|
 | `check.sh` | Release build, C++ tests, oracle, [local pytest selection](../tests/README.md#run), two 2,000-round fuzz runs and `check_docs.py`. Use `--full` for all pytest files and 20,000 rounds per driver. CI runs the full suite plus Linux sanitizers | `./scripts/check.sh [--full]` (`PYTEST_WORKERS` overrides the pytest worker count) |
-| `check_docs.py` | Checks Markdown links and heading anchors, that every report is indexed once, that report data files sit under `docs/reports/data/`, and that no local home path or file URL appears in Markdown, JSON, CSV, text or gzipped report data | `python scripts/check_docs.py` |
-| `readme_figures.py` | Draws the README figures (banner, strength chart, self-play loop) in English and Chinese, Day and Night, with text outlined so GitHub shows the real fonts. Needs `fonttools`, `uharfbuzz` and the font files listed in its docstring | `python scripts/readme_figures.py FONT_DIR docs/assets` |
+| `check_docs.py` | Optionally verifies local .work targets with `--check-work`. Checks Markdown links and heading anchors, that every report is indexed once, that report data files sit under `docs/reports/data/`, and that no local home path or file URL appears in Markdown, JSON, CSV, text or gzipped report data | `python scripts/check_docs.py [--check-work]` |
+| `readme_figures.py` | Rebuilds the historical banner, strength chart and self-play loop in English and Chinese, Day and Night, with text outlined so GitHub shows the real fonts. Needs `fonttools`, `uharfbuzz` and the font files listed in its docstring | `python scripts/readme_figures.py FONT_DIR docs/assets` |
 | `borel2_live.py` | Draw the Borel 2 README panels in English and Chinese from counters and verified 4,000-deal scores. Uses the original README typography and palette via `live_figures.py`, with additional outlines in `docs/assets/borel2-glyphs.json` shaped by `readme_figures.py` using the same fonts. A dashed line and hollow markers distinguish Lemma from solid Theorem points. Endpoint labels show the last measured scores. Historical traces come from the public live branch at `b410224`. | `python scripts/borel2_live.py PUBLIC.json OUT_DIR` |
-| `live_figures.py` | The README's live training figure (Lemma and Theorem while they train): `fetch` reads both runs from W&B, `render` draws the SVGs with the standard library only, from outlines stored in `docs/assets/live-glyphs.json`; `glyphs` rebuilds that file with the real fonts after a text change | `python scripts/live_figures.py render DATA.json docs/assets/live-glyphs.json OUT` |
-| `live_push.sh` | Runs on a training machine: every five minutes, fetch, render and force-push the figures as one commit to the `live` branch that the README shows. Needs a deploy key with write access (`GZ_LIVE_KEY`) and the W&B key | `GZ_LIVE_KEY=... nohup scripts/live_push.sh &` |
+| `live_figures.py` | Shared drawing code and historical Lemma and Theorem chart: `fetch` reads both runs from W&B, `render` draws the SVGs with the standard library only, from outlines stored in `docs/assets/live-glyphs.json`; `glyphs` rebuilds that file with the real fonts after a text change | `python scripts/live_figures.py render DATA.json docs/assets/live-glyphs.json OUT` |
 | `eval_danlm.sh` | The standard DanLM evaluation of one checkpoint on the Mac GPU: greedy play, seed 2026111001, tribute fraction 0.5, 4,000 deals unless `--deals` says otherwise. Our tribute follows the checkpoint's own marker (the fixed rule for every model so far). Never replaces an existing output. Warns when the checkpoint's recorded engine differs from the one evaluating it, so every checkpoint from before the November 29, 2026 legal-play change warns: its score is not comparable with scores measured under its own rules | `scripts/eval_danlm.sh CHECKPOINT OUTPUT [--deals N]` (`DANLM_ROOT`: default `.work/external/DanLM`) |
 | `make_slim.py` | Copies a training checkpoint without the stored opponents (`population`), for evaluation. Refuses to replace a file, checks that the policy identity is unchanged, and writes a `.slim.json` record beside the copy. Keep the full file for resuming | `python scripts/make_slim.py FULL.pt SLIM.pt` |
 | `borel2_off_equivalence.py` | Checks that a tree with every Borel 2 switch off trains bit for bit like another tree (for example the commit before the change): `dump` trains three small configurations (`tiny`; `live_like`, the live recipe's auxiliary heads, caches, router and snapshot population in miniature; `live_full`, which adds round summaries, the private trunk and the 15-rank frontend) single-threaded with deterministic algorithms and pickles initial weights, rollouts, losses, RNG states and updated weights; `compare` lists every difference except wall-clock and source-identity fields and exits 1 on any. `--device cuda` and `--set KEY=JSON` cover the GPU paths | `PYTHONPATH=OLD/python:OLD/oracle:OLD python scripts/borel2_off_equivalence.py dump OLD.pkl --run-dir RUNS_OLD`, the same on this tree, then `python scripts/borel2_off_equivalence.py compare OLD.pkl NEW.pkl` |
@@ -24,6 +23,11 @@ Run from the repo root. `.sh` and `.py` files here are part of the
 caller's directory; a bare name such as `python3` is looked up on `PATH`. Run the Python
 scripts here with that same interpreter.
 
+The Borel 1 force-push publisher and rental watchdog are retired. Revision
+`62ea0a3` preserves their source for inspection only. Do not run them against
+live resources. The current publisher uses a dedicated checkout and normal
+fast-forward updates. See [the handoff guide](../docs/TRAINING.md#formal-run-handoff).
+
 ## velocity/
 
 Helpers that SLURM job scripts use to run from node-local memory (`/dev/shm`) instead of
@@ -34,6 +38,7 @@ guide: [docs/TRAINING.md](../docs/TRAINING.md).
 |---|---|---|
 | `velocity/gz_job_env.sh` | Single entry point for a job: staged Python, source and run directory, periodic sync, guards | `source` it after setting `GZ` (and `RUN` for training); inputs and outputs are in its header |
 | `velocity/gz_job_lib.sh` | Functions shared by `gz_job_env.sh` and `build_shm_env.sh` | sourced only |
+| `velocity/borel2_audit.py` | Read local handoff receipts, eight-rank logs, standard curve points and protected updates offline | `python -m scripts.velocity.borel2_audit RUN_DIRECTORY` |
 | `velocity/borel2_stage.py` | Package a clean Borel 2 revision and the Slurm entry point, with checksums | `python -m scripts.velocity.borel2_stage NEW_DIRECTORY` |
 | `velocity/borel2.sh` | One finite L40S allocation with health checks, local staging, a live MPS probe for shared cards and a verified final copy | Submit from the staged directory with optional `--preset l40s`. See [the operating guide](../docs/TRAINING.md#borel-2-on-velocity) |
 | `velocity/borel2_run.py` | Check the full training recipe, validate a resume and record trainer wall time | Called by `borel2.sh`. Use `--check-only` locally. Use `--preset l40s` for IEEE FP32 or `--preset l40s-tf32` for TF32, with 1, 2 or 4 ranks on one card and 2, 4 or 8 on two. |
@@ -42,3 +47,8 @@ guide: [docs/TRAINING.md](../docs/TRAINING.md).
 | `velocity/shm_stage.sh` | Compatibility name for older kits; sources `gz_job_env.sh` | sourced only |
 | `velocity/dynamic_gpu.py` | Dynamic 1/2/3-GPU SLURM planner (`layout`, `plan-next`, `check-upgrade`, `adjust-queue`); stdlib only | called by `train-auto.sbatch` and login-node cron |
 | `velocity/requirements-velocity.txt` | Pinned package set of the cluster environment | read by `build_shm_env.sh` |
+
+New kits resolve the Python environment with `build_shm_env.sh env --print-path`.
+The default cache key includes the managed Python binary, version, ABI,
+requirements, Torch index and import guard. Choose a new directory for an
+explicit `GZ_SHM_ENV` when its identity changes. Frozen kits keep their existing environment.

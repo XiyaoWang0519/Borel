@@ -5,6 +5,14 @@ root as `PYTHONPATH=python:oracle:. python -m bench.<name> --help`. A CPU result
 nothing about GPU speed. Topic page: [docs/topics/speed.md](../docs/topics/speed.md).
 Files here are part of the [source identity](../train/README.md#source-identity).
 
+The Borel 2 wall-time and trajectory comparisons share the implementation
+switch list in [training configuration](../train/history_config.py). Wall-time
+measurements require IEEE FP32. Trajectory comparisons require matching
+precision between inputs. For cross-tree runs keep `state_fingerprint.py`
+beside the two benchmark scripts. Both use the trajectory byte format.
+Recompute both sides of a revision comparison if one report predates
+`fingerprint_format: trajectory-v1`. The old harness is available at `62ea0a3`.
+
 | File | Measures | Invoke |
 |---|---|---|
 | `borel3_speed.py` | Paired whole-round Borel 3 CUDA updates from identical in-memory starting states, including optional same-sample gradient checks | `--output FRESH.jsonl --tables 4 --updates 5 --arms reference fast16 fast64 tf32 --verify` |
@@ -15,7 +23,6 @@ Files here are part of the [source identity](../train/README.md#source-identity)
 | `CMakeLists.txt` | Builds `gd_bench` | included by the root build |
 | `history_arms.py` | Compare options in one scratch run. Writes per-update metrics and summaries without saving weights | `--resume CKPT --output DIR --arm NAME=KEY=VALUE,...` (repeat `--arm`) |
 | `history_dispatch.py` | CPU ATen operation counts and fingerprints for mixed-policy collection and a PPO minibatch | `python -m bench.history_dispatch` |
-| `history_input_indexing.py` | Host time of the collector's `input_indexing` phase (`_plan`) with a SHA-256 fingerprint of every array it uploads, to compare two trees for bitwise-identical inputs | `[--envs N] [--identities K] [--output F]` |
 | `history_steady_breakdown.py` | Learner forward/backward split by submodule (stream encoder, private decoder, candidate router, action tower, critic) on real minibatches after advancing to a long-history steady state (`--target-prefix`, default 550) | `--checkpoint CKPT \| --fresh [--device D] [--num-envs N] [--output F]` |
 | `training_revision.py` | Whole PPO updates across two source checkouts; `--verify` records exact trajectory and state fingerprints instead of timings | `--output DIR [--case dense\|paged\|snapshots] [--verify]` |
 
@@ -199,3 +206,11 @@ in the allocation. The estimate reports the original time-only count and
 recomputes paid time and throughput at the earlier boundary. It never
 changes the checkpoint interval or touches the actual files. Set
 `--sync-s` for the expected volume of data to transfer and verify.
+
+## Historical input planning probe
+
+For the [December 6 CPU comparison](../docs/reports/data/input-indexing-cpu-2026-12-06.json),
+use revision `62ea0a3` with its own extension and
+`PYTHONPATH=python:oracle:. python -m bench.history_input_indexing --output after.json`.
+For current collection timings use `--profile-collection`. The snapshot slot
+regression tests remain part of the suite.

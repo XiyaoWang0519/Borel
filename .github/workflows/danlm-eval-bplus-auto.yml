@@ -1,30 +1,7 @@
-# Automatic cloud DanLM evaluation for Lemma (scale-bplus-2026-12-07, hourly at :30)
-# and Theorem (scale-c-2026-12-07, hourly at :00).
-#
-# Runs hourly (and via manual workflow_dispatch); a run that finds no new milestone
-# exits after the ~10 s plan job:
-# 1. Checks the latest slim checkpoint published to HuggingFace by the training job.
-# 2. If a new milestone has been reached (first >= u1400, then each time training has
-#    grown by at least 10% since the last evaluated checkpoint, so the points sit
-#    evenly on a log axis: u3844 -> >= u4229 -> ...), fans out 4,000 standard duplicate deals across
-#    20 free Linux runners (GitHub's concurrent-job limit for this account) using
-#    eval.danlm.pure_arena.
-# 3. Merges shards, saves the result JSON back to HuggingFace (and as a workflow
-#    artifact), and logs the real DanLM strength curve (levels/round + 95% CI + win rate)
-#    to the companion W&B run in the same "guanzero" project.
+# Manual replay of completed Borel 1 milestones. Keep the workflow ID for historical links.
 name: danlm-eval-bplus-auto
 
 on:
-  schedule:
-    - cron: '30 * * * *'
-    - cron: '0 * * * *'
-  # A push to eval-request starts it too. A commit message naming prefix=<folder>/ (pushed
-  # by scripts/live_push.sh, which checks every five minutes, because the schedule above
-  # rarely fires) evaluates that folder under the usual milestone rule. Any other message
-  # (the Theorem machine's milestone_publish.py) evaluates the newest file under
-  # scale-c-2026-12-07-milestones/, forced.
-  push:
-    branches: [eval-request]
   workflow_dispatch:
     inputs:
       hf_prefix:
@@ -49,7 +26,7 @@ permissions:
 
 concurrency:
   # One queue per HF folder: runs on the same folder rewrite the same history file.
-  group: danlm-eval-${{ inputs.hf_prefix || (github.event_name == 'push' && ((contains(github.event.head_commit.message, 'prefix=scale-bplus-2026-12-07/') && 'scale-bplus-2026-12-07/') || (contains(github.event.head_commit.message, 'prefix=scale-c-2026-12-07/') && 'scale-c-2026-12-07/') || 'scale-c-2026-12-07-milestones/')) || (github.event.schedule == '0 * * * *' && 'scale-c-2026-12-07/') || 'scale-bplus-2026-12-07/' }}
+  group: danlm-eval-${{ inputs.hf_prefix || 'scale-bplus-2026-12-07/' }}
   cancel-in-progress: false
 
 jobs:
@@ -74,10 +51,10 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_UPLOAD_TOKEN }}
           HF_REPO: ${{ secrets.HF_UPLOAD_REPO }}
-          HF_PREFIX: ${{ inputs.hf_prefix || (github.event_name == 'push' && ((contains(github.event.head_commit.message, 'prefix=scale-bplus-2026-12-07/') && 'scale-bplus-2026-12-07/') || (contains(github.event.head_commit.message, 'prefix=scale-c-2026-12-07/') && 'scale-c-2026-12-07/') || 'scale-c-2026-12-07-milestones/')) || (github.event.schedule == '0 * * * *' && 'scale-c-2026-12-07/') || 'scale-bplus-2026-12-07/' }}
+          HF_PREFIX: ${{ inputs.hf_prefix || 'scale-bplus-2026-12-07/' }}
           DEALS: ${{ inputs.deals || '4000' }}
           MACHINES: ${{ inputs.machines || '20' }}
-          FORCE: ${{ inputs.force || (github.event_name == 'push' && !contains(github.event.head_commit.message, 'prefix=') && 'true') || 'false' }}
+          FORCE: ${{ inputs.force || 'false' }}
           PICK_UPDATES: ${{ inputs.updates || '' }}
         run: |
           python3 - >> "$GITHUB_OUTPUT" <<'PYEOF'
@@ -127,7 +104,7 @@ jobs:
               model_sha = ""
               force = True
 
-          # The run's milestone folder (filled by eval-request pushes) counts too.
+          # The run's milestone folder (from historical eval-request pushes) counts too.
           evaluated = set()
           last_eval_upd = 0
           base = prefix.rstrip("/").removesuffix("-milestones")

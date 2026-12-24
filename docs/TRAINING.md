@@ -1,6 +1,6 @@
 # Training and evaluation: operator guide
 
-Rewritten November 29, 2026. How to set up, launch, watch, resume and evaluate the history-Transformer self-play trainer. Rules of the
+How to set up, launch, watch, resume and evaluate the history-Transformer self-play trainer. Rules of the
 research are in [DESIGN.md](DESIGN.md); older sections of this guide are kept in
 [TRAINING_EVIDENCE.md](archive/TRAINING_EVIDENCE.md#moved-from-trainingmd-on-2026-11-29).
 
@@ -10,8 +10,8 @@ development machine. "(cluster only, not run here)" marks a command this rewrite
 ## 0. Today
 
 - **Borel 2** began formal self-play from random weights on December 21, 2026.
-  Start with [the live recipe](#3-the-live-recipe), [Velocity operations](#borel-2-on-velocity)
-  and [the evaluation schedule](#borel-2-live-figure). The earlier Colab rehearsal and
+  Start with [the live recipe](#3-the-live-recipe), [Velocity operations](#borel-2-on-velocity),
+  [handoff checks](#formal-run-handoff) and [the evaluation schedule](#borel-2-live-figure). The earlier Colab rehearsal and
   the two precision probes supplied no training state.
 - **Borel 1 Lemma** (43.3M parameters, `scale-bplus-2026-12-07`) finished at `u68722` on
   December 19 on two L40S GPUs. Its [launch record](reports/bplus-run-2026-12-07.md)
@@ -568,14 +568,42 @@ cluster through the kit's `vssh.sh` wrapper (`ssh 'command'`, `put FILES REMOTE_
 
 ### Borel 2 on Velocity
 
-The formal run uses four processes per GPU. Each segment covers 800 updates
-and writes numbered checkpoints every 124 updates plus a full checkpoint at
-the end. Since December 22, the external controller schedules one segment
-at a time without a fixed cumulative target or end date. It verifies all eight
-processes and the checkpoint, checks for an empty queue, more than 160 GiB
-free and no stop request before continuing. Check the controller and scheduler
-before any manual recovery. The standalone examples below use different
-resources and a separate seed.
+The formal run uses two L40S GPUs and eight processes. Since u3200
+the controller schedules one 24-hour allocation at a time. It saves every
+124 updates and resumes from the last verified checkpoint. Before handing
+off, verify all eight ranks, the checkpoint digests, a scheduled stop, an
+empty queue and more than 160 GiB free on shared storage.
+
+#### Formal run handoff
+
+The controller, evaluator and retention worker each have one writer. Paths
+below are relative to the private formal run directory. The running jobs use
+frozen copies. Editing this checkout does not deploy a replacement.
+
+| Owner | Inputs and receipts | When to stop |
+|---|---|---|
+| `chain.py` and `chain_check.py` | `chain/lock`, `state.json` inside `chain/`, scheduler record, `review.json`, `verified.sha256` and `paired.json` for timed runs | A local `chain/STOP`, a current `intent-<job>` or an uncertain submission requires reconciliation with the scheduler and submission receipt. Never retry a missing reply blindly. |
+| `continuation.sh` | `kit-tf1/SHA256SUMS`, frozen archive, previous latest file and digest, Slurm receipt in `chain-after-<job>/job.id` on the cluster | Keep the **positive** Lemma interlock `../runs/scale-bplus-2026-12-07/STOP` on the cluster. It must exist. The formal root, previous segment and sibling `../borel2-formal-20261221` must have **no** STOP. |
+| `live/driver.py` and `live/actions_eval.py` | `live/lock`, `actions/dispatch.lock`, `actions/revision`, slim receipt, per-request `run.json`, shards, merged result, `point.json` | `live/STOP` stops the loop. `PAUSE_EVAL` suspends evaluation. `LOCAL_ONLY` selects local shards. Check outstanding requests before cleanup. |
+| `retention/manage.py` and `remote.py` | `retention/lock`, reviewed handoffs, completed scores, slim receipts, `last-job` and the remote removal journal | Respect `retention/STOP`, `PAUSED` and remote `retention-v1/STOP`. Keep **all** files from recovered job 26769. Its last logged step exceeded the recovered u3720. |
+
+For offline inspection run `python -m scripts.velocity.borel2_audit RUN_DIRECTORY`
+from the repository root. This reads the local journal, checks eight ranks
+through each reviewed checkpoint and replays the protection rules. It lists
+unscored directories even if no evaluation is running. It cannot establish
+remote file presence or authorize a submission or removal. The private
+workers' `preview` commands can write files and contact remote services.
+
+Keep the frozen `main/` evaluator, `live-src/` renderer, `figures/` checkout
+and Actions revision with the run. The two Linux workflows have the same
+filename. On `main`, `danlm-eval-linux.yml` reads public release files and
+merges results in Actions. For the [formal curve](#borel-2-live-figure), the
+coordinator pins `eval/borel2-actions` and merges private evaluation results
+locally. Never upload a recovery checkpoint.
+
+#### Standalone finite runs
+
+The examples below use different resources and a separate seed.
 
 Use the standalone launcher for a finite segment of the December 20 Borel 2
 recipe. Keep it in a new directory, separate from the Lemma runs. Each process
@@ -692,7 +720,9 @@ not established) handle it, and every job must source `gz_job_env.sh` or its wra
 
 - The Python environment is built from the internet into `/dev/shm/$USER` (Python 3.12.14, `requirements-velocity.txt`, torch
   2.11.0+cu128, about 30 s). There is no fallback to a home-directory environment. `/dev/shm/$USER` must be owned by the job's user with
-  mode 0700.
+  mode 0700. New kits use `env/<key>` under the shared-memory root. The key covers the
+  managed interpreter, requirements, Torch index and import guard. Source stages include the
+  environment key. The legacy `gz-env-local` directory belongs to frozen kits.
 - Source is unpacked under a name keyed by its hash, checked file by file against `source-identity.json`, and the engine is built there
   unless the archive ships one. A changed archive gets a new stage; a stage in use is never replaced.
 - The run directory lives in `/dev/shm/$USER/runs/<run>`. It is seeded from `~/guanzero/runs/<run>` (without `update-*.pt`; a newer
@@ -952,18 +982,12 @@ decisions over 600 rounds; on u16740's 4,000 standard deals the Linux run gave �
 differed in reward from the lockstep evaluation or from the same arena on the Mac. Four runners took 19.5 minutes from start to
 result (8–10.5 minutes of play each; about 1.1 s per round per runner core against 0.26 s on the Mac).
 Both workflows take up to 20 runners, GitHub's concurrent-job limit for this account (other workflows queue meanwhile).
-`danlm-eval-bplus-auto` checks Hugging Face and, once training has grown by at least 10% since the last evaluated
-checkpoint (u3844, then u4229 or later, ...; equal steps on a log axis; a quarter until December 9), plays 4,000 deals on 20 runners. Its first run
-(u1984, 10 runners, December 7) took 15 minutes from start to result: about 1 minute of setup, 6–9 minutes of play
-(2.4 s per round per runner core for the 43M-parameter model), and 4.5 minutes in the merge job.
-Its hourly schedule fires only a few times a day in this repository (twice in 13 hours on December 8–9), so the check is
-started by pushes to the branch `eval-request` instead, each one commit with main's tree. The historical Borel 1 live-figure
-loop (`scripts/live_push.sh`, every five minutes) ran `live_figures.py due` and, for each run with a checkpoint due,
-pushed a commit whose message named `prefix=<run folder>/`; the workflow then applies the usual rule to that folder.
-A push without `prefix=` (the Theorem machine's `milestone_publish.py`, which first publishes a chosen checkpoint's slim
-copy) evaluates the newest file under `scale-c-2026-12-07-milestones/`, forced. No laptop needs to be on. CI ignores
-the branch. Models with round summaries (Lemma, Theorem) need `pure_arena`; `scripts/eval_danlm.sh` (`batched_arena`)
-refuses them after the first round.
+The historical `danlm-eval-bplus-auto` workflow is manual only in this tree.
+Use the model's prefix and update for a Borel 1 replay. The push publisher and
+rental watchdog are retired. The [final results](reports/borel1-finals-2026-12-22.md)
+and revision `62ea0a3` preserve the old procedure. For Borel 2 use the
+[formal handoff](#formal-run-handoff). Models with round summaries need
+`pure_arena` for these Linux runs.
 The Mac lockstep evaluation above stays the reference when the two disagree: DanLM's engine lets a lone wild card be declared at
 another rank, ours plays it at the level rank. `pure_verify.py` (the decision-for-decision check) runs only on a Mac.
 
@@ -1057,6 +1081,10 @@ checkpoint at least 10% beyond the last scored update. Use one evaluation
 at a time. Verify the slim copy with scripts/make_slim.py. Merge all
 4,000 deals with pure_arena merge --expected-deals 4000 before accepting
 a point with scripts.borel2_live.point. Incomplete panels stay private.
+
+The formal controller sends encrypted slim weights to a temporary unpublished
+draft, verifies 20 shards of 200 deals, then removes the secret and draft.
+The local fallback uses eight shards of 500. Never combine the two sets.
 
 Run scripts/borel2_live.py with the public JSON and an existing output
 directory. The JSON contains time (Unix seconds), update, samples, saved

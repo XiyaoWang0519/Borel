@@ -1,0 +1,88 @@
+"""Exercise formal handoff receipts without Slurm, model files or network access."""
+import json
+
+import pytest
+
+from scripts import check_docs
+from scripts.borel2_live import DEALS, SEED, STEP, WEIGHTS
+from scripts.velocity.borel2_audit import audit, protected_updates
+
+
+def write(path, value):
+    path.parent.mkdir(exist_ok=True, parents=True)
+    path.write_text(json.dumps(value))
+
+
+@pytest.mark.parametrize("timed", [False, True])
+def test_offline_handoff_and_incomplete_rank(tmp_path, timed):
+    root = tmp_path
+    chain = root / "chain"
+    end = 14
+    digest = "a" * 64
+    write(root / "verified26377.json", dict(job=1, actual=13, seed=3, expected_latest_sha256="old"))
+    write(chain / "state.json", dict(job=3, parent=2, start=end, digest=digest))
+    job = chain / "borel2-2"
+    train = job / "train"
+    write(train / "start.json", dict(update=13, seed=3, checkpoint_sha256="old"))
+    write(train / "segment.json", dict(started_update=13, complete=not timed, interrupted=timed,
+                                       stop=13 + 10**9 if timed else end, returncode=0,
+                                       marks=[[end, 1]], source="src"))
+    if timed:
+        (job / "time-stop.log").write_text("2")
+        write(job / "paired.json", {})
+    for rank in range(8):
+        path = (train if not rank else train / f"rank-{rank}") / "metrics.jsonl"
+        write(path.with_name("manifest.json"), dict(source=dict(source_sha256="src"), lineage="formal",
+                                                   engine_digest="engine", distributed=dict(world_size=8, rank=rank)))
+        write(path, dict(update=end, minibatches=1, update_samples=1, global_update_samples=8))
+    write(job / "review.json", dict(account="2|COMPLETED|0:0|", files=1, digest=digest,
+                                    samples=8, done=end))
+    (job / "verified.sha256").write_text(f"{digest}  train/latest.pt\n")
+    (chain / "intent-3").touch()
+    (chain / "STOP").touch()
+    live = root / "live"
+    write(live / "public.json", dict(evaluating=1736))
+    folder = live / "u1488"
+    write(folder / "policy.slim.json", dict(updates=1488, decisions=1488 * STEP, lineage="formal",
+                                            dropped=["population"], slim_sha256="slim", checkpoint_id="a"))
+    report = dict(checkpoint_id="a", deals=DEALS, scored_deals=DEALS, seed=SEED, tribute_fraction=.5,
+                  engine_digest="engine", checkpoint_sha256="slim", danlm_weights_sha256=WEIGHTS,
+                  referee="gd (house rules)", levels_per_round=0, levels_per_round_ci95=[-.1, .1],
+                  deal_set_sha256="same", round_legs=2 * DEALS,
+                  per_deal=[dict(deal=i, scored=True, legs=[{}, {}]) for i in range(DEALS)])
+    write(folder / "point.json", [1488, 0, -.1, .1])
+    for size in (200, 500):
+        report["shards"] = [dict(deal_offset=i, deals=size) for i in range(0, DEALS, size)]
+        write(folder / "merged.json", report)
+        result = audit(root)
+        assert result["observed_markers"] == ["chain/STOP", "chain/intent-3"]
+        assert result["protected_full"] == [14, 1488, 1736]
+    report["shards"].pop()
+    write(folder / "merged.json", report)
+    with pytest.raises(ValueError, match="shards"):
+        audit(root)
+    path.write_text("")
+    with pytest.raises(ValueError, match="rank-7"):
+        audit(root)
+
+
+def test_retention_protects_recovery_best_pending_and_nearest_milestones():
+    saved = set(range(124, 12401, 124))
+    plan = protected_updates(saved, {3224, 3348}, {1488: .1, 1736: .05}, {3720})
+    assert plan["protected_full"] == [1488, 3224, 3348, 3720, 10044, *sorted(saved)[-5:]]
+    assert plan["slim_milestones"][:3] == [992, 1984, 2976]
+
+
+def test_local_evidence_check_is_opt_in(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(check_docs, "ROOT", tmp_path)
+    report = "docs/reports/example.md"
+    monkeypatch.setattr(check_docs, "files", lambda: [check_docs.INDEX, report])
+    (tmp_path / "docs/reports").mkdir(parents=True)
+    (tmp_path / check_docs.INDEX).write_text("- [trial](example.md)")
+    (tmp_path / report).write_text("[receipt](../../.work/test.log)")
+    assert check_docs.main() == 0
+    assert check_docs.main(check_work=True) == 1
+    assert "missing local evidence: .work/test.log" in capsys.readouterr().out
+    (tmp_path / ".work").mkdir()
+    (tmp_path / ".work/test.log").touch()
+    assert check_docs.main(check_work=True) == 0

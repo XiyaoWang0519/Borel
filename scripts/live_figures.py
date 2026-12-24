@@ -1,4 +1,4 @@
-"""The README's live training figure: Lemma and Theorem while they train.
+"""Historical Borel 1 chart and shared rendering primitives for borel2_live.
 
 Three steps, so that the machine that refreshes the figure needs neither the
 fonts nor anything beyond the standard library to draw it:
@@ -15,12 +15,9 @@ fonts nor anything beyond the standard library to draw it:
                             draw training-{en,zh}-{light,dark}.svg, standard
                             library only
 
-scripts/live_push.sh runs fetch and render every five minutes on a training
-machine and force-pushes the SVGs as a single commit to the `live` branch;
-the README shows them from there. It also runs `due` and pushes a request to
-the `eval-request` branch for each run listed, because GitHub's scheduled
-triggers rarely fire in this repository. Re-run `glyphs` after changing any fixed
-text below and commit docs/assets/live-glyphs.json.
+Only borel2_live renders the current curve. Keep historical output in a
+separate directory. Re-run `glyphs` after changing any fixed text below and
+commit docs/assets/live-glyphs.json.
 """
 from __future__ import annotations
 

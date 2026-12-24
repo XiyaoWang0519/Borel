@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Guard documentation links, heading anchors, report indexing and data layout."""
 
+import argparse
 import collections
 import gzip
 import os
@@ -109,7 +110,7 @@ def targets(line):
         yield ref.group(1) or ref.group(2)
 
 
-def main():
+def main(*, check_work: bool = False) -> int:
     paths = files()
     markdown = [p for p in paths if p.endswith('.md')]
     reports = {p for p in markdown if re.fullmatch(r'docs/reports/[^/]+\.md', p)
@@ -147,6 +148,8 @@ def main():
                 resolved = os.path.normpath(os.path.join(os.path.dirname(p), dest)) if dest else p
                 if resolved == '.work' or resolved.startswith('.work/'):
                     work_links += 1
+                    if check_work and not (ROOT / resolved).exists():
+                        report(p, i, f'missing local evidence: {resolved}')
                     continue
                 if (p == INDEX and not entry_counted and LIST_ENTRY.match(line)
                         and resolved in reports):
@@ -174,10 +177,13 @@ def main():
                     if ABSOLUTE.search(line):
                         report(p, i, 'absolute local path in report data')
                         break
+    scope = 'checked' if check_work else 'not validated'
     print(f'Checked {len(markdown)} Markdown files, {len(reports)} reports; '
-          f'{work_links} local .work/ links (not validated); {findings} findings.')
+          f'{work_links} local .work/ links ({scope}); {findings} findings.')
     return int(bool(findings))
 
 
 if __name__ == '__main__':
-    raise SystemExit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check-work", action="store_true", help="also check local .work targets")
+    raise SystemExit(main(check_work=parser.parse_args().check_work))

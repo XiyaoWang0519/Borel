@@ -9,7 +9,7 @@ receipts and proposals are indexed in [STATUS.md](STATUS.md); the deferred
 list here records the baseline scope, not current component availability.
 It replaces the former
 MLP-continuation, belief-gated history and MLP-distillation roadmaps.
-Implementation tasks: [STAGE_C_TODO.md](archive/STAGE_C_TODO.md).
+Historical implementation checklist: [STAGE_C_TODO.md](archive/STAGE_C_TODO.md).
 Operator guide: [TRAINING.md](TRAINING.md).
 Rules and engine contracts: [RULES.md](RULES.md), [STATE_SPEC.md](STATE_SPEC.md),
 [MOVEGEN_SPEC.md](MOVEGEN_SPEC.md), [PY_API.md](PY_API.md).
@@ -33,14 +33,11 @@ See [operating instructions](TRAINING.md#9-evaluate) and the
 [architecture review](reports/greenfield-audit-2026-12-11.md) for the
 implemented changes and the remaining design proposals.
 
-Train a history-aware Transformer policy from random initialization through
-self-play reinforcement learning. Existing MLP players are frozen evaluation
-baselines only. Compare a standard history Transformer with a looped decision
-module, both trained from scratch. Playing strength and compute cost decide
-whether the extra internal computation is useful.
-
-> Status 2026-11-29: the standard history Transformer exists and is what trains
-> today (section 7.6). The looped module was never built; see section 7.5.
+All generations start from random weights and learn through self-play.
+The November 29 comparison in section 7.5 describes an unbuilt loop proposal.
+For the implemented four-round router see the [training map](../train/README.md).
+For Borel 3 see the [separate reference implementation](../train/README.md#borel-3-reference).
+Its short GPU checks do not establish playing strength.
 
 ### 1.1 Training boundary
 
