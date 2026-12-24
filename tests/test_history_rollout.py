@@ -245,3 +245,56 @@ def test_non_learner_seats_are_refused():
                                  SequenceRolloutBuffer(), seat_policy=lambda e, m: (0, 1, 0, 1))
     with pytest.raises(NotImplementedError):
         collector.step()
+
+
+@pytest.mark.parametrize("merged,joint", [(False, False), (True, False), (True, True)])
+def test_upload_order_and_private_target_isolation(merged, joint):
+    """Changing only the other hands must leave every actor upload identical."""
+    from dataclasses import replace
+    from train.rollout.planning import plan_step, read_rows
+
+    actors = {i: fresh_player(CONFIG, 50 + i)[0] for i in (0, 1, 2)}
+    env = make_env(4)
+    collector = HistoryCollector(
+        env, actors[0], MatchEventStore(), SequenceRolloutBuffer(),
+        seat_policy=lambda e, m: ((2, 0, 1, 2)[e],) * 4, resolve_policy=actors.__getitem__,
+        batch_snapshot_policies=merged, joint_learner=joint, kv_cache=joint,
+        paged_cache=joint, batch_snapshot_encoder=joint,
+    )
+    env.reset()
+    rows = read_rows(collector, env.pending())
+    assert rows.hidden.any()
+    first = plan_step(collector, rows)
+    groups = first.groups + first.merged
+    assert [(g.identity, g.rows.tolist()) for g in groups] == [(0, [1]), (1, [2]), (2, [0, 3])]
+    assert len(first.merged) == (3 if joint else 2 if merged else 0)
+    assert first.host_fields and all(not np.shares_memory(x, rows.hidden) for x in first.host_fields)
+    original = [x.copy() for x in first.host_fields]
+    changed = plan_step(collector, replace(rows, hidden=np.zeros_like(rows.hidden)))
+    for before, after in zip(original, changed.host_fields, strict=True):
+        np.testing.assert_array_equal(before, after, strict=True)
+
+
+def test_assignments_expire_per_environment_and_critic_keeps_two_previous_matches():
+    actor, _ = fresh_player(CONFIG, 51)
+    log = []
+    collector = HistoryCollector(
+        make_env(2), actor, MatchEventStore(), SequenceRolloutBuffer(),
+        seat_policy=lambda e, m: (0, m + 1, 0, 0), resolve_policy=lambda identity: actor,
+        identity_update=lambda identity: 10 * identity, assignment_log=log.append,
+    )
+    collector.version = 50
+    other = collector.assignment(1, 0)
+    for match in range(4):
+        seats = collector.assignment(0, match)
+        assert collector.assignment(0, match) is seats
+        assert not seats.flags.writeable
+    assert collector.assignment(1, 0) is other
+    assert len(log) == 5 and all(item["version"] == 50 for item in log)
+    assert set(collector.assignments) == {(0, 3), (1, 0)}
+    assert set(collector.seat_updates) == {(0, 1), (0, 2), (0, 3), (1, 0)}
+    features = collector.seat_features(np.zeros(4, int), np.arange(4), np.zeros(4, int), np.full(4, 50))
+    assert collector.seat_lookup_misses == 1
+    np.testing.assert_array_equal(features[:, 0], [0, 1, 1, 1])
+    np.testing.assert_allclose(features[:, 1], np.log2([1, 31, 21, 11]) / 16)
+    assert not features[:, 2:].any()

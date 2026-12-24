@@ -24,7 +24,7 @@ from train.public_history import TOKEN_DIM, TOKEN_SCHEMA_VERSION
 if TYPE_CHECKING:
     from train.history_model import HistoryActor
     from train.history_ppo import HistoryTrainer
-    from train.history_rollout import CollectStats
+    from train.rollout.metrics import CollectStats
 
 
 CALIBRATION_BUCKETS = (("20-27", 20, 27), ("10-19", 10, 19), ("4-9", 4, 9), ("1-3", 1, 3))

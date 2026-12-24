@@ -9,6 +9,7 @@ from tests.support.history import append_history as append
 from tests.support.history import make_env
 from train import history_inference as inference
 from train import history_rollout as rollout
+from train.rollout import planning
 from train.history_inference import BatchedHistoryCache
 from train.history_model import PublicStream
 
@@ -99,7 +100,7 @@ def test_host_lengths_require_the_uploaded_tensor():
 def test_collector_lengths_toggle_preserves_population_replay(device, generic_layout, monkeypatch):
     policies = {i: player(device, 17 + i) for i in (0, 1, 2)}
     original_encode = BatchedHistoryCache.encode
-    original_group = rollout._PolicyBatch
+    original_group = planning.PolicyBatch
     calls = []
 
     def record_encode(cache, keys, streams, **kwargs):
@@ -115,7 +116,7 @@ def test_collector_lengths_toggle_preserves_population_replay(device, generic_la
 
     monkeypatch.setattr(BatchedHistoryCache, "encode", record_encode)
     if generic_layout:
-        monkeypatch.setattr(rollout, "_PolicyBatch", group_without_layout_hint)
+        monkeypatch.setattr(planning, "PolicyBatch", group_without_layout_hint)
     results = []
     for enabled in (False, True):
         calls.clear()

@@ -7,6 +7,7 @@ import torch
 
 from tests.support.history import make_env
 from train import history_rollout as rollout
+from train.rollout.planning import PolicyBatch
 from train.history_model import (
     DecisionInputs,
     HistoryPolicyConfig,
@@ -96,7 +97,7 @@ class Step:
             rows = np.flatnonzero(self.identities == identity)
             keys = list(zip(self.env_id[rows].tolist(), self.match_id[rows].tolist()))
             unique = list(dict.fromkeys(keys))
-            result.append(rollout._PolicyBatch(int(identity), rows, unique,
+            result.append(PolicyBatch(int(identity), rows, unique,
                                                [self.streams[k] for k in unique],
                                                len(keys) == len(unique),
                                                int(self.counts[rows].max())))

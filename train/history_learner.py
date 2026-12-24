@@ -29,7 +29,8 @@ from train.history_losses import PreparedInputs, branch_learning
 from train.history_model import HistoryActor
 from train.history_optimizer import make_optimizers
 from train.history_response import next_leader_labels, opponent_response_labels
-from train.history_rollout import CollectStats, HistoryCollector, _PhaseTimer
+from train.history_rollout import HistoryCollector
+from train.rollout.metrics import CollectStats, PhaseTimer
 from train.history_transfers import upload_arrays
 
 
@@ -465,7 +466,7 @@ class HistoryLearner:
     def _learn(self) -> dict[str, Any]:
         cfg = self.config
         phases = CollectStats()
-        mark = self.learn_mark = _PhaseTimer(phases, self.device, cfg.profile_learn)
+        mark = self.learn_mark = PhaseTimer(phases, self.device, cfg.profile_learn)
         stats, samples = self.learn_summary()
         self.microbatches = 0
         self.buffer.candidate_swaps = 0

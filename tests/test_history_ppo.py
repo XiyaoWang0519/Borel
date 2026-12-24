@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCES = tuple(ROOT / "train" / name for name in (
     "history_ppo.py", "history_learner.py", "history_losses.py", "history_optimizer.py",
     "history_resume.py", "history_runtime.py", "history_rollout.py", "common/buffer.py",
-))
+)) + tuple(sorted((ROOT / "train/rollout").glob("*.py")))
 BANNED = ("StageBPolicy", "prune_candidates", "top_k", "reference", "load_policy",
           "train.policy", "train.model.GuandanModel")
 

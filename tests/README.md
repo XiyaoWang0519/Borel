@@ -141,7 +141,7 @@ All names are `tests/<name>`.
 | `test_history_snapshot_greedy.py`, `test_history_rank_encoder.py`, `test_history_round_summary.py` | Joint learner sampling and slot refresh, action probabilities replayed from raw history across weight updates and a full resume, stale-slot refusal, CUDA graph gradients, prefill, grouped projections across sparse slots, pages and round boundaries |
 | `test_history_shared_reduce.py` | GPU grouping and CUDA IPC gradients. Covers fused local sums, idle ranks, missing gradients, independent clipping and release of shared buffers |
 | `test_history_router_reduce.py` | Ordered two-part IPC reduction, complete backward versus multiple chunks, mixed participation, stable gradient storage and per-rank clipping |
-| `test_history_rollout.py`, `test_history_public_batch.py`, `test_history_batch_grouping.py` | Shared buffer exports, event store, prefixes, privacy, learner batches |
+| `test_history_rollout.py`, `test_history_public_batch.py`, `test_history_batch_grouping.py` | Shared buffer exports, event store, prefixes, private target isolation, seat assignment and batch order |
 | `test_history_population.py`, `test_history_population_filter.py` | Snapshot opponents, archive, behaviour probe |
 | `test_history_gradients.py` | Gradient clipping |
 | `test_history_adam_graph.py` | Gradient clipping and fused Adam replay, changing gradient sets, hooks, state reload, learning rates and private or reused gradient storage |

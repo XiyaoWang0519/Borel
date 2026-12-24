@@ -176,7 +176,10 @@ For the current training path, see [Borel 2](#borel-2-reference-training). The l
 
 | File | Status | What it is |
 |---|---|---|
-| `history_rollout.py` | prod | `HistoryCollector` dispatches per-seat policies, manages caches and writes to the shared buffer |
+| `history_rollout.py` | prod | `HistoryCollector` owns the step order, batched transfers, buffer writes and environment advance |
+| `rollout/seats.py`, `rollout/planning.py` | prod | Assign one policy per seat and match. Keep hidden targets for storage, explicitly select public history, acting-seat inputs and all legal candidates for upload |
+| `rollout/inference.py`, `rollout/cache.py` | prod | Score separate and merged groups in sampling order. Keep cache entries per policy, release stale pages and invalidate the learner after each update |
+| `rollout/validation.py`, `rollout/metrics.py` | prod | Validate the actual collector, device and kernels. Track collection counts and optional phase timings |
 | `history_population.py` | prod | Past snapshots of this lineage used as partners and opponents; archive and its behaviour probe |
 | `advantages.py` | prod | NumPy advantage estimation |
 | `q_boost.py` | opt-in | Q-boosting advantages and critic targets (Fan and Farina 2026), used by `eval/q_offline.py` and online `--vrpo` (`SequenceRolloutBuffer.finalize_vrpo`) |
@@ -354,7 +357,7 @@ Steps, in order:
    and the affected readers in `common/critic.py` or `history_decoder.py`.
 4. **A new per-decision tensor** goes into `common/inputs.py` (`DecisionInputs`) and every place that builds
    or copies one:
-   - training: `common/buffer.py` (storage and `training_batch`), `history_rollout.py` (`_infer_group`),
+   - training: `common/buffer.py` (storage and `training_batch`), `rollout/planning.py` (uploads), `rollout/inference.py` (`_infer_group`),
      `history_population.py` (`freeze_decision_inputs`, `decision_inputs_on_device`,
      `serialize_`/`deserialize_decision_inputs`: the behaviour probe is saved in
      checkpoints);
@@ -388,7 +391,7 @@ Steps, in order:
    Wrappers that replace `decision_states` (`eval/steering.py`) forward keyword arguments.
 
    For critic inputs, also check `history_learner.py` (`critic_seats` and value refresh),
-   `history_losses.py` (`critic_loss`) and `history_rollout.py` (`seat_features`).
+   `history_losses.py` (`critic_loss`) and `rollout/seats.py` (`seat_features`).
 7. **Tests.** Follow `tests/test_history_candidate_features.py` (and
    `tests/test_history_negative_slope.py`): option off is the unchanged model; the
    input reads only permitted information; CLI, resume and Botzone boundaries; scalar,

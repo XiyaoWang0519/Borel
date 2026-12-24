@@ -14,6 +14,7 @@ import torch
 from tests.helpers import torch_mode
 from tests.support.history import Rollout, make_env
 from train import history_rollout as rollout
+from train.rollout import inference
 from train.history_model import DecisionInputs, HistoryActor, HistoryPolicyConfig, fresh_player
 
 
@@ -105,7 +106,7 @@ def test_population_rollout_is_bitwise_unchanged(monkeypatch, device):
 
     optimized, optimized_stats = collect()
     with monkeypatch.context() as reference:
-        reference.setattr(rollout, "DecisionInputs", legacy_inputs)
+        reference.setattr(inference, "DecisionInputs", legacy_inputs)
         reference.setattr(rollout, "_download_tensors",
                           lambda values, **kwargs: tuple(t.detach().cpu().numpy() for t in values))
         original, original_stats = collect()

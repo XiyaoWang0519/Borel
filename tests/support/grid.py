@@ -12,7 +12,7 @@ from tests.support.history import make_env
 from train.history_config import HistoryPPOConfig
 from train.history_model import fresh_player
 from train.history_paged_cache import KVPagePool, PagedHistoryCache
-from train.history_rollout import _PolicyBatch
+from train.rollout.planning import PolicyBatch
 from train.history_snapshot_batch import (
     LAYOUT_FIELDS,
     SnapshotHeads,
@@ -88,7 +88,7 @@ def grid_layout(records, streams, sizes, slots, cfg, device, *, owners=None):
     for slot, count in zip(slots, sizes, strict=True):
         rows = np.arange(end, end + count)
         keys = [(i, i) for i in dict.fromkeys(env[rows])]
-        groups.append(_PolicyBatch(slot, rows, keys, [streams[i] for i, _ in keys],
+        groups.append(PolicyBatch(slot, rows, keys, [streams[i] for i, _ in keys],
                                    len(keys) == count, int(counts[rows].max())))
         end += count
     effective = np.array([p - np.searchsorted(streams[i].rounds, r)
