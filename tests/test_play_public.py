@@ -1,14 +1,14 @@
 """Local WSGI contract and bounded parallel decisions for the hosted table."""
-from concurrent.futures import ThreadPoolExecutor
-from io import BytesIO
 import json
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 
 import pytest
 
 from play.public import Application, Limits
 from play.server import CombinedTable, PlayServer
-from tests.test_play_trial import trial  # noqa: F401
+from tests.support.play import blind_trial as blind_trial
 
 
 @pytest.fixture
@@ -128,7 +128,7 @@ def test_process_games_match_scalar_across_rounds(trial, tmp_path):
 
 
 def test_incremental_matches_whole_turn_and_rejects_retries(trial, monkeypatch):
-    from tests.test_play_trial import new, play
+    from tests.support.play import new, play
 
     monkeypatch.setattr("play.server.secrets.randbelow", lambda n: 0 if n == 2 else 571)
     whole = new(trial, save=False)

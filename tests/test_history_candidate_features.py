@@ -6,27 +6,41 @@ features must be what their definitions say, use only the acting seat's own
 hand, and every hand-written fast path must compute the same function as the
 reference forward.
 """
-from dataclasses import replace
 
 import numpy as np
 import pytest
 import torch
 
-import tests.test_history_large_trunk as large_trunk
-import tests.test_history_snapshot_batch as snapshot_batch
-from train.history_candidates import (ACT_WILDS, AFTERSTATE_DIM, HAND_DIM, MAX_HAND,
-                                      MAX_RANK_COPIES, NUM_CARD_IDS, OBS_WILD_HELD, RANKS,
-                                      SEAT_AGE_SCALE, SEAT_FEATURES, afterstate_features,
-                                      candidate_context, seat_features)
-from train.history_config import build_parser, config_from_args, parse_resume_overrides
-from train.history_decoder import (CARD_COUNTER_OBS_KEEP_SLICES, PRIVATE_OBS_MODES,
-                                   private_obs_keep_mask)
-from train.history_model import (HIDDEN_DIM, HistoryPolicyConfig, config_record, fresh_player,
-                                 segment_log_softmax)
-from train.history_ppo import HistoryPPOConfig, HistoryTrainer
+from tests.support.models import SMALL_TRUNK, TRUNK_HEADS
+import tests.support.snapshots as snapshot_batch
 from tests.helpers import DEVICES
+from train.history_candidates import (
+    ACT_WILDS,
+    AFTERSTATE_DIM,
+    HAND_DIM,
+    MAX_HAND,
+    MAX_RANK_COPIES,
+    NUM_CARD_IDS,
+    OBS_WILD_HELD,
+    RANKS,
+    SEAT_AGE_SCALE,
+    SEAT_FEATURES,
+    afterstate_features,
+    candidate_context,
+    seat_features,
+)
+from train.history_config import build_parser, config_from_args, parse_resume_overrides
+from train.history_decoder import CARD_COUNTER_OBS_KEEP_SLICES, PRIVATE_OBS_MODES, private_obs_keep_mask
+from train.history_model import (
+    HIDDEN_DIM,
+    HistoryPolicyConfig,
+    config_record,
+    fresh_player,
+    segment_log_softmax,
+)
+from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 
-SMALL = dict(large_trunk.SMALL, **large_trunk.HEADS)
+SMALL = dict(SMALL_TRUNK, **TRUNK_HEADS)
 NEW = dict(candidate_afterstate=True, candidate_context=True, critic_seat_identity=True)
 LIVE = dict(candidate_afterstate=True, critic_seat_identity=True, negative_slope=0.01,
             hidden_norm=True)
@@ -206,11 +220,7 @@ def test_afterstate_actor_needs_the_observations_and_context_couples_one_decisio
 
 
 def test_merged_snapshot_head_matches_reference_with_new_inputs(monkeypatch):
-    original = snapshot_batch._decoder_config
-    monkeypatch.setattr(snapshot_batch, "_decoder_config",
-                        lambda **kwargs: replace(original(**kwargs), **LIVE))
-    snapshot_batch.test_large_trunk_merged_and_compact_match_uncached_identities(
-        "full", 3, monkeypatch)
+    snapshot_batch.check_compact_decoder("full", 3, monkeypatch, **LIVE)
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -219,7 +229,7 @@ def test_rollout_fast_paths_match_the_learner_with_new_inputs(tmp_path, device):
     # CUDA); the collector's stored log-probabilities must match the learner's
     # recomputation. The CUDA case is part of the launch gate. The arm adds the
     # retired candidate_context so its fast path keeps one reference check.
-    snapshot_batch._check_rollout_speed_flags(
+    snapshot_batch.check_rollout_speed_flags(
         tmp_path, device, private_hidden=64, private_layers=3, trunk_hidden=96,
         private_obs_mode="full", **NEW, negative_slope=0.01, hidden_norm=True)
 

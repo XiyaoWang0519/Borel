@@ -7,19 +7,23 @@ import torch
 from eval.batched import EvalConfig, play_duplicate_batch
 from eval.duplicate import generate_deals, play_duplicate_teams
 from eval.history_policy import load_history_policy
+from tests.support.models import SMALL_TRUNK as SMALL, TRUNK_HEADS as HEADS
 from train.history_config import build_parser, config_from_args, parse_resume_overrides
-from train.history_model import (HistoryPolicyConfig, checkpoint_payload, config_record,
-                                 count_parameters, fresh_player, save_history_checkpoint)
+from train.history_model import (
+    HistoryPolicyConfig,
+    checkpoint_payload,
+    config_record,
+    count_parameters,
+    fresh_player,
+    save_history_checkpoint,
+)
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
-
 
 TRUNK = dict(private_hidden=512, private_layers=3, trunk_hidden=1024)
 LARGE = dict(width=128, layers=4, heads=8, private_decoder_layers=3, private_query_slots=4,
              action_width=128, fusion_width=1024, critic_width=512, critic_layers=3, **TRUNK)
-SMALL = dict(width=32, layers=1, heads=4, private_decoder_layers=2, private_query_slots=2,
-             private_hidden=80, private_layers=3, trunk_hidden=112,
-             action_width=24, fusion_width=96, critic_width=64, critic_layers=3)
-HEADS = dict(response_mode="auxiliary", aux_heads="next,belief,outcome")
+
+
 DECISION_MODULES = {"private", "query_proj", "trunk_norm", "trunk", "state_norm"}
 
 

@@ -54,9 +54,11 @@ is absent, so a fresh clone skips more.
 
 ## Layout
 
-Test files are intentionally **not** moved into subfolders: cluster job launchers name
-some of them by path (marked **§** below, as of the newest job scripts), and some tests
-import helpers from other test modules.
+Keep test modules at their existing paths. Cluster launchers name some files
+directly (marked **§** below). A test must work when collected on its own.
+Import shared fixtures and scenarios from `tests.support` or `tests.helpers`
+instead of importing a `test_*.py` file. Pytest rewrites assertions in the
+support package too.
 
 Shared pieces, so a file does not copy them:
 
@@ -69,6 +71,13 @@ Shared pieces, so a file does not copy them:
   module-scoped fixtures), `assert_bits`, tiny models (`tiny_config`, `tiny_actor`,
   `small_trainer`), `danlm_arena_or_skip`, and the replay of recorded compiled-agent rounds
   shared by `test_v1t.py` and `test_danlm_pure.py`.
+
+| Shared scenarios | Location |
+|---|---|
+| Engine steps, public streams, prefixes, response labels | [history](support/history.py), [rounds](support/rounds.py) |
+| Small model settings, checkpoints, real positions and candidate lists | [models](support/models.py), [positions](support/positions.py) |
+| Grid batches, three-round fixture, snapshot calls, collector comparisons | [grid](support/grid.py), [snapshots](support/snapshots.py), [comparison](support/comparison.py) |
+| Blind table fixture, endgames, clean interpreter checks | [play](support/play.py), [isolated](support/isolated.py) |
 
 Data fixtures are in `fixtures/`: `botzone_guandan_judge.py` (a Botzone
 judge, independent of our referee), `ogd_trace_sample.jsonl` (an OpenGuanDan trace),

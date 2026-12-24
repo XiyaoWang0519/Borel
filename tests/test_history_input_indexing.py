@@ -5,10 +5,10 @@ fails the collection."""
 import pytest
 import torch
 
+import tests.support.snapshots as snapshot_tests
 from train import history_rollout as rollout
 from train import history_snapshot_weights as snapshot_weights
 from train.history_snapshot_batch import SnapshotHeads
-import tests.test_history_snapshot_batch as snapshot_tests
 
 pytestmark = pytest.mark.usefixtures("no_tf32")
 
@@ -77,7 +77,7 @@ def test_weight_change_inside_interval_fails_and_drops_the_slot():
 
 @pytest.mark.parametrize("decoder", [False, True])
 def test_frozen_collection_is_bitwise_the_unfrozen_one(device, decoder, monkeypatch):
-    policies = (snapshot_tests._decoder_players((0, 1, 2, 3), device, decoder_layers=3,
+    policies = (snapshot_tests.decoder_players((0, 1, 2, 3), device, decoder_layers=3,
                                                 query_slots=4, obs_mode="card_counter")
                 if decoder else snapshot_tests.players((0, 1, 2, 3), device))
     options = dict(paged_cache=True, page_span=True, batch_snapshot_encoder=True)

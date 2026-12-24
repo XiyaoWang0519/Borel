@@ -7,8 +7,7 @@ import pytest
 import torch
 
 from scripts.velocity.borel2_run import recipe
-from test_history_grid import config
-from test_history_grid_rollout import _layout, _setup, _streams
+from tests.support.grid import grid_layout, setup_grid, grid_streams, config
 from train.history_model import fresh_player
 from train.history_paged_cache import KVPagePool, PagedHistoryCache, merged_encode
 from train.history_snapshot_batch import SnapshotHeads, merged_greedy, merged_log_probs
@@ -65,7 +64,7 @@ def _late_tricks() -> tuple[list, list]:
                     break
         env.step(np.array(batch.greedy_choice, dtype=np.int32))
     assert len(records) == 4 and records[-1][1] > 256
-    return records, _streams(history, [r[1] for r in records])
+    return records, grid_streams(history, [r[1] for r in records])
 
 
 def test_all_suits_wilds_and_hidden_seats():
@@ -93,7 +92,7 @@ def test_all_suits_merged_scores_and_public_cache():
     device = torch.device("cuda")
     cfg = config(heads=2, action_width=256, candidate_router_heads=8, candidate_router_width=384,
                  negative_slope=.01, grid_width=128).policy_config()
-    _, heads, _, _, caches = _setup(cfg, [0, 2], device, backend="triton")
+    _, heads, _, _, caches = setup_grid(cfg, [0, 2], device, backend="triton")
     results = []
     for swap in (False, True, None):
         for cache in caches.values():
@@ -103,7 +102,7 @@ def test_all_suits_merged_scores_and_public_cache():
         else:
             seats, _ = _all_seats(swap)
             streams = [PublicStream() for _ in seats]
-        groups, layout, fields = _layout(seats, streams, [2, 2], [0, 2], cfg, device)
+        groups, layout, fields = grid_layout(seats, streams, [2, 2], [0, 2], cfg, device)
         parts = [(caches[g.identity], g.keys, g.streams, g.identity) for g in groups]
         _, ps, pr, kv, grid = merged_encode(
             parts, heads, layout.length, return_pos=True, return_decoder_kv=True,
@@ -202,7 +201,7 @@ def test_combined_graph_full_recipe_sampling_and_cache_isolation(residual, early
         streams = [PublicStream(i) for i in range(len(records))]
         for stream, source in zip(streams, public, strict=True):
             stream.extend_tokens(*(x[:-1] for x in source.arrays()))
-        groups, layout, fields = _layout(records, public, sizes, slots, cfg, device)
+        groups, layout, fields = grid_layout(records, public, sizes, slots, cfg, device)
         parts = [(caches[g.identity], g.keys, [streams[i] for i in g.rows], g.identity) for g in groups]
         options = dict(return_pos=True, return_decoder_kv=True, return_grid_kv=True, grouped=True,
                        rounds=[r[0] for r in records], need_memory=False)

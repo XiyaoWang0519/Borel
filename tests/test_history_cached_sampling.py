@@ -2,9 +2,9 @@
 import pytest
 import torch
 
-from test_history_model import Rollout
-from train.history_model import HistoryPolicyConfig, fresh_player
 from tests.helpers import assert_bits, torch_mode
+from tests.support.history import Rollout
+from train.history_model import HistoryPolicyConfig, fresh_player
 
 
 @pytest.fixture(scope="module", autouse=True)

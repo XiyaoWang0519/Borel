@@ -6,12 +6,12 @@ import numpy as np
 import pytest
 import torch
 
+from tests.helpers import tiny_actor
+from tests.support.history import append_history as append
+from tests.support.history import make_env
 from train.history_inference import BatchedHistoryCache
 from train.history_model import PublicStream
 from train.history_rollout import HistoryCollector, MatchEventStore, SequenceRolloutBuffer
-from test_history_host_cache import append
-from test_history_rollout import make_env
-from tests.helpers import tiny_actor
 
 pytestmark = pytest.mark.usefixtures("single_thread")
 

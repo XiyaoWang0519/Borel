@@ -8,12 +8,12 @@ import numpy as np
 import pytest
 import torch
 
-import tests.test_history_large_trunk as large_trunk
+from tests.support.models import SMALL_TRUNK, TRUNK_HEADS
 from tests.helpers import DEVICES
 from train import history_optimizer
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 
-SMALL_DECODER = dict(large_trunk.SMALL, **large_trunk.HEADS)
+SMALL_DECODER = dict(SMALL_TRUNK, **TRUNK_HEADS)
 
 
 def _sample_inputs(tmp_path, **overrides):

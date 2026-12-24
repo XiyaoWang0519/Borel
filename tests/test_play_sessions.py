@@ -1,19 +1,19 @@
 """Information and turn boundaries of the same table API used by the web client."""
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 import shutil
 import subprocess
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import gd
 import numpy as np
 import pytest
 
 from eval.history_policy import HistoryPolicy
-from play.server import Game, PlayServer, RANKS
 from play.predictions import projected_hands
+from play.server import RANKS, Game, PlayServer
 from tests.helpers import tiny_actor
-from tests.test_play_support import deal
+from tests.support.play import deal
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="web logic needs Node.js")

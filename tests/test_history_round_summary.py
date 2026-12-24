@@ -20,88 +20,42 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-import gd
 import numpy as np
 import pytest
 import torch
 
+from tests.support.history import make_env, valid_token
+from tests.support.rounds import (
+    PER_ROUND,
+    SMALL,
+    build_stream,
+    cut,
+    decision_inputs,
+    make_caches,
+    policy_config,
+    round_events,
+    round_start,
+)
+from tests.support.snapshots import assert_same_collection
 from train import history_rollout as rollout
 from train.history_config import RESUME_OVERRIDES, build_parser, config_from_args, parse_resume_overrides
 from train.history_inference import BatchedHistoryCache, ForkedHistoryCache
-from train.history_model import (DecisionInputs, HistoryPolicyConfig, PublicStream, StreamBatch,
-                                 config_record, fresh_player)
+from train.history_model import HistoryPolicyConfig, PublicStream, config_record, fresh_player
 from train.history_paged_cache import KVPagePool, PagedHistoryCache, merged_encode
 from train.history_ppo import HistoryPPOConfig
-from train.history_round_summary import (MAX_SUMMARY_ROUND, RoundSummarizer, plan_rounds,
-                                         round_bounds)
+from train.history_round_summary import MAX_SUMMARY_ROUND, RoundSummarizer, plan_rounds, round_bounds
 from train.history_snapshot_batch import SnapshotHeads
-from test_history_model import valid_token
-from test_history_rollout import make_env
-from test_history_snapshot_batch import assert_same_collection
 
 pytestmark = pytest.mark.usefixtures("exact_torch")
 
-SMALL = dict(width=32, layers=2, heads=2, action_width=16, fusion_width=16, critic_width=16,
-             critic_layers=1, max_rounds=4, private_decoder_layers=2)
-PER_ROUND = (9, 14, 7, 11, 8, 10)       # events per round of the synthetic matches
+
 TOLERANCE = dict(rtol=3e-5, atol=3e-6)  # cache vs uncached reference, FP32
 ROUTER = dict(candidate_router_rounds=4, candidate_router_width=32, candidate_router_heads=4,
               candidate_router_slots=4)
 
 
-def policy_config(tokens=4, **extra) -> HistoryPolicyConfig:
-    return HistoryPolicyConfig(**{**SMALL, "round_summary_tokens": tokens, **extra})
-
-
 def route_a_actor(seed=1, device="cpu", **extra):
     return fresh_player(policy_config(**extra), seed)[0].to(device).eval()
-
-
-# ---- synthetic matches ------------------------------------------------------------------
-
-def round_events(rounds: int, salt: int = 0) -> list[tuple[np.ndarray, int, int]]:
-    out = []
-    for r in range(rounds):
-        for i in range(PER_ROUND[r % len(PER_ROUND)]):
-            out.append((valid_token((i + r + salt) % 4, 7 + (i * 3 + r + salt) % 90, 27 - i % 28),
-                        r, i % 4))
-    return out
-
-
-def build_stream(events, match_id=0, upto=None) -> PublicStream:
-    stream = PublicStream(match_id)
-    for event in events[:upto]:
-        stream.append_token(*event)
-    return stream
-
-
-def round_start(events, r) -> int:
-    return sum(1 for e in events if e[1] < r)
-
-
-def cut(events, r, local) -> int:
-    """Stream prefix of a decision of round ``r`` that has seen ``local`` of its events."""
-    return round_start(events, r) + local
-
-
-def decision_inputs(streams, picks, device="cpu", seed=0, **flags) -> DecisionInputs:
-    """``picks``: ``(stream index, round, stream prefix)``. A pick's observation, seat and
-    candidates depend only on the pick itself, never on its place in the batch."""
-    n = len(picks)
-    obs, cand = [], []
-    for m, r, prefix in picks:
-        gen = np.random.default_rng((seed, m, r, prefix))
-        obs.append(gen.random(gd.OBS_DIM, dtype=np.float32))
-        cand.append(gen.random((3, gd.ACT_DIM), dtype=np.float32))
-    return DecisionInputs(
-        streams=StreamBatch.from_streams(streams, device),
-        match_index=torch.tensor([m for m, _, _ in picks], device=device),
-        prefix=torch.tensor([p for _, _, p in picks], device=device),
-        obs=torch.tensor(np.stack(obs), device=device),
-        seat=torch.tensor([(m + r + p) % 4 for m, r, p in picks], device=device),
-        cand=torch.tensor(np.concatenate(cand), device=device),
-        offsets=torch.arange(n + 1, device=device) * 3,
-        round_index=torch.tensor([r for _, r, _ in picks], device=device), **flags)
 
 
 @torch.no_grad()
@@ -334,13 +288,6 @@ def test_summarizer_ignores_padding_and_other_rows():
 
 # ---- 4. caches against the reference -----------------------------------------------------
 
-def make_caches(actor, kind, device):
-    if kind == "batched":
-        return BatchedHistoryCache(actor, chunk_size=16)
-    layers = actor.config.private_decoder_layers if kind.endswith("decoder-kv") else 0
-    pool = KVPagePool.for_actor(actor, page_tokens=8, pages=2, decoder_layers=layers)
-    return PagedHistoryCache(actor, pool, chunk_size=16, page_span=kind.startswith("page-span"))
-
 
 def walk(actor, caches, device="cpu", count=4, rounds=6, seed=0, steps=80, after=None,
          twins=(), float_atol=0.0):
@@ -415,8 +362,8 @@ def test_grouped_cuda_new_events_across_pages_and_rounds(summaries, monkeypatch)
     if not torch.cuda.is_available() or torch.cuda.get_device_capability()[0] < 8:
         pytest.skip("needs NVIDIA Ampere or newer")
     pytest.importorskip("triton")
-    from train import history_grouped_router as grouped
     from tests.helpers import torch_mode
+    from train import history_grouped_router as grouped
 
     calls = []
     projection = grouped._Projection
@@ -789,11 +736,12 @@ def test_danlm_round_zero_slab_cache_matches_the_batched_cache():
     """The DanLM arena plays single rounds: a route A actor's context there is BOS plus the
     round's events, exactly what its whole-stream slab cache holds."""
     import random
+
     from eval.danlm.batched_arena import SlabHistoryCache, Uploader
-    from test_danlm_batched_arena import _play_streams
+    from tests.support.rounds import play_streams
 
     actor = route_a_actor(14)
-    rounds = _play_streams(4, 60, seed=11)
+    rounds = play_streams(4, 60, seed=11)
     streams = [PublicStream() for _ in rounds]
     reference = BatchedHistoryCache(actor)
     slab = SlabHistoryCache(actor, slots=len(rounds) + 2, upload=Uploader("cpu"), capacity=32)
@@ -830,6 +778,7 @@ def test_danlm_round_zero_slab_cache_matches_the_batched_cache():
 
 def test_danlm_arena_refuses_later_rounds(monkeypatch):
     from types import SimpleNamespace
+
     from eval.danlm import batched_arena
 
     actor = route_a_actor(15)

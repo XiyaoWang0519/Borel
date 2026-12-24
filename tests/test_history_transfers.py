@@ -3,8 +3,8 @@ import numpy as np
 import pytest
 import torch
 
-from train.history_transfers import download_tensors, feature_rows, runtime_settings, upload_arrays
 from tests.helpers import DEVICES
+from train.history_transfers import download_tensors, feature_rows, runtime_settings, upload_arrays
 
 
 @pytest.mark.parametrize("dtype", [np.uint8, np.float32])
@@ -179,9 +179,10 @@ def test_batched_attention_config_survives_population_restore():
 
 def test_vector_step_packing_matches_separate_identity_transfers(monkeypatch):
     from dataclasses import asdict
+
+    from tests.support.history import make_env
     from train import history_rollout as rollout
     from train.history_model import HistoryPolicyConfig, fresh_player
-    from test_history_rollout import make_env
 
     models = {i: fresh_player(HistoryPolicyConfig(width=16, layers=1), i + 17)[0]
               for i in (0, 1, 2)}

@@ -7,8 +7,8 @@ of the public stream, forced/tribute data kept out of tokens, checkpoint
 lineage markers, rejection of unrelated checkpoint stages, a disjoint critic
 and gradients reaching the stream encoder.
 """
-from dataclasses import asdict
 import inspect
+from dataclasses import asdict
 from types import SimpleNamespace
 
 import gd
@@ -17,15 +17,24 @@ import pytest
 import torch
 
 from eval.policies import load_policy
+from tests.support.history import PLAY, Rollout, Snapshot, valid_token
 from train import history_model as hm
 from train.ckpt import save_checkpoint
-from train.history_model import (DecisionInputs, HistoryActor, HistoryCritic, HistoryPolicyConfig,
-                                 PublicStream, StreamBatch, checkpoint_payload, fresh_player,
-                                 load_history_checkpoint, save_history_checkpoint)
+from train.history_model import (
+    DecisionInputs,
+    HistoryActor,
+    HistoryCritic,
+    HistoryPolicyConfig,
+    PublicStream,
+    StreamBatch,
+    checkpoint_payload,
+    fresh_player,
+    load_history_checkpoint,
+    save_history_checkpoint,
+)
 from train.model import select_actions
 from train.public_history import TOKEN_DIM
 
-PLAY = int(gd.Phase.Play)
 TRIBUTE_BITS = slice(4 + 146, 4 + 154)      # token bits 150..157
 SMALL = dict(width=32, layers=2, heads=2, action_width=16, fusion_width=16,
              critic_width=16, critic_layers=1, max_rounds=4)
@@ -33,123 +42,6 @@ SMALL = dict(width=32, layers=2, heads=2, action_width=16, fusion_width=16,
 
 def small_config(**overrides) -> HistoryPolicyConfig:
     return HistoryPolicyConfig(**{**SMALL, **overrides})
-
-
-# ---- rollout helper -------------------------------------------------------------
-
-class Snapshot:
-    """One pending batch of a VecEnv plus the public streams that precede it."""
-
-    def __init__(self, streams, batch, prefix, match_ids=None):
-        self.streams = streams                          # list of arrays() tuples per env
-        self.match_ids = list(match_ids or [])
-        self.obs = np.array(batch.obs, dtype=np.float32, copy=True)
-        self.cand = np.array(batch.cand, dtype=np.float32, copy=True)
-        self.offsets = np.asarray(batch.offsets, dtype=np.int64).copy()
-        self.seat = np.asarray(batch.seat, dtype=np.int64).copy()
-        self.env_id = np.asarray(batch.env_id, dtype=np.int64).copy()
-        self.phase = np.asarray(batch.phase, dtype=np.int64).copy()
-        self.hidden = np.array(batch.hidden_counts, dtype=np.uint8, copy=True)
-        self.prefix = np.asarray(prefix, dtype=np.int64)
-
-    @property
-    def counts(self) -> np.ndarray:
-        return np.diff(self.offsets)
-
-    def inputs(self, device="cpu", streams=None, obs=None, seat=None) -> DecisionInputs:
-        arrays = self.streams if streams is None else streams
-        return DecisionInputs(
-            streams=StreamBatch.from_arrays(arrays, device),
-            match_index=torch.tensor(self.env_id, device=device),
-            prefix=torch.tensor(self.prefix, device=device),
-            obs=torch.tensor(self.obs if obs is None else obs, device=device),
-            seat=torch.tensor(self.seat if seat is None else seat, device=device),
-            cand=torch.tensor(self.cand, device=device),
-            offsets=torch.tensor(self.offsets, device=device))
-
-
-class Rollout:
-    """Greedy self-play of a few envs with public-event logging and per-env streams.
-
-    ``snapshots`` holds the pending batch at a few steps; ``events`` every
-    drained ``PublicActionEvent``; ``step0`` is the first pending batch (all
-    prefixes 0, opening leads with hundreds of candidates).
-    """
-
-    def __init__(self, num_envs=4, steps=220, seed=3, capture=(0, 9, 60, 219)):
-        env = gd.VecEnv(num_envs, num_threads=1, seed=seed, log_public_actions=True)
-        env.reset()
-        streams = [PublicStream() for _ in range(num_envs)]
-        self.events = []
-        self.snapshots = {}
-        self.consistency_checks = 0
-        self.widest_count = 0
-        self.widest = None
-        pending_check = None
-        for step in range(steps):
-            batch = env.pending()
-            drained = env.drain_public_actions()
-            self.events.extend(drained)
-            for event in drained:
-                stream = streams[int(event.env_id)]
-                if stream.match_id != int(event.match_id):
-                    stream.reset(int(event.match_id))
-                stream.append(event)
-            held = []
-            if pending_check is not None:
-                # The previous step's chosen candidate must be the token at its prefix.
-                # A double tribute or back-tribute is simultaneous (RULES.md 9.2):
-                # the first decision stays unpublished until the second one is
-                # taken, and both tokens then follow that shared prefix in
-                # decision order.
-                for env_id, prefix, seat, action, phase in pending_check:
-                    stream = streams[env_id]
-                    if phase != PLAY and stream.prefix == prefix:
-                        held.append((env_id, prefix, seat, action, phase))
-                        continue
-                    assert stream.prefix > prefix, "no event followed a decision"
-                    window = range(prefix, min(stream.prefix, prefix + (2 if phase != PLAY else 1)))
-                    at = [k for k in window if int(stream.tokens[k][:4].argmax()) == seat]
-                    assert len(at) == 1, "the decision is not among the tokens at its prefix"
-                    token = stream.tokens[at[0]]
-                    assert token[:4].sum() == 1
-                    np.testing.assert_array_equal(token[4:150], action[:146])
-                    self.consistency_checks += 1
-            prefix = []
-            for row in range(len(batch.seat)):
-                stream = streams[int(batch.env_id[row])]
-                if stream.match_id != int(batch.match_id[row]):
-                    stream.reset(int(batch.match_id[row]))
-                prefix.append(stream.prefix)
-            match_ids = [s.match_id for s in streams]
-            if step in capture:
-                self.snapshots[step] = Snapshot([s.arrays() for s in streams], batch, prefix, match_ids)
-            widest = int(np.diff(np.asarray(batch.offsets)).max())
-            if widest > self.widest_count:
-                self.widest_count = widest
-                self.widest = Snapshot([s.arrays() for s in streams], batch, prefix, match_ids)
-            choice = np.asarray(batch.greedy_choice, dtype=np.int64)
-            offsets = np.asarray(batch.offsets, dtype=np.int64)
-            pending_check = held + [(int(batch.env_id[r]), prefix[r], int(batch.seat[r]),
-                                     np.array(batch.cand[offsets[r] + choice[r]], copy=True),
-                                     int(batch.phase[r]))
-                                    for r in range(len(batch.seat))]
-            env.step(np.asarray(choice, dtype=np.int32))
-        self.step0 = self.snapshots[min(capture)]
-        self.last = self.snapshots[max(capture)]
-        self.middle = self.snapshots[sorted(capture)[-2]]
-        self.num_envs = num_envs
-
-    def middle_with_later_streams(self) -> Snapshot:
-        """The middle decisions read against the later streams of the same matches,
-        so real tokens exist after every prefix."""
-        assert self.middle.match_ids == self.last.match_ids, "a match restarted between snapshots"
-        snap = Snapshot.__new__(Snapshot)
-        snap.__dict__.update(self.middle.__dict__)
-        snap.streams = self.last.streams
-        for t_old, t_new in zip(self.middle.streams, self.last.streams):
-            np.testing.assert_array_equal(t_old[0], t_new[0][:len(t_old[0])])
-        return snap
 
 
 @pytest.fixture(scope="module")
@@ -433,13 +325,6 @@ def test_eval_and_train_modes_agree_on_behaviour_log_probs(rollout):
 
 
 # ---- 4. forced flag and private data cannot enter -----------------------------------------
-
-def valid_token(seat=0, action_bit=7, cards_left=20) -> np.ndarray:
-    token = np.zeros(TOKEN_DIM, np.uint8)
-    token[seat] = 1
-    token[4 + action_bit] = 1
-    token[158 + cards_left] = 1
-    return token
 
 
 def test_append_token_rejects_tribute_flags_and_malformed_tokens():

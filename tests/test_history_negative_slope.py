@@ -6,7 +6,6 @@ checkpoint was built with. A positive slope must reach every hidden unit, the
 norm must sit before every activation of the scorer and the critic, and every
 hand-written fast path must compute the same function as the reference forward.
 """
-from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -14,16 +13,16 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-import tests.test_history_large_trunk as large_trunk
-import tests.test_history_snapshot_batch as snapshot_batch
+from tests.support.models import SMALL_TRUNK, TRUNK_HEADS
+import tests.support.snapshots as snapshot_batch
+from tests.helpers import DEVICES
 from train.history_activation import activate, activation_module, module_slope
 from train.history_config import build_parser, config_from_args, parse_resume_overrides
 from train.history_model import HistoryPolicyConfig, config_record, fresh_player
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
-from tests.helpers import DEVICES
 
 SLOPE = 0.01
-SMALL = dict(large_trunk.SMALL, **large_trunk.HEADS)
+SMALL = dict(SMALL_TRUNK, **TRUNK_HEADS)
 LIVE_FIX = dict(negative_slope=SLOPE, hidden_norm=True)
 
 
@@ -102,11 +101,7 @@ def test_cli_options():
 
 
 def test_merged_snapshot_head_matches_reference_with_fix(monkeypatch):
-    original = snapshot_batch._decoder_config
-    monkeypatch.setattr(snapshot_batch, "_decoder_config",
-                        lambda **kwargs: replace(original(**kwargs), **LIVE_FIX))
-    snapshot_batch.test_large_trunk_merged_and_compact_match_uncached_identities(
-        "full", 3, monkeypatch)
+    snapshot_batch.check_compact_decoder("full", 3, monkeypatch, **LIVE_FIX)
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -114,7 +109,7 @@ def test_rollout_fast_paths_match_the_learner_with_fix(tmp_path, device):
     # KV cache, paged cache, merged snapshot policies and encoder, wide projection and
     # prefill on (plus the Triton paged attention on CUDA); the collector's stored
     # log-probabilities must match the learner's. The CUDA case is part of the launch gate.
-    snapshot_batch._check_rollout_speed_flags(tmp_path, device, private_hidden=64, private_layers=3,
+    snapshot_batch.check_rollout_speed_flags(tmp_path, device, private_hidden=64, private_layers=3,
                                               trunk_hidden=96, private_obs_mode="full",
                                               **LIVE_FIX)
 

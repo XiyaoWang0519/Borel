@@ -19,8 +19,8 @@ import torch
 from train import history_exploration as ex
 from train.history_config import HistoryPPOConfig, config_dict
 from train.history_population import HistoryPopulation
-from train.history_ppo import HistoryTrainer, borel2_stat_keys, segment_entropy
-from train.history_model import fresh_player, segment_log_softmax
+from train.history_ppo import HistoryTrainer, borel2_stat_keys
+from train.history_model import fresh_player
 from tests.helpers import small_trainer, torch_mode
 
 ON = dict(entropy_floor=0.3, entropy_tighten_start=0, entropy_tighten_end=0)

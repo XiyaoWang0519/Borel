@@ -5,19 +5,13 @@ import numpy as np
 import pytest
 import torch
 
+from tests.helpers import DEVICES
+from tests.support.history import append_events as append
+from tests.support.history import make_env
 from train.history_inference import BatchedHistoryCache, ForkedHistoryCache
 from train.history_model import HistoryPolicyConfig, PublicStream, StreamBatch, fresh_player
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 from train.history_rollout import HistoryCollector, MatchEventStore, SequenceRolloutBuffer
-from test_history_model import valid_token
-from test_history_rollout import make_env
-from tests.helpers import DEVICES
-
-
-def append(stream, count, offset=0):
-    for i in range(count):
-        stream.append_token(valid_token((i+offset) % 4, 7+(i+offset) % 90, 27-i % 28),
-                            (i+offset) // 17, (i+offset) % 4)
 
 
 @pytest.mark.parametrize("device", DEVICES)

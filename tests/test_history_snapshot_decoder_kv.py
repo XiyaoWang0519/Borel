@@ -12,14 +12,19 @@ import numpy as np
 import pytest
 import torch
 
+import tests.support.snapshots as snapshot_tests
 from train import history_rollout as rollout
 from train import history_snapshot_batch as snapshot_batch
-from train.history_config import (HistoryPPOConfig, RESUME_OVERRIDES, build_parser,
-                                  config_from_args, parse_resume_overrides)
+from train.history_config import (
+    RESUME_OVERRIDES,
+    HistoryPPOConfig,
+    build_parser,
+    config_from_args,
+    parse_resume_overrides,
+)
 from train.history_model import HistoryPolicyConfig, fresh_player
 from train.history_paged_cache import KVPagePool, PagedDecoderKV
 from train.history_ppo import HistoryTrainer
-import tests.test_history_snapshot_batch as snapshot_tests
 
 pytestmark = pytest.mark.usefixtures("no_tf32")
 

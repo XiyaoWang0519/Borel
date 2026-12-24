@@ -10,13 +10,10 @@ import torch
 import torch.distributed as dist
 import torch.multiprocessing as mp
 
+from tests.helpers import torch_mode
+from tests.support.models import small_config
 from train.history_ddp import HistoryDDPTrainer
-from train.history_ppo import HistoryPPOConfig, HistoryTrainer
-from tests.helpers import small_trainer, torch_mode
-
-
-def small_config(**overrides) -> HistoryPPOConfig:
-    return small_trainer(**({"updates": 2, "snapshot_updates": 1} | overrides))
+from train.history_ppo import HistoryTrainer
 
 
 def test_single_rank_matches_base_trainer(tmp_path):
@@ -283,6 +280,7 @@ def test_launcher_continues_single_process_lineage_with_global_counters(tmp_path
     """The launcher runs two ranks, checkpoints on rank 0 only, and continues a
     single-process lineage with global counters."""
     import json
+
     from train.history_ddp import main
     base = HistoryTrainer(small_config(num_envs=4), tmp_path / "base")
     base.update()

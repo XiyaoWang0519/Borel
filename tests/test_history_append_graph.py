@@ -4,8 +4,8 @@ import pytest
 import torch
 
 from scripts.velocity.borel2_run import recipe
-from test_history_grid import config
-from test_history_grid_rollout import _setup, match  # noqa: F401
+from tests.support.grid import setup_grid, config
+from tests.support.grid import grid_match as grid_match
 from train import history_append_graph as graph
 from train.history_candidate_router import router_triton_available
 from train.history_config import HistoryPPOConfig, config_dict
@@ -82,7 +82,7 @@ def _compare_pages(a, b):
 def test_append_replay_all_pages_with_growth_and_weight_changes(match):
     history, _ = match
     cfg = config(width=64, heads=4, layers=2).policy_config()
-    actors, heads, pool, _, merged = _setup(cfg, [0, 9], "cuda", backend="triton")
+    actors, heads, pool, _, merged = setup_grid(cfg, [0, 9], "cuda", backend="triton")
     other = KVPagePool.for_actor(actors[0], decoder_layers=cfg.private_decoder_layers, pages=2)
     reference = PagedHistoryCache(actors[0], other, attention_backend="triton")
     slots = [0] * 12 + [9] * 3

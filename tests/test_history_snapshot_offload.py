@@ -19,15 +19,13 @@ import numpy as np
 import pytest
 import torch
 
-from train import history_rollout as rollout
+from tests.support.comparison import comparable, device_of
 from train import history_snapshot_batch as hsb
 from train.history_model import HistoryPolicyConfig, fresh_player
 from train.history_paged_cache import KVPagePool, PagedHistoryCache
 from train.history_population import HistoryPopulation, copy_actor, weights_digest
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 from train.history_snapshot_batch import SHRINK_SLACK, SLOT_STEP, SnapshotHeads, _head_values
-from test_history_rollout import make_env
-from test_history_snapshot_batch import TIMING_KEYS
 
 pytestmark = pytest.mark.usefixtures("exact_torch")
 
@@ -35,8 +33,6 @@ ROUTE_A = dict(width=32, layers=1, heads=4, action_width=16, fusion_width=24, cr
                critic_layers=1, max_rounds=4, private_decoder_layers=1, round_summary_tokens=4,
                candidate_router_rounds=4, candidate_router_width=32, candidate_router_heads=4,
                candidate_router_slots=4)
-MERGED = dict(kv_cache=True, paged_cache=True, batch_snapshot_policies=True,
-              batch_snapshot_encoder=True, decoder_kv_cache=True, snapshot_decoder_kv_cache=True)
 
 
 def route_a_players(device, ids=(0, 1, 2, 3)):
@@ -48,10 +44,6 @@ def small_actor(seed):
     config = HistoryPolicyConfig(width=16, layers=1, heads=4, action_width=8, fusion_width=8,
                                  critic_width=8)
     return fresh_player(config, seed)[0].requires_grad_(False)
-
-
-def device_of(module) -> torch.device:
-    return next(module.parameters()).device
 
 
 # ---- 1. stacked capacity ----------------------------------------------------------------
@@ -191,18 +183,6 @@ def test_cache_on_another_device_than_its_actor_refuses_its_own_encoder():
         PagedHistoryCache(actor, pool)  # the actor's own device does not match the pool
 
 
-def run_collector(device, policies, **options):
-    collector = rollout.HistoryCollector(
-        make_env(6, 23), policies[0], rollout.MatchEventStore(), rollout.SequenceRolloutBuffer(),
-        torch.Generator(device=device).manual_seed(31), device=device,
-        seat_policy=lambda env, match: [0, 1 + env % 5, 2 + match % 3, 1 + (env + match) % 5],
-        resolve_policy=policies.__getitem__, record_choices=True, **options)
-    for _ in range(3):
-        with collector.frozen_weights():
-            collector.collect(120)
-    return collector
-
-
 def make_population(actor, snapshot_device=None, **kwargs):
     return HistoryPopulation(actor, "lineage", 3, recent=4, archive_every=1, archive_size=4,
                              archive_filter="nearest_pair", archive_min_tv=0.0,
@@ -282,7 +262,7 @@ def test_copy_actor_never_stages_a_full_copy_on_the_source_device(monkeypatch):
     assert copy_actor(actor).state_dict().keys() == actor.state_dict().keys()
 
 
-# ---- 4. trainer: Route A + router, fully merged -----------------------------------------
+# ---- 3. trainer: Route A + router, fully merged -----------------------------------------
 
 def trainer_config(**overrides) -> HistoryPPOConfig:
     values = dict(ROUTE_A, num_envs=4, steps_per_update=200, seed=3, updates=2, epochs=1,
@@ -297,13 +277,6 @@ def trainer_config(**overrides) -> HistoryPPOConfig:
     values.update(critic_layers=1)
     values.update(overrides)
     return HistoryPPOConfig(**values)
-
-
-def comparable(line: dict) -> dict:
-    skip = TIMING_KEYS | {"cuda_memory", "memory"}
-    return {k: v for k, v in line.items()
-            if k not in skip and "seconds" not in k and "per_sec" not in k
-            and "memory" not in k and "bytes" not in k}
 
 
 def train(tmp_path, device, monkeypatch, offload: bool, updates: int = 2, **overrides):
@@ -366,7 +339,7 @@ def test_trainer_picks_the_cpu_only_for_fully_merged_off_cpu_runs(tmp_path):
         assert trainer.stacked_snapshot_device() is None
 
 
-# ---- 5. fault-safe stacked copy -----------------------------------------------------------
+# ---- 4. fault-safe stacked copy -----------------------------------------------------------
 
 class Boom(RuntimeError):
     pass
@@ -456,12 +429,11 @@ def test_failure_mid_overwrite_invalidates_then_rebuilds(monkeypatch, device, ca
     assert heads.writes == writes + 3
 
 
-# ---- 6. CPU-first checkpoint resume -------------------------------------------------------
+# ---- 5. CPU-first checkpoint resume -------------------------------------------------------
 
 def test_checkpoints_load_onto_the_cpu_memory_mapped(tmp_path, monkeypatch):
     from train import ckpt
-    from train.history_model import (checkpoint_payload, load_history_checkpoint,
-                                     save_history_checkpoint)
+    from train.history_model import checkpoint_payload, load_history_checkpoint, save_history_checkpoint
 
     actor, critic = fresh_player(HistoryPolicyConfig(**ROUTE_A), 5)
     path = tmp_path / "zip.pt"

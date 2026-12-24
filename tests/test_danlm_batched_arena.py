@@ -7,39 +7,19 @@ DanLM's compiled package and checkpoint are present (the Python 3.12 venv with
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import random
 import sys
+from pathlib import Path
 
 import pytest
 
 torch = pytest.importorskip("torch")
-import gd  # noqa: E402
-
 from eval.danlm.batched_arena import SlabHistoryCache, Uploader  # noqa: E402
-from eval.history_events import apply_and_observe  # noqa: E402
+from tests.helpers import danlm_arena_or_skip  # noqa: E402
+from tests.support.rounds import play_streams  # noqa: E402
 from train.history_inference import BatchedHistoryCache  # noqa: E402
 from train.history_model import HistoryPolicyConfig, fresh_player  # noqa: E402
 from train.public_history import PublicStream  # noqa: E402
-from tests.helpers import danlm_arena_or_skip  # noqa: E402
-
-
-def _play_streams(count: int, steps: int, seed: int) -> list[list]:
-    """Public event lists of ``count`` random rounds (``steps`` events at most each)."""
-    rng = random.Random(seed)
-    engine = gd.Engine(gd.RuleConfig.house(), gd.ActionConfig())
-    engine.auto_pass = False
-    out = []
-    for r in range(count):
-        state = gd.MatchState()
-        engine.new_match(state, seed + r)
-        events = []
-        while len(events) < steps and int(state.phase) in (int(gd.Phase.Play), int(gd.Phase.Tribute),
-                                                         int(gd.Phase.BackTribute)):
-            actions = engine.legal_actions(state)
-            events.append(apply_and_observe(engine, state, actions[rng.randrange(len(actions))]))
-        out.append(events)
-    return out
 
 
 @pytest.mark.parametrize("decoder", [False, True])
@@ -49,7 +29,7 @@ def test_slab_cache_matches_batched_history_cache(decoder):
               else HistoryPolicyConfig(width=32, layers=2, heads=4))
     actor, _ = fresh_player(config, seed=3)
     actor.eval()
-    rounds = _play_streams(5, 60, seed=11)
+    rounds = play_streams(5, 60, seed=11)
     streams = [PublicStream() for _ in rounds]
     reference = BatchedHistoryCache(actor)
     slab = SlabHistoryCache(actor, slots=len(rounds) + 2, upload=Uploader("cpu"), capacity=32)

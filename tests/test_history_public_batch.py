@@ -1,4 +1,5 @@
 """Public event batching keeps the scalar stream, privacy and replay contracts."""
+import os
 from dataclasses import asdict
 
 import gd
@@ -6,11 +7,11 @@ import numpy as np
 import pytest
 import torch
 
+from tests.helpers import tiny_actor
 from train.history_model import PublicStream
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 from train.history_rollout import HistoryCollector, MatchEventStore, SequenceRolloutBuffer
 from train.public_history import TOKEN_DIM, public_token
-from tests.helpers import tiny_actor
 
 pytestmark = pytest.mark.usefixtures("single_thread")
 
@@ -267,7 +268,9 @@ def test_collector_preserves_subclass_ingest():
 
 
 def test_complete_ppo_updates_preserve_weights_optimizer_replay_and_losses(tmp_path):
-    from test_history_trim import EXCLUDED_KEYS, record
+    from tests.support.comparison import EXCLUDED_KEYS, record
+
+    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
     config = HistoryPPOConfig(width=16, layers=1, heads=2, num_envs=4,
                               steps_per_update=90, epochs=1, minibatch_matches=2,

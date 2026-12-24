@@ -6,19 +6,10 @@ import pytest
 from eval.botzone import pyengine as pe
 from eval.history_policy import HistoryPolicy
 from play.server import Game, PlayServer
+from tests.support.play import deal
 from train.history_config import HistoryPPOConfig
 
 ENDGAME = ["S5 D5 S9 D9 H7 DT", "SJ DJ", "S8 D8 C8 S3 D3", "SK CK DK"]
-
-
-def deal(hands, prev=None):
-    spec = gd.DealSpec()
-    spec.hands = hands
-    spec.level = 5
-    spec.leader = 0
-    if prev:
-        spec.prev_order = prev
-    return spec
 
 
 @pytest.mark.parametrize("key", [3, 6])

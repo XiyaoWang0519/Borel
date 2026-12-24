@@ -11,11 +11,10 @@ import numpy as np
 import pytest
 import torch
 
+from tests.helpers import torch_mode
+from tests.support.history import Rollout, make_env
 from train import history_rollout as rollout
 from train.history_model import DecisionInputs, HistoryActor, HistoryPolicyConfig, fresh_player
-from test_history_model import Rollout
-from test_history_rollout import make_env
-from tests.helpers import torch_mode
 
 
 @pytest.fixture(scope="module", autouse=True)

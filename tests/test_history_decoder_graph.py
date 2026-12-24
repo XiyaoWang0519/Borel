@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from scripts.velocity.borel2_run import recipe
-from test_history_grid import config
+from tests.support.grid import config
 from train import history_decoder_graph as graph
 from train import history_snapshot_batch as sb
 from train.history_activation import activate

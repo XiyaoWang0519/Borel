@@ -4,7 +4,6 @@ The heart is the parity test: for one deal and one deterministic action
 sequence, the stream a scalar round loop builds from ``Engine.apply`` equals,
 token for token, the stream ``VecEnv(log_public_actions=True)`` records.
 """
-from dataclasses import replace
 import os
 import random
 import sys
@@ -15,19 +14,30 @@ import pytest
 import torch
 
 from eval.arena import play_matches
-from eval.batched import (BatchActor, EvalConfig, play_duplicate_batch, play_match_slots_batch,
-                          play_matches_batch)
+from eval.batched import (
+    BatchActor,
+    EvalConfig,
+    play_duplicate_batch,
+    play_match_slots_batch,
+    play_matches_batch,
+)
 from eval.duplicate import generate_deals, play_duplicate, play_duplicate_teams, play_round_seats
 from eval.history_events import held_exchange_count
-from eval.history_policy import (HistoryPolicy, HistoryStreamStore, apply_and_observe,
-                                 history_listeners, resolve_forced_passes)
+from eval.history_policy import (
+    HistoryPolicy,
+    HistoryStreamStore,
+    apply_and_observe,
+    history_listeners,
+    resolve_forced_passes,
+)
 from eval.policies import GreedyPolicy, load_policy
 from eval.tribute import generate_tribute_deals
-from train.ckpt import save_checkpoint
-from train.history_model import (HistoryPolicyConfig, PublicStream, checkpoint_payload,
-                                 fresh_player, save_history_checkpoint)
-from train.public_history import public_token
 from tests.helpers import tiny_config
+from tests.support.models import EVAL_SMALL as SMALL
+from tests.support.models import make_checkpoint
+from train.ckpt import save_checkpoint
+from train.history_model import PublicStream, checkpoint_payload, fresh_player, save_history_checkpoint
+from train.public_history import public_token
 
 TINY = tiny_config(heads=2, critic_layers=1)
 PLAY, TRIBUTE, BACK = int(gd.Phase.Play), int(gd.Phase.Tribute), int(gd.Phase.BackTribute)
@@ -426,7 +436,8 @@ def test_lockstep_rounds_against_danlm_feed_the_history_policy(checkpoint):
     if os.path.isdir(root) and root not in sys.path:
         sys.path.insert(0, root)
     pytest.importorskip("danzero.engine.game", reason="DanLM's compiled package is not importable")
-    from eval.danlm.arena import DanLMSeats, LockstepRound, generate_deals as danlm_deals
+    from eval.danlm.arena import DanLMSeats, LockstepRound
+    from eval.danlm.arena import generate_deals as danlm_deals
 
     policy = history_policy(checkpoint)
     danlm = DanLMSeats("random")
@@ -555,16 +566,6 @@ def test_frozen_evaluator_batched_backend_end_to_end_matches_scalar(checkpoint, 
     # Same deals and seeds with greedy policies: on this small actor the KV cache
     # and batch shape leave every choice, hence every result, unchanged.
     assert batched["reports"] == scalar["reports"]
-
-
-SMALL = HistoryPolicyConfig(width=32, layers=1, heads=4)
-
-
-def make_checkpoint(tmp_path, **overrides):
-    actor, critic = fresh_player(replace(SMALL, **overrides), seed=17)
-    ckpt = tmp_path / "actor.pt"
-    save_history_checkpoint(ckpt, checkpoint_payload(actor, critic, lineage="test", seed=17))
-    return ckpt, actor
 
 
 @pytest.mark.parametrize("direct", [False, True])

@@ -1,10 +1,9 @@
 """Borel 2 grid, history reviews and privileged training targets."""
-from dataclasses import replace
 import json
 import random
+from dataclasses import replace
 
 import gd
-
 import pytest
 import torch
 
@@ -13,30 +12,16 @@ from eval.botzone.numpy_actor import validate_architecture
 from eval.exploration_audit import Transform
 from eval.export_actor import export_actor
 from eval.history_policy import HistoryPolicy, load_history_policy
+from tests.support.grid import config
+from tests.support.rounds import build_stream, cut, decision_inputs, make_caches, round_events
 from train import history_round_summary
 from train.common import buffer
 from train.history_config import HistoryPPOConfig, config_dict
 from train.history_model import config_record, fresh_player, save_history_checkpoint
 from train.history_population import snapshot_weights
 from train.history_ppo import HistoryTrainer
-from test_history_round_summary import build_stream, cut, decision_inputs, make_caches, round_events
 
 pytestmark = pytest.mark.usefixtures("exact_torch")
-
-
-def config(**changes):
-    options = dict(width=32, heads=4, layers=1, private_hidden=32, trunk_hidden=64,
-                   private_decoder_layers=2, private_query_slots=4, round_summary_tokens=4,
-                   private_rank_layers=1, private_rank_width=16, private_rank_heads=4,
-                   candidate_afterstate=True, candidate_rank_readout=True,
-                   candidate_router_rounds=4, candidate_router_width=32, candidate_router_heads=4,
-                   candidate_router_slots=8, grid_layers=2, grid_width=16, critic_rank_layers=1,
-                   critic_rank_width=32, critic_rank_heads=4, critic_teaching=True,
-                   teaching_warmup_updates=2, aux_heads="next,belief,outcome,lead",
-                   aux_coef=0.1, aux_warmup_updates=0, response_mode="auxiliary",
-                   response_coef=0.1, num_envs=2, steps_per_update=96, epochs=1,
-                   minibatch_matches=2, snapshot_updates=1, seed=11, updates=2)
-    return HistoryPPOConfig(**{**options, **changes})
 
 
 def test_grid_config_and_rejections():

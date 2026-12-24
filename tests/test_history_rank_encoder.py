@@ -21,19 +21,26 @@ import pytest
 import torch
 
 from eval.duplicate import generate_deals
-from eval.tribute import generate_tribute_deals
 from eval.history_policy import HistoryPolicy
 from eval.steering import steer_actor
-from test_history_candidate_router_integration import position, real_step
-from test_history_snapshot_batch import _DecoderStep, _merged_decoder
-from test_history_snapshot_offload import MERGED, comparable, device_of, run_collector
+from eval.tribute import generate_tribute_deals
+from tests.support.comparison import MERGED, comparable, device_of, run_collector
+from tests.support.models import BASE, RANK, nontrivial, rank_actor, rank_config
+from tests.support.positions import position, real_step
+from tests.support.snapshots import DecoderStep, merged_decoder
 from train import history_rank_encoder as hre
 from train.history_config import RESUME_OVERRIDES, build_parser, config_from_args
 from train.history_decoder import mask_public_obs
 from train.history_inference import BatchedHistoryCache
-from train.history_model import (HistoryPolicyConfig, checkpoint_payload, config_record,
-                                 fresh_player, load_history_checkpoint, save_history_checkpoint,
-                                 segment_log_softmax)
+from train.history_model import (
+    HistoryPolicyConfig,
+    checkpoint_payload,
+    config_record,
+    fresh_player,
+    load_history_checkpoint,
+    save_history_checkpoint,
+    segment_log_softmax,
+)
 from train.history_paged_cache import PagedHistoryCache
 from train.history_population import copy_actor, weights_digest
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
@@ -44,45 +51,13 @@ pytestmark = pytest.mark.usefixtures("single_thread", "no_tf32")
 ATOL = 3e-5
 NEW_FIELDS = ("private_rank_layers", "private_rank_width", "private_rank_heads",
               "candidate_rank_readout")
-BASE = dict(width=32, layers=1, heads=4, max_rounds=4, action_width=16, fusion_width=24,
-            critic_width=16, critic_layers=1, private_decoder_layers=1, private_query_slots=2,
-            private_hidden=32, private_layers=2, trunk_hidden=64, negative_slope=0.01,
-            hidden_norm=True, candidate_afterstate=True, candidate_router_rounds=2,
-            candidate_router_width=32, candidate_router_heads=4, candidate_router_slots=4)
-RANK = dict(private_rank_layers=2, private_rank_width=16, private_rank_heads=4,
-            candidate_rank_readout=True)
+
+
 ROUTE_A = dict(round_summary_tokens=4)
 
 
 def close(actual, expected, atol=ATOL):
     torch.testing.assert_close(actual, expected, rtol=0, atol=atol)
-
-
-def rank_config(**overrides) -> HistoryPolicyConfig:
-    return HistoryPolicyConfig(**(BASE | RANK | overrides))
-
-
-def nontrivial(actor):
-    """Move every zero- or small-initialized piece off its start so each path is exercised."""
-    generator = torch.Generator().manual_seed(5)
-    with torch.no_grad():
-        actor.trunk[-1].weight.copy_(torch.randn(actor.trunk[-1].weight.shape,
-                                                 generator=generator) * 0.05)
-        actor.candidate_router.g_b.fill_(0.4)
-        actor.candidate_router.g_x.fill_(0.3)
-        actor.candidate_router.score_head[-1].weight.mul_(20)
-        for layer in actor.rank_encoder.layers:
-            for table in (layer.B_seq, layer.B_power_rel):
-                table.copy_(torch.randn(table.shape, generator=generator) * 0.5)
-        if actor.cand_rank_gate is not None:
-            actor.cand_rank_gate.fill_(0.7)
-            actor.cand_rank_norm.bias.copy_(torch.randn(actor.cand_rank_norm.bias.shape,
-                                                        generator=generator))
-    return actor
-
-
-def rank_actor(seed=17, **overrides):
-    return nontrivial(fresh_player(rank_config(**overrides), seed)[0])
 
 
 def scored(actor, inputs):
@@ -368,7 +343,7 @@ def test_zero_gate_is_exactly_the_plain_router():
 @torch.no_grad()
 def test_uint8_candidates_are_converted_once_per_forward(monkeypatch):
     actor = rank_actor().eval()
-    step = _DecoderStep([(1, 4, 2)], seed=91)
+    step = DecoderStep([(1, 4, 2)], seed=91)
     inputs = step.inputs_with_round(step.groups()[0], "cpu")
     assert len(step.cand) > len(step.obs)
     original = torch.Tensor.float
@@ -384,7 +359,7 @@ def test_uint8_candidates_are_converted_once_per_forward(monkeypatch):
     scored(actor, inputs)
     assert calls == [step.cand.shape]
     calls.clear()
-    _merged_decoder(step, {1: actor}, "cpu")
+    merged_decoder(step, {1: actor}, "cpu")
     assert calls == [step.cand.shape]
 
 
@@ -432,7 +407,7 @@ def test_scalar_cached_learner_and_merged_paths_agree(tmp_path, obs_mode):
     for identity, actor in fillers.items():
         heads.slot(identity, actor)
     heads.retain({101, 105})
-    groups, layout, _, merged = _merged_decoder(step, policies, "cpu", heads=heads,
+    groups, layout, _, merged = merged_decoder(step, policies, "cpu", heads=heads,
                                                 compact_kv=True)
     assert len(groups) == 2 and sorted(heads.slots[i].index for i in (1, 2)) == [0, 2]
     assert layout.slots >= 3
@@ -492,8 +467,8 @@ def test_merged_rank_heads_match_with_cpu_actors_on_the_device(tmp_path, device)
     for name, tensor in cpu_heads.tensors.items():
         assert tensor.device.type == torch.device(device).type, name
         assert torch.equal(tensor, ref_heads.tensors[name]), name
-    _, _, _, reference = _merged_decoder(step, on_device, device, heads=ref_heads)
-    _, _, _, offloaded = _merged_decoder(step, on_device, device, heads=cpu_heads)
+    _, _, _, reference = merged_decoder(step, on_device, device, heads=ref_heads)
+    _, _, _, offloaded = merged_decoder(step, on_device, device, heads=cpu_heads)
     if torch.device(device).type == "cpu":
         assert torch.equal(reference, offloaded)
     else:
@@ -508,7 +483,7 @@ def test_route_a_rollout_with_cpu_snapshots_is_identical(device):
     on_cpu = {i: (a if i == 0 else copy_actor(a, "cpu")) for i, a in on_device.items()}
     reference = run_collector(device, on_device, **MERGED)
     offloaded = run_collector(device, on_cpu, **MERGED)
-    from test_history_snapshot_batch import assert_same_collection
+    from tests.support.snapshots import assert_same_collection
     # Choices match bit-for-bit; CUDA float reductions allow 1-ULP tolerance.
     atol = 0.0 if torch.device(device).type == "cpu" else 2e-6
     assert_same_collection(reference, offloaded, float_atol=atol)
@@ -747,8 +722,8 @@ def test_joint_learner_replays_fresh_decisions_across_resume(tmp_path, device):
     """
     cuda = device == "cuda"
     if cuda:
-        from test_history_snapshot_batch import _require_grouped_cuda
-        _require_grouped_cuda()
+        from tests.support.snapshots import require_grouped_cuda
+        require_grouped_cuda()
     cfg = e2e_config(
         updates=2, steps_per_update=112, heads=2, epochs=2, tf32=cuda,
         snapshot_greedy=True, causal_sdpa=True, learner_batched_attention=True,

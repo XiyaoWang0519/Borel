@@ -4,7 +4,6 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
-import pytest
 
 _SPEC = importlib.util.spec_from_file_location(
     "dynamic_gpu", Path(__file__).resolve().parents[1] / "scripts" / "velocity" / "dynamic_gpu.py"

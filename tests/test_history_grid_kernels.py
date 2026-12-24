@@ -5,8 +5,9 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from train.history_grid import AxisMix, BeliefGrid, GridLayer, attend
+from tests.support.grid import config
 from train.history_config import config_dict
+from train.history_grid import AxisMix, BeliefGrid, GridLayer, attend
 from train.history_grid_kernel import (
     _dkv_warps,
     _use_review_partials,
@@ -14,7 +15,6 @@ from train.history_grid_kernel import (
     triton_grid_init_attend,
     triton_grid_review_attend,
 )
-from test_history_grid import config
 
 pytestmark = pytest.mark.usefixtures("exact_torch")
 cuda_only = pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")

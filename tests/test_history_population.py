@@ -1,9 +1,12 @@
 """T4 population: pinned seats, learner-only rows, immutable snapshots and resume."""
 import json
+
 import numpy as np
 import pytest
 import torch
 
+from tests.helpers import DEVICES
+from tests.support.history import make_env
 from train.history_model import (
     HistoryPolicyConfig,
     fresh_player,
@@ -15,8 +18,6 @@ from train.history_population import (
 )
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 from train.history_rollout import HistoryCollector, MatchEventStore, SequenceRolloutBuffer
-from test_history_rollout import make_env
-from tests.helpers import DEVICES
 
 
 def test_snapshot_seats_act_and_only_learner_trains():

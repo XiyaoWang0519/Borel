@@ -16,6 +16,8 @@ import pytest  # noqa: E402
 
 from tests.helpers import DEVICES, torch_mode  # noqa: E402
 
+pytest.register_assert_rewrite("tests.support")
+
 
 @pytest.fixture(params=DEVICES)
 def device(request):

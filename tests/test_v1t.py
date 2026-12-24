@@ -21,7 +21,7 @@ import pytest
 from eval.v1t import encoder as enc
 from eval.v1t.player import V1TPlayer, break_ties, danlm_order_key, default_model_path
 from tests.helpers import assert_covers_every_tribute_kind, dense, recorded_rounds, replay
-from tests.test_public_history import run_isolated
+from tests.support.isolated import run_isolated
 
 ROUNDS = recorded_rounds("v1t_reference.json.gz")
 

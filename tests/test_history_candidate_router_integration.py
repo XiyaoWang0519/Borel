@@ -4,20 +4,27 @@ The tiny models use genuine engine candidates and public histories.
 """
 from dataclasses import replace
 
-import gd
 import numpy as np
 import pytest
 import torch
 
 from eval.botzone.numpy_actor import validate_architecture
 from eval.duplicate import generate_deals
-from eval.history_policy import HistoryPolicy, apply_and_observe, explicit_passes
-from tests.test_history_snapshot_batch import Step, _merged_decoder
+from eval.history_policy import HistoryPolicy
+from tests.support.positions import position, real_step
+from tests.support.snapshots import merged_decoder
 from train.history_inference import BatchedHistoryCache
 from train.history_model import (
-    HistoryPolicyConfig, PublicStream, checkpoint_payload, config_record,
-    extend_actor, fresh_player, load_history_checkpoint, save_history_checkpoint,
-    segment_log_softmax, with_negative_slope,
+    HistoryPolicyConfig,
+    PublicStream,
+    checkpoint_payload,
+    config_record,
+    extend_actor,
+    fresh_player,
+    load_history_checkpoint,
+    save_history_checkpoint,
+    segment_log_softmax,
+    with_negative_slope,
 )
 from train.history_paged_cache import PagedHistoryCache
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
@@ -73,17 +80,6 @@ def nontrivial(actor):
         actor.candidate_router.score_head[-1].weight.mul_(20)
 
 
-def position(policy, deal):
-    engine, state = gd.Engine(), gd.MatchState()
-    engine.set_deal(state, deal)
-    policy.start_match()
-    with explicit_passes(engine, [policy]):
-        apply_and_observe(engine, state, engine.legal_actions(state)[engine.greedy(state)],
-                          [policy])
-        actions = engine.legal_actions(state)
-    return state, policy.decision_inputs(engine, state, actions)
-
-
 def test_default_off_legacy_record_and_model():
     cfg = HistoryPolicyConfig()
     assert not (set(config_record(cfg)) & set(ROUTER))
@@ -134,23 +130,6 @@ def test_hidden_hands_do_not_enter_public_or_acting_seat_encoding():
                            actor.candidate_log_probs(after, altered))
 
 
-def real_step(trainer, selected):
-    """Present real buffer rows in the merged snapshot test helper's layout."""
-    data = trainer.buffer.compact()
-    step = Step.__new__(Step)
-    for key, source in (("env_id", "env"), ("match_id", "match"), ("prefix", "prefix"),
-                        ("obs", "obs"), ("seat", "seat"), ("counts", "cand_count"),
-                        ("round_index", "round")):
-        setattr(step, key, data[source][selected])
-    step.identities = 1 + step.env_id % 2
-    step.streams = {key: trainer.store.stream(*key)
-                    for key in zip(step.env_id.tolist(), step.match_id.tolist())}
-    step.offsets = np.r_[0, np.cumsum(step.counts)]
-    step.cand = np.concatenate([data["cand"][start:start + count]
-                                for start, count in zip(data["cand_start"][selected], step.counts)])
-    return step
-
-
 def test_four_path_log_probability_parity(tmp_path):
     trainer = HistoryTrainer(trainer_config(steps_per_update=12, snapshot_probability=0.0),
                              tmp_path)
@@ -161,7 +140,7 @@ def test_four_path_log_probability_parity(tmp_path):
     policies = {i: fresh_player(trainer.actor.config, 31 + i)[0].eval() for i in (1, 2)}
     for actor in policies.values():
         nontrivial(actor)
-    groups, layout, _, merged = _merged_decoder(step, policies, "cpu", compact_kv=True)
+    groups, layout, _, merged = merged_decoder(step, policies, "cpu", compact_kv=True)
     assert len(groups) == 2
     assert layout.group_cands[-1][-1] == len(step.cand)
     references = []

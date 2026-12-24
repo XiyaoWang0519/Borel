@@ -8,26 +8,30 @@ moments by position), and be addable to a trained run of the large model.
 from dataclasses import replace
 from types import SimpleNamespace
 
+import gd
 import numpy as np
 import pytest
 import torch
 
-import gd
-import tests.test_history_large_trunk as large_trunk
-from test_history_response import action, synthetic
+from tests.support.models import SMALL_TRUNK, TRUNK_HEADS
+from tests.support.rounds import action, synthetic
 from train.history_aux import lead_loss, parse_aux_heads
-from train.history_model import (HistoryPolicyConfig, extend_actor, fresh_player,
-                                 load_history_checkpoint)
+from train.history_model import HistoryPolicyConfig, extend_actor, fresh_player, load_history_checkpoint
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
-from train.history_response import (LEAD_CLASSES, LEAD_ROUND_END, PLAY_ACTION_TYPES,
-                                    next_leader_labels, trick_leads)
+from train.history_response import (
+    LEAD_CLASSES,
+    LEAD_ROUND_END,
+    PLAY_ACTION_TYPES,
+    next_leader_labels,
+    trick_leads,
+)
 from train.public_history import PublicStream
 
 OBS_TRICK_LEADING = 967          # encoder.h kObsTrickLeading
 TOKEN_TYPE = slice(4 + 108, 4 + 121)
 # The Nov 27 from-scratch model in small: private decoder, response head, the
 # three earlier auxiliary heads, afterstate and context scorer inputs.
-LARGE = dict(large_trunk.SMALL, **large_trunk.HEADS, candidate_afterstate=True,
+LARGE = dict(SMALL_TRUNK, **TRUNK_HEADS, candidate_afterstate=True,
              candidate_context=True, critic_seat_identity=True, negative_slope=0.01,
              hidden_norm=True)
 PASS = dict(kind=0)

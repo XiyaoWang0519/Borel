@@ -1,11 +1,10 @@
 """C3 v0 information boundary and bounded rollout checks."""
-from eval.policies import load_policy
 import random
 
 import gd
 import pytest
 
-from eval.policies import GreedyPolicy
+from eval.policies import GreedyPolicy, load_policy
 from eval.search import SearchConfig, SearchPolicy
 
 
@@ -111,6 +110,7 @@ def test_search_spec_takes_config_overrides():
 def test_history_search_isolates_branches_and_hidden_truth():
     import numpy as np
     import torch
+
     from eval.history_policy import HistoryPolicy, apply_and_observe, resolve_forced_passes
     from train.history_model import HistoryPolicyConfig, fresh_player
 
@@ -154,9 +154,15 @@ def test_history_search_isolates_branches_and_hidden_truth():
 
 def test_history_search_checkpoint_duplicate_lifecycle(tmp_path):
     import torch
-    from eval.policies import load_policy
+
     from eval.duplicate import generate_deals, play_duplicate
-    from train.history_model import HistoryPolicyConfig, fresh_player, checkpoint_payload, save_history_checkpoint
+    from eval.policies import load_policy
+    from train.history_model import (
+        HistoryPolicyConfig,
+        checkpoint_payload,
+        fresh_player,
+        save_history_checkpoint,
+    )
 
     torch.set_num_threads(1)
     actor, critic = fresh_player(HistoryPolicyConfig(width=16, layers=1, heads=2,
@@ -175,6 +181,7 @@ def history_late_root(layers, seed):
     """A tiny history policy that played match 33 to a late root with more than four actions,
     and its stream arrays at that root."""
     import torch
+
     from eval.history_policy import HistoryPolicy, apply_and_observe, resolve_forced_passes
     from tests.helpers import tiny_actor
 
@@ -240,6 +247,7 @@ def test_kv_cached_rollouts_match_full_reencode(batch_size):
 
 def test_kv_rollouts_need_batched_rollouts_and_forks_must_extend_the_root():
     import numpy as np
+
     from train.history_inference import BatchedHistoryCache, ForkedHistoryCache
     from train.history_model import HistoryPolicyConfig, PublicStream, fresh_player
     from train.public_history import TOKEN_DIM
@@ -263,7 +271,7 @@ def test_kv_rollouts_need_batched_rollouts_and_forks_must_extend_the_root():
 
 
 def test_search_typed_spec(tmp_path):
-    from test_history_eval import make_checkpoint  # only this test needs a checkpoint
+    from tests.support.models import make_checkpoint  # only this test needs a checkpoint
     ckpt, _ = make_checkpoint(tmp_path, aux_heads="belief")
     assert load_policy(f"search@sampler=belief,time_ms=1e2:{ckpt}").config == SearchConfig(
         sampler="belief", time_ms=100.0)

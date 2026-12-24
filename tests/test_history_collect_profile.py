@@ -5,10 +5,10 @@ import numpy as np
 import pytest
 import torch
 
+from tests.helpers import tiny_actor
+from tests.support.history import make_env
 from train import history_rollout as rollout
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer, parse_resume_overrides
-from test_history_rollout import make_env
-from tests.helpers import tiny_actor
 
 pytestmark = pytest.mark.usefixtures("single_thread", "deterministic")
 

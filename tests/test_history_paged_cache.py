@@ -4,11 +4,11 @@ import numpy as np
 import pytest
 import torch
 
+from tests.helpers import DEVICES
+from tests.support.history import append_events as append
 from train.history_inference import BatchedHistoryCache
 from train.history_model import HistoryPolicyConfig, PublicStream, fresh_player
 from train.history_paged_cache import KVPagePool, PagedEntry, PagedHistoryCache, _context_table
-from test_history_inference import append
-from tests.helpers import DEVICES
 
 
 def _public_rows():
@@ -39,7 +39,7 @@ def test_compact_context_public_metadata():
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA page composition")
 def test_compact_context_cuda_matches_ring_wrap_padding_and_page_reuse():
-    from test_history_round_summary import policy_config
+    from tests.support.rounds import policy_config
 
     entries = _public_rows()
     actor, _ = fresh_player(policy_config(max_rounds=16), 23)
@@ -313,7 +313,7 @@ def test_collector_paged_and_merged_encoder_match_the_plain_rollout(device):
     """Paged cache: bitwise. Merged snapshot encoding: tier 2 on snapshot seats
     only; on these seeds the float noise flips no choice, so the whole rollout
     (learner rows, sampler state, snapshot choices) is identical."""
-    from test_history_snapshot_batch import assert_same_collection, run_collector
+    from tests.support.snapshots import assert_same_collection, run_collector
     plain = run_collector(device, False, kv_cache=True)[0]
     fast = run_collector(device, True, kv_cache=True, paged_cache=True,
                          batch_snapshot_encoder=encoder)[0]
@@ -324,8 +324,7 @@ def test_collector_paged_and_merged_encoder_match_the_plain_rollout(device):
 
 @pytest.mark.parametrize("device", DEVICES)
 def test_merged_encoder_refreshes_when_snapshots_change(device):
-    from test_history_snapshot_batch import (assert_same_collection, config, players,
-                                             run_collector)
+    from tests.support.snapshots import assert_same_collection, config, players, run_collector
 
     def seats(env, match):
         base = 1 + (env + 2 * match) % 5

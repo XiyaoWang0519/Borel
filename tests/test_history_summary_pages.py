@@ -6,13 +6,18 @@ import pytest
 import torch
 
 from scripts.velocity.borel2_run import recipe
+from tests.support.history import valid_token
 from train import history_summary_pages as pages
 from train.history_config import HistoryPPOConfig, config_dict, parse_resume_overrides
 from train.history_model import HistoryActor, PublicStream
-from train.history_paged_cache import (KVPagePool, PagedEntry, PagedHistoryCache,
-                                       _merged_project_summary_kv, merged_encode)
+from train.history_paged_cache import (
+    KVPagePool,
+    PagedEntry,
+    PagedHistoryCache,
+    _merged_project_summary_kv,
+    merged_encode,
+)
 from train.history_snapshot_batch import SnapshotHeads, merged_summarize
-from test_history_model import valid_token
 
 pytestmark = pytest.mark.usefixtures("exact_torch")
 

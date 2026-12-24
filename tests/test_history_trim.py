@@ -12,28 +12,20 @@ import numpy as np
 import pytest
 import torch
 
-from train.history_ppo import (HistoryPPOConfig, HistoryTrainer, build_parser, config_from_args,
-                               parse_resume_overrides)
+from tests.support.comparison import EXCLUDED_KEYS, record
+from train.history_ppo import (
+    HistoryPPOConfig,
+    HistoryTrainer,
+    build_parser,
+    config_from_args,
+    parse_resume_overrides,
+)
 
 pytestmark = pytest.mark.usefixtures("exact_torch")
 
 # Deterministic cuBLAS for the CUDA variants; set before any CUDA work in this process.
 os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
-TRIM_KEYS = {"rollout_trim_cuda_cache", "cuda_trim", "cuda_trim_seconds"}
-TIMING_KEYS = {"collection_phase_seconds", "collection_profile_synchronized",
-               "collection_group_phase_seconds", "collection_policy_call_rows",
-               "decisions_per_sec", "collect_seconds", "learn_seconds",
-               "learn_decisions_per_sec", "learn_exposures_per_sec",
-               "learner_collect_decisions_per_sec", "elapsed_seconds"}
-# Process-wide CUDA allocator telemetry: torch.cuda.memory_* count every live
-# tensor of the process (other trainers, the cuBLAS workspace, test fixtures),
-# and reserved/split/retry counters are exactly what the trim changes. None of
-# them is a training result; all zero on CPU.
-MEMORY_KEYS = {"cuda_allocated_bytes", "cuda_peak_allocated_bytes", "cuda_reserved_bytes",
-               "cuda_peak_reserved_bytes", "cuda_inactive_split_peak_bytes",
-               "cuda_allocation_retries"}
-EXCLUDED_KEYS = TIMING_KEYS | MEMORY_KEYS | TRIM_KEYS
 POINTS = {"after_collect", "after_learn"}
 
 
@@ -43,27 +35,6 @@ def base(**extra):
                   rollout_kv_cache=True, snapshot_probability=1.0)
     values.update(extra)
     return values
-
-
-def cpu_copy(value):
-    if isinstance(value, torch.Tensor):
-        return value.detach().to("cpu", copy=True)
-    if isinstance(value, dict):
-        return {k: cpu_copy(v) for k, v in value.items()}
-    return value
-
-
-def record(trainer, lines) -> dict:
-    """Everything the comparison needs, copied off the device, so the trainer
-    can be freed before the next one runs."""
-    return dict(lines=lines, choices=[c.copy() for c in trainer.collector.choice_log],
-                rows={k: np.array(v, copy=True) for k, v in trainer.buffer.compact().items()},
-                actor=cpu_copy(trainer.actor.state_dict()),
-                critic=cpu_copy(trainer.critic.state_dict()),
-                actor_optimizer=cpu_copy(trainer.actor_optimizer.state_dict()["state"]),
-                critic_optimizer=cpu_copy(trainer.critic_optimizer.state_dict()["state"]),
-                generator=trainer.generator.get_state().clone(),
-                progress=dict(trainer.progress))
 
 
 def memory(device) -> str:
@@ -173,6 +144,7 @@ def test_adaptive_trim_is_optional_and_reports_global_pressure(monkeypatch):
 
 def test_coordinated_trim_only_for_shared_ipc_after_learning(monkeypatch):
     from types import SimpleNamespace
+
     from train.history_config import config_dict
     from train.history_ddp import HistoryDDPTrainer
 
@@ -243,8 +215,8 @@ def test_resume_set_switches_and_records_the_trim(tmp_path):
                               "rollout_trim_cuda_cache": [None, True]})
     line = resumed.update()
     assert line["rollout_trim_cuda_cache"] is True and set(line["cuda_trim"]) >= POINTS
-    for record in line["cuda_trim"].values():   # CPU: a no-op with zero readings
-        assert {k: v for k, v in record.items() if k != "seconds"} == dict(
+    for trim in line["cuda_trim"].values():   # CPU: a no-op with zero readings
+        assert {k: v for k, v in trim.items() if k != "seconds"} == dict(
             reserved_before=0, allocated_before=0, reserved_after=0, allocated_after=0)
     manifest = (tmp_path / "resumed" / "manifest.json").read_text()
     assert '"rollout_trim_cuda_cache": true' in manifest

@@ -10,10 +10,15 @@ import torch
 import torch.distributed as dist
 import torch.multiprocessing as mp
 
-from test_history_grid import config
-from test_history_round_summary import build_stream, decision_inputs, make_caches, round_events
-from train import (history_critic, history_learner, history_losses, history_rank_encoder,
-                   history_round_summary)
+from tests.support.grid import config
+from tests.support.rounds import build_stream, decision_inputs, make_caches, round_events
+from train import (
+    history_critic,
+    history_learner,
+    history_losses,
+    history_rank_encoder,
+    history_round_summary,
+)
 from train.common.buffer import EXCHANGE_PHASES
 from train.history_ddp import HistoryDDPTrainer
 from train.history_decoder import mask_public_obs

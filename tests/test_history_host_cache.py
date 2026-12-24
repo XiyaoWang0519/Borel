@@ -4,11 +4,11 @@ import copy
 import pytest
 import torch
 
+from tests.helpers import CUDA, DEVICES, tiny_actor
+from tests.support.history import append_history as append
 from train import history_inference as inference
 from train.history_inference import BatchedHistoryCache
 from train.history_model import PublicStream, sinusoidal
-from test_history_model import valid_token
-from tests.helpers import CUDA, DEVICES, tiny_actor
 
 
 class ReferenceCache(BatchedHistoryCache):
@@ -31,12 +31,6 @@ class ReferenceCache(BatchedHistoryCache):
             packed_k[i, :, :end].copy_(entry.keys[layer_index][:, :end])
             packed_v[i, :, :end].copy_(entry.values[layer_index][:, :end])
         return packed_k, packed_v
-
-
-def append(stream, count):
-    start = stream.prefix
-    for i in range(start, start + count):
-        stream.append_token(valid_token(i % 4, 7 + i % 90, 27 - i % 28), i // 17, i % 4)
 
 
 def player(device="cpu"):

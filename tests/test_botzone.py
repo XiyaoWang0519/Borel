@@ -4,9 +4,9 @@ The end-to-end test plays games through the local judge and checks that the
 bot's play at every decision equals the torch ``HistoryPolicy`` run on the
 referee's true state and stream.
 """
-from dataclasses import asdict, replace
 import json
 import random
+from dataclasses import asdict, replace
 
 import gd
 import numpy as np
@@ -17,10 +17,25 @@ from eval.botzone import judge, mirror
 from eval.botzone.bot import Bot
 from eval.botzone.export import export
 from eval.botzone.numpy_actor import NumpyHistoryActor
-from eval.botzone.protocol import (RoundLog, card_to_gd, claim_faces, claim_matches,
-                                   face_to_bz, level_to_gd, physical_claim, reading_ranks)
-from train.history_model import (HistoryPolicyConfig, PublicStream, StreamBatch, DecisionInputs,
-                                 checkpoint_payload, fresh_player, save_history_checkpoint)
+from eval.botzone.protocol import (
+    RoundLog,
+    card_to_gd,
+    claim_faces,
+    claim_matches,
+    face_to_bz,
+    level_to_gd,
+    physical_claim,
+    reading_ranks,
+)
+from train.history_model import (
+    DecisionInputs,
+    HistoryPolicyConfig,
+    PublicStream,
+    StreamBatch,
+    checkpoint_payload,
+    fresh_player,
+    save_history_checkpoint,
+)
 
 SMALL = HistoryPolicyConfig(width=32, layers=2, heads=4, action_width=24, fusion_width=24,
                             critic_width=16, critic_layers=1, response_mode="auxiliary",
@@ -474,6 +489,7 @@ def test_bot_process_both_modes(player):
 def test_packed_zip_runs_without_gd_or_torch(player, tmp_path):
     """The upload archive runs from a clean path: no repo, no gd, no torch."""
     import sys
+
     from eval.botzone.pack import pack
 
     _, _, weights = player
@@ -505,6 +521,7 @@ def test_packed_zip_runs_without_gd_or_torch(player, tmp_path):
 def test_traditional_deal_leaves_model_tensors_on_disk(player, monkeypatch, capsys):
     import io
     import sys
+
     from eval.botzone.bot import main
 
     reads = set()
@@ -529,6 +546,7 @@ def test_single_file_legacy_blas(monkeypatch):
     import os
     import sys
     from unittest.mock import mock_open
+
     from eval.botzone.pack import SINGLE_RUNTIME
 
     def target(flags, version=(3, 6), preset=None):
@@ -559,6 +577,7 @@ def test_single_file_package_uses_versioned_weights(player, tmp_path):
     import shutil
     import subprocess
     import sys
+
     from eval.botzone.pack import pack_single
     data = tmp_path / 'data'
     data.mkdir()
@@ -583,6 +602,7 @@ def test_split_upload_keeps_each_tensor_and_the_greedy_choice(player, tmp_path):
     import subprocess
     import sys
     import zipfile
+
     from eval.botzone.bot import answer
     from eval.botzone.pack import main
 
@@ -616,7 +636,7 @@ def test_split_upload_keeps_each_tensor_and_the_greedy_choice(player, tmp_path):
 
 
 def test_export_rejects_unsupported_architecture(tmp_path):
-    from test_history_eval import make_checkpoint  # only this test needs a checkpoint
+    from tests.support.models import make_checkpoint  # only this test needs a checkpoint
     ckpt, actor = make_checkpoint(tmp_path, private_decoder_layers=1)
     with pytest.raises(ValueError) as numpy_error:
         NumpyHistoryActor({}, asdict(actor.config))

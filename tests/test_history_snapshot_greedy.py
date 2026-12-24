@@ -11,13 +11,27 @@ import json
 import pytest
 import torch
 
+from tests.support.comparison import SNAPSHOT_KEYS
+from tests.support.snapshots import (
+    SPECS,
+    Step,
+    decoder_players,
+    DecoderStep,
+    merged_decoder,
+    assert_same_collection,
+    merged,
+    players,
+    run_collector,
+)
 from train.history_model import HistoryActor
-from train.history_ppo import (HistoryPPOConfig, HistoryTrainer, build_parser, config_from_args,
-                               parse_resume_overrides)
+from train.history_ppo import (
+    HistoryPPOConfig,
+    HistoryTrainer,
+    build_parser,
+    config_from_args,
+    parse_resume_overrides,
+)
 from train.history_snapshot_batch import SnapshotHeads, merged_greedy, merged_log_probs
-from test_history_snapshot_batch import (SPECS, TIMING_KEYS, Step, _DecoderStep, _decoder_players,
-                                         _merged_decoder, assert_same_collection, merged,
-                                         players, run_collector)
 
 pytestmark = pytest.mark.usefixtures("exact_torch")
 
@@ -55,11 +69,11 @@ def test_merged_greedy_matches_each_identitys_greedy_act(device, name):
 def test_merged_greedy_reads_logits_for_wide_trunk_actors(device):
     # Wide-trunk actors: act(greedy=True) takes the argmax of the logits.
     spec = SPECS["mixed"]
-    step = _DecoderStep(spec, seed=14, zero_prefix_rows=(0, 3))
+    step = DecoderStep(spec, seed=14, zero_prefix_rows=(0, 3))
     idents = sorted({i for i, _, _ in spec})
-    policies = _sharpen(_decoder_players(idents, device, decoder_layers=3, query_slots=4,
+    policies = _sharpen(decoder_players(idents, device, decoder_layers=3, query_slots=4,
                                          obs_mode="card_counter", private_hidden=40))
-    groups, layout, fields, log_probs = _merged_decoder(step, policies, device)
+    groups, layout, fields, log_probs = merged_decoder(step, policies, device)
     # The helper returns log-probabilities only; ask the merged call for logits too.
     from train.history_decoder import extract_stream_pos
     from train.history_model import StreamBatch
@@ -137,7 +151,7 @@ def test_collector_greedy_wide_trunk_merged_matches_per_identity(device):
     cache = dict(kv_cache=True, paged_cache=True, page_span=True, batch_snapshot_encoder=True)
     runs = []
     for merge in (False, True):
-        policies = _sharpen(_decoder_players((0, 1, 2, 3), device,
+        policies = _sharpen(decoder_players((0, 1, 2, 3), device,
                                              decoder_layers=3, query_slots=4,
                                              obs_mode="card_counter", private_hidden=40))
         runs.append(run_collector(device, merge, steps=48, policies=policies,
@@ -166,7 +180,7 @@ def test_merged_learner_draws_and_refreshes_its_slot(device, greedy, fused):
                 bos.add_(0.25)
 
     def collect(joint):
-        policies = _sharpen(_decoder_players((0, 1, 2, 3), device, decoder_layers=3,
+        policies = _sharpen(decoder_players((0, 1, 2, 3), device, decoder_layers=3,
                                              query_slots=4, obs_mode="card_counter",
                                              private_hidden=40))
         return run_collector(device, True, steps=48, policies=policies, kv_cache=True,
@@ -211,7 +225,7 @@ def test_joint_learner_refuses_a_stale_slot(device, invalidate):
         seen["writes"] = heads.writes
 
     def collect():
-        policies = _sharpen(_decoder_players((0, 1, 2, 3), device, decoder_layers=3,
+        policies = _sharpen(decoder_players((0, 1, 2, 3), device, decoder_layers=3,
                                              query_slots=4, obs_mode="card_counter",
                                              private_hidden=40))
         return run_collector(device, True, steps=24, policies=policies, kv_cache=True,
@@ -263,8 +277,8 @@ def test_cli_resume_and_manifest(tmp_path):
         assert manifest["population"]["snapshot_play"] == "greedy"
     # Both paths play the same greedy snapshots: same games, same learner.
     for before, after in zip(lines["plain"], lines["merged"]):
-        assert ({k: v for k, v in before.items() if k not in TIMING_KEYS}
-                == {k: v for k, v in after.items() if k not in TIMING_KEYS})
+        assert ({k: v for k, v in before.items() if k not in SNAPSHOT_KEYS}
+                == {k: v for k, v in after.items() if k not in SNAPSHOT_KEYS})
     for a, b in zip(trainers["plain"].actor.parameters(), trainers["merged"].actor.parameters()):
         assert torch.equal(a, b)
     # A later resume keeps the stored setting.

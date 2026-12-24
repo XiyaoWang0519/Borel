@@ -7,7 +7,7 @@ import torch
 
 from bench import borel2_trajectory as audit
 from infra.history_artifacts import sha256
-from test_history_grid import config
+from tests.support.grid import config
 from train.history_ppo import HistoryTrainer
 
 

@@ -1,9 +1,9 @@
 """The learner's own page pool and its reset."""
 import pytest
 
-from train.history_paged_cache import KVPagePool
-from test_history_snapshot_batch import assert_same_collection, run_collector
 from tests.helpers import DEVICES
+from tests.support.snapshots import assert_same_collection, run_collector
+from train.history_paged_cache import KVPagePool
 
 
 def test_pool_reset_returns_storage_and_restores_its_size_in_one_step():

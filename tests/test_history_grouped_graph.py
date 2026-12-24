@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 import torch
 
-from test_history_grid import config
-from test_history_grid_rollout import _layout, _setup, _streams, match  # noqa: F401
+from tests.support.grid import grid_layout, setup_grid, grid_streams, config
+from tests.support.grid import grid_match as grid_match
 from train import history_grouped_graph as graph
 from train.history_candidate_router import router_triton_available
 from train.history_config import config_dict, parse_resume_overrides
@@ -201,7 +201,7 @@ def test_graph_weights_padding_replay_and_fallback(match, grouped_tiles, full, m
     shape = dict(action_width=256, candidate_router_heads=8, candidate_router_width=384,
                  negative_slope=.01, grid_width=128) if full else {}
     cfg = config(heads=2, **shape).policy_config()
-    actors, heads, _, _, caches = _setup(cfg, [0, 2, 5], device, backend="triton")
+    actors, heads, _, _, caches = setup_grid(cfg, [0, 2, 5], device, backend="triton")
 
     def check(sizes, slots, first=0, wide=False, shared=False, candidates=None,
               live_norm=False, fused_residual=False):
@@ -216,8 +216,8 @@ def test_graph_weights_padding_replay_and_fallback(match, grouped_tiles, full, m
             count = candidates - sum(len(d[-1]) for d in decisions[1:])
             assert count > 0
             decisions[0] = (*prefix, np.tile(cards, (count // len(cards) + 1, 1))[:count])
-        streams = _streams(history, [r[1] for r in decisions])
-        groups, layout, fields = _layout(decisions, streams, sizes, slots, cfg, device)
+        streams = grid_streams(history, [r[1] for r in decisions])
+        groups, layout, fields = grid_layout(decisions, streams, sizes, slots, cfg, device)
         parts = [(caches[g.identity], g.keys, g.streams, g.identity) for g in groups]
         _, ps, pr, kv, grid = merged_encode(
             parts, heads, layout.length, return_pos=True, return_decoder_kv=True,
@@ -366,7 +366,7 @@ def test_router_columns_on_live_and_rewritten_slots(match):
     history, records = match
     cfg = config(heads=2, action_width=256, candidate_router_heads=8,
                  candidate_router_width=384, negative_slope=.01, grid_width=128).policy_config()
-    actors, ordinary, _, _, caches = _setup(cfg, [0, 2, 5], device, backend="triton")
+    actors, ordinary, _, _, caches = setup_grid(cfg, [0, 2, 5], device, backend="triton")
     packed = SnapshotHeads(encoder=True, device=device, router_columns=True)
     for i in range(6):
         assert packed.slot(i, caches.get(i, caches[0]).actor) == i
@@ -383,8 +383,8 @@ def test_router_columns_on_live_and_rewritten_slots(match):
         for cache in caches.values():
             cache.clear()
         decisions = [records[(i + step) % len(records)] for i in range(6)]
-        streams = _streams(history, [r[1] for r in decisions])
-        groups, layout, fields = _layout(decisions, streams, [1, 3, 2], slots, cfg, device)
+        streams = grid_streams(history, [r[1] for r in decisions])
+        groups, layout, fields = grid_layout(decisions, streams, [1, 3, 2], slots, cfg, device)
         parts = [(caches[g.identity], g.keys, g.streams, g.identity) for g in groups]
         _, ps, pr, kv, grid = merged_encode(
             parts, ordinary, layout.length, return_pos=True, return_decoder_kv=True,

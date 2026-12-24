@@ -4,13 +4,13 @@ from dataclasses import asdict
 import pytest
 import torch
 
+from tests.helpers import assert_bits, tiny_actor
+from tests.support.history import append_history as append
+from tests.support.history import make_env
 from train import history_inference as inference
 from train import history_rollout as rollout
 from train.history_inference import BatchedHistoryCache
 from train.history_model import PublicStream
-from test_history_host_cache import append
-from test_history_rollout import make_env
-from tests.helpers import assert_bits, tiny_actor
 
 pytestmark = pytest.mark.usefixtures("exact_torch")
 

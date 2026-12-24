@@ -6,14 +6,12 @@ import numpy as np
 import pytest
 import torch
 
+from tests.support.history import NUM_ENVS, make_env
 from train.history_model import HistoryPolicyConfig, PublicStream, fresh_player
-from train.history_rollout import (HistoryCollector, MatchEventStore, SequenceRolloutBuffer,
-                                   compute_gae)
+from train.history_rollout import HistoryCollector, MatchEventStore, SequenceRolloutBuffer, compute_gae
 from train.public_history import public_token
 
 PLAY = int(gd.Phase.Play)
-NUM_ENVS = 4
-SEED = 11
 STEPS = 160          # a random actor finishes a round in roughly 60-80 vector steps
 CONFIG = HistoryPolicyConfig(width=32, layers=1, heads=4)
 
@@ -25,11 +23,6 @@ def test_legacy_rollout_exports_shared_buffer():
     for name in ("MatchEventStore", "SequenceRolloutBuffer", "TrainingBatch",
                  "Trajectory", "compute_gae", "ragged_index", "balance_full_batches"):
         assert getattr(history_rollout, name) is getattr(buffer, name), name
-
-
-def make_env(num_envs: int = NUM_ENVS, seed: int = SEED) -> gd.VecEnv:
-    return gd.VecEnv(num_envs=num_envs, num_threads=1, seed=seed, log_public_actions=True,
-                     log_env_limit=num_envs)
 
 
 @pytest.fixture(scope="module")

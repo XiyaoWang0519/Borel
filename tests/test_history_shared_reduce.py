@@ -70,7 +70,7 @@ def test_ipc_backend_is_offered_and_needs_cuda(tmp_path):
     assert "ipc" in DDP_BACKENDS
     assert build_parser().parse_args(["--output", "x", "--ddp-backend", "ipc"]).ddp_backend == "ipc"
     with pytest.raises(ValueError, match="requires a CUDA device"):
-        from tests.test_history_ddp import small_config
+        from tests.support.models import small_config
         HistoryDDPTrainer(small_config(), tmp_path / "cpu-ipc", device="cpu", ddp_backend="ipc")
 
 

@@ -16,7 +16,7 @@ import torch.multiprocessing as mp
 from train.history_config import HistoryPPOConfig, config_dict
 from train.history_ddp import HistoryDDPTrainer
 from train.history_model import (
-    HistoryCritic, HistoryPolicyConfig, config_record, fresh_player, load_history_checkpoint,
+    HistoryCritic, HistoryPolicyConfig, config_record, load_history_checkpoint,
 )
 from train.history_ppo import HistoryTrainer
 from train.history_rollout import SequenceRolloutBuffer, compute_gae

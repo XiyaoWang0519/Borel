@@ -6,45 +6,17 @@ import numpy as np
 import pytest
 import torch
 
+from tests.helpers import DEVICES
+from tests.support.rounds import action, add, synthetic
 from train.history_model import HistoryPolicyConfig, PublicStream, fresh_player, load_history_checkpoint
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
-from train.history_response import (PLAY_ACTION_TYPES, RESPONSE_CLASSES,
-                                    _scalar_opponent_response_labels, opponent_response_labels)
+from train.history_response import (
+    PLAY_ACTION_TYPES,
+    RESPONSE_CLASSES,
+    _scalar_opponent_response_labels,
+    opponent_response_labels,
+)
 from train.history_rollout import MatchEventStore
-from train.public_history import TOKEN_DIM
-from tests.helpers import DEVICES
-
-
-def action(kind=1):
-    result = np.zeros(154, np.uint8)
-    result[108 + kind] = 1
-    return result
-
-
-def add(stream, seat, kind=1, rnd=0, private_flags=False):
-    token = np.zeros(TOKEN_DIM, np.uint8)
-    token[seat] = token[158 + 10] = 1
-    token[4:158] = action(kind)
-    event = SimpleNamespace(seat=seat, cards_left=10, round_index=rnd, phase=0,
-                            encoded_action=token[4:158].copy(), forced=private_flags)
-    # An event's private engine flag must never affect the public target.
-    stream.append(event)
-
-
-def synthetic(following, complete=True):
-    store = MatchEventStore()
-    stream = store.stream(0, 0)
-    add(stream, 3, 2)                  # past opponent action, not the target
-    add(stream, 0, 1)                  # executed candidate at prefix=1
-    for event in following:
-        add(stream, **event)
-    data = {key: np.array([value]) for key, value in
-            dict(env=0, match=0, round=0, seat=0, prefix=1, phase=0,
-                 traj=0, cand_start=0, chosen=0).items()}
-    data['cand'] = np.stack([action(1)])
-    buffer = SimpleNamespace(compact=lambda: data,
-                             trajectories=[SimpleNamespace(complete=complete)])
-    return buffer, store
 
 
 @pytest.mark.parametrize('following,expected', [

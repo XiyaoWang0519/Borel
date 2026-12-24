@@ -13,15 +13,15 @@ import torch
 
 pytest.importorskip("gd._gd_core", reason="requires the built GuanZero native engine")
 
+from tests.helpers import torch_mode
+from tests.support.history import append_events as append
+from tests.support.history import make_env
+from train import history_paged_cache
 from train.history_model import HistoryPolicyConfig, PublicStream, fresh_player
 from train.history_paged_attention import experimental_paged_attention
-from train import history_paged_cache
 from train.history_paged_cache import KVPagePool, PagedHistoryCache, merged_encode
 from train.history_rollout import HistoryCollector, MatchEventStore, SequenceRolloutBuffer
 from train.history_snapshot_batch import SnapshotHeads
-from test_history_inference import append
-from test_history_rollout import make_env
-from tests.helpers import torch_mode
 
 
 @pytest.fixture
