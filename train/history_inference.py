@@ -15,7 +15,8 @@ from torch.nn import functional as F
 
 from train.history_attention import finish, project, validate
 from train.history_decoder import POS_ROUND_LIMIT, compute_stream_pos_arrays
-from train.history_model import HistoryActor, StreamBatch, require_history_actor, sinusoidal
+from train.common.inputs import StreamBatch, sinusoidal
+from train.history_model import HistoryActor, require_history_actor
 from train.history_round_summary import RoundStreamView, extend_round_items, summarize_stacked
 from train.history_transfers import upload_arrays
 from train.public_history import TOKEN_DIM, PublicStream

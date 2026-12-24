@@ -8,7 +8,7 @@ import gd
 import numpy as np
 import torch
 
-from train.history_model import segment_log_softmax
+from train.common.segments import segment_log_softmax
 from train.history_response import PLAY_ACTION_TYPES
 
 

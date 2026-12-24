@@ -152,7 +152,7 @@ class SearchPolicy:
         """The history blueprint's log-probability of every root candidate; with the
         belief sampler, also this decision's per-card seat weights (one actor pass)."""
         import torch
-        from train.history_model import segment_log_softmax
+        from train.common.segments import segment_log_softmax
         actor = self.blueprint.actor
         with torch.inference_mode():
             inputs = self.blueprint.decision_inputs(engine, state, actions)

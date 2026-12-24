@@ -69,7 +69,7 @@ def gather(obs, cand, offsets, index):
 @torch.inference_mode()
 def _greedy_history_choices(policy: HistoryPolicy, inputs, encoded, streams) -> np.ndarray:
     """Score the batch normally and replay ambiguous FP32 rows at scalar shape."""
-    from train.history_model import DecisionInputs, StreamBatch
+    from train.common.inputs import DecisionInputs, StreamBatch
 
     actor = policy.actor
     rows = inputs.rows

@@ -21,375 +21,45 @@ history-aware evaluators (T3) build on. It contains
 * Checkpoint helpers that mark the lineage as ``stage = "history_ppo"`` with
   a random start and no teacher, and refuse to load anything else.
 
-Public event storage lives in ``train.public_history`` and is re-exported
-here for compatibility. Only ``train.model.mlp`` (a layer helper) is reused
-from the old player; no old weights, references or datasets.
+Public event storage lives in ``train.public_history``. The shared inputs,
+critic, and checkpoint architecture are also re-exported for compatibility.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field, fields, replace
-import math
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable
 
-import gd
-import numpy as np
 import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
 from train.ckpt import load_checkpoint, save_checkpoint, validate_checkpoint_payload
+from train.common.critic import HistoryCritic
+from train.common.inputs import (DecisionInputs, MatchGroup, PLAY_PHASE, StreamBatch,
+                                 length_groups, sinusoidal)  # noqa: F401 - compatibility exports
+from train.common.segments import segment_log_softmax
 from train.public_history import TOKEN_DIM, TOKEN_SCHEMA_VERSION, PublicStream, public_token  # noqa: F401 - compatibility export
 from train.model import mlp, select_actions
-from train.history_activation import activation_module, check_slope
-from train.history_learner_graphs import LearnerGraphs
-from train.history_candidates import (AFTERSTATE_DIM, SEAT_FEATURES, afterstate_features,
-                                      candidate_context)
+from train.history_activation import activation_module
+from train.history_candidates import afterstate_features, candidate_context
 from train.history_candidate_router import CandidateBoardRouter
 from train.history_grid import BeliefGrid, GridContext, TeachingHead
 from train.history_response import LEAD_CLASSES, RESPONSE_CLASSES
-from train.history_config import check_architecture
 from train.history_aux import (CAN_BEAT_LOGITS, HIDDEN_SEATS, NEXT_LOGITS, NUM_CARDS,
-                               RANK_COUNT_LOGITS, canonical_aux_heads, parse_aux_heads)
+                               RANK_COUNT_LOGITS)
 from train.history_attention import private_sdpa
 from train.history_decoder import (PrivateCrossDecoder, extract_stream_pos,
                                    infer_decision_rounds, mask_public_obs)
-from train.history_round_summary import RoundPlan, RoundSummarizer, decode_round_states
+from train.history_policy_config import (HIDDEN_DIM, RETIRED_POLICY_KEYS, HistoryPolicyConfig,
+                                         config_record)  # noqa: F401 - compatibility exports
+from train.history_round_summary import RoundSummarizer, decode_round_states
 from train.history_rank_encoder import RankFieldPrivateEncoder, candidate_rank_addon
 
 STAGE = "history_ppo"
-PLAY_PHASE = int(gd.Phase.Play)
-HIDDEN_DIM = 3 * 54
-# Architecture keys of options removed on December 9, 2026 (planted-habit style
-# input, private Q/K norms, split private fusion, shared router rounds) and the
-# only value a stored ``model_config`` may carry for each (``from_record``).
-RETIRED_POLICY_KEYS = {"style_input": False, "private_qk_norm": "none",
-                       "private_fusion": "sum", "candidate_share_rounds": False}
-
-
-_PRIVATE_MLP = ("private_hidden", "private_layers", "trunk_hidden")
-
-
-def _arch(default: Any, *omit_with: str) -> Any:
-    """A ``HistoryPolicyConfig`` field that ``config_record`` leaves out while every
-    field in ``omit_with`` (default: the field itself) is at its default, so a
-    checkpoint saved before the option existed keeps its exact record."""
-    return field(default=default, metadata={"omit_with": omit_with})
-
-
-@dataclass(frozen=True)
-class HistoryPolicyConfig:
-    """Architecture of the history player. Frozen into every checkpoint.
-
-    Fields made with ``_arch`` are recorded only when on (``config_record``).
-    The meaning of each option is the help text of its ``HistoryPPOConfig``
-    field (``train/history_config.py``); the rules shared with it are
-    ``check_architecture``."""
-    width: int = 128
-    layers: int = 4
-    heads: int = 4
-    max_rounds: int = 16
-    # Every stored model_config carries ``window: 0``; the reduced-history
-    # control (k > 0, DESIGN 7.3) was removed on December 9, 2026.
-    window: int = 0
-    action_width: int = 128
-    fusion_width: int = 128
-    critic_width: int = 256
-    critic_layers: int = 3
-    obs_dim: int = int(gd.OBS_DIM)
-    act_dim: int = int(gd.ACT_DIM)
-    # "auxiliary" trains a response head (its zero ``response_bridge`` stays in
-    # the state dict of every auxiliary checkpoint); "none" has neither.
-    response_mode: str = "none"
-    # Canonical order "next", "belief", "outcome", "lead". The heads read the
-    # encoder/decision state ("lead": the scorer's input of the executed
-    # candidate) and never enter the scoring path.
-    aux_heads: str = _arch("")
-    private_decoder_layers: int = _arch(0)
-    private_query_slots: int = _arch(1)
-    private_obs_mode: str = _arch("full")
-    private_hidden: int = _arch(0, *_PRIVATE_MLP)
-    private_layers: int = _arch(2, *_PRIVATE_MLP)
-    trunk_hidden: int = _arch(0, *_PRIVATE_MLP)
-    negative_slope: float = _arch(0.0)
-    # LayerNorm in the action scorer (``fusion``) and the critic tower, the two
-    # plain stacks whose inputs grew without bound (plateau-diagnostics-2026-11-27).
-    hidden_norm: bool = _arch(False)
-    # ``train.history_candidates``; critic_seat_identity is never an actor input.
-    candidate_afterstate: bool = _arch(False)
-    candidate_context: bool = _arch(False)
-    critic_seat_identity: bool = _arch(False)
-    candidate_router_rounds: int = _arch(0)
-    candidate_router_width: int = _arch(256, "candidate_router_rounds")
-    candidate_router_heads: int = _arch(8, "candidate_router_rounds")
-    candidate_router_slots: int = _arch(8, "candidate_router_rounds")
-    # Route A (train/history_round_summary.py): the private decoder reads the
-    # current round as raw events and every finished round as K seat summaries.
-    round_summary_tokens: int = _arch(0)
-    round_summary_layers: int = _arch(2, "round_summary_tokens")
-    # 15-rank frontend (train/history_rank_encoder.py) replaces the private MLP.
-    private_rank_layers: int = _arch(0)
-    private_rank_width: int = _arch(192, "private_rank_layers")
-    private_rank_heads: int = _arch(8, "private_rank_layers")
-    candidate_rank_readout: bool = _arch(False)
-    # Private belief grid and optional training-only representation prediction.
-    grid_layers: int = _arch(0)
-    grid_width: int = _arch(128, "grid_layers")
-    grid_reviews: str = _arch("1,3", "grid_layers")
-    critic_teaching: bool = _arch(False)
-    # Structured four-hand critic and VRPO Q-head (training only).
-    critic_rank_layers: int = _arch(0)
-    critic_rank_width: int = _arch(256, "critic_rank_layers")
-    critic_rank_heads: int = _arch(8, "critic_rank_layers")
-    vrpo: bool = _arch(False)
-    vrpo_q_width: int = _arch(256, "vrpo")
-
-    def __post_init__(self) -> None:
-        check_slope(self.negative_slope)
-        object.__setattr__(self, "aux_heads", canonical_aux_heads(self.aux_heads))
-        if self.window:
-            raise ValueError("window must be 0: the reduced-history control was removed")
-        if min(self.width, self.layers, self.heads, self.max_rounds, self.action_width,
-               self.fusion_width, self.critic_width, self.critic_layers) <= 0:
-            raise ValueError("every size must be positive")
-        if self.width % self.heads:
-            raise ValueError("width must be divisible by heads")
-        if self.obs_dim != int(gd.OBS_DIM) or self.act_dim != int(gd.ACT_DIM):
-            raise ValueError("observation and action widths must match the engine")
-        if self.private_hidden < 0 or self.trunk_hidden < 0 or self.private_layers < 1:
-            raise ValueError("private_hidden and trunk_hidden must be nonnegative; "
-                             "private_layers must be positive")
-        if self.private_hidden > 0 and (self.trunk_hidden < 1 or self.private_decoder_layers < 1):
-            raise ValueError("private_hidden > 0 requires trunk_hidden > 0 and "
-                             "private_decoder_layers >= 1")
-        check_architecture(self)
-
-    @classmethod
-    def from_record(cls, record: dict[str, Any]) -> "HistoryPolicyConfig":
-        """The config of a stored ``model_config``. Keys of removed options are
-        accepted at their only former default and refused otherwise."""
-        record = dict(record)
-        for key, default in RETIRED_POLICY_KEYS.items():
-            if key in record and record.pop(key) != default:
-                raise ValueError(f"model_config sets the removed option {key}; "
-                                 "load it with an older source tree")
-        return cls(**record)
-
-    @property
-    def aux_head_names(self) -> tuple[str, ...]:
-        return parse_aux_heads(self.aux_heads)
-
-    @property
-    def state_width(self) -> int:
-        return self.private_hidden or self.width
-
-    @property
-    def action_inputs(self) -> int:
-        """Input width of the action tower."""
-        return self.act_dim + (AFTERSTATE_DIM if self.candidate_afterstate else 0)
-
-    @property
-    def fused_width(self) -> int:
-        """Input width of the scorer: decision state, candidate, optional context."""
-        return self.state_width + self.action_width * (2 if self.candidate_context else 1)
-
-    @property
-    def scorer_feature_width(self) -> int:
-        """Candidate feature width read by the lead and response heads."""
-        return self.candidate_router_width if self.candidate_router_rounds > 0 else self.fused_width
-
-    @property
-    def critic_inputs(self) -> int:
-        return self.obs_dim + HIDDEN_DIM + (SEAT_FEATURES if self.critic_seat_identity else 0)
-
-
-def config_record(config: HistoryPolicyConfig) -> dict[str, Any]:
-    """``asdict(config)`` without the ``_arch`` fields that are off (see ``_arch``)."""
-    record = asdict(config)
-    for f in fields(config):
-        if "omit_with" not in f.metadata:
-            continue
-        names = f.metadata["omit_with"] or (f.name,)
-        if all(getattr(config, n) == _DEFAULTS[n] for n in names):
-            del record[f.name]
-    return record
-
-
-_DEFAULTS = {f.name: f.default for f in fields(HistoryPolicyConfig)}
-
-
-@dataclass
-class StreamBatch:
-    """Padded public streams of several matches on one device."""
-    tokens: Tensor    # uint8 [B, T, TOKEN_DIM]
-    rounds: Tensor    # int64 [B, T]
-    phases: Tensor    # int64 [B, T]
-    lengths: Tensor   # int64 [B]
-    pos_seat: Tensor | None = None    # optional cached uint8/int64 [B, S]
-    pos_round: Tensor | None = None   # optional cached uint8/int64 [B, S]
-    decoder_kv: Tensor | None = None  # frozen rollout only: [layers, 2, B, heads, S, depth]
-    grid_kv: tuple[Tensor, Tensor] | None = None  # frozen rollout only: ([B, S, D], [B, S, D])
-    # Round-summary caches only: the streams are compact contexts [BOS, summaries,
-    # current-round events] and this int64 [B] is the number of those positions each
-    # decision of the stream may read (``DecisionInputs.prefix`` stays the public
-    # prefix, which the observation mask hashes).
-    context_prefix: Tensor | None = None
-
-    @staticmethod
-    def host_arrays(streams: list[tuple[np.ndarray, np.ndarray, np.ndarray]]
-                    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """Zero-padded ``(tokens, rounds, phases, lengths)`` host arrays, in field order."""
-        count = len(streams)
-        longest = max((len(t) for t, _, _ in streams), default=0)
-        tokens = np.zeros((count, longest, TOKEN_DIM), dtype=np.uint8)
-        rounds = np.zeros((count, longest), dtype=np.int64)
-        phases = np.full((count, longest), PLAY_PHASE, dtype=np.int64)
-        lengths = np.zeros(count, dtype=np.int64)
-        for b, (t, r, p) in enumerate(streams):
-            n = len(t)
-            lengths[b] = n
-            if n:
-                tokens[b, :n] = t
-                rounds[b, :n] = r
-                phases[b, :n] = p
-        return tokens, rounds, phases, lengths
-
-    @staticmethod
-    def from_arrays(streams: list[tuple[np.ndarray, np.ndarray, np.ndarray]], device
-                    ) -> "StreamBatch":
-        from train.history_transfers import upload_arrays
-        # One packed host-to-device copy on CUDA; zero-copy views on the CPU.
-        return StreamBatch(*upload_arrays(StreamBatch.host_arrays(streams), device))
-
-    @staticmethod
-    def from_streams(streams: list[PublicStream], device) -> "StreamBatch":
-        return StreamBatch.from_arrays([s.arrays() for s in streams], device)
-
-
-@dataclass
-class MatchGroup:
-    """Matches of one learner length group (``length_groups``) and their decisions."""
-    matches: Tensor       # int64 [m], stream indices in the StreamBatch
-    rows: Tensor          # int64 [r], decision indices whose match is in this group
-    local_match: Tensor   # int64 [r], each decision's position in ``matches``
-    tokens: int           # public tokens to encode: the longest cited prefix
-    match_rank: Tensor | None = None  # int64 [r], host-planned (see DecisionInputs)
-    match_slots: int = 0
-
-
-def length_groups(cited: np.ndarray, groups: int, width: int) -> list[np.ndarray]:
-    """Partition matches into at most ``groups`` sets of similar encode length.
-
-    ``cited[m]`` is the number of tokens match ``m``'s decisions read. Sorted by
-    length, contiguous runs are chosen by dynamic programming to minimise the
-    padded encoder work, ``sum_g n_g * T_g * (1 + T_g / (6 * width))`` (linear
-    layers plus attention, in units of a width-sized token row). Returns match
-    index arrays, longest group first.
-    """
-    order = np.argsort(-cited, kind="stable")
-    ordered = cited[order].astype(np.float64) + 1.0          # + BOS
-    n = len(order)
-    groups = max(1, min(int(groups), n))
-    unit = ordered * (1.0 + ordered / (6.0 * width))          # cost per match, group led by i
-    best = np.full(n + 1, np.inf)
-    best[0] = 0.0
-    choice = np.zeros((groups + 1, n + 1), np.int64)
-    layers = [best]
-    ends = np.arange(1, n + 1)
-    for g in range(1, groups + 1):
-        previous, current = layers[-1], np.full(n + 1, np.inf)
-        for start in range(n):
-            if not np.isfinite(previous[start]):
-                continue
-            cost = previous[start] + (ends[start:] - start) * unit[start]
-            better = cost < current[start + 1:]
-            current[start + 1:][better] = cost[better]
-            choice[g, start + 1:][better] = start
-        layers.append(current)
-    g = int(np.argmin([layer[n] for layer in layers[1:]])) + 1
-    bounds, end = [], n
-    while g > 0 and end > 0:
-        start = int(choice[g, end])
-        bounds.append((start, end))
-        end, g = start, g - 1
-    return [order[a:b] for a, b in reversed(bounds)]
-
-
-@dataclass
-class DecisionInputs:
-    """Everything the actor needs for a batch of decisions.
-
-    ``match_index[i]`` selects the stream of decision ``i`` inside the
-    ``StreamBatch``; ``prefix[i]`` is how many of its tokens the decision may
-    read. Candidates are ragged: ``cand[offsets[i]:offsets[i + 1]]`` are the
-    full canonical candidates of decision ``i`` in engine order.
-    ``match_groups`` (learner only, optional) encodes the streams in length
-    groups, each only as far as its decisions read, instead of one batch
-    padded to the longest stream.
-    """
-    streams: StreamBatch
-    match_index: Tensor   # int64 [n]
-    prefix: Tensor        # int64 [n]
-    obs: Tensor           # uint8 or float [n, obs_dim]
-    seat: Tensor          # int64 [n]
-    cand: Tensor          # uint8 or float [sum_k, act_dim]
-    offsets: Tensor       # int64 [n + 1]
-    candidate_rows: Tensor | None = None  # optional precomputed ragged integer index
-    one_decision_per_stream: bool = False  # rows match stream order; collector only
-    match_groups: list[MatchGroup] | None = None
-    # Optional host-planned layout of batched match attention: each decision's
-    # rank among its match's decisions (in row order) and the largest per-match
-    # count. The same integers the device would compute, without its sync.
-    match_rank: Tensor | None = None
-    match_slots: int = 0
-    # int64 [n], optional 0-based round index for each decision.
-    round_index: Tensor | None = None
-    # Learner only: built from the same public stream and row indices before upload.
-    round_plan: RoundPlan | None = None
-    learner_graphs: LearnerGraphs | None = None
-
-    @property
-    def decisions(self) -> int:
-        return len(self.obs)
-
-    @property
-    def counts(self) -> Tensor:
-        return self.offsets[1:] - self.offsets[:-1]
-
-    @property
-    def rows(self) -> Tensor:
-        if self.candidate_rows is not None:
-            return self.candidate_rows
-        return torch.repeat_interleave(torch.arange(self.decisions, device=self.obs.device),
-                                       self.counts, output_size=len(self.cand))
 
 
 # ---- actor --------------------------------------------------------------------
-
-def sinusoidal(length: int, width: int, device, dtype) -> Tensor:
-    positions = torch.arange(length, device=device, dtype=dtype)[:, None]
-    frequencies = torch.exp(torch.arange(0, width, 2, device=device, dtype=dtype)
-                            * (-math.log(10000.0) / width))
-    table = torch.zeros(length, width, device=device, dtype=dtype)
-    table[:, 0::2] = torch.sin(positions * frequencies)
-    table[:, 1::2] = torch.cos(positions * frequencies)
-    return table
-
-
-def segment_log_softmax(scores: Tensor, rows: Tensor, count: int) -> Tensor:
-    """Log-softmax of ``scores`` within the segments named by ``rows``."""
-    top = torch.full((count,), float("-inf"), device=scores.device, dtype=scores.dtype)
-    # Keep the shift in autograd. Its derivative cancels the residual from
-    # FP32 segment sums when several hundred legal plays share a row.
-    top = top.scatter_reduce(0, rows, scores, reduce="amax")
-    centered = scores - top.index_select(0, rows)
-    shifted = centered.exp()
-    total = torch.zeros(count, device=scores.device, dtype=scores.dtype).index_add_(0, rows, shifted)
-    # Take one log per decision. Its backward sums upstream weights before
-    # dividing, avoiding many atomic adds of the same small reciprocal.
-    # Nonempty segments include exp(0). Clamp only for unused row IDs.
-    return centered - total.clamp_min(0.5).log().index_select(0, rows)
-
 
 class HistoryActor(nn.Module):
     """Causal public-stream encoder, private query, full-candidate head.
@@ -1214,107 +884,12 @@ class HistoryActor(nn.Module):
         return table
 
 
-
 def _gumbel_argmax(table: Tensor, generator: torch.Generator | None) -> Tensor:
     """One categorical draw per row of a log-probability table (one uniform per cell)."""
     uniform = torch.rand(table.shape, generator=generator, device=table.device,
                          dtype=table.dtype).clamp_min(1e-12)
     gumbel = -(-uniform.log()).log()
     return (table + gumbel).argmax(1)
-
-
-# ---- critic -------------------------------------------------------------------
-
-class HistoryCritic(nn.Module):
-    """Separate value network over the privileged training state.
-
-    Input is the acting seat's observation and the three hidden hands' per-card
-    counts (training-time information the actor never sees). Uses the flat MLP
-    tower by default, or ``RankFieldCriticEncoder`` when ``critic_rank_layers > 0``.
-    With ``vrpo=True``, adds a zero-initialised candidate Q-head so ``Q(s, c) == V(s)``
-    at initialisation. Randomly initialised; shares nothing with the actor or any
-    old critic.
-    """
-
-    def __init__(self, config: HistoryPolicyConfig = HistoryPolicyConfig()) -> None:
-        super().__init__()
-        self.config = config
-        if config.critic_rank_layers > 0:
-            from train.history_critic import RankFieldCriticEncoder
-            self.rank_encoder = RankFieldCriticEncoder(
-                width=config.critic_rank_width, layers=config.critic_rank_layers,
-                heads=config.critic_rank_heads, negative_slope=config.negative_slope,
-                seat_identity=config.critic_seat_identity)
-            feature_width = config.critic_rank_width
-        else:
-            self.tower = mlp(config.critic_inputs, config.critic_width, config.critic_layers,
-                             config.negative_slope, norm=config.hidden_norm)
-            feature_width = config.critic_width
-        self.head = nn.Linear(feature_width, 1)
-        if config.vrpo:
-            q_width = config.vrpo_q_width
-            with torch.random.fork_rng(devices=[]):
-                torch.manual_seed(0x5652504F)
-                self.q_project = nn.Linear(feature_width, q_width)
-                self.q_candidate = nn.Sequential(
-                    nn.Linear(config.act_dim, q_width),
-                    activation_module(config.negative_slope, inplace=True),
-                    nn.Linear(q_width, q_width))
-                nn.init.zeros_(self.q_candidate[2].weight)
-                nn.init.zeros_(self.q_candidate[2].bias)
-            self.q_scale = q_width ** -0.5
-
-    @property
-    def is_structured(self) -> bool:
-        return self.config.critic_rank_layers > 0
-
-    @property
-    def feature_width(self) -> int:
-        return self.config.critic_rank_width if self.is_structured else self.config.critic_width
-
-    def features(self, obs: Tensor, hidden: Tensor, seats: Tensor | None = None, *,
-                 precomputed_rank_features: tuple[Tensor, ...] | None = None) -> Tensor:
-        """``[n, feature_width]`` privileged state representation."""
-        if self.is_structured:
-            return self.rank_encoder(obs, hidden, seats, precomputed=precomputed_rank_features)
-        parts = [obs.float(), hidden.float().reshape(len(obs), -1)]
-        if self.config.critic_seat_identity:
-            parts.append(obs.new_zeros((len(obs), SEAT_FEATURES), dtype=torch.float32)
-                         if seats is None else seats.float().reshape(len(obs), SEAT_FEATURES))
-        return self.tower(torch.cat(parts, dim=-1))
-
-    def forward(self, obs: Tensor, hidden: Tensor, seats: Tensor | None = None,
-                *, targets: list | None = None,
-                precomputed_rank_features: tuple[Tensor, ...] | None = None) -> Tensor:
-        """``seats`` (``train.history_candidates.seat_features``) is read only with
-        ``critic_seat_identity``; omitted, every other seat counts as the current
-        weights, which is what evaluation of one model in all seats means."""
-        if targets is not None:
-            return self.head(self.rank_encoder(obs, hidden, seats, targets=targets,
-                                               precomputed=precomputed_rank_features)).squeeze(-1)
-        return self.head(self.features(obs, hidden, seats,
-                                       precomputed_rank_features=precomputed_rank_features)).squeeze(-1)
-
-    def forward_chosen(self, obs: Tensor, hidden: Tensor, chosen_cand: Tensor,
-                       seats: Tensor | None = None, *,
-                       precomputed_rank_features: tuple[Tensor, ...] | None = None) -> Tensor:
-        """``[n]`` Q(s, a_chosen) for one candidate per decision (``vrpo=True``)."""
-        if not self.config.vrpo:
-            raise ValueError("forward_chosen requires a VRPO critic (vrpo=True)")
-        feature = self.features(obs, hidden, seats, precomputed_rank_features=precomputed_rank_features)
-        base = self.head(feature).squeeze(-1)
-        return base + (self.q_project(feature) * self.q_candidate(chosen_cand.float())).sum(-1) * self.q_scale
-
-    def forward_all(self, obs: Tensor, hidden: Tensor, cand: Tensor, counts: Tensor,
-                    seats: Tensor | None = None) -> Tensor:
-        """``[sum_k]`` Q(s, c) for every legal candidate in decision order (``vrpo=True``)."""
-        if not self.config.vrpo:
-            raise ValueError("forward_all requires a VRPO critic (vrpo=True)")
-        feature = self.features(obs, hidden, seats)
-        base = self.head(feature).squeeze(-1)
-        projected = self.q_project(feature)
-        rows = torch.repeat_interleave(torch.arange(len(counts), device=counts.device), counts)
-        return base[rows] + (projected[rows] * self.q_candidate(cand.float())).sum(-1) * self.q_scale
 
 
 # ---- checkpoints -------------------------------------------------------------

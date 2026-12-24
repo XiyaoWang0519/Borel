@@ -133,10 +133,10 @@ def test_candidate_router_cli_and_defaults():
 
 
 def test_candidate_router_policy_config_forwarding(monkeypatch):
-    from train import history_model
+    from train import history_policy_config
 
     # Inspect the architecture constructor arguments without building the model.
-    monkeypatch.setattr(history_model, "HistoryPolicyConfig", lambda **kwargs: kwargs)
+    monkeypatch.setattr(history_policy_config, "HistoryPolicyConfig", lambda **kwargs: kwargs)
     config = HistoryPPOConfig(candidate_router_rounds=4, candidate_router_width=384,
                               candidate_router_heads=12, candidate_router_slots=6)
     kwargs = config.policy_config()

@@ -399,7 +399,7 @@ class Game:
             return self.insight_cache[1]
         import torch
 
-        from train.history_model import segment_log_softmax
+        from train.common.segments import segment_log_softmax
 
         st = self.state
         acts = self.engine.legal_actions(st)

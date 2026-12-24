@@ -22,8 +22,8 @@ from train.history_rank_encoder import (
     CARD_IDS, CARD_INDEX, GLOBAL_FEATURES, GLOBAL_INDEX, JOKER_FEATURES, NAT_FEATURES,
     POWER_REL_BUCKET, POWER_TABLE, RANK_SLOTS, RANKS, TOKENS, RankFieldLayer, rank_features,
 )
+from train.rollout_targets import HIDDEN_SEATS
 
-HIDDEN_SEATS = 3
 HIDDEN_PLANES = 2 * HIDDEN_SEATS          # per hidden seat: >= 1 copy, == 2 copies (lossless in {0,1,2})
 CRITIC_NAT_FEATURES = NAT_FEATURES + HIDDEN_PLANES * 4 + HIDDEN_PLANES   # 138 + 24 + 6 = 168
 CRITIC_JOKER_FEATURES = JOKER_FEATURES + HIDDEN_PLANES                   # 27 + 6 = 33

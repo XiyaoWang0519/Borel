@@ -23,7 +23,7 @@ import numbers
 from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from train.history_model import HistoryPolicyConfig
+    from train.history_policy_config import HistoryPolicyConfig
 
 
 _AUX_HEADS = ("next", "belief", "outcome", "lead", "rank_count", "can_beat", "branch")
@@ -902,7 +902,7 @@ class HistoryPPOConfig:
 
     def policy_config(self) -> HistoryPolicyConfig:
         """The stored architecture: the fields declared with ``policy``."""
-        from train.history_model import HistoryPolicyConfig
+        from train.history_policy_config import HistoryPolicyConfig
         kwargs = {}
         for f in fields(self):
             gate = f.metadata["policy"]

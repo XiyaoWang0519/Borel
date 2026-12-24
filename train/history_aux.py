@@ -70,6 +70,7 @@ import torch.nn.functional as F
 from torch import Tensor
 
 from train.public_history import TOKEN_DIM
+from train.rollout_targets import HIDDEN_SEATS, NUM_CARDS
 
 AUX_HEADS = ("next", "belief", "outcome", "lead", "rank_count", "can_beat", "branch")
 
@@ -93,8 +94,6 @@ BOMB_CLASSES = BOMB.stop - BOMB.start + 1      # sizes 4..10 plus "not a bomb"
 NEXT_LOGITS = (sum(s.stop - s.start for _, s in ONE_HOT_FIELDS)
                + sum(s.stop - s.start for _, s in MULTI_HOT_FIELDS) + BOMB_CLASSES)
 NEXT_FIELDS = len(ONE_HOT_FIELDS) + len(MULTI_HOT_FIELDS) + 1   # the bomb field
-HIDDEN_SEATS = 3
-NUM_CARDS = 54
 
 # rank_count: per hidden seat 13 ranks x 9 classes (0..8), 2 jokers x 3 and the
 # wild heart card x 3 (0..2): 16 targets, 126 logits.

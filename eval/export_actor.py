@@ -14,7 +14,7 @@ import torch
 
 from eval.history_policy import ACTOR_FORMAT, load_history_policy, load_history_policy_payload
 from train.ckpt import load_checkpoint
-from train.history_model import config_record
+from train.history_policy_config import config_record
 
 
 def export_actor(source: Path, output: Path) -> dict:

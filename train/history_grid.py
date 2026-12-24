@@ -8,7 +8,7 @@ import torch
 from torch import Tensor, nn
 
 if TYPE_CHECKING:
-    from train.history_model import HistoryPolicyConfig
+    from train.history_policy_config import HistoryPolicyConfig
 
 
 @dataclass(frozen=True)

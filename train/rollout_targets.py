@@ -1,16 +1,23 @@
 """Privileged card counts and terminal team returns for rollout targets."""
 from __future__ import annotations
 
-from typing import Iterable
+from typing import TYPE_CHECKING, Iterable
 
-import gd
 import numpy as np
+
+if TYPE_CHECKING:
+    import gd
+
+
+HIDDEN_SEATS = 3
+NUM_CARDS = 54
+HIDDEN_DIM = HIDDEN_SEATS * NUM_CARDS
 
 
 def hidden_counts(state: gd.MatchState, seat: int) -> np.ndarray:
     """The critic's privileged input: per-card counts of seats seat+1..seat+3 (VecEnv order)."""
-    out = np.zeros((3, 54), np.uint8)
-    for rel in range(1, 4):
+    out = np.zeros((HIDDEN_SEATS, NUM_CARDS), np.uint8)
+    for rel in range(1, HIDDEN_SEATS + 1):
         for card in state.hand((seat + rel) % 4):
             out[rel - 1, card] += 1
     return out

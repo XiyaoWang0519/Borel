@@ -45,7 +45,7 @@ def read_policy_payload(path: Path) -> dict[str, Any]:
 
 def policy_identity(actor: Any, digest: str, tribute: str, sample: bool) -> str:
     """Weights alone miss non-parametric changes such as the activation slope."""
-    from train.history_model import config_record
+    from train.history_policy_config import config_record
     from train.public_history import TOKEN_SCHEMA_VERSION
 
     # Use the checkpoint convention so future default-off options do not invalidate v1.
@@ -152,7 +152,7 @@ class HistoryPolicy:
                         actions: Sequence[gd.Action]):
         """``DecisionInputs`` for one decision over the full prefix of this stream."""
         import torch
-        from train.history_model import DecisionInputs, StreamBatch
+        from train.common.inputs import DecisionInputs, StreamBatch
 
         seat = int(state.to_move)
         obs = np.asarray(state.observation(seat), dtype=np.float32)[None, :]
@@ -177,7 +177,7 @@ class HistoryPolicy:
         encoded them (its metadata carries the lengths only).
         """
         import torch
-        from train.history_model import DecisionInputs, StreamBatch
+        from train.common.inputs import DecisionInputs, StreamBatch
 
         device = self.device
         prefix = np.asarray([streams[i].prefix for i in match_index], dtype=np.int64)

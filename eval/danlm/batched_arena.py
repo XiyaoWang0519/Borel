@@ -283,7 +283,7 @@ class SlabHistoryCache:
         self.capacity = capacity
 
     def _table(self, span: int):
-        from train.history_model import sinusoidal
+        from train.common.inputs import sinusoidal
 
         if span not in self._tables:
             proto = self.actor.bos
@@ -299,7 +299,7 @@ class SlabHistoryCache:
         """
         import torch
         from train.history_inference import bucket
-        from train.history_model import StreamBatch
+        from train.common.inputs import StreamBatch
         from train.public_history import TOKEN_DIM
 
         targets = np.asarray([s.prefix + 1 for s in streams], np.int64)
@@ -621,7 +621,7 @@ def _queue_ours(requests: list[_Request]):
     import torch
 
     cache, actor, upload = _W["cache"], _W["actor_dev"], _W["upload"]
-    from train.history_model import DecisionInputs
+    from train.common.inputs import DecisionInputs
 
     policies = [r.payload[0] for r in requests]
     if actor.config.round_summary_tokens > 0 and any(r.payload[7] for r in requests):

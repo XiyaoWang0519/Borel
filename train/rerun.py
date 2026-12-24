@@ -162,7 +162,8 @@ class SeatRerunner:
 
     def _forward(self, key: str, branches: list[RerunBranch]) -> list[_Table]:
         torch = self.torch
-        from train.history_model import DecisionInputs, StreamBatch, segment_log_softmax
+        from train.common.inputs import DecisionInputs, StreamBatch
+        from train.common.segments import segment_log_softmax
 
         actor = self.actors[key]
         engine = self.engine

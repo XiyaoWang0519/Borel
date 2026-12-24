@@ -21,7 +21,7 @@ import torch
 from torch import Tensor, nn
 
 from train.history_candidates import SEAT_FEATURES
-from train.history_model import HistoryCritic
+from train.common.critic import HistoryCritic
 
 
 class QCritic(nn.Module):
