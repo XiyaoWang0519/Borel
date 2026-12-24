@@ -133,14 +133,8 @@ def _public_context(
     cached_kv = (
         need_pos and collector.kv_cache and collector.paged_cache and collector.snapshot_decoder_kv_cache
     )
-    has_grid = collector.actor.config.grid_layers > 0
-    cached_grid_kv = has_grid and cached_kv
-    need_memory = not cached_kv  # Grid projections, when needed, come from the same pages.
-    decoder_kv = grid_kv = None
-    memory = None
-    pos_seat = pos_round = None
-    pos_limit = POS_ROUND_LIMIT if collector.round_summary else collector.actor.config.max_rounds
-    load_public = None
+    cached_grid_kv = cached_kv and collector.actor.config.grid_layers > 0
+    memory = pos_seat = pos_round = decoder_kv = grid_kv = None
     if collector.batch_snapshot_encoder and collector.kv_cache:
         from train.history_paged_cache import merged_encode
 
@@ -148,18 +142,15 @@ def _public_context(
             (collector._cache(group.identity, actor), group.keys, group.streams, slot)
             for group, actor, slot in zip(groups, actors, plan.slots)
         ]
-        rounds = (
-            np.concatenate([round_index[group.rows] for group in groups]).tolist()
-            if collector.round_summary
-            else None
-        )
+        rounds = round_index[layout.rows].tolist() if collector.round_summary else None
         # Early rank inference delays this same public-only call until the private
         # projection is queued. No private outputs enter the page pool.
         encode = partial(
             merged_encode, parts, collector.snapshot_heads, layout.length,
             return_pos=need_pos, return_decoder_kv=cached_kv, rounds=rounds,
-            grouped=collector.grouped_router, return_grid_kv=cached_grid_kv, need_memory=need_memory,
+            grouped=collector.grouped_router, return_grid_kv=cached_grid_kv, need_memory=not cached_kv,
         )
+        load_public = None
         if collector.early_ranks:
             def load_public():
                 mark("private_ranks", "snapshot")
@@ -177,9 +168,13 @@ def _public_context(
             else:
                 memory = encoded
             mark("public_cache_or_collation", "snapshot")
-        groups = ()  # merged encoding owns all public streams
-    if groups and need_pos:
+        return memory, pos_seat, pos_round, decoder_kv, grid_kv, load_public
+
+    # Separate encodes write their disjoint slices of the same stream layout.
+    if need_pos:
         from train.history_decoder import extract_stream_pos
+
+        pos_limit = POS_ROUND_LIMIT if collector.round_summary else collector.actor.config.max_rounds
     for group, actor, (begin, end), (first, last) in zip(
         groups, actors, layout.group_rows, layout.group_streams
     ):
@@ -213,7 +208,7 @@ def _public_context(
             pos_round[first:last, :span].copy_(pr_g[:, :span].to(torch.uint8))
         del encoded
         mark("public_cache_or_collation", "snapshot")
-    if cached_kv and decoder_kv is None and load_public is None:
+    if cached_kv:
         # Per-identity encodes: every snapshot cache shares kv_pool, so one
         # page gather covers all streams, in layout (identity) order.
         cache = collector.caches[groups[0].identity]
@@ -224,7 +219,7 @@ def _public_context(
         if cached_grid_kv:
             grid_kv = cache.grid_kv_rows(decoder_kv)
         mark("public_cache_or_collation", "snapshot")
-    return memory, pos_seat, pos_round, decoder_kv, grid_kv, load_public
+    return memory, pos_seat, pos_round, decoder_kv, grid_kv, None
 
 
 @torch.no_grad()
@@ -300,29 +295,15 @@ def infer(
     mark: PhaseTimer,
 ) -> list[tuple[int, np.ndarray, tuple[torch.Tensor, ...]]]:
     """Keep the learner's random draws before the merged opponents' draws."""
-    pending = [
-        (
-            group.identity,
-            group.rows,
-            _infer_group(
-                collector,
-                group,
-                uploaded[GROUP_FIELDS * i : GROUP_FIELDS * (i + 1)],
-                prefix,
-                round_index,
-                stats,
-                mark,
-            ),
-        )
-        for i, group in enumerate(plan.groups)
-    ]
+    pending = []
+    for i, group in enumerate(plan.groups):
+        start = i * GROUP_FIELDS
+        fields = uploaded[start:start + GROUP_FIELDS]
+        downloads = _infer_group(collector, group, fields, prefix, round_index, stats, mark)
+        pending.append((group.identity, group.rows, downloads))
     if plan.layout is not None:
-        fields = plan.merged_fields(
-            uploaded,
-            decoder=collector.actor.config.private_decoder_layers > 0,
-            summaries=collector.round_summary,
-        )
-        downloads = _merged_snapshot_step(collector, plan, fields, prefix, mark, round_index)
+        merged = plan.merged_fields(uploaded)
+        downloads = _merged_snapshot_step(collector, plan, merged, prefix, mark, round_index)
         pending.append((-1, plan.layout.rows, downloads))
         count_call(stats, "snapshot", plan.merged, collector.policy_decisions, collector.profile)
     return pending

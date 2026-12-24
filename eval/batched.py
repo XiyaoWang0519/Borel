@@ -15,6 +15,7 @@ import gd
 import numpy as np
 import torch
 
+from train.common.inputs import candidate_slices
 from train.model import select_actions
 
 from .duplicate import DuplicateScore, RoundScore
@@ -61,8 +62,7 @@ def gather(obs, cand, offsets, index):
     """Compact selected ragged rows without changing candidate order."""
     starts = offsets[index].astype(np.int64)
     sizes = offsets[index + 1].astype(np.int64) - starts
-    sub = np.concatenate(([0], np.cumsum(sizes)))
-    flat = np.repeat(starts - sub[:-1], sizes) + np.arange(sub[-1])
+    flat, sub = candidate_slices(starts, sizes)
     return obs[index], cand[flat], sub
 
 

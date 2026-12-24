@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from itertools import islice
 from typing import Any, Iterator, Sequence
 
 import gd
@@ -10,7 +11,7 @@ import torch
 
 from train.advantages import compute_gae as _compute_gae
 from train.advantages import compute_gae_simultaneous
-from train.common.inputs import DecisionInputs, MatchGroup, PLAY_PHASE, StreamBatch
+from train.common.inputs import DecisionInputs, MatchGroup, PLAY_PHASE, StreamBatch, candidate_slices
 from train.common.inputs import length_groups as plan_groups
 from train.history_transfers import feature_rows, upload_arrays
 from train.public_history import PublicStream
@@ -136,11 +137,7 @@ ROW_FIELDS = ("env", "match", "round", "seat", "version", "prefix", "phase", "tr
 
 def ragged_index(starts: np.ndarray, counts: np.ndarray) -> np.ndarray:
     """Flat source indices of the ragged slices ``starts[i]:starts[i]+counts[i]``."""
-    total = int(counts.sum())
-    if total == 0:
-        return np.zeros(0, np.int64)
-    first = np.repeat(starts - (np.cumsum(counts) - counts), counts)
-    return first + np.arange(total, dtype=np.int64)
+    return candidate_slices(starts, counts)[0]
 
 
 # Per-row learner tensors of a PPO minibatch besides the actor inputs.
@@ -615,8 +612,7 @@ class SequenceRolloutBuffer:
         if np.any(prefix > lengths[match_index]):
             raise ValueError("a stored row cites more history than its match has")
         counts = data["cand_count"][rows]
-        src = ragged_index(data["cand_start"][rows], counts)
-        offsets = np.concatenate(([0], np.cumsum(counts))).astype(np.int64)
+        src, offsets = candidate_slices(data["cand_start"][rows], counts)
         named = {name: (getattr(self, name) if name in ("advantage", "returns") else data[name])[rows]
                  for name in fields}
         named.update(extra or {})
@@ -651,25 +647,29 @@ class SequenceRolloutBuffer:
             round_plan = plan_rounds(
                 [(r, len(r)) for _, r, _ in arrays], match_index, prefix, rounds,
                 summary_tokens=tokens, max_summary_rounds=max_rounds)
-        host = (*StreamBatch.host_arrays(arrays), match_index, prefix,
-                data["obs"][rows], data["seat"][rows], data["cand"][src], offsets,
-                offsets[:-1] + data["chosen"][rows], *named.values(), match_rank,
-                rounds, *(array for _, group in plan for array in group))
-        rp_start = len(host)
+        # One packed transfer. Keep the actor allowlist separate from labels,
+        # even when a caller supplies an extra field with the same name.
+        public = StreamBatch.host_arrays(arrays)
+        actor_host = dict(match_index=match_index, prefix=prefix, obs=data["obs"][rows],
+                          seat=data["seat"][rows], cand=data["cand"][src], offsets=offsets)
+        host = (*public, *actor_host.values(), offsets[:-1] + data["chosen"][rows],
+                *named.values(), match_rank, rounds, *(a for _, group in plan for a in group))
         if round_plan is not None and len(round_plan.entry_length):
             host += round_plan_host_arrays(round_plan)
-        uploaded = upload_arrays(host, device)
-        if round_plan is not None and len(uploaded) > rp_start:
-            round_plan.device_tensors = uploaded[rp_start:]
-        fields_end = 11 + len(named)
-        base = fields_end + 2
-        inputs = DecisionInputs(streams=StreamBatch(*uploaded[:4]), match_index=uploaded[4],
-                                prefix=uploaded[5], obs=uploaded[6], seat=uploaded[7],
-                                cand=uploaded[8], offsets=uploaded[9], match_rank=uploaded[fields_end],
+
+        uploaded = iter(upload_arrays(host, device))
+        stream_batch = StreamBatch(*islice(uploaded, len(public)))
+        actor_fields = {key: next(uploaded) for key in actor_host}
+        chosen = next(uploaded)
+        targets = {key: next(uploaded) for key in named}
+        inputs = DecisionInputs(streams=stream_batch, **actor_fields, match_rank=next(uploaded),
                                 match_slots=int(per_match.max(initial=0)),
-                                round_index=uploaded[fields_end + 1], round_plan=round_plan)
+                                round_index=next(uploaded), round_plan=round_plan)
         if plan:
-            inputs.match_groups = [MatchGroup(*uploaded[base + 4 * g:base + 4 * g + 3], tokens,
-                                              uploaded[base + 4 * g + 3], slots)
-                                   for g, ((tokens, slots), _) in enumerate(plan)]
-        return TrainingBatch(inputs, uploaded[10], dict(zip(named, uploaded[11:fields_end])))
+            inputs.match_groups = []
+            for (tokens, slots), group in plan:
+                matches, members, local_match, rank = islice(uploaded, len(group))
+                inputs.match_groups.append(MatchGroup(matches, members, local_match, tokens, rank, slots))
+        if round_plan is not None:
+            round_plan.device_tensors = tuple(uploaded) or None
+        return TrainingBatch(inputs, chosen, targets)

@@ -22,7 +22,7 @@ model, collector and trainer still export the old names for existing callers.
 | Change | Owning module |
 |---|---|
 | Public event tokens and match prefixes | [public_history.py](public_history.py) |
-| Padded streams, decision inputs, length groups and position encodings | [common/inputs.py](common/inputs.py) |
+| Decision inputs, candidate slices, padded streams, length groups and position encodings | [common/inputs.py](common/inputs.py) |
 | Candidate log probabilities and entropy per decision | [common/segments.py](common/segments.py) |
 | Public event store, decision rows, trajectory boundaries and learner batches | [common/buffer.py](common/buffer.py) |
 | Advantage estimation and simultaneous exchange handling | [advantages.py](advantages.py) |
@@ -31,8 +31,10 @@ model, collector and trainer still export the old names for existing callers.
 
 The actor receives the public prefix, the acting seat's own observation and
 the legal candidates. The buffer stores the three other hands separately for
-the critic and training targets. Each trainer owns its sampling, loss weights,
-advantage normalization and checkpoint format. Keep the Borel 3 path independent
+the critic and training targets. A single transfer can carry both. In
+`training_batch`, only the declared actor fields enter `DecisionInputs`.
+Each trainer owns its sampling, loss weights, advantage normalization and
+checkpoint format. Keep the Borel 3 path independent
 of the history actor, collector, trainer and snapshot runtime.
 
 ## How a history PPO update runs

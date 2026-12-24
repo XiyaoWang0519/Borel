@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
 
-from train.common.inputs import PLAY_PHASE
+from train.common.inputs import PLAY_PHASE, candidate_slices
 from train.history_snapshot_layout import LAYOUT_FIELDS, MergedLayout, decoder_extra_arrays, merged_layout
 from train.history_transfers import feature_rows
 from train.rollout.cache import snapshot_slots
@@ -73,20 +73,12 @@ class StepPlan:
     layout: MergedLayout | None = None
     merged_actors: list[HistoryActor] = field(default_factory=list)
     slots: list[int] = field(default_factory=list)
+    merged_names: tuple[str, ...] = LAYOUT_FIELDS
 
-    def merged_fields(
-        self, uploaded: Sequence[torch.Tensor], *, decoder: bool, summaries: bool
-    ) -> dict[str, torch.Tensor]:
-        """Read the merged suffix after all separate identity groups."""
+    def merged_fields(self, uploaded: Sequence[torch.Tensor]) -> dict[str, torch.Tensor]:
+        """Read the suffix in the order decided when packing this step."""
         base = GROUP_FIELDS * len(self.groups)
-        fields = dict(zip(LAYOUT_FIELDS, uploaded[base : base + len(LAYOUT_FIELDS)], strict=True))
-        if decoder:
-            start = base + len(LAYOUT_FIELDS)
-            fields["round_index"] = uploaded[start]
-            fields["stream_pad"] = uploaded[start + 1]
-            if summaries:
-                fields["eff_prefix"] = uploaded[start + 2]
-        return fields
+        return dict(zip(self.merged_names, uploaded[base:], strict=True))
 
 
 def policy_rows(phase: np.ndarray, counts: np.ndarray, tribute_policy: str) -> np.ndarray:
@@ -166,9 +158,8 @@ def group_fields(r: StepRows, group: PolicyBatch, keys: list[tuple[int, int]]) -
         index = {key: i for i, key in enumerate(unique)}
         match_index = np.asarray([index[k] for k in keys], np.int64)
     counts = r.counts[rows]
-    local = np.concatenate(([0], np.cumsum(counts)))
+    src, local = candidate_slices(r.offsets[rows], counts)
     cand_rows = np.repeat(np.arange(len(rows), dtype=np.int64), counts)
-    src = (r.offsets[rows] - local[:-1])[cand_rows] + np.arange(len(cand_rows))
     return (
         match_index,
         r.prefix[rows],
@@ -220,7 +211,9 @@ def plan_step(rollout: HistoryCollector, r: StepRows) -> StepPlan:
         )
         plan.host_fields.extend(plan.layout.arrays)
         if rollout.actor.config.private_decoder_layers > 0:
-            plan.host_fields.extend(
-                decoder_extra_arrays(plan.layout, plan.slots, r.round_index, r.effective_prefix)
-            )
+            plan.host_fields.extend(decoder_extra_arrays(
+                plan.layout, plan.slots, r.round_index, r.effective_prefix))
+            plan.merged_names += ("round_index", "stream_pad")
+            if r.effective_prefix is not None:
+                plan.merged_names += ("eff_prefix",)
     return plan

@@ -341,24 +341,21 @@ class HistoryCollector:
         # Preserve their sampling order, then synchronize once for the whole
         # vector step instead of stalling after each identity's inference.
         tensors = tuple(t for _, _, group in pending for t in group)
-        downloaded = _download_tensors(tensors, packed=self.device.type == "cuda")
-        cursor = 0
-        for identity, rows, tensors in pending:
-            values = downloaded[cursor:cursor + len(tensors)]
-            cursor += len(tensors)
-            picked_choice, picked_logp = values[:2]
+        downloaded = iter(_download_tensors(tensors, packed=self.device.type == "cuda"))
+        for identity, rows, _ in pending:
+            picked_choice, picked_logp = next(downloaded), next(downloaded)
             if not np.isfinite(picked_logp).all():
                 raise FloatingPointError("non-finite behaviour probability")
             r.choices[rows] = picked_choice.astype(np.int32)
             r.logp[rows] = picked_logp
-            extra_i = 2
-            if identity == LEARNER and self.branch_sampler is not None:
+            if identity != LEARNER:
+                continue
+            if self.branch_sampler is not None:
                 if r.top_log_probs is None:
                     r.top_log_probs = np.full((len(r.choices), 2), -np.inf, np.float32)
-                r.top_log_probs[rows] = values[extra_i]
-                extra_i += 1
-            if identity == LEARNER and self.store_cand_probs:
-                probs = values[extra_i]
+                r.top_log_probs[rows] = next(downloaded)
+            if self.store_cand_probs:
+                probs = next(downloaded)
                 if not np.isfinite(probs).all():
                     raise FloatingPointError("non-finite behaviour candidate probability")
                 if r.cand_probs is None:

@@ -19,8 +19,9 @@ from train import history_exploration as exploration
 from train import history_losses as losses
 from train import history_reporting as reporting
 from train import history_runtime as runtime
-from train.common.buffer import EXCHANGE_PHASES, MatchEventStore, SequenceRolloutBuffer, ragged_index
+from train.common.buffer import EXCHANGE_PHASES, MatchEventStore, SequenceRolloutBuffer
 from train.common.critic import HistoryCritic
+from train.common.inputs import candidate_slices
 from train.common.segments import segment_entropy
 from train.history_aux import can_beat_targets, round_outcomes, select_label_candidates
 from train.history_config import HistoryPPOConfig
@@ -139,8 +140,8 @@ class HistoryLearner:
         for begin in range(0, len(completed), chunk):
             rows = completed[begin:begin + chunk]
             counts_h = data["cand_count"][rows].astype(np.int64, copy=False)
-            src = ragged_index(data["cand_start"][rows], counts_h)
-            picks_h = np.cumsum(counts_h) - counts_h + data["chosen"][rows]
+            src, offsets = candidate_slices(data["cand_start"][rows], counts_h)
+            picks_h = offsets[:-1] + data["chosen"][rows]
             cand, probs, counts, picks, obs, hidden, *seats = upload_arrays(
                 (data["cand"][src], data["cand_probs"][src].astype(np.float32, copy=False),
                  counts_h, picks_h, *self._critic_host_arrays(data, rows)), self.device)

@@ -16,6 +16,19 @@ STEPS = 160          # a random actor finishes a round in roughly 60-80 vector s
 CONFIG = HistoryPolicyConfig(width=32, layers=1, heads=4)
 
 
+@pytest.mark.parametrize("counts", [[], [0, 0], [3, 0, 1, 3]])
+def test_candidate_slices_preserve_order_and_repeated_rows(counts):
+    from train.common.inputs import candidate_slices
+
+    starts = np.array([7, 1, 2, 7][:len(counts)], np.int64)
+    counts = np.asarray(counts, np.int32)
+    expected = [i for s, n in zip(starts, counts) for i in range(s, s + n)]
+    src, offsets = candidate_slices(starts, counts)
+    assert src.dtype == offsets.dtype == np.int64
+    assert src.tolist() == expected
+    assert offsets[0] == 0 and np.diff(offsets).tolist() == counts.tolist()
+
+
 def test_legacy_rollout_exports_shared_buffer():
     from train import history_rollout
     from train.common import buffer

@@ -25,8 +25,8 @@ from train.borel3.history import PublicHistory
 from train.borel3.model import Borel3Actor, Borel3Config
 from train.borel3.play import Table, make_engine
 from train.borel3.rollout import Rollout, collect
-from train.common.buffer import ragged_index
 from train.common.critic import HistoryCritic
+from train.common.inputs import candidate_slices
 from train.common.segments import segment_entropy
 from train.history_critic import RECOMMENDED_RANK_CRITIC
 from train.history_policy_config import HistoryPolicyConfig
@@ -294,10 +294,10 @@ class Trainer:
             # observations, candidate lists and training labels for these rows.
             data = buffer.compact()
             counts = data["cand_count"][rows]
-            src = ragged_index(data["cand_start"][rows], counts)
-            offsets = np.concatenate(([0], np.cumsum(counts, dtype=np.int64)))
+            src, offsets = candidate_slices(data["cand_start"][rows], counts)
+            candidate_rows = np.repeat(np.arange(len(rows)), counts)
             obs, cand, offsets, candidate_rows, chosen, old_logp, adv, hidden = upload_arrays(
-                (data["obs"][rows], data["cand"][src], offsets, np.repeat(np.arange(len(rows)), counts),
+                (data["obs"][rows], data["cand"][src], offsets, candidate_rows,
                  offsets[:-1] + data["chosen"][rows], data["logp"][rows], buffer.advantage[rows],
                  data["hidden"][rows]), self.device, pinned=True)
         else:

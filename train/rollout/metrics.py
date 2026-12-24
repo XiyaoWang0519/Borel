@@ -90,28 +90,27 @@ def count_call(
 def record_candidates(stats: CollectStats, r: StepRows, plan: StepPlan, *, router: bool) -> None:
     """Record candidate skew and padding only when phase profiling is active."""
     cs = stats.candidate_stats
-    play = r.policy
-    for prefix, mask in (("learner", r.acting), ("snapshot", play & (r.identities != LEARNER))):
+
+    def add(key: str, value: int) -> None:
+        cs[key] = cs.get(key, 0) + int(value)
+
+    for prefix, mask in (("learner", r.acting), ("snapshot", r.policy & (r.identities != LEARNER))):
         counts = r.counts[mask]
         if counts.size:
             gt100 = counts > 100
-            cs[f"{prefix}_decisions"] = cs.get(f"{prefix}_decisions", 0) + int(counts.size)
-            cs[f"{prefix}_candidates"] = cs.get(f"{prefix}_candidates", 0) + int(counts.sum())
-            cs[f"{prefix}_max_candidates"] = max(cs.get(f"{prefix}_max_candidates", 0), int(counts.max()))
-            cs[f"{prefix}_decisions_gt_100"] = cs.get(f"{prefix}_decisions_gt_100", 0) + int(gt100.sum())
-            cs[f"{prefix}_candidates_gt_100"] = cs.get(f"{prefix}_candidates_gt_100", 0) + int(
-                counts[gt100].sum()
-            )
-    if plan.layout is not None:
-        layout = plan.layout
-        cs["snapshot_merged_steps"] = cs.get("snapshot_merged_steps", 0) + 1
-        cs["snapshot_active_slots_sum"] = cs.get("snapshot_active_slots_sum", 0) + len(plan.merged)
-        cs["snapshot_slot_span_sum"] = cs.get("snapshot_slot_span_sum", 0) + int(layout.slots)
-        cs["snapshot_real_rows"] = cs.get("snapshot_real_rows", 0) + len(layout.rows)
-        cs["snapshot_padded_rows"] = cs.get("snapshot_padded_rows", 0) + int(
-            layout.slots * layout.rows_per_slot
-        )
+            add(f"{prefix}_decisions", counts.size)
+            add(f"{prefix}_candidates", counts.sum())
+            key = f"{prefix}_max_candidates"
+            cs[key] = max(cs.get(key, 0), int(counts.max()))
+            add(f"{prefix}_decisions_gt_100", gt100.sum())
+            add(f"{prefix}_candidates_gt_100", counts[gt100].sum())
+    layout = plan.layout
+    if layout is not None:
+        add("snapshot_merged_steps", 1)
+        add("snapshot_active_slots_sum", len(plan.merged))
+        add("snapshot_slot_span_sum", layout.slots)
+        add("snapshot_real_rows", len(layout.rows))
+        add("snapshot_padded_rows", layout.slots * layout.rows_per_slot)
         real = int(r.counts[layout.rows].sum())
-        cs["snapshot_real_candidates"] = cs.get("snapshot_real_candidates", 0) + real
-        padded = real if router else int(layout.slots * layout.cands_per_slot)
-        cs["snapshot_padded_candidates"] = cs.get("snapshot_padded_candidates", 0) + padded
+        add("snapshot_real_candidates", real)
+        add("snapshot_padded_candidates", real if router else layout.slots * layout.cands_per_slot)

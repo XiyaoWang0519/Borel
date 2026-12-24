@@ -59,7 +59,9 @@ def test_training_batch_preserves_candidate_and_stream_order():
     store, buffer = fixture(matches=4, decisions=4, tokens=8, candidates=3)
     rows = np.array([15, 0, 7, 15, 8, 10, 1])
     keys, index = expected_groups(buffer, rows)
-    batch = buffer.training_batch(rows, store, "cpu", extra={"label": rows + 7})
+    # Even labels named after an actor input stay out of its observations.
+    labels = {"label": rows + 7, "obs": rows + 91}
+    batch = buffer.training_batch(rows, store, "cpu", extra=labels)
     data, inputs = buffer.compact(), batch.inputs
     np.testing.assert_array_equal(inputs.match_index, index)
     np.testing.assert_array_equal(inputs.obs, data["obs"][rows])
@@ -72,7 +74,9 @@ def test_training_batch_preserves_candidate_and_stream_order():
         np.testing.assert_array_equal(inputs.cand[inputs.offsets[position]:inputs.offsets[position + 1]],
                                       data["cand"][start:start + count])
         assert batch.chosen[position] == inputs.offsets[position] + data["chosen"][row]
-    np.testing.assert_array_equal(batch.fields["label"], rows + 7)
+    for name, label in labels.items():
+        np.testing.assert_array_equal(batch.fields[name], label)
+    np.testing.assert_array_equal(inputs.round_index, data["round"][rows])
 
 
 def test_grouping_rebuilt_after_append_and_carryover():

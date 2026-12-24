@@ -19,6 +19,17 @@ if TYPE_CHECKING:
 PLAY_PHASE = int(gd.Phase.Play)
 
 
+def candidate_slices(starts: np.ndarray, counts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return source indices and local offsets for slices starts[i]:starts[i]+counts[i]."""
+    offsets = np.empty(len(counts) + 1, np.int64)
+    offsets[0] = 0
+    np.cumsum(counts, out=offsets[1:])
+    # Shift each output position back to its original row in the flat candidate list.
+    src = np.repeat(starts - offsets[:-1], counts)
+    src += np.arange(len(src), dtype=np.int64)
+    return src, offsets
+
+
 @dataclass
 class StreamBatch:
     """Padded public streams of several matches on one device."""
