@@ -47,6 +47,26 @@ def play(trial, view):
     return result
 
 
+def test_partner_can_match_one_opponent_but_arms_must_differ(trial, tmp_path, monkeypatch):
+    partner = str(tmp_path / "secret-0.pt")
+    other = str(tmp_path / "secret-1.pt")
+    with pytest.raises(ValueError, match="distinct opponent"):
+        PlayServer(partner, trial=(other, other))
+    table = PlayServer(partner, trial=(other, partner), records=tmp_path / "shared")
+    for arm in (0, 1):
+        monkeypatch.setattr(server.secrets, "randbelow", lambda n: arm if n == 2 else 571)
+        view = new(table, save=True, player="a" * 32)
+        game = table.games[view["id"]]
+        assert game.model is not game.rival
+        assert game.model.stream is game.rival.stream
+        assert (game.model.actor is game.rival.actor) == (arm == 1)
+        assert game.record.data["arm"] == arm
+        assert game.record.data["models"] == [trial.models[0], trial.models[1], trial.models[0]]
+        while not view["result"]:
+            view = play(table, view)
+        assert game.model.decisions and game.rival.decisions
+
+
 def test_private_by_default_and_cannot_use_model_endpoints(trial, tmp_path):
     assert trial.info() == {"trial": True, "model_brand": "Borel"}
     with pytest.raises(ValueError):
@@ -239,3 +259,30 @@ def test_player_weight_and_dropout():
     assert summarize([data[0]])["match"]["paired_difference"] is None
     with pytest.raises(ValueError):
         summarize([*data, {**data[0], "models": ["p", "c", "b"]}])
+
+
+def test_combined_table_routes_by_match_and_keeps_consent_local(trial, tmp_path):
+    practice = PlayServer(str(tmp_path / "secret-1.pt"))
+    table = server.CombinedTable(practice, trial)
+    assert table.info() == {"combined": True, "model_brand": "Borel"}
+    for body in ({}, {"mode": "practice", "save": True}, {"mode": "unknown"}):
+        with pytest.raises(ValueError):
+            table.request("/api/new", body)
+    ordinary, code = table.request("/api/new", {"mode": "practice"})
+    assert code == 200 and ordinary["model"] == "secret-1"
+    query = dict(id=ordinary["id"], since=ordinary["event_count"], mode="trial")
+    assert table.request("/api/hint", query)[1] == 200
+    assert table.request("/api/mark", query)[1] == 404
+    blind = new(table, mode="trial")
+    query = dict(id=blind["id"], since=blind["event_count"], mode="practice")
+    for endpoint in ("hint", "insight", "mark"):
+        assert table.request("/api/" + endpoint, query)[1] == 404
+    restored, code = table.request("/api/state", query)
+    assert code == 200 and restored["trial"] and "model" not in restored
+    assert not trial.records.exists()
+    saved = new(table, mode="trial", save=True, player="b" * 32,
+                replace=blind["id"], since=blind["event_count"])
+    assert saved["marks"] == [] and trial.records.exists()
+    again, code = table.request("/api/new", dict(mode="practice", replace=saved["id"],
+                                                 since=saved["event_count"]))
+    assert code == 200 and again["model"] == ordinary["model"] and not trial.games

@@ -1,0 +1,27 @@
+[Unit]
+Description=Borel CPU table
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/borel
+User=borel
+Group=borel
+StateDirectory=borel
+StateDirectoryMode=0700
+EnvironmentFile=/etc/borel.env
+Environment=PYTHONPATH=/opt/borel/python:/opt/borel OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/borel/.venv/bin/python -m play.public --host ${TABLE_HOST} --models /opt/borel/models --records /var/lib/borel --workers ${TABLE_WORKERS} --tables ${TABLES}
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LimitNOFILE=1024
+
+[Install]
+WantedBy=multi-user.target

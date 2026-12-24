@@ -7,6 +7,18 @@ const context = vm.createContext({ assert, location: { search: "?lang=en" } });
 
 vm.runInContext(page + `
 (async () => {
+  // Keep deep stacks selectable on small screens and bound sparse hands on tall phones.
+  assert.equal(phoneStep(520, 5, 1, 40), 17);
+  assert.equal(phoneStep(700, 4, 1, 48), 30);
+  assert.ok(phoneStep(700, 6, 2, 48) < phoneStep(700, 6, 1, 48));
+  assert.equal(phoneStep(830, 1, 1, 65), 30);
+
+  S.snaps = [{ guess: { 1: [[21, 0.613], [22, 0.4]] }, after: { 1: [] } }];
+  const review = scoreGuesses({ 1: [21] });
+  assert.equal(review.seats[1].cards[0].conf, 0.613);
+  assert.equal(review.seats[1].cards[1].conf, 0.4);
+  S.snaps = [];
+
   const low = { cards: [21], type: "单张 5" }, high = { cards: [21], type: "单张 7" };
   S.hand = [{ id: 21, uid: 1 }];
   S.insight = { plays: [low, high] };
@@ -46,4 +58,21 @@ vm.runInContext(page + `
   recordEvent({ kind: "play", seat: 2, pass: true }, 6);
   assert.equal(S.log.at(-2).event, null);
   assert.equal(S.log.at(-1).event, 6);
+
+  const order = [];
+  renderControls = refreshInsight = () => {};
+  renderSnapshot = data => order.push("done " + data.event_count);
+  showEvents = async data => {
+    assert.ok(S.busy);
+    order.push("show " + data.event_count);
+  };
+  api = async (path, body) => {
+    assert.equal(path, "/api/continue");
+    assert.equal(body.id, "b");
+    order.push("get " + body.since);
+    return { id: "b", event_count: body.since + 1, more: body.since < 8 };
+  };
+  await handle({ id: "b", event_count: 7, more: true });
+  assert.deepEqual(order, ["get 7", "show 7", "get 8", "show 8", "show 9", "done 9"]);
+  assert.equal(S.busy, false);
 })()`, context).catch(error => { console.error(error); process.exitCode = 1; });

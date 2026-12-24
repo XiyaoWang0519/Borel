@@ -25,10 +25,12 @@ const STR = {
     counterBoxTip: "其他三家手里还剩的牌（不含你的手牌）",
     aiView: "Borel 视角", aiTip: "显示 Borel 的判断：其他三家的手牌、胜率、下一墩谁先出（快捷键 V）",
     log: "记录", rules: "规则", newMatch: "新比赛", close: "关闭", logTitle: "出牌记录",
+    practiceMode: "普通对局", blindMode: "返回盲测", startTrial: "开始盲测", startPractice: "开始普通对局",
+    practiceBody: "你坐下方，和三位 Borel 从 2 打到 A。可以用提示、查看 AI 猜牌。普通对局不保存评测牌谱。",
     trialTitle: "和 Borel 打掼蛋",
     trialBody: "你坐下方，队友固定。每场随机抽一组 AI 对手，从 2 打到 A。对手版本保密，本场没有提示。",
-    trialSave: "同意保存本场牌局供评测和复盘",
-    trialNote: "用随机编号关联这个浏览器同意保存的牌局。手牌、出牌和标记不用于训练。可在「记录」里标记看不懂的出牌。",
+    trialSave: "保存本场牌局供评测和复盘",
+    trialNote: "取消勾选即可不保存。手牌、出牌和标记仅用于评测和复盘，不用于训练。随机编号会关联本浏览器保存的牌局。",
     markHelp: "点 ? 标记看不懂的一手，再点取消。", mark: "这手牌我看不懂", unmark: "取消标记",
     dealing: "正在发牌…", retry: "重试",
     avPartner: "友", avLeft: "上", avRight: "下",
@@ -104,10 +106,12 @@ const STR = {
     counterBoxTip: "Cards still in the other three hands (yours excluded)",
     aiView: "Borel view", aiTip: "Show what Borel thinks: the other hands, the win chance, who leads next (key V)",
     log: "Log", rules: "Rules", newMatch: "New match", close: "Close", logTitle: "Play log",
+    practiceMode: "Practice", blindMode: "Back to trial", startTrial: "Start blind trial", startPractice: "Start practice",
+    practiceBody: "Play from 2 through A with three Borel players. Hints and Borel view are available. No evaluation replay is saved.",
     trialTitle: "Play Guandan with Borel",
     trialBody: "Keep the same AI partner and face a randomly chosen AI pair from 2 through A. Model names and hints stay hidden.",
     trialSave: "Save this match for evaluation and review",
-    trialNote: "A random ID links matches you save in this browser. We save hands, moves and flags for review only. We never train on them. Flag surprising plays in the log.",
+    trialNote: "Uncheck to play without saving. Hands, moves and flags are for evaluation and review only, never training. A random ID links saved matches in this browser.",
     markHelp: "Tap ? to flag a puzzling move. Tap again to undo.", mark: "I don't understand this play", unmark: "Remove flag",
     dealing: "Dealing…", retry: "Retry",
     avPartner: "P", avLeft: "L", avRight: "R",
@@ -200,6 +204,7 @@ const ERR_EN = {
   "你没有这些牌": "You don't hold those cards", "还没轮到你": "It's not your turn", "你必须出牌": "You have to play",
   "请选择一张牌": "Select exactly one card", "这张牌不能用来进贡/还贡": "That card can't be given",
   "请从可还贡的牌中选择一张": "Choose an eligible card to return",
+  "请求过于频繁，请稍后再试": "Too many requests. Please wait a moment.",
   "牌桌已满，请稍后再试": "All tables are busy. Please try again shortly.",
   "这手牌不能这样出": "Those cards are not a legal play", "请选择有效的报法": "Pick one of the listed plays",
   "对局不存在（服务器可能重启过），请开新局": "This match is no longer available. Start a new one.",
@@ -230,6 +235,8 @@ function setLang(lang) {
 }
 
 const S = {
+  combined: false,
+  limited: false,
   trial: false,
   gameId: null,
   eventCount: 0,
@@ -258,12 +265,13 @@ const S = {
 
 function applyBrand(data) {
   if (!data) return;
+  if (S.trial && !data.trial) S.showInsight = storeGet("gz-insight") === "1";
   S.trial = !!data.trial;
   if (S.trial) S.showInsight = false;
   $("btn-ai").classList.toggle("hidden", S.trial);
   document.body.classList.toggle("trial", S.trial);
   if (data.model_brand) S.modelBrand = data.model_brand;
-  if (data.model) S.modelName = data.model;
+  S.modelName = data.model || "";
   $("brand-tier").textContent = S.modelBrand.replace(/^Borel\s*1?\s*/i, "");
   $("brand").title = S.modelName ? `${S.modelBrand} (${S.modelName})` : S.modelBrand;
   document.title = tr("title", S.modelBrand);
@@ -295,6 +303,7 @@ function cardEl(id) {
     return el;
   }
   const s = suitOf(id);
+  if (RANKS[rankOf(id)] === "10") el.classList.add("ten");
   if (s === 1 || s === 3) el.classList.add("red");
   if (rankOf(id) === S.level) el.classList.add("level");
   el.innerHTML = `<span class="corner"><span class="rk">${RANKS[rankOf(id)]}</span><span class="st">${SUITS[s]}</span></span><span class="big">${SUITS[s]}</span>`;
@@ -386,25 +395,41 @@ function columns() {
 }
 
 // ---------- rendering ----------
-function fitHand(ncols) {
+// Preserve room for the trick and controls even with a tall stack or two rows.
+function phoneStep(height, depth, rows, cardHeight) {
+  const budget = Math.floor((height - 406) / rows) - cardHeight - 12;
+  return Math.max(17, Math.min(30, Math.floor(budget / Math.max(1, depth - 1))));
+}
+
+function fitHand(ncols, depth) {
   const wrap = $("hand-wrap");
   const style = getComputedStyle(wrap);
   const avail = Math.max(1, wrap.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 2);
   const small = window.innerWidth <= 760 || window.innerHeight <= 560;
   const maxW = window.innerHeight < 360 ? 34 : window.innerHeight <= 560 ? 40 : small ? 50 : 70;
   const gap = small ? 3 : 10;
-  const rows = Math.max(1, Math.ceil((ncols * 19 + S.groups.length * gap + 10) / avail));
+  const portrait = window.innerWidth <= 660 && window.innerHeight >= window.innerWidth;
+  const minColumn = portrait ? 18 : 19;
+  const rows = Math.max(1, Math.ceil((ncols * minColumn + S.groups.length * gap + 10) / avail));
   const count = Math.max(1, Math.ceil(ncols / rows));
   const width = avail - Math.min(S.groups.length, count) * gap;
   const w = Math.max(28, Math.min(maxW, Math.floor(width / (count * 0.86 + 0.14))));
   const overlap = Math.max(0, Math.ceil((w * count - width) / Math.max(1, count - 1)));
   const hand = $("hand");
   hand.style.setProperty("--overlap", overlap + "px");
+  hand.style.setProperty("--exposed", (w - overlap) + "px");
   hand.style.setProperty("--group-gap", gap + "px");
   hand.style.setProperty("--card-w", w + "px");
   hand.style.setProperty("--card-h", Math.round(w * 1.41) + "px");
   hand.style.fontSize = Math.max(9, Math.round(w * 0.24)) + "px";
-  return { w, h: Math.round(w * 1.41), step: Math.round(w * (small ? 0.42 : 0.38)) };
+  const h = Math.round(w * 1.41);
+  let step = Math.round(w * (small ? 0.42 : 0.38));
+  if (portrait) {
+    const appStyle = getComputedStyle($("app"));
+    const usable = $("app").clientHeight - parseFloat(appStyle.paddingTop) - parseFloat(appStyle.paddingBottom);
+    step = phoneStep(usable, depth, rows, h);
+  }
+  return { w, h, step };
 }
 
 function renderHand() {
@@ -416,7 +441,7 @@ function renderHand() {
       cols.push({ cards: col.cards.slice(i, i + limit), custom: col.custom && i + limit >= col.cards.length });
     }
   }
-  const { h, step } = fitHand(cols.length);
+  const { h, step } = fitHand(cols.length, Math.max(1, ...cols.map(c => c.cards.length)));
   const hand = $("hand");
   hand.innerHTML = "";
   hand.classList.toggle("deal", S.dealing);
@@ -573,14 +598,15 @@ function renderLog() {
 }
 
 async function markPlay(button) {
-  if (!button || S.marking || !S.view?.marks) return;
+  if (!button || S.busy || S.marking || !S.view?.marks) return;
   const event = Number(button.dataset.event);
   const id = S.gameId, since = S.eventCount, marked = !S.view.marks.includes(event);
   S.marking = button.disabled = true;
   try {
     const data = await api("/api/mark", { id, since, event, marked });
     if (id !== S.gameId) return;
-    if (data.stale) return await resync(data);
+    if (data.stale && !S.busy && since === S.eventCount) return await resync(data);
+    if (data.stale) return;
     S.view.marks = data.marks;
     button.setAttribute("aria-pressed", String(marked));
     button.title = tr(marked ? "unmark" : "mark");
@@ -678,6 +704,34 @@ async function playEvents(events) {
 }
 
 async function handle(data) {
+  S.busy = true;
+  try {
+    while (data.more) {
+      // Start one request ahead. The event count also protects retries and
+      // concurrent tabs against advancing the same decision twice.
+      const body = { id: data.id, since: data.event_count };
+      const next = api("/api/continue", body).catch(error => ({ error }));
+      await showEvents(data);
+      data = await next;
+      if (data.error) {
+        if (!S.gameId) showWelcome();
+        else modal(() => ({ body: data.error.message, buttons: [
+          { text: tr("retry"), onclick: () => location.reload() }
+        ] }));
+        return;
+      }
+    }
+    await showEvents(data);
+  } finally {
+    S.busy = false;
+    renderControls();
+  }
+  renderSnapshot(data);
+  refreshInsight();
+  if (data.result && (data.phase === PHASE_ROUND_END || data.match_over)) showResult(data);
+}
+
+async function showEvents(data) {
   applyBrand(data);
   const events = data.events || [];
   S.eventCount = data.event_count;
@@ -694,16 +748,8 @@ async function handle(data) {
     }
   }
   renderHand();
-  S.busy = true;
   renderControls();
-  try {
-    await playEvents(events);
-  } finally {
-    S.busy = false;
-  }
-  renderSnapshot(data);
-  refreshInsight();
-  if (data.result && (data.phase === PHASE_ROUND_END || data.match_over)) showResult(data);
+  await playEvents(events);
 }
 
 async function send(path, extra) {
@@ -851,7 +897,7 @@ function myPlayTurn() {
 const pct = (p) => (p < 0.005 ? "<1%" : p > 0.995 && p < 1 ? ">99%" : Math.round(p * 100) + "%");
 
 async function refreshInsight() {
-  document.body.classList.toggle("insight-on", S.showInsight);
+  document.body.classList.toggle("insight-on", S.showInsight && !compactReads.matches);
   $("btn-ai").classList.toggle("on", S.showInsight);
   if (S.showInsight && myPlayTurn() && S.insightKey !== S.eventCount) {
     try {
@@ -870,7 +916,9 @@ function guessCard(id, conf) {
   const el = document.createElement("div");
   el.className = "gcard" + (id === 53 || (id < 52 && (suitOf(id) & 1)) ? " red" : "") + (isWild(id) ? " wild" : "");
   el.textContent = id === 53 ? tr("jkBig") : id === 52 ? tr("jkSmall") : RANKS[rankOf(id)] + SUITS[suitOf(id)];
-  el.title = tr("conf", cardName(id), Math.round(conf * 100));
+  const percent = Math.round(conf * 1000) / 10;
+  el.dataset.confidence = percent + "%";
+  el.setAttribute("aria-label", tr("conf", cardName(id), percent));
   return el;
 }
 
@@ -904,10 +952,10 @@ function scoreGuesses(finalHands) {
       const guess = snap.guess[String(seat)];
       if (!guess || !guess.length) continue;
       const pool = [...finalHands[seat], ...snap.after[seat]];
-      const cards = guess.map(([id]) => {
+      const cards = guess.map(([id, conf]) => {
         const i = pool.indexOf(id);
         if (i >= 0) pool.splice(i, 1);
-        return { id, hit: i >= 0 };
+        return { id, conf, hit: i >= 0 };
       });
       const hits = cards.filter((c) => c.hit).length;
       rate += hits / cards.length; n++;
@@ -929,7 +977,7 @@ function renderGuess(seat, count) {
     head.className = "g-head";
     head.innerHTML = `<span>${tr("guessOf", T().seatsOf[seat])}</span>`;
     box.appendChild(head);
-    box.appendChild(guessColumns(rev.cards.map((c) => ({ id: c.id, conf: 1, hit: c.hit }))));
+    box.appendChild(guessColumns(rev.cards));
     box.insertAdjacentHTML("beforeend", `<div class="g-foot review" title="${tr("reviewMiss")}">${tr("reviewHits", rev.hits, rev.cards.length, rev.avg)}</div>`);
     return;
   }
@@ -1084,7 +1132,7 @@ function renderAIList() {
 }
 
 function renderInsight() {
-  document.body.classList.toggle("insight-on", S.showInsight);
+  document.body.classList.toggle("insight-on", S.showInsight && !compactReads.matches);
   $("btn-ai").classList.toggle("on", S.showInsight);
   for (const s of [1, 2, 3]) renderGuess(s);
   renderWin();
@@ -1234,7 +1282,7 @@ function showResult(v) {
       q.textContent = tr("reviewLine", parts, S.review.avg);
       box.appendChild(q);
     }
-    const go = v.match_over ? { text: tr("again"), onclick: S.trial ? showWelcome : newGame } : { text: tr("nextRound"), onclick: nextRound };
+    const go = v.match_over ? { text: tr("again"), onclick: S.combined || S.trial ? showWelcome : newGame } : { text: tr("nextRound"), onclick: nextRound };
     if (v.marks) return { body: box, buttons: [{ text: tr("logTitle"), cls: "outline", onclick: () => {
       S.reviewing = true;
       renderControls();
@@ -1245,6 +1293,7 @@ function showResult(v) {
     const look = { text: tr("seeReads"), cls: "outline", onclick: () => {
       S.reviewing = true;
       if (!S.showInsight) { S.showInsight = true; renderInsight(); }
+      if (compactReads.matches) openReads();
       renderControls();
     } };
     return { body: box, buttons: S.review ? [look, go] : [go] };
@@ -1256,25 +1305,36 @@ async function nextRound() {
   if (data) await handle(data);
 }
 
-function showWelcome() {
-  if (S.trial) {
-    let save = false;
-    return modal(() => {
+function showWelcome(options = {}) {
+  if (S.combined || S.trial) {
+    let blind = options.blind ?? true, save = options.save ?? true;
+    return modal(function renderWelcome() {
       const body = document.createElement("div");
       body.innerHTML = `<button class="chip lang trial-lang">${LANG === "zh" ? "EN" : "中"}</button>
         <h2>${tr(S.gameId ? "newTitle" : "trialTitle")}</h2>
         ${S.gameId && !S.view.match_over ? `<p>${tr("newBody")}</p>` : ""}
-        <p>${tr("trialBody")}</p>
+        ${blind ? `<p>${tr("trialBody")}</p>
         <label class="consent"><input type="checkbox"> ${tr("trialSave")}</label>
-        <p class="consent-note">${tr("trialNote")}</p>`;
+        <p class="consent-note">${tr("trialNote")}</p>` : `<p>${tr("practiceBody")}</p>`}`;
       body.querySelector("button").onclick = () => setLang(LANG === "zh" ? "en" : "zh");
-      const input = body.querySelector("input");
-      input.checked = save;
-      input.onchange = () => { save = input.checked; };
-      const buttons = [{ text: tr("start"), onclick: () => newGame(save) }];
+      if (blind) {
+        const input = body.querySelector("input");
+        input.checked = save;
+        input.onchange = () => { save = input.checked; };
+      }
+      const start = S.combined ? (blind ? "startTrial" : "startPractice") : "start";
+      const buttons = [{ text: tr(start), onclick: () => newGame(save, blind) }];
       if (S.gameId) buttons.unshift({ text: tr("cancel"), cls: "quiet", onclick: () => {
         if (S.view.result) showResult(S.view);
       } });
+      if (S.combined) buttons.unshift({
+        text: tr(blind ? "practiceMode" : "blindMode"), cls: "mode-link",
+        onclick: () => {
+          blind = !blind;
+          modal(renderWelcome);
+          $("modal-actions").querySelector(".mode-link").focus({ preventScroll: true });
+        },
+      });
       return { body, buttons };
     });
   }
@@ -1291,16 +1351,17 @@ function showHelp() {
   modal(() => ({ body: `<h2>${tr("helpTitle")}</h2>${tr("help")}`, buttons: [{ text: tr("gotIt") }] }));
 }
 
-async function newGame(save = false) {
+async function newGame(save = false, blind = S.trial) {
   if (S.busy) return;
   closeModal();
   try {
     S.busy = true;
     renderControls();
-    const body = {};
-    if (S.trial) {
+    const body = S.combined ? { mode: blind ? "trial" : "practice" } : {};
+    if ((S.trial || S.limited) && S.gameId) Object.assign(body, { replace: S.gameId, since: S.eventCount });
+    if (blind) {
+      body.incremental = true;
       body.save = save;
-      if (S.gameId) Object.assign(body, { replace: S.gameId, since: S.eventCount });
       if (save) {
         body.player = storeGet("gz-player") || Array.from(crypto.getRandomValues(new Uint8Array(16)),
           (v) => v.toString(16).padStart(2, "0")).join("");
@@ -1319,15 +1380,57 @@ async function newGame(save = false) {
   } catch (e) {
     S.busy = false;
     renderControls();
-    if (!S.gameId) showWelcome();
+    if (!S.gameId) showWelcome({ blind, save });
     toast(e.message, 3000);
   }
 }
 
 // ---------- input ----------
+// Move the live panels rather than duplicating the predictions or their handlers.
+let compactReads;
+function setupReads() {
+  compactReads = window.matchMedia("(max-width: 1060px), (max-height: 560px)");
+  const dialog = $("reads");
+  const panels = ["win-pill", "guess-2", "guess-3", "guess-1", "me-insight", "ai-panel"].map($);
+  const homes = panels.map(panel => {
+    const slot = document.createComment(panel.id);
+    panel.before(slot);
+    return slot;
+  });
+  const layout = () => {
+    if (compactReads.matches) $("reads-body").append(...panels);
+    else {
+      dialog.close();
+      panels.forEach((panel, i) => homes[i].after(panel));
+    }
+    renderInsight();
+  };
+  compactReads.addEventListener("change", layout);
+  layout();
+  $("reads-close").onclick = () => dialog.close();
+  dialog.onclick = e => {
+    if (e.target === dialog || e.target.closest(".ai-row")) dialog.close();
+    const card = e.target.closest(".gcard");
+    if (card) {
+      const guess = card.closest(".guess");
+      const footer = guess.querySelector(".g-foot");
+      footer.dataset.summary ??= footer.textContent;
+      const previous = guess.querySelector(".picked");
+      previous?.classList.remove("picked");
+      if (previous !== card) card.classList.add("picked");
+      footer.textContent = previous === card ? footer.dataset.summary : card.getAttribute("aria-label");
+    }
+  };
+}
+
+function openReads() {
+  $("reads").showModal();
+  $("reads-body").scrollTop = 0;
+}
+
 function setupHandInput() {
   const hand = $("hand");
-  let dragging = false, mode = true, touched = new Set();
+  let pointer = null, mode = true, touched = new Set();
   const cardAt = (x, y) => {
     const el = document.elementFromPoint(x, y);
     return el && el.closest ? el.closest(".card[data-uid]") : null;
@@ -1345,20 +1448,27 @@ function setupHandInput() {
     const el = cardAt(e.clientX, e.clientY);
     if (!el) return;
     e.preventDefault();
-    dragging = true;
+    if (pointer !== null) return;
+    pointer = e.pointerId;
+    if (e.pointerType !== "mouse") hand.setPointerCapture(pointer);
     touched = new Set();
     mode = !S.selected.has(Number(el.dataset.uid));
     apply(el);
   });
   window.addEventListener("pointermove", (e) => {
-    if (!dragging) return;
+    if (e.pointerId !== pointer) return;
     apply(cardAt(e.clientX, e.clientY));
   });
-  window.addEventListener("pointerup", () => {
-    if (dragging && S.showInsight) renderSubject();
-    dragging = false;
-  });
+  const finish = e => {
+    if (e.pointerId !== pointer) return;
+    pointer = null;
+    if (S.showInsight) renderSubject();
+  };
+  window.addEventListener("pointerup", finish);
+  window.addEventListener("pointercancel", finish);
+  hand.addEventListener("lostpointercapture", finish);
   hand.addEventListener("dblclick", (e) => {
+    if (e.sourceCapabilities?.firesTouchEvents) return;
     const el = e.target.closest(".card[data-uid]");
     if (!el || S.view?.pending?.choices) return;
     const col = el.parentElement;
@@ -1380,12 +1490,18 @@ function setup() {
   $("btn-clear").onclick = () => { S.selected.clear(); renderHand(); };
   $("btn-help").onclick = showHelp;
   $("btn-lang").onclick = () => setLang(LANG === "zh" ? "en" : "zh");
-  $("btn-new").onclick = () => S.trial ? showWelcome() : modal(() => ({
+  $("btn-new").onclick = () => S.combined || S.trial ? showWelcome() : modal(() => ({
     body: `<h2>${tr("newTitle")}</h2><p>${tr("newBody")}</p>`,
     buttons: [{ text: tr("cancel"), cls: "quiet" }, { text: tr("newMatch"), onclick: newGame }],
   }));
   const toggleInsight = () => {
     if (S.trial) return;
+    if (compactReads.matches) {
+      S.showInsight = true;
+      openReads();
+      refreshInsight();
+      return;
+    }
     S.showInsight = !S.showInsight;
     storeSet("gz-insight", S.showInsight ? "1" : "0");
     refreshInsight();
@@ -1408,6 +1524,7 @@ function setup() {
     if (e.target === $("modal")) dismissModal();
   };
   window.addEventListener("keydown", (e) => {
+    if ($("reads").open) return;
     if (S.modalRender) {
       if (e.key === "Escape") dismissModal();
       return;
@@ -1420,6 +1537,7 @@ function setup() {
     else if (e.key === "v" || e.key === "V") toggleInsight();
   });
   window.addEventListener("resize", () => S.view && renderHand());
+  setupReads();
   setupHandInput();
 }
 
@@ -1432,7 +1550,10 @@ async function boot() {
   try {
     const infoRes = await fetch("/api/info");
     if (!infoRes.ok) throw new Error();
-    applyBrand(await infoRes.json());
+    const info = await infoRes.json();
+    S.combined = !!info.combined;
+    S.limited = !!info.limited;
+    applyBrand(S.combined ? { ...info, trial: true } : info);
   } catch (e) {
     modal(() => ({ body: tr("noServer"), buttons: [{ text: tr("retry"), onclick: () => location.reload() }] }));
     return;
@@ -1442,6 +1563,16 @@ async function boot() {
     try {
       S.gameId = saved;
       const data = await api("/api/state", { id: saved });
+      if (data.more) {
+        // Restore the existing log without replaying all earlier animations.
+        data.events.slice(-600).forEach((ev, i, tail) =>
+          recordEvent(ev, data.event_count - tail.length + i));
+        applyBrand(data);
+        S.eventCount = data.event_count;
+        renderSnapshot(data);
+        await handle({ ...data, events: [] });
+        return;
+      }
       const tail = data.events.slice(-600);
       tail.forEach((ev, i) => recordEvent(ev, data.event_count - tail.length + i));
       applyBrand(data);

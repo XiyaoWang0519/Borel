@@ -47,9 +47,53 @@ anyone who can reach the port can open a game. `play/share.sh` does not pass a
 host; run `python -m play.server --host 127.0.0.1` to keep it local. `--public`
 needs `cloudflared` installed and puts the table on the internet.
 
+## Hosted trial
+
+See the [private deployment guide](deploy/README.md) for the separate
+`play.public` entry point, CPU build, final weights, Caddy, systemd, rate
+limits, capacity and shutdown. Keep the development server and its
+`--public` sharing helper out of this deployment.
+
+The hosted blind table uses [dedicated CPU processes](inference.py).
+Each loads the same two frozen policies and checks their identities at startup.
+The web process owns all matches. A worker receives the public stream and
+only the acting seat's observation and candidates, runs one FP32 greedy
+decision and returns its index. The ordinary table uses the same shared
+CPU budget and keeps its existing in-process policy.
+
+The browser requests `incremental: true` when starting a blind game. While
+`more` is true, it posts `id` and `since` to `/api/continue` during the current
+animation. Each response contains at most one AI play, including passes.
+Refresh can resume a partial turn via `/api/state`. Clients omitting the flag
+receive the whole turn as before.
+
+## Practice and blind matches on one local table
+
+Add `--practice` to a blind lineup to offer both modes on the same page.
+The practice checkpoint controls all three AI seats in ordinary games.
+The partner and two opponent arguments define the blind lineup below.
+
+```sh
+export PYTHONPATH=python:oracle:.
+.work/external/danlm-venv/bin/python -m play.server --port 18689 \
+    --practice "$PRACTICE" --checkpoint "$PARTNER" --trial "$A" "$B" \
+    --records .work/play-trial/my-lineup --tables 4
+```
+
+Open `http://localhost:18689/` to start a blind trial. The **Practice** link
+in the dialog switches to ordinary play. **New match** always defaults to a
+blind trial, even after practice. Refresh resumes the current match in its
+original mode. Practice enables hints and Borel view and never saves an
+evaluation replay. The blind match dialog defaults to saving. Switching
+back to practice releases the blind seat. The server keeps separate match
+registries, shares one inference slot by default (use `--workers` for more),
+and applies the local-only HTTP
+and font restrictions to both. The table limit applies to blind matches.
+
 ## Blind evaluation on localhost
 
-Use three different checkpoints. The player keeps the same partner. A fair
+Use two distinct opponent policies. The fixed partner may use the same
+checkpoint as either opponent. Each seat acts on its own observation. A fair
 draw assigns **both** opposing seats to one of the two rivals for a whole match.
 The table omits model names, hints, predictions and remote fonts. All three
 models use the tribute heuristic.
@@ -66,7 +110,9 @@ one CPU thread per decision. An idle match expires after 30 minutes. Full
 tables return HTTP 429. Restarting loses live games. This prototype accepts
 loopback requests only. Keep it off public tunnels and training machines.
 
-Saving is off at the start of each match. Opting in saves a hashed
+The browser preselects saving for each new blind match. Unchecking it before
+starting skips recording, even after switching languages or modes in the dialog.
+The server still requires an explicit `save: true` from the client. It saves a hashed
 random browser ID, assignment, seed and moves to a private file at match
 start, each round end and every mark. In the play log, tap **?** next to an
 AI move to flag or unflag it. Records are for evaluation only. Use a separate
@@ -93,6 +139,13 @@ straight flushes in hand, 提示 cycles legal plays in the model's own
 preference order for the player's seat. Keyboard: Enter plays, Space passes,
 H hints, V toggles the AI view. `?fast` in the URL shortens animations for
 testing.
+
+On phones the hand uses the available height for deeper, stationary touch
+targets. Tap or swipe to select and repeat to deselect. On a short portrait
+table the four plays occupy separate quadrants. In practice, **Borel view**
+opens a scrollable sheet on narrow or short displays. Tap a projected card
+for its confidence, tap again for the summary, or choose a suggested play
+to return to the table with that selection. Blind matches omit the sheet.
 
 Language: the table runs in Chinese or English. The `中 / EN` button in the
 top bar switches it (remembered in the browser); the first visit follows the
@@ -126,7 +179,8 @@ own prediction heads at each of the player's play decisions (`/api/insight`):
   model's expected card ownership that matches the public hand sizes.
   `play.ttigd_predictions.projected_hands` reserves known tribute, return and
   anti-tribute cards before assigning the remaining copies. Green fills each visible card from
-  the bottom in proportion to confidence. The line below gives the expected number right
+  the bottom in proportion to confidence. Hover over a card to see its confidence
+  as a percentage, including the original estimate during round review. The line below gives the expected number right
   (the sum of the card confidences). Between the player's turns the cards a
   seat plays are removed from its projection. When the round ends and the
   hands are shown, the browser scores every projection of the round against

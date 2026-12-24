@@ -119,7 +119,7 @@ class Game:
     """One match: engine state, model stream and the event log the browser replays."""
 
     def __init__(self, server: "PlayServer", seed: int, rival: HistoryPolicy | None = None,
-                 record: Record | None = None) -> None:
+                 record: Record | None = None, *, incremental: bool = False) -> None:
         self.server = server
         self.id = secrets.token_urlsafe(24)
         self.record = record
@@ -147,6 +147,7 @@ class Game:
         self.last_result: dict | None = None
         self.touched = time.monotonic()
         self.events.append({"kind": "round_start", "round": self.round_no, **self.level_info()})
+        self.incremental = incremental
         self.advance()
         if self.record:
             self.record.save()
@@ -184,6 +185,7 @@ class Game:
             "trick": {str(s): v for s, v in self.trick.items()},
             "played": [self.played[c] for c in range(54)],
             "pending": pending,
+            "more": self.incremental and pending is None and phase != ROUND_END,
             "result": self.last_result,
             "match_over": int(st.winner) >= 0,
             "winner": int(st.winner),
@@ -234,14 +236,20 @@ class Game:
                                     "to": int(receiver), "card": int(card)})
 
     def advance(self) -> None:
-        """Run model seats and forced passes until the human must act or the round ends."""
+        """Stop at a human decision, round end or incremental AI play boundary."""
         st = self.state
         guard = 0
+        sent_play = False
         while int(st.phase) != ROUND_END:
             guard += 1
             if guard > 5000:
                 raise RuntimeError("round did not end")
             phase = int(st.phase)
+            # Split at every AI play, including a pass. Grouping forced passes
+            # with the preceding play would disclose which seats had a choice.
+            if self.incremental and sent_play and int(st.to_move) != HUMAN:
+                return
+            sent_play = sent_play or (phase == PLAY and int(st.to_move) != HUMAN)
             acts = self.engine.legal_actions(st)
             if phase == PLAY and len(acts) == 1 and acts[0].is_pass:
                 self.apply(acts[0], forced=True)
@@ -251,9 +259,12 @@ class Game:
                     self.apply(acts[0])      # a single legal tribute card needs no click
                     continue
                 return
+            policy = self.rival if st.to_move % 2 else self.model
             with self.server.lock:
-                policy = self.rival if st.to_move % 2 else self.model
-                index = policy.select(self.engine, st, acts, self.rng)
+                if phase == PLAY and self.server.inference:
+                    index = self.server.inference.select(self, policy, acts)
+                else:
+                    index = policy.select(self.engine, st, acts, self.rng)
             self.apply(acts[index])
         self.finish_round()
 
@@ -463,12 +474,15 @@ class TableFull(ValueError):
 
 
 class PlayServer:
+    inference = None
     trial = False
     creating = 0
+    strict_capacity = False
+    idle_seconds = GAME_TTL
 
     def __init__(self, checkpoint: str, tribute_policy: str | None = None, *,
                  trial: tuple[str, str] | None = None, records: Path = Path(".work/play-trial"),
-                 tables: int = 8) -> None:
+                 tables: int = 8, share_partner: PlayServer | None = None) -> None:
         import torch
 
         self.trial = trial is not None
@@ -479,20 +493,33 @@ class PlayServer:
                 raise ValueError("Trial records must be outside the web root")
             tribute_policy = "heuristic"
         torch.set_num_threads(1 if self.trial else max(1, min(4, torch.get_num_threads())))
-        policy = load_history_policy(checkpoint, device="cpu", tribute_policy=tribute_policy)
+        self.checkpoint = Path(checkpoint).resolve()
+        shared = share_partner.policy if share_partner and self.checkpoint == share_partner.checkpoint else None
+        if shared and shared.tribute_policy == (tribute_policy or shared.checkpoint_tribute_policy):
+            policy = shared
+        else:
+            policy = load_history_policy(checkpoint, device="cpu", tribute_policy=tribute_policy)
         self.policy = policy
         self.model_name = Path(checkpoint).stem.removesuffix(".slim")
         self.model_brand = model_brand(policy.actor)
         self.win_mapping = None if self.trial else win_mapping(getattr(policy, "checkpoint_id", None))
         if trial is not None:
-            opponents = [load_history_policy(p, tribute_policy="heuristic") for p in trial]
+            # Game copies each policy separately, even when both sides use the same weights.
+            opponents = [
+                policy if Path(p).resolve() == Path(checkpoint).resolve()
+                else load_history_policy(p, tribute_policy="heuristic")
+                for p in trial
+            ]
             self.models = [p.policy_id for p in (policy, *opponents)]
-            if len(set(self.models)) != 3:
-                raise ValueError("Choose three distinct models")
+            if self.models[1] == self.models[2]:
+                raise ValueError("Choose two distinct opponent models")
             self.rivals = opponents
             self.records, self.tables = records, tables
+            self.strict_capacity = True
+            self.idle_seconds = 1800
         # A trial uses one CPU thread per decision across at most four tables.
         self.lock = threading.BoundedSemaphore(4 if self.trial else 1)
+
         self.games_lock = threading.Lock()  # registry only, never inference or I/O
         self.games: dict[str, Game] = {}
 
@@ -508,7 +535,7 @@ class PlayServer:
         return {"model": self.model_name, "model_brand": self.model_brand}
 
     def expired(self, game: Game, now: float) -> bool:
-        return not game.active and now - game.touched > (1800 if self.trial else GAME_TTL)
+        return not game.active and now - game.touched > self.idle_seconds
 
     def new_game(self, body: dict | None = None) -> Game:
         body = body or {}
@@ -520,15 +547,15 @@ class PlayServer:
             for old in list(self.games.values()):
                 if self.expired(old, now):
                     del self.games[old.id]
-            if self.trial and body.get("replace"):
+            if self.strict_capacity and body.get("replace"):
                 replaced = self.games.get(str(body["replace"]))
                 if (replaced is None or replaced.active or type(body.get("since")) is not int
                         or body["since"] != len(replaced.events)):
                     raise ValueError("请刷新牌桌后重试")
                 del self.games[replaced.id]
-            if len(self.games) + self.creating >= (self.tables if self.trial else MAX_GAMES):
+            if len(self.games) + self.creating >= (self.tables if self.strict_capacity else MAX_GAMES):
                 idle = [g for g in self.games.values() if not g.active]
-                if self.trial or not idle:
+                if self.strict_capacity or not idle:
                     raise TableFull("牌桌已满，请稍后再试")
                 replaced = min(idle, key=lambda g: g.touched)
                 del self.games[replaced.id]
@@ -538,7 +565,8 @@ class PlayServer:
             seed = secrets.randbelow(2**63)
             arm = secrets.randbelow(2) if self.trial else 0
             record = Record(self.records, player, self.models, arm, seed) if player else None
-            game = Game(self, seed, self.rivals[arm] if self.trial else None, record)
+            game = Game(self, seed, self.rivals[arm] if self.trial else None, record,
+                        incremental=self.trial and body.get("incremental") is True)
             return game
         finally:
             with self.games_lock:
@@ -554,7 +582,7 @@ class PlayServer:
         brand = self.info()
         if path == "/api/new":
             return {**self.new_game(body).view(), **brand}, 200
-        optional = ("/api/mark",) if self.trial else ("/api/hint", "/api/insight")
+        optional = ("/api/mark", "/api/continue") if self.trial else ("/api/hint", "/api/insight")
         if path not in ("/api/state", "/api/play", "/api/next", *optional):
             return {"error": "Unknown endpoint"}, 404
         with self.games_lock:
@@ -581,7 +609,7 @@ class PlayServer:
         if since is not None and (type(since) is not int or since < 0):
             raise ValueError("Invalid event count")
         current = len(game.events)
-        if since != current and (path in ("/api/play", "/api/next", "/api/mark") or
+        if since != current and (path in ("/api/play", "/api/next", "/api/mark", "/api/continue") or
                                  (path != "/api/state" and since is not None)):
             # A repeated pass can still be legal on the following turn.
             return {**game.view(since or 0), **brand, "stale": True}, 409
@@ -599,10 +627,65 @@ class PlayServer:
             if reading is not None and type(reading) is not int:
                 raise ValueError("请选择有效的报法")
             action = game.human_play(cards, reading)
+        elif path == "/api/continue":
+            if not game.incremental or game.waiting_for_human() or game.last_result:
+                raise ValueError("No pending model move")
+            game.advance()
         elif path == "/api/next":
             game.next_round()
             action = {"ok": True}
         return {**action, **game.view(since or 0), **brand}, 200
+
+
+class CombinedTable:
+    """Keep mode-specific registries with one bounded inference budget."""
+
+    trial = True  # Apply the blind table's HTTP restrictions to both modes.
+
+    def __init__(self, practice: PlayServer, blind: PlayServer, *, workers: int = 1) -> None:
+        import torch
+
+        if not 1 <= workers <= 16:
+            raise ValueError("Choose between 1 and 16 inference workers")
+        if practice.trial or not blind.trial:
+            raise ValueError("Expected a practice server and a blind server")
+        self.practice = practice
+        self.blind = blind
+        # Bound CPU work across both registries, including overlapping tabs.
+        torch.set_num_threads(1)
+        practice.lock = blind.lock = threading.BoundedSemaphore(workers)
+
+    def info(self) -> dict:
+        return {"combined": True, "model_brand": "Borel"}
+
+    def request(self, path: str, body: dict) -> tuple[dict, int]:
+        if path == "/api/new":
+            mode = body.get("mode")
+            if mode == "trial":
+                target, other = self.blind, self.practice
+            elif mode == "practice" and not body.get("save") and not body.get("player"):
+                target, other = self.practice, self.blind
+            else:
+                raise ValueError("Choose a mode and save only in blind matches")
+            previous = body.get("replace")
+            if not previous:
+                return target.request(path, body)
+            # Same-mode replacements are atomic in new_game. On a mode change,
+            # release the previous seat only once the new deal succeeds.
+            with other.games_lock:
+                old = other.games.get(str(previous))
+            if old is None:
+                return target.request(path, body)
+            result = target.request(path, {**body, "replace": None})
+            with other.games_lock:
+                if (other.games.get(old.id) is old and not old.active
+                        and type(body.get("since")) is int and body["since"] == len(old.events)):
+                    del other.games[old.id]
+            return result
+        # Never trust a client mode switch on an existing match.
+        with self.practice.games_lock:
+            practice = str(body.get("id", "")) in self.practice.games
+        return (self.practice if practice else self.blind).request(path, body)
 
 
 class TableHTTPServer(ThreadingHTTPServer):
@@ -610,7 +693,7 @@ class TableHTTPServer(ThreadingHTTPServer):
     request_queue_size = 32
 
 
-def make_handler(server: PlayServer):
+def make_handler(server: PlayServer | CombinedTable):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         timeout = 15
@@ -700,19 +783,29 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--port", type=int, default=18688)
     parser.add_argument("--tribute-policy", choices=("heuristic", "learned"), default=None,
                         help="who chooses the model seats' exchanges (default: the checkpoint's)")
+    parser.add_argument("--workers", type=int, default=1, help="parallel decisions on the combined table")
+    parser.add_argument("--practice", help="also offer ordinary matches with this checkpoint alongside --trial")
     parser.add_argument("--trial", nargs=2, metavar=("A", "B"),
                         help="local blind table with --checkpoint as partner and two possible opponent pairs")
     parser.add_argument("--records", type=Path, default=Path(".work/play-trial"),
                         help="private folder for opt-in trial replays")
     parser.add_argument("--tables", type=int, default=8, help="maximum simultaneous trial matches")
     args = parser.parse_args(argv)
+    if args.workers != 1 and not args.practice:
+        parser.error("--workers requires --practice and --trial")
+    if args.practice and not args.trial:
+        parser.error("--practice requires --trial A B")
     if args.trial and args.host not in (None, "127.0.0.1", "localhost"):
         parser.error("The trial prototype listens on loopback only")
     host = args.host or ("127.0.0.1" if args.trial else "0.0.0.0")
     server = PlayServer(args.checkpoint, args.tribute_policy, trial=tuple(args.trial) if args.trial else None,
                         records=args.records, tables=args.tables)
+    if args.practice:
+        server = CombinedTable(PlayServer(args.practice, share_partner=server), server, workers=args.workers)
     httpd = TableHTTPServer((host, args.port), make_handler(server))
     label = "Borel trial" if args.trial else f"{server.model_brand} ({server.model_name})"
+    if args.practice:
+        label = "Borel practice + blind trial"
     print(f"{label} at http://localhost:{httpd.server_port}/", flush=True)
     httpd.serve_forever()
 
