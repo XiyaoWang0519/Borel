@@ -12,7 +12,9 @@ import torch.multiprocessing as mp
 
 from test_history_grid import config
 from test_history_round_summary import build_stream, decision_inputs, make_caches, round_events
-from train import history_critic, history_ppo, history_rank_encoder, history_round_summary
+from train import (history_critic, history_learner, history_losses, history_rank_encoder,
+                   history_round_summary)
+from train.common.buffer import EXCHANGE_PHASES
 from train.history_ddp import HistoryDDPTrainer
 from train.history_decoder import mask_public_obs
 from train.history_model import fresh_player
@@ -46,7 +48,7 @@ def test_staggered_backward_matches_joint_backward(tmp_path, monkeypatch, scale)
     rows = joint.buffer.samples[:8]
     # Compare to independent rank extraction as well as joint activation lifetimes.
     with monkeypatch.context() as patch:
-        patch.setattr(history_ppo, "rank_features", lambda *args: None)
+        patch.setattr(history_losses, "rank_features", lambda *args: None)
         expected = joint.minibatch_loss(rows)
     assert expected["value_total"].requires_grad
     (scale * expected["policy_total"] + scale * expected["value_total"]).backward()
@@ -100,7 +102,7 @@ def test_masked_actor_and_critic_extract_rank_features_separately(tmp_path, monk
         def extract(obs, *indices):
             assert name not in extracted
             extracted[name] = obs
-            return history_ppo.rank_features(obs, *indices)
+            return history_losses.rank_features(obs, *indices)
         return extract
 
     monkeypatch.setattr(history_rank_encoder, "rank_features", record("actor"))
@@ -305,14 +307,14 @@ def test_play_targets_are_computed_once_per_update(tmp_path, monkeypatch, prefet
                 if not expected:
                     phase = buffer.compact()["phase"]
                     expected.extend(sorted(i for i in buffer.samples
-                                           if phase[i] not in history_ppo.EXCHANGE_PHASES))
+                                           if phase[i] not in EXCHANGE_PHASES))
                 seen.extend(rows.tolist())
                 return fn(buffer, store, rows)
             return labels
 
         with monkeypatch.context() as patch:
             for name in ("opponent_response_labels", "next_leader_labels"):
-                patch.setattr(history_ppo, name, watch(getattr(history_ppo, name)))
+                patch.setattr(history_learner, name, watch(getattr(history_learner, name)))
             right = fast.update()
         assert fast._play_label_cache is None
         assert expected and len(observed) == 2
@@ -332,7 +334,7 @@ def test_play_target_cache_dropped_after_label_failure(tmp_path, monkeypatch):
     def fail(*args):
         assert trainer._play_label_cache
         raise RuntimeError("label failed")
-    monkeypatch.setattr(history_ppo, "next_leader_labels", fail)
+    monkeypatch.setattr(history_learner, "next_leader_labels", fail)
     with pytest.raises(RuntimeError, match="label failed"):
         trainer.learn()
     assert trainer._play_label_cache is None

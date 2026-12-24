@@ -2,7 +2,25 @@
 import pytest
 import torch
 
-from train.history_ppo import HistoryPPOConfig, HistoryTrainer, _restore_adam
+from train.history_optimizer import _restore_adam, make_optimizers
+from train.history_ppo import HistoryPPOConfig, HistoryTrainer
+
+
+@pytest.mark.parametrize("critic_lr", [None, 0.002])
+def test_make_optimizers_preserves_parameter_order_and_learning_rates(critic_lr):
+    actor = torch.nn.Linear(3, 2)
+    critic = torch.nn.Linear(2, 1)
+    config = HistoryPPOConfig(lr=0.003, critic_lr=critic_lr)
+    actor_opt, critic_opt = make_optimizers(actor, critic, config, torch.device("cpu"))
+    for model, optimizer, lr in (
+        (actor, actor_opt, config.lr),
+        (critic, critic_opt, config.lr if critic_lr is None else critic_lr),
+    ):
+        (group,) = optimizer.param_groups
+        assert group["fused"] is None
+        assert group["lr"] == lr
+        for actual, expected in zip(group["params"], model.parameters(), strict=True):
+            assert actual is expected
 
 
 def test_fused_adam_needs_cuda(tmp_path):

@@ -1,4 +1,4 @@
-"""Run metadata and pre-update diagnostics for history self-play."""
+"""Run metadata, pre-update diagnostics and per-update metrics for history self-play."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -24,6 +24,7 @@ from train.public_history import TOKEN_DIM, TOKEN_SCHEMA_VERSION
 if TYPE_CHECKING:
     from train.history_model import HistoryActor
     from train.history_ppo import HistoryTrainer
+    from train.history_rollout import CollectStats
 
 
 CALIBRATION_BUCKETS = (("20-27", 20, 27), ("10-19", 10, 19), ("4-9", 4, 9), ("1-3", 1, 3))
@@ -218,3 +219,79 @@ def run_manifest(trainer: HistoryTrainer, *,
     if distributed is not None:
         manifest["distributed"] = distributed
     return manifest
+
+
+def update_metrics(trainer: HistoryTrainer, collected: CollectStats, stats: dict[str, Any], *,
+                   collect_seconds: float, learn_seconds: float, pruned: int,
+                   collection_cache: dict, trim: bool, trims: dict[str, dict],
+                   branch: dict[str, Any] | None, stage_used: float | None) -> dict[str, Any]:
+    """Read counters after pruning and preserve the cache snapshot taken before learning."""
+    collector, progress = trainer.collector, trainer.progress
+    device = trainer.device
+    cuda = device.type == "cuda"
+    cache = collector.cache_metrics()
+    memory = torch.cuda.memory_stats(device) if cuda else {}
+    line = {
+        "update": progress["updates"], "decisions": progress["decisions"],
+        "rounds": progress["rounds"], "matches": progress["matches"],
+        "step_decisions": collected.decisions, "step_learner_rows": collected.learner_rows,
+        "step_rounds": collected.rounds, "step_matches": collected.matches,
+        "round_gain": collected.gain / collected.rounds if collected.rounds else None,
+        "decisions_per_sec": collected.decisions / max(collect_seconds, 1e-9),
+        "collect_seconds": collect_seconds, "learn_seconds": learn_seconds,
+        "learn_decisions_per_sec": stats["update_samples"] / max(learn_seconds, 1e-9),
+        "learn_exposures_per_sec": stats["update_samples"] * trainer.config.epochs / max(learn_seconds, 1e-9),
+        "learner_collect_decisions_per_sec": collected.learner_rows / max(collect_seconds, 1e-9),
+        "mean_prefix": collected.mean_prefix, "max_prefix": collected.prefix_max,
+        # The decoder reads previous summaries and the current round.
+        "mean_effective_prefix": (collected.mean_effective_prefix
+                                  if collector.round_summary else None),
+        "max_effective_prefix": (collected.effective_prefix_max
+                                 if collector.round_summary else None),
+        "store_matches": len(trainer.store), "store_tokens": trainer.store.tokens,
+        "pruned_matches": pruned, "carried_rows": len(trainer.buffer),
+        "elapsed_seconds": progress["elapsed_seconds"],
+        "population": trainer.population.metrics(),
+        "policy_version_min": int(trainer.buffer.compact()["version"].min()) if len(trainer.buffer) else None,
+        "cuda_peak_allocated_bytes": torch.cuda.max_memory_allocated(device) if cuda else 0,
+        "cuda_peak_reserved_bytes": torch.cuda.max_memory_reserved(device) if cuda else 0,
+        "cache_bytes": cache["bytes"],
+        "cache": cache,
+        "collection_cache": collection_cache,
+        "cache_transfers": collector.transfer_metrics(),
+        "collection_phase_seconds": collected.phase_seconds,
+        "collection_profile_synchronized": collector.profile,
+        "collection_group_phase_seconds": collected.group_phase_seconds,
+        "collection_policy_call_rows": {group: {str(size): count for size, count
+                                                in sorted(sizes.items())}
+                                        for group, sizes in collected.policy_call_rows.items()},
+        "collection_policy_batches": collected.policy_batches,
+        "collection_steps": collected.steps,
+        "rollout_batch_snapshot_policies": collector.batch_snapshot_policies,
+        "rollout_trim_cuda_cache": trim,
+        "cuda_trim": trims,
+        "cuda_trim_seconds": sum(record["seconds"] for record in trims.values()),
+        "snapshot_heads": collector.snapshot_head_metrics(),
+        "cuda_allocated_bytes": torch.cuda.memory_allocated(device) if cuda else 0,
+        "cuda_reserved_bytes": torch.cuda.memory_reserved(device) if cuda else 0,
+        "cuda_inactive_split_peak_bytes": memory.get("inactive_split_bytes.all.peak", 0),
+        "cuda_allocation_retries": memory.get("num_alloc_retries", 0),
+        # Live reading: in-process code that flips the global flags shows here.
+        "float32_precision": trainer.precision_record()["effective"],
+    }
+    line.update(stats)
+    if branch is not None:
+        line["branch"] = branch
+    if stage_used is not None:
+        line["entropy_stage"] = stage_used
+    if trainer.config.solo_learner_share > 0:
+        pop = trainer.population
+        line["tables_assigned"] = pop.tables_assigned
+        line["solo_learner_table_share"] = (pop.solo_tables / pop.tables_assigned
+                                            if pop.tables_assigned else None)
+    if trainer.critic.config.critic_seat_identity:
+        # Rows whose match the collector no longer knew (read as all-learner); expected 0.
+        line["critic_seat_lookup_misses"] = collector.seat_lookup_misses
+    if collected.candidate_stats:
+        line["collection_candidate_stats"] = collected.candidate_stats
+    return line

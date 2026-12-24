@@ -290,8 +290,15 @@ def _ddp_vrpo_worker(rank: int, world: int, port: int, out_dir: str) -> None:
                         num_envs=2, steps_per_update=60, minibatch_matches=1, updates=2)
         out = Path(out_dir) if rank == 0 else Path(out_dir) / f"rank-{rank}"
         trainer = HistoryDDPTrainer(cfg, out, device="cpu", rank=rank, world_size=world)
-        trainer.update()
-        trainer.update()
+        # Exercise the launcher's final save and barrier before either rank exits.
+        trainer.run()
+        _, saved, payload = load_history_checkpoint(Path(out_dir) / "latest.pt")
+        assert payload["progress"]["updates"] == cfg.updates
+        assert saved.q_candidate[2].weight.detach().count_nonzero() > 0
+        # Both ranks must agree with the writer down to each learned Q weight.
+        actual = trainer.critic.state_dict()
+        for name, expected in saved.state_dict().items():
+            assert torch.equal(actual[name], expected), name
     finally:
         dist.destroy_process_group()
 

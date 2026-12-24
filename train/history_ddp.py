@@ -54,6 +54,7 @@ from train.history_checkpoint_writer import periodic_checkpoints
 from train.history_config import (HistoryPPOConfig, add_config_argument,
                                   build_parser as base_parser, config_from_args,
                                   parse_resume_overrides)
+from train.history_losses import PreparedInputs, branch_learning
 from train.history_ppo import HistoryTrainer
 
 RANK_SEED_STRIDE = 7919
@@ -248,7 +249,7 @@ class HistoryDDPTrainer(HistoryTrainer):
         The buffer's advantages are fixed throughout learning. One CPU collective
         can normalize all the minibatches in this epoch before the first backward.
         """
-        branches = history_ppo.branch_learning(self.config)
+        branches = branch_learning(self.config)
         totals = np.zeros((len(batches), 5 if branches else 4), np.float64)
         for i, rows in enumerate(batches):
             if rows is not None:
@@ -301,18 +302,18 @@ class HistoryDDPTrainer(HistoryTrainer):
         longest = torch.tensor([len(batches)], dtype=torch.long)
         dist.all_reduce(longest, op=dist.ReduceOp.MAX)
         batches.extend([None] * (int(longest) - len(batches)))
-        if not self.config.ddp_global_minibatch and not history_ppo.branch_learning(self.config):
+        if not self.config.ddp_global_minibatch and not branch_learning(self.config):
             return ((rows, None) for rows in batches)
         totals = self._advantage_totals(batches)
         self.learn_mark("advantage_reduce")
         return zip(batches, totals, strict=True)
 
     def backward_minibatch(self, rows: np.ndarray | None, totals: np.ndarray | None = None, *,
-                           prepared: history_ppo._PreparedInputs | None = None
+                           prepared: PreparedInputs | None = None
                            ) -> dict[str, torch.Tensor] | None:
         if self.world_size == 1:
             return super().backward_minibatch(rows, prepared=prepared)
-        branches = history_ppo.branch_learning(self.config)
+        branches = branch_learning(self.config)
         if branches and totals is None:
             totals = self._advantage_totals([rows])[0]
         scale = self.global_minibatch(rows, totals)

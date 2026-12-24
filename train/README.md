@@ -35,6 +35,30 @@ the critic and training targets. Each trainer owns its sampling, loss weights,
 advantage normalization and checkpoint format. Keep the Borel 3 path independent
 of the history actor, collector, trainer and snapshot runtime.
 
+## How a history PPO update runs
+
+1. [HistoryTrainer](history_ppo.py) collects decisions, records the cache
+   counters and optionally plays branches from sampled positions. It keeps
+   unfinished rounds across updates and writes checkpoints at update boundaries.
+2. [HistoryLearner](history_learner.py) refreshes values for completed rows,
+   finalizes advantages, prepares training batches and schedules microbatches.
+   It owns gradient accumulation, clipping, the finite check and optimizer steps.
+3. [Minibatch losses](history_losses.py) consume the prepared batch. With
+   staggered backward, the critic accumulates gradients before actor forward.
+   The actor then uses the same sampled actions and public prefixes. Hidden
+   hands supply critic features and auxiliary targets only.
+4. [HistoryDDPTrainer](history_ddp.py) specializes the same methods for
+   distributed updates. A rank without local rows still participates in
+   reductions. If the group has a real batch, all ranks step together.
+5. The trainer advances counters, prunes old streams and updates the snapshot
+   population. [Reporting](history_reporting.py) builds the metrics record
+   before the distributed hook adds its fields.
+
+Keep external run scripts on `python -m train.history_ppo` or
+`python -m train.history_ddp`. Training modules import implementation helpers
+directly. The entry point keeps existing configuration, optimizer and
+profiling imports available to older run kits.
+
 ## Borel 3 reference
 
 The [December 23 design](../docs/reports/borel3-model-design-2026-12-23.md)
@@ -115,9 +139,14 @@ For the current training path, see [Borel 2](#borel-2-reference-training). The l
 | `history_shared_reduce.py` | prod | `--ddp-backend ipc` packs gradients into per-rank CUDA buffers. Leaders sum locally in rank order and use NCCL between cards. Each peer owns one IPC handle per shared allocation. Release borrowed tensors before the owners exit |
 | `history_router_reduce.py` | opt-in | Reduce a complete candidate-router gradient slice while the remaining backward kernels are running |
 | `history_shared_router.py` | opt-in | Device-local storage for identical historical candidate projections, separate current-policy slots and private per-rank layouts |
-| `history_ppo.py` | prod | `HistoryTrainer`: PPO update, checkpoint, resume; also a one-process CLI |
+| [history_ppo.py](history_ppo.py) | prod | Session, collection and update lifecycle, checkpoint timing and the single-process CLI |
+| [history_learner.py](history_learner.py) | prod | Value refresh, batch scheduling, prefetch, backward and gradient reduction hooks |
+| [history_losses.py](history_losses.py) | prod | Policy clipping, entropy, response and auxiliary losses, critic supervision |
+| [history_optimizer.py](history_optimizer.py) | prod | Adam construction, step placement, moment ownership and parameter mapping for added heads |
+| [history_resume.py](history_resume.py) | prod | Checkpoint payload, effective configuration, identity checks and state restoration |
+| [history_runtime.py](history_runtime.py) | prod | Actor kernel switches, learner graphs, collector setup and CUDA memory trimming |
 | `history_config.py` | prod | `HistoryPPOConfig` (one declaration per option, from which the CLI flags, `RESUME_OVERRIDES` and `policy_config` are generated), validation |
-| `history_reporting.py` | prod | Effective run manifest, critic calibration and learned tribute metrics |
+| `history_reporting.py` | prod | Effective run manifest, critic calibration, learned tribute and per-update metrics |
 | `history_profiling.py` | diag | Optional cProfile runs and per-phase torch profiles |
 | `checkpoint_average.py` | diag | Mean of N checkpoints of one lineage, for evaluation only (cannot be resumed) |
 
@@ -266,15 +295,21 @@ others, such as `wild_usage`, `snapshot_updates` or `snapshot_greedy`, change tr
 - `checkpoint_payload` (`history_model.py`): `stage`, `lineage`, `init`, `teacher`,
   `token_schema`, `seed`, `model_config`, `model`, `critic`, `optimizer`, `config`,
   `progress`, `rng`. `ckpt.save_checkpoint` adds `schema_version`.
-- `HistoryTrainer.payload` (`history_ppo.py`) fills those and adds `population`,
+- `HistoryTrainer.payload` updates elapsed time and calls `training_payload`
+  in [history_resume.py](history_resume.py). The record also contains `population`,
   `run_identity`, `resume_count`, `source_changes`, `config_changes`; the RNG record
   gains `sampler` and `sampler_device`, and `float32_precision` records the requested
   and effective FP32 matmul precision (`--tf32`, `history_transfers.float32_precision_record`).
 - `--fused-adam` is a CUDA-only optimizer setting. The default uses ordinary Adam.
-  `_restore_adam` takes the implementation from the requested config before loading the
+  `_restore_adam` in [history_optimizer.py](history_optimizer.py) takes the requested implementation before loading the
   saved parameter groups, so the step counters follow the implementation when switching.
   This applies to both optimizers and to an extended actor.
-- An averaged checkpoint carries `averaged_from`.
+- `load_resume` reads onto the CPU, validates overrides and constructs the
+  effective architecture. `resume_changes` checks source, engine and token
+  identities before device setup. `restore_training_state` restores Adam,
+  progress and the population before restoring random state. Release the
+  mapped checkpoint before rebuilding environments and caches.
+- An averaged checkpoint carries `averaged_from` and is evaluation-only.
 - `history_actor_from_payload` reconstructs the CPU actor from either a validated
   training checkpoint or a Borel inference file. The latter has a separate
   `borel.actor.v1` marker, no optimizer or critic, and cannot resume training.
@@ -343,17 +378,17 @@ Steps, in order:
 
    | Call | Callers |
    |---|---|
-   | `candidate_outputs` | `history_ppo.py` (`minibatch_loss`) |
+   | `candidate_outputs` | `history_losses.py` (`minibatch_loss`) |
    | `candidate_logits` | `eval/batched.py`, `eval/danlm/batched_arena.py`, `eval/search.py` |
-   | `candidate_log_probs` (wraps the above) | `history_model.py` (`act`), `history_ppo.py`, `history_population.py`, `play/server.py` |
+   | `candidate_log_probs` (wraps the above) | `history_model.py` (`act`), `history_losses.py`, `history_learner.py`, `history_population.py`, `play/server.py` |
 
    An actor with `candidate_rank_readout` needs the rank tokens of the same call: pass
    `rank_out=actor.rank_out()` to `decision_states` and `rank_tokens=actor.rank_tokens(rank_out)`
    to `candidate_logits` / `candidate_outputs`, which raise without them (fail closed).
    Wrappers that replace `decision_states` (`eval/steering.py`) forward keyword arguments.
 
-   For critic inputs, also check `history_ppo.py` (`critic_seats` and both critic calls)
-   and `history_rollout.py` (`seat_features`).
+   For critic inputs, also check `history_learner.py` (`critic_seats` and value refresh),
+   `history_losses.py` (`critic_loss`) and `history_rollout.py` (`seat_features`).
 7. **Tests.** Follow `tests/test_history_candidate_features.py` (and
    `tests/test_history_negative_slope.py`): option off is the unchanged model; the
    input reads only permitted information; CLI, resume and Botzone boundaries; scalar,

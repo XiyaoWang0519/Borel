@@ -112,7 +112,7 @@ All names are `tests/<name>`.
 | `test_history_summary_graph.py` | Public round summaries, slot grouping, length bounds, masked padding, and CUDA replay after slot writes |
 | `test_history_grid_rollout.py` | Borel 2 merged snapshots and joint learner parity, paged grid K/V, and learner slot invalidation |
 | `test_history_critic_rank.py` | 16-slot critic, `q_offline compare` with disjoint deals, GAE lambdas, variance, slope and Spearman rank correlation, calibration against realized team returns with GAE and VRPO, parameter count, lossless hidden-card features, privacy, train/resume/`make_slim.py`/`exploration_audit`, two-rank DDP |
-| `test_history_vrpo.py` | VRPO / Q-boosting (`--vrpo`), offline policy expectations for sampled and greedy seats, config refusals, zero-init `Q == V`, reduction to GAE when Q is constant, hand-computed two-team sign flips, stored candidate probabilities across `next_iteration` and coexistence with branch learning, flat and structured Critic train/resume/`make_slim.py`, two-rank DDP |
+| `test_history_vrpo.py` | VRPO / Q-boosting (`--vrpo`), offline policy expectations for sampled and greedy seats, config refusals, zero-init `Q == V`, reduction to GAE when Q is constant, hand-computed two-team sign flips, stored candidate probabilities across `next_iteration` and coexistence with branch learning, flat and structured Critic train/resume/`make_slim.py`, two-rank DDP with exact critic agreement against the final checkpoint |
 | `test_borel2_off_equivalence.py` | `scripts/borel2_off_equivalence.py`: two dumps of the same tree agree, a changed dump is reported |
 | `test_history_private_sdpa.py` | Private attention dispatch and its CUDA workaround |
 | `test_history_sequence_decoder.py` | The decoder through caches, masking, PPO and evaluation together |
@@ -122,9 +122,10 @@ All names are `tests/<name>`.
 
 | Files | Covers |
 |---|---|
-| `test_history_config.py`, `test_advantages.py` | Config and CLI, removed options, the stored configs of kept checkpoints; advantage estimation |
+| `test_history_config.py`, `test_advantages.py` | Configuration, CLI help for both trainers, removed options, saved architecture compatibility and advantages |
 | `test_learned_tribute_train.py` | Learned tribute/back-tribute training (`--tribute-policy learned`): simultaneous invisibility gate across caches, order-invariant simultaneous GAE gate, forced single-candidate skip, aux-head filtering, exchange metrics and resume contract |
 | `test_history_ppo.py`, `test_history_ddp.py`, `test_history_microbatch.py` | End-to-end update, resume, per-epoch global advantage statistics, whole-match and candidate limits, shuffling and balancing, microbatch gradient accumulation |
+| [test_history_losses.py](test_history_losses.py) | Policy clipping with global advantage statistics, single-row gradients and response masks for exchanges |
 | `test_history_checkpoint_writer.py` | CPU staging on the update boundary, a blocked writer during learning, resume, orderly shutdown and write failures |
 | `test_borel2_learner_opt.py` | Packed inputs, backward order, refreshed values on completed rows, prefetch across microbatches, auxiliary label reuse and invalidation, two complete updates, two-rank resume and padding |
 | `test_borel2_trajectory.py` | Exact replay including completed and retained rounds, state digests, mismatch detection, and truncated traces |
@@ -146,7 +147,7 @@ All names are `tests/<name>`.
 | `test_history_prefill.py`, `test_history_frozen_collection.py`, `test_history_trim.py` | Learner cache prefill, frozen-weight scopes, fixed and free-memory-based CUDA cache trims |
 | `test_history_snapshot_batch.py` §, `test_history_snapshot_layout.py`, `test_history_wide_projection.py`, `test_history_cached_sampling.py` | Merged opponent inference, joint learner sampling, grouped CUDA projections, uneven rank layouts, stream padding, weight slots and reuse |
 | `test_history_learner_attention.py`, `test_history_learner_layout.py`, `test_history_length_groups.py` | Learner attention batching |
-| `test_history_fused_adam.py` | CUDA Adam switches, preservation of moments and counters, extended actor resume |
+| `test_history_fused_adam.py` | Optimizer order and learning rates, CUDA Adam switches, preserved moments and counters, extended actor resume |
 | `test_history_scorer_and_adam.py` | Factorized candidate scorer first layer, auxiliary zero-bridge cleanup, resumed Adam CPU steps |
 | `test_history_round_summary.py` | Route A round summaries (`--round-summary-tokens`): default off, causality, seat equivariance, reference vs batched/paged/merged caches and collector over 4+ rounds, page recycling, gradients, training and resume, rejected consumers, DanLM round-0 slab cache |
 | `test_history_snapshot_decoder_kv.py` | Snapshot seats' decoder K/V pages (`--rollout-snapshot-decoder-kv-cache`): cached against projected scoring for router and legacy scorers, pruning, invalidation, release, resume |

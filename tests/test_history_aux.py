@@ -178,7 +178,7 @@ def repeatable_gradients():
 @pytest.mark.parametrize("device", DEVICES)
 def test_single_group_without_concat_preserves_losses_and_gradients(tmp_path, monkeypatch, device,
                                                                     repeatable_gradients):
-    from train import history_ppo
+    from train import history_losses
 
     trainer = HistoryTrainer(small_config(aux_heads="next,belief,outcome", aux_coef=0.1),
                              tmp_path, device=device)
@@ -197,13 +197,13 @@ def test_single_group_without_concat_preserves_losses_and_gradients(tmp_path, mo
 
     actual, actual_gradients = evaluate()
     calls = []
-    original = history_ppo.next_token_loss
+    original = history_losses.next_token_loss
 
     def with_original_copies(logits, tokens, valid):
         calls.append(len(logits))
         return original(torch.cat([logits]), torch.cat([tokens]), torch.cat([valid]))
 
-    monkeypatch.setattr(history_ppo, "next_token_loss", with_original_copies)
+    monkeypatch.setattr(history_losses, "next_token_loss", with_original_copies)
     expected, expected_gradients = evaluate()
     assert len(calls) == 1 and calls[0] > 0
     assert actual.keys() == expected.keys() and actual_gradients.keys() == expected_gradients.keys()

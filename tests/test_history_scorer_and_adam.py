@@ -9,8 +9,9 @@ import pytest
 import torch
 
 import tests.test_history_large_trunk as large_trunk
-from train.history_ppo import (HistoryPPOConfig, HistoryTrainer, _move_optimizer_steps_to_cpu)
 from tests.helpers import DEVICES
+from train import history_optimizer
+from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 
 SMALL_DECODER = dict(large_trunk.SMALL, **large_trunk.HEADS)
 
@@ -137,7 +138,7 @@ def test_move_optimizer_steps_to_cpu_unit_behavior():
     opt.state[param] = {"step": _FakeCudaStep(torch.tensor(5.0)),
                         "exp_avg": torch.zeros(4), "exp_avg_sq": torch.zeros(4)}
     assert opt.state[param]["step"].device.type != "cpu"
-    _move_optimizer_steps_to_cpu(opt)
+    history_optimizer._move_optimizer_steps_to_cpu(opt)
     assert opt.state[param]["step"].device.type == "cpu"
     assert float(opt.state[param]["step"].item()) == 5.0
 
@@ -145,13 +146,12 @@ def test_move_optimizer_steps_to_cpu_unit_behavior():
     opt_cap = torch.optim.Adam([param], lr=1e-3, capturable=True)
     fake_step = _FakeCudaStep(torch.tensor(7.0))
     opt_cap.state[param] = {"step": fake_step}
-    _move_optimizer_steps_to_cpu(opt_cap)
+    history_optimizer._move_optimizer_steps_to_cpu(opt_cap)
     assert opt_cap.state[param]["step"] is fake_step
 
 
 @pytest.mark.parametrize("device", DEVICES)
 def test_resumed_optimizers_keep_steps_on_cpu_across_all_load_paths(tmp_path, device, monkeypatch):
-    import train.history_ppo as history_ppo
     cfg = HistoryPPOConfig(width=16, layers=1, heads=2, num_envs=4, steps_per_update=120,
                            epochs=1, minibatch_matches=1, snapshot_updates=1, seed=7, updates=2)
     origin = HistoryTrainer(cfg, tmp_path / "origin", device=device)
@@ -160,13 +160,13 @@ def test_resumed_optimizers_keep_steps_on_cpu_across_all_load_paths(tmp_path, de
     ckpt = origin.save()
 
     called = []
-    orig_move = history_ppo._move_optimizer_steps_to_cpu
+    orig_move = history_optimizer._move_optimizer_steps_to_cpu
 
     def spy(optimizer):
         called.append(len(optimizer.state))
         return orig_move(optimizer)
 
-    monkeypatch.setattr(history_ppo, "_move_optimizer_steps_to_cpu", spy)
+    monkeypatch.setattr(history_optimizer, "_move_optimizer_steps_to_cpu", spy)
 
     def assert_all_steps_cpu(trainer):
         for opt in (trainer.actor_optimizer, trainer.critic_optimizer):
