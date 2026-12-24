@@ -238,7 +238,9 @@ class SlabHistoryCache:
 
     def __init__(self, actor: Any, slots: int, upload: Uploader, capacity: int = 256) -> None:
         from train.history_attention import validate
+        from train.history_model import require_history_actor
 
+        require_history_actor(actor)
         validate(actor.stream)
         self.actor, self.slots, self.upload = actor, slots, upload
         cfg = actor.config

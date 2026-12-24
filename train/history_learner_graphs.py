@@ -70,6 +70,9 @@ class LearnerGraphs:
     """Capture at most three forward/backward pairs on the learner GPU."""
 
     def __init__(self, actor: HistoryActor, matches: int) -> None:
+        from train.history_model import require_history_actor
+
+        require_history_actor(actor)
         self.actor = actor
         # Capacity affects reuse and work on padding, never which rows are trained.
         self.decisions = 56 * min(matches, 8)

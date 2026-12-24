@@ -49,7 +49,7 @@ import torch
 from train.advantages import compute_gae as _compute_gae
 from train.advantages import compute_gae_simultaneous
 from train.history_model import (HIDDEN_DIM, PLAY_PHASE, DecisionInputs, HistoryActor,
-                                 StreamBatch)
+                                 StreamBatch, require_history_actor)
 from train.public_history import PublicStream
 from train.history_decoder import POS_ROUND_LIMIT
 from train.history_round_summary import plan_rounds, round_plan_host_arrays
@@ -910,6 +910,7 @@ class HistoryCollector:
                  decoder_graph: bool = False, compact_context: bool = False,
                  router_columns: bool = False, summary_graph: bool = False,
                  summary_pages: bool = False) -> None:
+        require_history_actor(actor)
         if tribute_policy not in ("heuristic", "learned"):
             raise ValueError("tribute_policy must be 'heuristic' or 'learned'")
         # "learned": every identity's policy also chooses Tribute/BackTribute cards

@@ -9,6 +9,71 @@ Modules are called by path from cluster job scripts and local evaluation kits, s
 not rename or move them. See also [eval/](../eval/README.md),
 [tests/](../tests/README.md) and [docs/TRAINING.md](../docs/TRAINING.md).
 
+## Borel 3 reference
+
+The [December 23 design](../docs/reports/borel3-model-design-2026-12-23.md)
+has a separate [single-process entry point](borel3/ppo.py). The live Borel 2
+recipe, engine, public event schema and historical checkpoints are unchanged.
+
+- [Inputs](borel3/inputs.py) split the engine's 1,849 private-view fields into
+  60 seat/rank positions and four seats by default. The 59-position control
+  uses 54 faces, four seats and a table.
+  `Board.observation()` inverts both layouts. Rank power and legal sequence
+  windows are separate features.
+- [History](borel3/history.py) rotates public events to the observer. The four
+  base layers are shared with the [actor](borel3/model.py). Public queries
+  read only their own round. Four summary queries become visible next round.
+  Keep one `PublicCache` per match in inference. Learning re-encodes the raw
+  prefixes with gradients. Previous-round memory contains summaries only.
+- [Attention](borel3/attention.py) reads a static full legal list with exact
+  afterstates. Over 512 candidates the board accumulates a running maximum,
+  denominator and weighted sum across blocks. Each move then queries the board.
+  `actor.exits(inputs, (1, 2, 4))` returns results after 6, 8 and 12 layers.
+  Each cycle updates the current private board. It does not advance game time.
+- [Rollout](borel3/rollout.py) plays one complete round per table with the
+  current policy in all four seats. It uses the fixed tribute heuristic and
+  publishes forced actions. PPO replays the sampled depth with team GAE and
+  the separate 16-slot critic. One optimizer step per epoch accumulates
+  chunks capped by decisions, effective history and candidate count. An
+  oversized single decision stays intact.
+- [Batched histories](borel3/batched.py) are opt-in for the 64-position
+  trainer (`--fast`). Rollout batches active observers, reuses summaries for
+  a single round and reads each row at its sampled depth. The learner encodes
+  each observer's causal public stream once per epoch in groups of up to
+  four tables. Decisions gather only their own prefix. Private chunks add
+  their gradients at a temporary leaf. Backpropagate the accumulated gradient
+  through the shared public graph before clipping and stepping. Long prior
+  histories use activation checkpointing. No cached tensors cross a weight
+  update. The scalar actor and evaluator still use the reference path.
+- `--early-exit` requires `--fast`. During mixed-depth collection each
+  decision stops after its sampled number of cycles. Remaining rows gather
+  their own public memories and indices into the original move list. All
+  boards return to their initial order for one common readout, preserving
+  the per-depth RNG calls. Fixed-depth play and PPO replay are unchanged.
+- With `--fast --fast-learner`, each public token's attention keys and values
+  are projected once per distinct layer for the current learner group. Reads
+  still use the decision's own prefix. Single-block chunks reuse the move
+  vectors and mask, with explicit FP32 attention. Oversized lists retain
+  blockwise normalization. The two board losses are batched across exits.
+  Earlier exits skip move readout only when no continuation target needs it.
+  [Critic replay](borel3/critic_replay.py) uses CUDA graphs for full critic
+  chunks and eager execution for tails, in the original order. Graphs are
+  local to the trainer and precision. They read live weights and are rebuilt
+  after restore. CPU runs use the eager critic.
+- [Auxiliary heads](borel3/auxiliary.py) predict per-face joint holdings,
+  each seat's counts at each rank and the consequences of two legal plays.
+  The 64-position model uses a shared classifier on the 60 seat/rank vectors.
+  The 59-position control pools suits per rank and predicts all four seats
+  together. Both count physical cards before play. Public constraints use
+  unseen totals, known holdings and remaining hand sizes. Other hands supply
+  training labels only for these heads. [Continuations](borel3/play.py)
+  use independent copies of the same deal, greedy play and a fixed depth.
+  At each new lead the labels use the original mover's perspective. Missing
+  targets are masked. Branches never change PPO rewards or add PPO rows.
+- Checkpoints use `borel3_ppo_v1`. The [scalar evaluator](../eval/borel3.py)
+  loads only the actor for play. Legacy caches, merged snapshots, actor CUDA graphs
+  and the NumPy exporter are unsupported. See [commands and scope](../docs/TRAINING.md#borel-3-reference-and-gpu-checks).
+
 ## Files
 
 For the current training path, see [Borel 2](#borel-2-reference-training). The labels below describe Borel 1.

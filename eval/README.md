@@ -9,6 +9,13 @@ through `scripts/eval_danlm.sh`, which refuses.
 
 ## Primary evaluation commands
 
+For [Borel 3](borel3.py), `python -m eval.borel3 CHECKPOINT --deals N --seed SEED --output OUT.json`
+compares 1 and 4 cycles by default. Set `--shallow` and `--deep` to change
+the comparison. Only one seat changes depth. Its partner and both opponents
+keep the shallow setting. Both assignments play the same deals and the
+interval resamples complete deals. The separate `review` helper locks both
+choices before replaying disagreements with a common continuation depth.
+
 | Command | Use it to |
 |---|---|
 | `python -m eval.danlm.batched_arena duplicate` | Score a greedy Transformer checkpoint against DanLM, batched on `--device` (e.g. `mps`) |

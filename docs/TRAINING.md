@@ -26,6 +26,74 @@ development machine. "(cluster only, not run here)" marks a command this rewrite
   ([launch](reports/greedy-fresh-run-2026-11-30.md), [evaluation](reports/greedy-fresh-u33728-2026-12-05.md)).
 - Use [STATUS.md](STATUS.md) for the latest dated observations. Check the scheduler and logs before intervening.
 
+### Borel 3 reference and GPU checks
+
+December 23, 2026. The [reference model](../train/README.md#borel-3-reference)
+uses its own trainer. Run the focused check with the environment below.
+
+```sh
+"$PY" -m pytest -q tests/test_borel3.py tests/test_borel3_fast.py
+```
+
+For a small local reproduction, use fresh output directories. The example
+reduces actor width and keeps the independent rank critic. Each update
+completes one round per table. The default architecture is 64 positions,
+384 channels, 64 channels per head and a 128-channel move embedding.
+
+```sh
+"$PY" -m train.borel3.ppo --output .work/b3-check --updates 1 --seed 17 \
+  --width 32 --head-dim 16 --move-width 16 --depth 0 --epochs 1 --finish-share 1
+"$PY" -m train.borel3.ppo --resume .work/b3-check/latest.pt --output .work/b3-next --updates 1
+```
+
+`--depth 0` draws 1, 2 or 4 cycles uniformly per decision. Fixed depths use
+the corresponding number directly (default 1). `--slots 59`, `--no-shared`,
+`--no-balance`, `--feedback` and `--pooled` select the input, independent
+layers, group weighting, one move update after layer four and pooled readout
+controls. Set `--branch-points 0` to skip continuations. The default samples
+one root per update and plays both branches to settlement with probability
+0.1, otherwise to the third new lead or settlement. `--branch-depth` defaults
+to 1. The allocation, rank count and future loss coefficients default to
+0.05 each. Both layouts use the same targets. Set `--rank-count-coef 0`
+to omit the count head and its optimizer state. The `rank_count` metric
+is the unweighted cross-entropy averaged over four relative seats and
+15 ranks per decision, including the mover. Natural ranks have classes
+0–8 and each joker has classes 0–2. A wild heart counts at its printed rank.
+
+`--fast` enables [batched collection and learning](../train/README.md#borel-3-reference)
+for the 64-position model. Add `--fast-learner` to share public key/value
+projections, batch the auxiliary heads and replay fixed-size critic chunks
+on CUDA. It requires `--fast`. With `--fast --depth 0`, add `--early-exit`
+to retire each row after its sampled cycle in self-play. It preserves the
+learner and the depth distribution. The separate `--tf32` flag enables TF32
+matmul on Ampere or newer CUDA GPUs. These flags default to off and are restored
+from the training configuration on resume. Batch order and floating-point
+reductions can change. The depth, complete legal lists, reward and number
+of optimizer steps do not change. For timing only, use the
+[paired GPU benchmark](../bench/README.md#borel-3-paired-gpu-check).
+
+Each update writes `metrics.jsonl` and atomically replaces `latest.pt`.
+Resume takes the saved configuration, both networks, auxiliary heads,
+optimizer, random streams, next deals and public histories. It requires
+the same source and engine digests and sampler device type. Only open
+trusted training checkpoints. The actor loader uses the saved slot count.
+An absent rank count coefficient in early v1 configurations means disabled.
+The [64-position T4 check](reports/borel3-gpu-speed-2026-12-23.md) included
+the count head, `--depth 0` and two epochs. The larger measured preset uses
+`--fast --batch-rows 64 --batch-history 8192`. Use `--fast` with the default
+batch limits for a smaller memory footprint. Both keep the 4,096 move budget.
+The [32-table learner check](topics/speed.md#borel-3-的学习阶段提速) adds
+`--fast-learner` to the larger preset. For bounded timing without any
+checkpoint output use the following command on a single CUDA device.
+
+```sh
+"$PY" -m bench.borel3_speed --output fresh.jsonl --tables 32 --updates 4 --arms fast64 learner --verify
+```
+
+The [earlier check](topics/speed.md#borel-3-的-t4-短测) covered the 59-position
+model without the count head. TF32, sustained throughput, GPU checkpoint
+resume, Botzone timing and playing strength remain untested for Borel 3.
+
 ## 1. Environment and local checks
 
 The Python that exists on this machine is `.work/external/danlm-venv` (Python 3.12.12, torch 2.14.0). There is no `.venv`, and `python`

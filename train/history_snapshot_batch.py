@@ -73,7 +73,7 @@ from train.history_candidate_router import (
 )
 from train.history_transfers import feature_rows, upload_arrays
 from train.history_grid import AxisMix, BeliefGrid, GridContext, GridLayer, _history_attend, attend
-from train.history_model import HistoryActor, _gumbel_argmax, segment_log_softmax
+from train.history_model import HistoryActor, _gumbel_argmax, require_history_actor, segment_log_softmax
 from train.history_rank_encoder import (extract_cand_rank_weights, rank_encoder_values,
                                         rank_field_stacked, validate_rank_encoder)
 from train.history_round_summary import summarize_stacked
@@ -334,6 +334,7 @@ def _validate_grid(actor: HistoryActor, eps: float) -> None:
 
 def validate_actor(actor: HistoryActor) -> None:
     """Refuse configurations the merged head does not implement exactly."""
+    require_history_actor(actor)
     config = actor.config
     slope = config.negative_slope
     if config.private_rank_layers == 0:
@@ -511,6 +512,7 @@ def encoder_parameters(actor: HistoryActor) -> tuple[Tensor, ...]:
 def validate_encoder(actor: HistoryActor) -> None:
     """Refuse encoders the merged snapshot encode does not implement exactly."""
     from train.history_attention import validate
+    require_history_actor(actor)
     validate(actor.stream)
     width = actor.config.width
     norms = [actor.stream_norm] + [n for layer in actor.stream.layers
@@ -717,6 +719,7 @@ class SnapshotHeads:
         return next(i for i in range(len(used) + 1) if i not in used)
 
     def _signature(self, actor: HistoryActor) -> tuple:
+        require_history_actor(actor)
         signature = head_signature(actor)
         if self.encoder:
             signature += tuple((id(t), t._version, t.data_ptr(), t.dtype, t.device)

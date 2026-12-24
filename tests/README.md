@@ -25,6 +25,18 @@ driver. This includes the multi-process trainers, full cache comparisons,
 benchmarks and packaging. The distributed and HTTP tests need loopback sockets.
 New files enter the full suite automatically. Keep the local list small.
 
+For the [Borel 3 CPU reference](../train/README.md#borel-3-reference), run
+[`test_borel3.py`](test_borel3.py). It covers both layouts, the full-size
+forward, ragged attention gradients, privacy, summaries, physical rank labels,
+public count bounds, a small self-play update in each layout, checkpoint
+restore with and without the count head and legacy path rejection.
+[`test_borel3_fast.py`](test_borel3_fast.py) checks the opt-in 64-position
+batching path, causal reads, shared public gradients, projected history,
+mixed-depth draws, per-cycle active rows, resume and the TF32 device guard.
+The early-exit check compares every move score and the sampler state.
+The CUDA-only critic
+replay test checks changed parameters, gradient reset and incomplete chunks.
+
 `pyproject.toml` (`pythonpath`) and `conftest.py` both put the repo root, `oracle/` and
 `python/` on the path, so `PYTHONPATH` is not needed; `GD_PACKAGE_DIR` selects another
 built `gd`. With no path argument pytest collects `tests` and `oracle` (`testpaths`).

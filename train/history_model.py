@@ -1319,6 +1319,12 @@ class HistoryCritic(nn.Module):
 
 # ---- checkpoints -------------------------------------------------------------
 
+def require_history_actor(actor: HistoryActor) -> None:
+    """Fail early when a different actor is passed directly, bypassing the stage loader."""
+    if getattr(actor.config, "architecture", STAGE) != STAGE:
+        raise ValueError("this path requires history_ppo; use the Borel 3 reference forward")
+
+
 def fresh_player(config: HistoryPolicyConfig, seed: int) -> tuple[HistoryActor, HistoryCritic]:
     """Randomly initialised actor and critic; nothing is loaded from disk."""
     torch.manual_seed(seed)

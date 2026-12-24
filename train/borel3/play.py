@@ -1,0 +1,135 @@
+"""House-rule play and isolated forced continuations for the Borel 3 reference."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+import gd
+import numpy as np
+import torch
+
+from eval.history_events import apply_and_observe
+from eval.q_offline import team_return
+from train.borel3.auxiliary import ENDED, HORIZON, Future
+from train.borel3.history import PublicCache
+from train.borel3.model import Borel3Actor
+from train.history_model import DecisionInputs, StreamBatch
+from train.public_history import PublicStream
+
+
+def make_engine() -> gd.Engine:
+    engine = gd.Engine(gd.RuleConfig.house(), gd.ActionConfig.full())
+    engine.auto_pass = False  # lone passes must also enter the public stream
+    return engine
+
+
+@dataclass
+class Table:
+    state: gd.MatchState
+    stream: PublicStream
+    cache: PublicCache = field(default_factory=PublicCache)
+
+    @classmethod
+    def new(cls, engine: gd.Engine, seed: int, match: int = 0) -> Table:
+        state = gd.MatchState()
+        engine.new_match(state, seed)
+        return cls(state, PublicStream(match))
+
+    def observe(self, event: Any) -> None:
+        self.stream.append(event)
+
+    def play(self, engine: gd.Engine, action: gd.Action) -> None:
+        apply_and_observe(engine, self.state, action, [self])
+
+    def pending(self, engine: gd.Engine) -> list[gd.Action]:
+        """Apply only the declared tribute heuristic and forced actions."""
+        while self.state.phase != gd.Phase.RoundEnd:
+            if self.state.phase == gd.Phase.MatchEnd:
+                raise ValueError("open a new match before requesting a decision")
+            actions = engine.legal_actions(self.state)
+            if self.state.phase != gd.Phase.Play:
+                self.play(engine, actions[engine.greedy(self.state)])
+            elif len(actions) == 1:
+                self.play(engine, actions[0])
+            else:
+                return actions
+        return []
+
+    def record(self) -> dict:
+        return dict(state=self.state.serialize(), match=self.stream.match_id,
+                    events=tuple(a.copy() for a in self.stream.arrays()))
+
+    @classmethod
+    def restore(cls, record: dict) -> Table:
+        stream = PublicStream(record["match"])
+        stream.extend_tokens(*record["events"])
+        return cls(gd.MatchState.deserialize(record["state"]), stream)
+
+
+@dataclass(frozen=True)
+class PlayRows:
+    obs: np.ndarray
+    cand: np.ndarray
+    offsets: np.ndarray
+    seat: np.ndarray
+    rounds: np.ndarray
+
+
+def play_rows(engine: gd.Engine, tables: list[Table], actions: list[list[gd.Action]]) -> PlayRows:
+    """Actor input boundary. Every row is encoded for its own current mover."""
+    obs, moves, offsets, seats, rounds = [], [], [0], [], []
+    for table, legal in zip(tables, actions, strict=True):
+        state = table.state
+        seat = int(state.to_move)
+        seats.append(seat)
+        rounds.append(int(state.round_index))
+        obs.append(state.observation(seat))
+        moves.extend(engine.encode_action(a, state, seat) for a in legal)
+        offsets.append(len(moves))
+    return PlayRows(np.stack(obs), np.stack(moves), np.asarray(offsets),
+                    np.asarray(seats), np.asarray(rounds))
+
+
+def decision_inputs(engine: gd.Engine, tables: list[Table], actions: list[list[gd.Action]],
+                    device: torch.device | str) -> DecisionInputs:
+    host = play_rows(engine, tables, actions)
+    streams = StreamBatch.from_streams([t.stream for t in tables], device)
+    return DecisionInputs(
+        streams=streams, match_index=torch.arange(len(tables), device=device),
+        prefix=streams.lengths, seat=torch.as_tensor(host.seat, device=device),
+        obs=torch.as_tensor(host.obs, device=device), cand=torch.as_tensor(host.cand, device=device),
+        offsets=torch.as_tensor(host.offsets, device=device),
+        round_index=torch.as_tensor(host.rounds, device=device))
+
+
+@torch.no_grad()
+def continuation(engine: gd.Engine, actor: Borel3Actor, root: dict, action: int, *,
+                 depth: int, to_end: bool) -> Future:
+    """Force once, then play greedily at one fixed depth. All state is branch-local."""
+    if engine.auto_pass:
+        raise ValueError("a continuation requires explicit public passes")
+    table = Table.restore(root)
+    state = table.state
+    observer = int(state.to_move)
+    legal = engine.legal_actions(state)
+    if state.phase != gd.Phase.Play or not 0 <= action < len(legal):
+        raise ValueError("expected a legal play at a branch root")
+    table.play(engine, legal[action])
+    leaders, counts = [], []
+    # Inspect before *every* decision, including a forced lead or a wind catch.
+    while state.phase != gd.Phase.RoundEnd:
+        if state.top_is_open and len(leaders) < HORIZON:
+            leaders.append((int(state.to_move) - observer) % 4)
+            counts.append(tuple(len(state.hand((observer + i) % 4)) for i in range(4)))
+            if not to_end and len(leaders) == HORIZON:
+                return Future(tuple(leaders), tuple(counts), None)
+        legal = engine.legal_actions(state)
+        index = 0
+        if len(legal) > 1:
+            inputs = decision_inputs(engine, [table], [legal], actor.history.bos.device)
+            choice, _ = actor.act(inputs, depth=depth, caches=[table.cache])
+            index = int(choice[0])
+        table.play(engine, legal[index])
+    gain = team_return(engine.end_round(state).seat_return, observer)
+    leaders.extend([ENDED] * (HORIZON - len(leaders)))
+    return Future(tuple(leaders), tuple(counts), gain)

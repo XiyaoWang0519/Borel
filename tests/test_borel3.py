@@ -1,0 +1,262 @@
+"""Focused CPU contracts for the Borel 3 reference architecture."""
+from dataclasses import asdict, replace
+
+import pytest
+import torch
+
+from eval.borel3 import Borel3Policy
+from eval.botzone.numpy_actor import validate_architecture
+from eval.q_offline import hidden_counts
+from train import ckpt
+from train.borel3.auxiliary import (AllocationHead, ENDED, Future, FutureHead, Pair,
+                                   RankCountHead, rank_count_targets)
+from train.borel3.history import PublicCache
+from train.borel3.inputs import pack_observation, sequence_windows
+from train.borel3.model import Borel3Actor, Borel3Config
+from train.borel3.play import Table, decision_inputs, make_engine
+from train.borel3.ppo import Trainer, TrainConfig, load_actor
+from train.history_inference import BatchedHistoryCache
+from train.history_learner_graphs import LearnerGraphs
+from train.history_model import StreamBatch, load_history_checkpoint
+from train.history_snapshot_batch import SnapshotHeads
+
+pytestmark = pytest.mark.usefixtures("single_thread")
+SMALL = Borel3Config(width=32, head_dim=16, move_width=16)
+
+
+def position(seed=123):
+    engine = make_engine()
+    table = Table.new(engine, seed)
+    return engine, table, decision_inputs(engine, [table], [table.pending(engine)], "cpu")
+
+
+@torch.no_grad()
+def test_full_model_real_move_list_and_lossless_layouts():
+    _, _, inputs = position()
+    # Distinct markers also exercise normally empty history and exchange fields.
+    marker = torch.arange(1849).float()[None]
+    marker[:, :108] = inputs.obs[:, :108].roll(1, -1)
+    obs = torch.cat((inputs.obs, marker))
+    for slots in (59, 64):
+        assert torch.equal(pack_observation(obs, slots).observation(), obs)
+    windows = sequence_windows()
+    assert windows[12, 0] and windows[12, 9] and not windows[13:].any()
+    assert len(inputs.cand) == 1814
+    actor = Borel3Actor()
+    assert actor.config.slots == 64
+    outputs = actor.exits(inputs)
+    counts = RankCountHead(actor.config)
+    for k in (1, 2, 4):
+        out = outputs[k]
+        assert out.board.shape == (1, 64, 384)
+        assert counts(out.board, inputs.obs).shape == (1, 4, 15, 9)
+        assert out.features.shape == (len(inputs.cand), 128)
+        torch.testing.assert_close(out.log_probs.exp().sum(), torch.tensor(1.))
+
+
+def test_ragged_chunking_gradients_and_order():
+    engine = make_engine()
+    tables = [Table.new(engine, 123) for _ in range(3)]
+    # Unequal lengths include a singleton and a row empty in the last blocks.
+    legal = [t.pending(engine)[:n] for t, n in zip(tables, (1, 8, 51))]
+    inputs = decision_inputs(engine, tables, legal, "cpu")
+    actor = Borel3Actor(replace(SMALL, slots=64, shared=False, feedback=True))
+    dense = actor(inputs, 4)
+    split = actor(inputs, 4, block_size=11)
+    torch.testing.assert_close(split.log_probs, dense.log_probs)
+    assert split.log_probs[0] == 0
+    head = AllocationHead(actor.config)
+    assert head(dense.board, inputs.obs)[0].shape == (3, 54, 9)
+    grads = [torch.autograd.grad(out.log_probs[2::4].sum(), tuple(actor.parameters()),
+                                 allow_unused=True) for out in (dense, split)]
+    for left, right in zip(*grads):
+        torch.testing.assert_close(left, right, rtol=1e-4, atol=2e-5)
+    order = torch.cat([torch.arange(0, 1), torch.arange(8, 0, -1), torch.arange(59, 8, -1)])
+    permuted = actor(replace(inputs, cand=inputs.cand[order]), 4)
+    torch.testing.assert_close(permuted.logits, dense.logits[order])
+
+
+@torch.no_grad()
+def test_private_redeal_public_prefix_cache_rotation_and_summaries():
+    engine, table, _ = position(25)
+    actor = Borel3Actor(SMALL)
+    cache = PublicCache()
+    # A short public prefix, then additional real decisions.
+    for _ in range(5):
+        table.play(engine, engine.legal_actions(table.state)[0])
+    inputs = decision_inputs(engine, [table], [engine.legal_actions(table.state)], "cpu")
+    current = actor(inputs, caches=[cache])
+    other = Table(table.state.determinize_uniform(table.state.to_move, 834), table.stream)
+    redeal = decision_inputs(engine, [other], [engine.legal_actions(other.state)], "cpu")
+    assert torch.equal(actor(redeal, caches=[cache]).logits, current.logits)
+    saved = [x.clone() for x in next(iter(cache.entries.values())).layers]
+    changed = inputs.obs.clone()
+    changed[:, :108] = changed[:, :108].reshape(1, 2, 54).roll(1, -1).flatten(1)
+    actor(replace(inputs, obs=changed), caches=[cache])
+    assert all(torch.equal(a, b) for a, b in zip(saved, next(iter(cache.entries.values())).layers))
+    for _ in range(6):
+        table.play(engine, engine.legal_actions(table.state)[0])
+    stream = StreamBatch.from_streams([table.stream], "cpu")
+    assert torch.equal(actor(replace(inputs, streams=stream)).logits, current.logits)
+    later = replace(inputs, streams=stream, prefix=stream.lengths)
+    torch.testing.assert_close(actor(later, caches=[cache]).logits, actor(later).logits)
+    rotated = stream.tokens.clone()
+    rotated[:, :, :4] = rotated[:, :, :4].roll(1, -1)
+    torch.testing.assert_close(actor(replace(later, streams=replace(stream, tokens=rotated),
+                                             seat=(later.seat + 1) % 4)).logits, actor(later).logits)
+    boundary = replace(later, round_index=later.round_index + 1)
+    summary = actor(boundary, caches=[cache])
+    torch.testing.assert_close(summary.logits, actor(boundary).logits)
+    assert next(iter(cache.entries.values())).summary.shape == (4, SMALL.width)
+    actor.history.summary_queries[:, 0].add_(0.2)
+    torch.testing.assert_close(actor(boundary, caches=[cache]).logits, actor(boundary).logits)
+    assert not torch.equal(summary.logits, actor(boundary).logits)
+
+
+@pytest.mark.parametrize("slots", [64, 59])
+def test_rank_count_labels_privacy_and_gradients(slots):
+    engine, table, inputs = position()
+    seat = int(inputs.seat[0])
+    hidden = torch.as_tensor(hidden_counts(table.state, seat))[None]
+    labels = rank_count_targets(inputs.obs, hidden)
+    expected = torch.zeros(1, 4, 15, dtype=torch.long)
+    for rel in range(4):
+        for card in table.state.hand((seat + rel) % 4):
+            rank = card // 4 if card < 52 else 13 + (card - 52)
+            expected[0, rel, rank] += 1
+    assert torch.equal(labels, expected)
+    other = Table(table.state.determinize_uniform(seat, 834), table.stream)
+    redeal = decision_inputs(engine, [other], [engine.legal_actions(other.state)], "cpu")
+    changed = torch.as_tensor(hidden_counts(other.state, seat))[None]
+    assert not torch.equal(labels, rank_count_targets(redeal.obs, changed))
+    config = replace(SMALL, slots=slots)
+    actor = Borel3Actor(config)
+    head = RankCountHead(config)
+    # Only the loss has access to the other three hands.
+    out = actor(inputs)
+    logits = head(out.board, inputs.obs)
+    with torch.no_grad():
+        alternate = actor(redeal)
+        assert torch.equal(out.logits, alternate.logits)
+        assert torch.equal(logits, head(alternate.board, redeal.obs))
+    assert logits.gather(-1, labels[..., None]).isfinite().all()
+    assert not logits[:, :, 13:, 3:].isfinite().any()
+    loss = head.loss(out.board, inputs.obs, hidden.flatten(1))
+    assert loss.shape == (1,) and torch.isfinite(loss).all()
+    loss.sum().backward()
+    assert head.out.weight.grad.abs().sum() > 0
+    assert actor.board.card.weight.grad.abs().sum() > 0
+
+
+def test_rank_count_duplicates_wild_jokers_and_public_constraints():
+    obs = torch.zeros(1, 1849, dtype=torch.uint8)
+    obs[0, 748] = 1  # level 2
+    obs[0, :4] = obs[0, 54:58] = 1  # eight twos, including both wild hearts
+    obs[0, 53] = obs[0, 107] = 1  # both big jokers
+    obs[0, 108 + 48:108 + 51] = 1  # three unseen aces
+    obs[0, 108 + 52] = 1  # one unseen small joker
+    obs[0, 648 + 1] = obs[0, 676 + 3] = obs[0, 704] = 1
+    hidden = torch.zeros(1, 3, 54, dtype=torch.uint8)
+    hidden[0, 0, 48] = hidden[0, 1, 49:51] = hidden[0, 1, 52] = 1
+    labels = rank_count_targets(obs, hidden)
+    assert labels[0, :, [0, 12, 13, 14]].tolist() == [
+        [8, 0, 0, 2], [0, 1, 0, 0], [0, 2, 1, 0], [0, 0, 0, 0]]
+    head = RankCountHead(SMALL)
+    board = torch.zeros(1, 64, SMALL.width)
+    allowed = head(board, obs).isfinite()[0]
+    assert allowed[0, 0].all()
+    assert allowed[2, 12].nonzero().flatten().tolist() == [2, 3]
+    assert not allowed[3, :, 1:].any()
+    obs[0, 1687 + 48] = 1  # the next seat's last card is publicly known
+    scores = head(board, obs)
+    assert scores[0, 2, 12].isfinite().nonzero().flatten().tolist() == [2]
+    assert scores[0, 2, 13].isfinite().nonzero().flatten().tolist() == [1]
+    assert torch.isfinite(head.loss(board, obs, hidden)).all()
+
+
+def test_rank_count_disabled_and_early_59_checkpoint(tmp_path):
+    with pytest.raises(ValueError, match="coefficient"):
+        TrainConfig(rank_count_coef=-0.01)
+    model = replace(SMALL, slots=59)
+    trainer = Trainer(model, TrainConfig(rank_count_coef=0.0))
+    assert "rank_count" not in trainer.aux
+    path = tmp_path / "disabled.pt"
+    trainer.save(path)
+    early = ckpt.load_checkpoint(path)
+    del early["config"]["rank_count_coef"]
+    legacy = tmp_path / "legacy.pt"
+    ckpt.save_checkpoint(legacy, early)
+    restored = Trainer.resume(legacy)
+    assert restored.config == trainer.config and "rank_count" not in restored.aux
+    early["run_identity"]["source"]["source_sha256"] = "different-source"
+    ckpt.save_checkpoint(legacy, early)
+    assert load_actor(legacy).config == model
+    with pytest.raises(ValueError, match="source mismatch"):
+        Trainer.resume(legacy)
+
+
+def test_public_bounds_and_missing_branch_targets():
+    _, _, inputs = position()
+    obs = inputs.obs.clone()
+    face = int(obs[0, 162:216].argmax())
+    obs[0, 1687 + face] = 1  # at least one copy in the next hand
+    head = AllocationHead(SMALL)
+    logits, active = head(torch.zeros(1, SMALL.slots, SMALL.width), obs)
+    assert active[0, face]
+    assert torch.where(logits[0, face].isfinite())[0].tolist() == [3, 6, 7]
+    future = FutureHead(SMALL)
+    z = torch.randn(1, 2, 16)
+    stopped = Future((ENDED,) * 3, (), 2.)
+    partial = Future((1,), ((7, 3, 2, 0),), None)
+    future.loss(z, [Pair((0, 1), .2, (stopped, partial), False)]).sum().backward()
+    assert not future.value.weight.grad.any()
+    assert not future.count.weight.grad[4 * 28:].any()
+    assert future.lead.weight.grad.abs().sum() > 0
+
+
+@pytest.mark.parametrize("slots", [64, 59])
+def test_self_play_update_and_resume(tmp_path, slots):
+    model = replace(SMALL, slots=slots)
+    trainer = Trainer(model, TrainConfig(seed=17, depth=0, epochs=1, finish_share=1.))
+    initial = trainer.aux["rank_count"].out.weight.detach().clone()
+    metrics = trainer.update()
+    assert metrics["replay_error"] < 1e-5
+    assert metrics["pairs"] == 1 and all(metrics["depths"].values())
+    assert metrics["future"] > 0 and metrics["allocation"] > 0
+    assert metrics["rank_count"] > 0
+    assert not torch.equal(initial, trainer.aux["rank_count"].out.weight)
+    assert trainer.aux["future"].value.weight.grad is not None
+    assert trainer.actor.move[0].weight.grad.abs().sum() > 0
+    path = tmp_path / "borel3.pt"
+    trainer.save(path)
+    with pytest.raises(ValueError, match="not a history_ppo"):
+        load_history_checkpoint(path)
+    for call in (lambda: validate_architecture(asdict(model)),
+                 lambda: BatchedHistoryCache(trainer.actor),
+                 lambda: SnapshotHeads().slot(1, trainer.actor),
+                 lambda: LearnerGraphs(trainer.actor, 1)):
+        with pytest.raises(ValueError, match="Borel 3"):
+            call()
+    other = Trainer.resume(path)
+    assert other.actor.config == model
+    assert other.config.rank_count_coef == trainer.config.rank_count_coef
+    assert torch.equal(other.aux["rank_count"].out.weight, trainer.aux["rank_count"].out.weight)
+    assert other.version == 1 and other.lineage == trainer.lineage
+    assert other.tables[0].state.round_index == 1
+    assert torch.equal(trainer.sampler.get_state(), other.sampler.get_state())
+    assert other.optimizer.state_dict()["state"]
+    engine = trainer.engine
+    tables = [trainer.tables[0], other.tables[0]]
+    legal = [t.pending(engine) for t in tables]
+    inputs = decision_inputs(engine, tables, legal, "cpu")
+    with torch.no_grad():
+        out = other.actor(inputs)
+        first, second = out.log_probs.chunk(2)
+        assert torch.equal(first, second)
+        actor = load_actor(path)
+        assert actor.config == model
+        torch.testing.assert_close(actor(inputs).log_probs, trainer.actor(inputs).log_probs)
+        policy = Borel3Policy(actor, 1)
+        policy.start_match()
+        policy.stream.extend_tokens(*tables[0].stream.arrays())
+        assert policy.select(engine, tables[0].state, legal[0], None) == int(out.logits.chunk(2)[0].argmax())

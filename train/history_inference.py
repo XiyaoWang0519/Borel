@@ -15,7 +15,7 @@ from torch.nn import functional as F
 
 from train.history_attention import finish, project, validate
 from train.history_decoder import POS_ROUND_LIMIT, compute_stream_pos_arrays
-from train.history_model import HistoryActor, StreamBatch, sinusoidal
+from train.history_model import HistoryActor, StreamBatch, require_history_actor, sinusoidal
 from train.history_round_summary import RoundStreamView, extend_round_items, summarize_stacked
 from train.history_transfers import upload_arrays
 from train.public_history import TOKEN_DIM, PublicStream
@@ -51,6 +51,7 @@ class BatchedHistoryCache:
                  device: str | torch.device | None = None) -> None:
         if chunk_size < 1:
             raise ValueError("KV cache requires a positive prefill chunk")
+        require_history_actor(actor)
         validate(actor.stream)
         self.actor = actor
         # Device and dtype of everything the cache stores. ``device`` differs from the

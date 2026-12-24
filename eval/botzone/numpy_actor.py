@@ -129,6 +129,8 @@ def validate_architecture(config: dict) -> None:
     afterstate and candidate context). The decoder actor may also have the
     Lemma/Theorem parts: the candidate router with independent rounds, the
     15-rank private frontend, the candidate rank readout and round summaries."""
+    if config.get("architecture") == "borel3":
+        raise ValueError("the NumPy player does not implement Borel 3")
     if config.get("grid_layers"):
         raise ValueError("the NumPy player does not implement the belief grid")
     hidden = int(config.get("private_hidden", 0))
