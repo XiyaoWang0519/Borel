@@ -252,6 +252,19 @@ def test_carry_over_and_store_pruning():
         store.stream(0, 0)
 
 
+@pytest.mark.parametrize("option", ["paged_cache", "page_span", "short_graph", "early_ranks",
+                                    "summary_pages", "joint_learner", "append_graph", "decoder_graph"])
+def test_missing_rollout_dependencies_at_both_entry_points(option):
+    from train.history_config import HistoryPPOConfig
+
+    flag = f"rollout_{option}"
+    with pytest.raises(ValueError, match=flag):
+        HistoryPPOConfig(**{flag: True})
+    actor, _ = fresh_player(CONFIG, 1)
+    with pytest.raises(ValueError, match=flag):
+        HistoryCollector(make_env(1, 2), actor, MatchEventStore(), SequenceRolloutBuffer(), **{option: True})
+
+
 def test_non_learner_seats_are_refused():
     actor, _ = fresh_player(CONFIG, 1)
     collector = HistoryCollector(make_env(1, 2), actor, MatchEventStore(),
