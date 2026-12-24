@@ -29,7 +29,8 @@ import gd
 import numpy as np
 import torch
 
-from train.history_model import DecisionInputs, HistoryActor, StreamBatch
+from train.common.inputs import DecisionInputs, StreamBatch
+from train.history_model import HistoryActor
 
 ARCHIVE_FILTERS = ("thin", "strength_behavior", "nearest_pair")
 DEFAULT_BEHAVIOR_PROBE_ROWS = 128
@@ -236,7 +237,8 @@ def build_behavior_probe(
     wild_usage: str = "all",
 ) -> tuple[DecisionInputs, dict[str, Any]]:
     """Build a deterministic, stratified self-play probe for behavior fingerprinting."""
-    from train.history_rollout import HistoryCollector, MatchEventStore, SequenceRolloutBuffer
+    from train.common.buffer import MatchEventStore, SequenceRolloutBuffer
+    from train.history_rollout import HistoryCollector
 
     target_rows = int(rows)
     if target_rows < 1:

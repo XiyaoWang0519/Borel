@@ -13,7 +13,7 @@ from train.borel3.model import Borel3Actor, Borel3Config
 from train.borel3.play import Table, make_engine, play_rows
 from train.borel3.rollout import _batched_play
 from train.borel3.ppo import Trainer, TrainConfig
-from train.history_model import StreamBatch
+from train.common.inputs import StreamBatch
 
 pytestmark = pytest.mark.usefixtures("single_thread")
 SMALL = Borel3Config(width=32, head_dim=16, move_width=16)

@@ -15,7 +15,7 @@ from torch.utils.checkpoint import checkpoint
 
 from train.borel3.attention import Layer
 from train.borel3.history import PublicHistory
-from train.history_model import sinusoidal
+from train.common.inputs import sinusoidal
 from train.history_transfers import upload_arrays
 from train.public_history import PublicStream, TOKEN_DIM
 

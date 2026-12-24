@@ -49,7 +49,7 @@ def device_layout(match_index: torch.Tensor, matches: int) -> tuple[torch.Tensor
 
 
 def test_layout_keeps_existing_packed_field_alignment(tmp_path, monkeypatch):
-    from train import history_rollout
+    from train.common import buffer
     from train.history_transfers import upload_arrays
 
     captured = {}
@@ -63,7 +63,7 @@ def test_layout_keeps_existing_packed_field_alignment(tmp_path, monkeypatch):
     # An odd row count moves later fields by eight bytes if ranks precede them.
     rows = t.buffer.samples[:37]
     assert len(rows) == 37
-    monkeypatch.setattr(history_rollout, "upload_arrays", packed_upload)
+    monkeypatch.setattr(buffer, "upload_arrays", packed_upload)
     batch = t.buffer.training_batch(rows, t.store, "cpu")
     rank_index = next(i for i, value in enumerate(captured["tensors"])
                       if value is batch.inputs.match_rank)

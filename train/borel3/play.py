@@ -11,8 +11,8 @@ import torch
 from train.borel3.auxiliary import ENDED, HORIZON, Future
 from train.borel3.history import PublicCache
 from train.borel3.model import Borel3Actor
+from train.common.inputs import DecisionInputs, StreamBatch
 from train.history_events import apply_and_observe
-from train.history_model import DecisionInputs, StreamBatch
 from train.public_history import PublicStream
 from train.rollout_targets import team_return
 

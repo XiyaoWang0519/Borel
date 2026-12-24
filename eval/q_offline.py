@@ -50,7 +50,7 @@ import gd
 import numpy as np
 
 from eval.history_events import apply_and_observe, resolve_forced_passes
-from train.history_rollout import compute_gae
+from train.common.buffer import compute_gae
 from train.public_history import PublicStream
 from train.q_boost import q_boost_advantages
 from train.rerun import MAX_STEPS, PLAY, ROUND_END, _Listener, inverse_cdf
@@ -146,7 +146,7 @@ class Rerunner:
     def tables(self, branches: list[Branch]) -> list[np.ndarray]:
         """Candidate probabilities (float64) of each branch's pending decision, one batch."""
         torch = self.torch
-        from train.history_model import DecisionInputs, StreamBatch
+        from train.common.inputs import DecisionInputs, StreamBatch
 
         engine = self.engine
         obs, cand, offsets, seats, rounds = [], [], [0], [], []
@@ -955,7 +955,8 @@ def compare(args: argparse.Namespace) -> None:
     """Compare existing, fresh MLP, and 16-slot structured Critics across GAE lambdas."""
     from dataclasses import replace
     import torch
-    from train.history_model import HistoryCritic, count_parameters
+    from train.common.critic import HistoryCritic
+    from train.history_model import count_parameters
 
     torch.set_num_threads(args.threads)
     lambdas = [float(x.strip()) for x in args.lambdas.split(",") if x.strip()]

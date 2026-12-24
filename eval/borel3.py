@@ -19,7 +19,7 @@ from train.borel3.history import PublicCache
 from train.borel3.model import Borel3Actor
 from train.borel3.play import Table, continuation, decision_inputs, make_engine
 from train.borel3.ppo import load_actor
-from train.history_model import DecisionInputs
+from train.common.inputs import DecisionInputs
 
 
 class Borel3Policy(HistoryPolicy):

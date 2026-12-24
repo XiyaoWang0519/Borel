@@ -7,9 +7,9 @@ import torch
 from torch import Tensor, nn
 from torch.nn.utils.rnn import pad_sequence
 
-from train.history_model import StreamBatch, sinusoidal
-from train.public_history import TOKEN_DIM
 from train.borel3.attention import Layer
+from train.common.inputs import StreamBatch, sinusoidal
+from train.public_history import TOKEN_DIM
 
 
 @dataclass

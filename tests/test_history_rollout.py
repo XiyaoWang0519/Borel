@@ -18,6 +18,15 @@ STEPS = 160          # a random actor finishes a round in roughly 60-80 vector s
 CONFIG = HistoryPolicyConfig(width=32, layers=1, heads=4)
 
 
+def test_legacy_rollout_exports_shared_buffer():
+    from train import history_rollout
+    from train.common import buffer
+
+    for name in ("MatchEventStore", "SequenceRolloutBuffer", "TrainingBatch",
+                 "Trajectory", "compute_gae", "ragged_index", "balance_full_batches"):
+        assert getattr(history_rollout, name) is getattr(buffer, name), name
+
+
 def make_env(num_envs: int = NUM_ENVS, seed: int = SEED) -> gd.VecEnv:
     return gd.VecEnv(num_envs=num_envs, num_threads=1, seed=seed, log_public_actions=True,
                      log_env_limit=num_envs)

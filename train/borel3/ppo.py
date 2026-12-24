@@ -25,10 +25,11 @@ from train.borel3.history import PublicHistory
 from train.borel3.model import Borel3Actor, Borel3Config
 from train.borel3.play import Table, make_engine
 from train.borel3.rollout import Rollout, collect
+from train.common.buffer import ragged_index
+from train.common.critic import HistoryCritic
+from train.common.segments import segment_entropy
 from train.history_critic import RECOMMENDED_RANK_CRITIC
-from train.history_model import HistoryCritic, HistoryPolicyConfig
-from train.history_ppo import segment_entropy
-from train.history_rollout import ragged_index
+from train.history_policy_config import HistoryPolicyConfig
 from train.history_transfers import configure_float32_precision, upload_arrays
 from train.public_history import TOKEN_SCHEMA_VERSION
 

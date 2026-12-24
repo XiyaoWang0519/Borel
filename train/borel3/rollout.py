@@ -13,7 +13,7 @@ from train.borel3.auxiliary import Pair
 from train.borel3.batched import RoundView, encode_rounds, prior_rounds
 from train.borel3.model import Borel3Actor, choose
 from train.borel3.play import PlayRows, Table, continuation, decision_inputs, play_rows
-from train.history_rollout import MatchEventStore, SequenceRolloutBuffer
+from train.common.buffer import MatchEventStore, SequenceRolloutBuffer
 from train.history_transfers import download_tensors, upload_arrays
 from train.rollout_targets import hidden_counts
 
@@ -148,7 +148,7 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
                                 inputs.round_index.cpu().numpy())
             offsets, seats = host.offsets, host.seat
             first = len(result.buffer)
-            # The history buffer keeps the full flat candidate encodings in
+            # The buffer keeps the full flat candidate encodings in
             # engine order and stores the local choice and the *actual* logp.
             result.buffer.add_step(
                 keep=np.ones(count, bool), env_id=np.array(ids),

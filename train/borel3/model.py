@@ -10,8 +10,9 @@ from train.borel3 import DEPTHS
 from train.borel3.attention import Candidates, DenseAttention, Layer, Readout
 from train.borel3.history import PublicCache, PublicHistory
 from train.borel3.inputs import BoardEmbedding
+from train.common.inputs import DecisionInputs
+from train.common.segments import segment_log_softmax
 from train.history_candidates import AFTERSTATE_DIM, afterstate_features
-from train.history_model import DecisionInputs, segment_log_softmax
 
 
 @dataclass(frozen=True)

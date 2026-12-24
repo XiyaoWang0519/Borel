@@ -13,7 +13,8 @@ from eval.botzone.numpy_actor import validate_architecture
 from eval.exploration_audit import Transform
 from eval.export_actor import export_actor
 from eval.history_policy import HistoryPolicy, load_history_policy
-from train import history_rollout, history_round_summary
+from train import history_round_summary
+from train.common import buffer
 from train.history_config import HistoryPPOConfig, config_dict
 from train.history_model import config_record, fresh_player, save_history_checkpoint
 from train.history_population import snapshot_weights
@@ -118,7 +119,7 @@ def test_grid_ppo_and_resume(tmp_path, monkeypatch):
     uploads = 0
 
     def checked_loss(*args, **kwargs):
-        upload = history_rollout.upload_arrays
+        upload = buffer.upload_arrays
 
         def track(arrays, device):
             nonlocal uploads
@@ -129,7 +130,7 @@ def test_grid_ppo_and_resume(tmp_path, monkeypatch):
             pytest.fail("the learner's round plan must travel in the minibatch upload")
 
         with monkeypatch.context() as patch:
-            patch.setattr(history_rollout, "upload_arrays", track)
+            patch.setattr(buffer, "upload_arrays", track)
             patch.setattr(history_round_summary, "upload_arrays", forbid_upload)
             calls_before = uploads
             result = minibatch_loss(*args, **kwargs)

@@ -1,6 +1,11 @@
 """Focused CPU contracts for the Borel 3 reference architecture."""
 from dataclasses import asdict, replace
+from pathlib import Path
+import subprocess
+import sys
+from textwrap import dedent
 
+import gd
 import numpy as np
 import pytest
 import torch
@@ -15,14 +20,48 @@ from train.borel3.inputs import pack_observation, sequence_windows
 from train.borel3.model import Borel3Actor, Borel3Config
 from train.borel3.play import Table, decision_inputs, make_engine
 from train.borel3.ppo import Trainer, TrainConfig, load_actor
+from train.common.inputs import StreamBatch
 from train.history_inference import BatchedHistoryCache
 from train.history_learner_graphs import LearnerGraphs
-from train.history_model import StreamBatch, load_history_checkpoint
+from train.history_model import load_history_checkpoint
 from train.history_snapshot_batch import SnapshotHeads
 from train.rollout_targets import hidden_counts
 
 pytestmark = pytest.mark.usefixtures("single_thread")
 SMALL = Borel3Config(width=32, head_dim=16, move_width=16)
+
+
+def test_training_and_evaluation_do_not_import_legacy_trainers():
+    script = dedent("""
+        import random
+        import sys
+
+        sys.path[:0] = sys.argv[1:]
+
+        import torch
+        from eval.borel3 import Borel3Policy
+        from train.borel3.model import Borel3Config
+        from train.borel3.play import Table, make_engine
+        from train.borel3.ppo import TrainConfig, Trainer
+
+        torch.set_num_threads(1)
+        trainer = Trainer(Borel3Config(width=32, head_dim=16, move_width=16), TrainConfig())
+        engine = make_engine()
+        table = Table.new(engine, 123)
+        policy = Borel3Policy(trainer.actor, depth=1)
+        policy.start_match()
+        actions = table.pending(engine)
+        choice = policy.select(engine, table.state, actions, random.Random(123))
+        assert 0 <= choice < len(actions)
+        legacy = {"train.history_model", "train.history_ppo", "train.history_rollout",
+                  "train.history_snapshot_batch", "train.history_inference"}
+        assert not legacy.intersection(sys.modules), sorted(legacy.intersection(sys.modules))
+    """)
+    root = Path(__file__).resolve().parents[1]
+    engine_path = Path(gd.__file__).resolve().parents[1]
+    done = subprocess.run([sys.executable, "-I", "-B", "-c", script, str(engine_path), str(root)],
+                          capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
 
 
 def position(seed=123):
