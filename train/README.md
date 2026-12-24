@@ -5,6 +5,10 @@ The production path is `train.history_ddp` → `HistoryDDPTrainer(HistoryTrainer
 "history" is simply the name of the current model family (a Transformer that reads the
 public event history of a match), not a sub-feature.
 
+Training owns the public event stream, seat replay and training targets. Keep
+opponent adapters and checkpoint selection in `eval/`. Benchmarks import the
+same runtime switches that the launcher uses.
+
 Modules are called by path from cluster job scripts and local evaluation kits, so do
 not rename or move them. See also [eval/](../eval/README.md),
 [tests/](../tests/README.md) and [docs/TRAINING.md](../docs/TRAINING.md).
@@ -165,6 +169,9 @@ the slot was just rewritten, so the comparison does not run.
 |---|---|
 | `model.py` | Dense layers and the first highest-scoring index in each set of legal plays |
 | `ckpt.py` | Atomic checkpoint save/load and random state |
+| `history_events.py` | Shared scalar engine events, including forced passes and simultaneous exchange settlement. Evaluators can still import them from `eval.history_events` |
+| `rerun.py` | In-memory seat models and continuation from recorded states. The [evaluation wrapper](../eval/rerun.py) owns checkpoint imports and commands |
+| `rollout_targets.py` | Counts of the other hands in relative seat order and validated terminal team rewards. Hidden counts are critic inputs or auxiliary labels |
 
 The [evaluation guide](../eval/README.md#historical-evaluations) explains how to reproduce pre-Borel runs.
 
@@ -203,6 +210,11 @@ absent keys with today's default as for any option.
 are also keyword-only. This keeps the original positional calls to
 `HistoryPPOConfig` and `HistoryCollector` valid, including all arguments
 through `tribute_policy` on the collector.
+
+`history_config.RUNTIME_FLAGS` lists the implementation switches shared by
+the Borel 2 segment launcher and the two benchmark comparators. Each caller
+checks its own recipe and precision constraints. General `--resume-set`
+eligibility comes from the config fields' `resume` metadata.
 
 Removing an option: list its stored key and the value it always had in `RETIRED_OPTIONS`
 (`history_config.py`) or `RETIRED_POLICY_KEYS` (`history_model.py`). A stored config with
@@ -295,8 +307,8 @@ Steps, in order:
    | `history_inference.py`, `history_paged_cache.py` (`_append`, `_merged_append`), `SlabHistoryCache` in `eval/danlm/batched_arena.py` | Only if the public stream **encoder** changes: each has its own incremental append |
    | `history_paged_attention.py`, `history_paged_attention_kernel.py` | Only if the encoder's **attention** itself changes: they recompute it straight from the cache pages (FP32, head depths in `DEPTHS`). `require_triton` refuses what they do not support |
    | Round summaries, `round_summary_tokens > 0` (all of the above) | Implemented in the reference forward, `BatchedHistoryCache`, `PagedHistoryCache` (page span, decoder K/V pages), learner prefill, the merged snapshot encoder and its decoder K/V, the collector and the learner. The DanLM `SlabHistoryCache` serves round 0 only. The NumPy player requires a decoder actor. The forked search cache rejects round summaries |
-   | Rank field frontend, `private_rank_layers > 0` | The reference model and the merged snapshot head (`rk.*` / `rr.*` stacked tensors, each layer's two attention bias tables pre-assembled per round level when a slot is written; `rank_field_stacked`). The caches only encode the public stream, so they are unchanged. Rejected by the NumPy Botzone actor and its export |
-   | `eval/botzone/numpy_actor.py` | Pure NumPy copy for Botzone. Reject in `validate_architecture` (called at export and at load) what it does not implement; if it does implement it, check `POLICY_PREFIXES` in `eval/botzone/export.py`. It implements the current decoder architecture (Dec 4, 2026); `tests/test_botzone.py` checks it against torch |
+   | Rank field frontend, `private_rank_layers > 0` | The reference model and the merged snapshot head (`rk.*` / `rr.*` stacked tensors, each layer's two attention bias tables pre-assembled per round level when a slot is written; `rank_field_stacked`). NumPy Botzone supports the rank frontend on decoder actors, including candidate rank readout with the router. `tests/test_history_rank_encoder.py` checks export |
+   | `eval/botzone/numpy_actor.py` | Pure NumPy actor for Botzone. `validate_architecture` rejects the Borel 2 belief grid and Borel 3 at export and load. For a supported extension, check `POLICY_PREFIXES` in `eval/botzone/export.py` and add parity coverage in `tests/test_botzone.py` |
 
 6. **Callers of the scorer.** Check these when `candidate_logits` / `candidate_outputs`
    gain an argument (verify with `grep -rn "candidate_" train eval play`):
@@ -488,7 +500,7 @@ update are also played on from several candidates, and a separate head learns fr
    `--branch-confident-share` (0.2) of the `--branch-points` are confident. A kept row copies its
    state with `VecEnv.row_state(row)` (a read-only engine accessor added for this). The sampler's
    generator is seeded by (seed, rank, update) and is separate from the rollout's.
-2. **Candidates.** After collection and before learning, `eval.rerun.SeatRerunner(prepare=False)`
+2. **Candidates.** After collection and before learning, `train.rerun.SeatRerunner(prepare=False)`
    recomputes each point's probabilities with the reference forward. Candidates: the
    highest-scored, the executed one, then the most probable, up to `--branch-candidates` (4); with
    probability `RARE_PROBABILITY` = 0.25 the last place is a uniformly drawn candidate outside

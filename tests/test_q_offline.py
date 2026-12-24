@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import itertools
 
+import gd
 import numpy as np
 import pytest
 
@@ -130,11 +131,36 @@ def test_shape_checks() -> None:
 
 # ---- four-seat chains and signs -------------------------------------------------------
 
-def test_team_return_refuses_a_result_that_is_not_zero_sum() -> None:
-    from eval.q_offline import team_return
+def test_hidden_counts_match_vecenv_for_every_seat_with_duplicate_faces() -> None:
+    from eval.q_offline import hidden_counts as legacy_hidden_counts
+    from train.rollout_targets import hidden_counts
 
-    assert team_return([2, -2, 2, -2], 0) == 2.0
-    assert team_return([2, -2, 2, -2], 3) == -2.0
+    assert legacy_hidden_counts is hidden_counts
+    hands = [gd.cards(s) for s in ("S3 S3 D3", "S4 D4 D4", "S5 D5", "S6 D6")]
+    engine = gd.Engine()
+    for seat in range(4):
+        deal = gd.DealSpec()
+        deal.hands = hands
+        deal.leader = seat
+        state = gd.MatchState()
+        engine.set_deal(state, deal)
+        env = gd.VecEnv(1, num_threads=1)
+        env.reset([deal])
+        pending = env.pending()
+        assert int(pending.seat[0]) == seat
+        actual = hidden_counts(state, seat)
+        expected = [np.bincount(hands[(seat + rel) % 4], minlength=54) for rel in (1, 2, 3)]
+        assert actual.dtype == np.uint8
+        np.testing.assert_array_equal(actual, expected)
+        np.testing.assert_array_equal(actual, pending.hidden_counts[0])
+
+
+def test_team_return_refuses_a_result_that_is_not_zero_sum() -> None:
+    from eval.q_offline import team_return as legacy_team_return
+    from train.rollout_targets import team_return
+
+    assert legacy_team_return is team_return
+    assert [team_return([2, -2, 2, -2], seat) for seat in range(4)] == [2., -2., 2., -2.]
     with pytest.raises(ValueError):
         team_return([2, 2, 2, 2], 0)
     with pytest.raises(ValueError):

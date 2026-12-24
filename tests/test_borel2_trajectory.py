@@ -42,6 +42,20 @@ def test_complete_audit_then_change_or_truncate_one_record(tmp_path):
     result = json.loads(out.read_bytes())
     assert result["exact"] and result["updates"] == [1, 2]
     assert set(result["checkpoints"]) == {"latest.pt", "update-000002.pt"}
+    manifest_path = right / "manifest.json"
+    original = manifest_path.read_text()
+    manifest = json.loads(original)
+    precision = manifest["float32_precision"]
+    manifest["float32_precision"] = {**precision, "requested": True, "effective": "tf32"}
+    manifest_path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="float32_precision changed"):
+        audit.compare(left, right)
+    manifest["float32_precision"] = precision
+    manifest["config"]["microbatch_candidates"] += 1
+    manifest_path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="recipe changed at microbatch_candidates"):
+        audit.compare(left, right)
+    manifest_path.write_text(original)
     path = right / audit.TRACE
     rows = [json.loads(line) for line in path.read_bytes().splitlines()]
     for row in rows:

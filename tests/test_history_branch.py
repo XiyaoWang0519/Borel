@@ -22,7 +22,8 @@ import pytest
 import torch
 
 from eval.q_offline import hidden_counts
-from eval.rerun import SeatRerunner, load_points, save_points
+from eval.rerun import load_points, save_points
+from train.rerun import SeatRerunner
 from train import history_branch as hb
 from train.history_config import HistoryPPOConfig, config_dict
 from train.history_ppo import HistoryTrainer, borel2_stat_keys
@@ -273,7 +274,7 @@ def test_no_points_and_label_free_minibatches(tmp_path, monkeypatch) -> None:
     assert grads and all(g is not None and not g.any() for g in grads)
 
 
-def test_snapshot_seats_play_their_own_models(tmp_path) -> None:
+def test_snapshot_seats_play_their_own_models(tmp_path, monkeypatch) -> None:
     trainer = HistoryTrainer(small_trainer(aux_heads="branch", branch_points=12, snapshot_updates=1),
                              tmp_path)
     identity = trainer._snapshot_population()
@@ -286,12 +287,8 @@ def test_snapshot_seats_play_their_own_models(tmp_path) -> None:
     def forward(self, key, branches):
         calls.append(key)
         return original(self, key, branches)
-    import eval.rerun
-    eval.rerun.SeatRerunner._forward = forward
-    try:
-        line = trainer.update()
-    finally:
-        eval.rerun.SeatRerunner._forward = original
+    monkeypatch.setattr(SeatRerunner, "_forward", forward)
+    line = trainer.update()
     points = trainer.branch_last[0]
     assert any((p.seats != 0).any() for p in points)
     assert str(identity) in calls and "0" in calls

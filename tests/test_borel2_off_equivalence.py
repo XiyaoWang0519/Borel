@@ -22,7 +22,15 @@ def test_dumps_of_one_tree_agree_and_a_change_is_reported(tmp_path) -> None:
         data = pickle.load(handle)
     run = data["runs"]["tiny"]
     key = next(iter(run["actor"]))
-    run["actor"][key] = run["actor"][key] + 1
+    baseline = pickle.loads(paths[0].read_bytes())["runs"]
+    original = run["actor"][key]
+    run["actor"][key] = original.reshape(1, *original.shape)
+    run["rows"][0]["extra"] = original
+    run["lines"].pop()
+    changed = off.differences(baseline, data["runs"])
+    assert ("tiny", "actor", key) in changed and ("tiny", "rows", 0, "extra") in changed
+    assert ("tiny", "metric count") in changed
+    run["actor"][key] = original + 1
     run["rows"][0]["logp"] = run["rows"][0]["logp"] * 2
     with open(paths[1], "wb") as handle:
         pickle.dump(data, handle)

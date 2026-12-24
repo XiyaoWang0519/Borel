@@ -1,7 +1,7 @@
 """Audit an exact Borel 2 replay independently of throughput measurements.
 
 The same script can run against two different source trees. Keep this file
-outside the frozen tree and put the desired package roots on PYTHONPATH.
+and state_fingerprint.py together outside the frozen tree and put the desired package roots on PYTHONPATH.
 No raw observations, hands, model tensors or learner targets leave training.
 """
 from __future__ import annotations
@@ -9,13 +9,11 @@ from __future__ import annotations
 import argparse
 from collections.abc import Iterator
 from contextlib import contextmanager
-import hashlib
 import json
 import math
 import os
 from pathlib import Path
 import re
-import struct
 import sys
 from typing import Any
 from unittest.mock import patch
@@ -25,6 +23,11 @@ import torch
 
 from train import history_ddp, history_ppo
 from train.ckpt import load_cpu
+
+if __package__:
+    from .state_fingerprint import fingerprint
+else:
+    from state_fingerprint import fingerprint
 
 Json = dict[str, Any]
 TRACE = "trajectory.jsonl"
@@ -39,47 +42,6 @@ METRICS = (
 def _require(value: bool, msg: str) -> None:
     if not value:
         raise ValueError(msg)
-
-
-def fingerprint(value: Any) -> Json:
-    """Stable SHA-256 over typed fields, shapes and bits, including signed zeros."""
-    digest = hashlib.sha256()
-    counts = dict(tensors=0, bytes=0, leaves=0)
-
-    def tag(text: str) -> None:
-        raw = text.encode()
-        digest.update(len(raw).to_bytes(8, "little"))
-        digest.update(raw)
-
-    def emit(item: Any) -> None:
-        if isinstance(item, dict):
-            tag(f"map:{len(item)}")
-            for key in sorted(item, key=repr):
-                emit(key)
-                emit(item[key])
-        elif isinstance(item, (tuple, list)):
-            tag(f"{type(item).__name__}:{len(item)}")
-            for child in item:
-                emit(child)
-        elif isinstance(item, (torch.Tensor, np.ndarray, np.generic)):
-            ary = item.detach().cpu().numpy() if isinstance(item, torch.Tensor) else np.asarray(item)
-            _require(not ary.dtype.hasobject, "object array in audit")
-            tag(str((type(item).__name__, ary.dtype.str, ary.shape)))
-            digest.update(np.ascontiguousarray(ary))
-            counts["tensors"] += 1
-            counts["bytes"] += ary.nbytes
-        else:
-            if isinstance(item, float):
-                tag("float")
-                digest.update(struct.pack("<d", item))
-            elif isinstance(item, (int, str, bytes, bool, type(None))):
-                tag(f"{type(item).__name__}:{item!r}")
-            else:
-                raise TypeError(type(item))
-            counts["leaves"] += 1
-
-    emit(value)
-    return dict(sha256=digest.hexdigest(), **counts)
 
 
 def _histogram(values: np.ndarray) -> dict[str, int]:
@@ -196,7 +158,7 @@ def _read(folder: Path, rank: int) -> list[Json]:
 
 def compare(left: Path, right: Path) -> Json:
     """Compare every rank, every update and every stored training checkpoint."""
-    from bench.borel2_wall import RUNTIME_FLAGS
+    from train.history_config import RUNTIME_FLAGS
 
     _require(not left.samefile(right), "need two independent directories")
     a, b = [json.loads((p / "manifest.json").read_bytes()) for p in (left, right)]

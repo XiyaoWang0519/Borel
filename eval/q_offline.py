@@ -53,13 +53,12 @@ from eval.history_events import apply_and_observe, resolve_forced_passes
 from train.history_rollout import compute_gae
 from train.public_history import PublicStream
 from train.q_boost import q_boost_advantages
+from train.rerun import MAX_STEPS, PLAY, ROUND_END, _Listener, inverse_cdf
+from train.rollout_targets import hidden_counts as hidden_counts, team_return as team_return
 
-PLAY = int(gd.Phase.Play)
-ROUND_END = int(gd.Phase.RoundEnd)
 ACT_DIM = int(gd.ACT_DIM)
 OBS_DIM = int(gd.OBS_DIM)
 SPLIT_SEED = {"check": 0, "train": 1_000_000, "val": 2_000_000, "test": 3_000_000}
-MAX_STEPS = 2000
 
 
 # ---- rules of the measurement ---------------------------------------------------------
@@ -82,48 +81,12 @@ def make_deal(rng: random.Random, tribute_fraction: float) -> gd.DealSpec:
     return deal
 
 
-def hidden_counts(state: gd.MatchState, seat: int) -> np.ndarray:
-    """The critic's privileged input: per-card counts of seats seat+1..seat+3 (VecEnv order)."""
-    out = np.zeros((3, 54), np.uint8)
-    for rel in range(1, 4):
-        for card in state.hand((seat + rel) % 4):
-            out[rel - 1, card] += 1
-    return out
-
-
-def team_return(seat_return, seat: int) -> float:
-    """Round return of ``seat``'s team, the trainer's reward (``finish_round``).
-
-    Refuses a result that is not zero-sum between the teams, so a sign or seat
-    mix-up surfaces here instead of in an estimate.
-    """
-    r = [float(x) for x in seat_return]
-    if len(r) != 4 or r[0] != r[2] or r[1] != r[3] or r[0] != -r[1]:
-        raise ValueError(f"round result is not zero-sum by team: {r}")
-    return r[seat % 2]
-
-
-def inverse_cdf(probs: np.ndarray, uniform: float) -> int:
-    """Candidate whose cumulative probability interval holds ``uniform``."""
-    cumulative = np.cumsum(probs, dtype=np.float64)
-    pick = int(np.searchsorted(cumulative, uniform * cumulative[-1], side="right"))
-    return min(pick, len(probs) - 1)
-
-
 def unpack(rows: np.ndarray, dim: int) -> np.ndarray:
     """Binary features are stored bit-packed; rows already unpacked pass through."""
     return rows if rows.shape[1] == dim else np.unpackbits(rows, axis=1, count=dim)
 
 
 # ---- branches -------------------------------------------------------------------------
-
-class _Listener:
-    def __init__(self, stream: PublicStream) -> None:
-        self.stream = stream
-
-    def observe(self, event) -> None:
-        self.stream.append(event)
-
 
 @dataclass
 class Branch:

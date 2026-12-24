@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 import torch
 
+from bench.state_fingerprint import fingerprint
 from train.borel3.batched import LearnerHistory, RoundView
 from train.borel3.attention import Candidates
 from train.borel3.critic_replay import CriticReplay
@@ -90,6 +91,11 @@ def test_mixed_rollout_and_backward(tmp_path, fast_learner):
     fast.save(tmp_path / "fast.pt")
     restored = Trainer.resume(tmp_path / "fast.pt")
     assert restored.config == fast.config and restored.version == fast.version
+    assert fast.update() == restored.update()
+    for name in ("actor", "critic", "aux", "optimizer"):
+        assert fingerprint(getattr(fast, name).state_dict()) == fingerprint(getattr(restored, name).state_dict())
+    assert torch.equal(fast.sampler.get_state(), restored.sampler.get_state())
+    assert fingerprint([t.record() for t in fast.tables]) == fingerprint([t.record() for t in restored.tables])
 
 
 @pytest.mark.parametrize("depths", [[4, 1, 1, 2], [2, 4, 4], [4, 1], [2, 2]])

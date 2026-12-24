@@ -32,6 +32,29 @@ _WILD_USAGES = ("all", "minimal")
 # Who chooses Tribute/BackTribute cards: the engine's fixed rule (greedy_choice,
 # tribute_bot) or the learner's own policy (learned-tribute plan, December 2026).
 TRIBUTE_POLICIES = ("heuristic", "learned")
+
+
+# Shared by the Borel 2 segment launcher and benchmark comparators. Each
+# caller applies its own recipe and precision checks. The training CLI's
+# broader RESUME_OVERRIDES is generated separately from the config fields.
+RUNTIME_FLAGS = frozenset({"rollout_trim_cuda_cache", "rollout_adaptive_trim",
+                           "learner_cuda_graphs", "checkpoint_copy", "checkpoint_overlap",
+                           "ddp_fused_local_sum", "ddp_shared_adam", "ddp_shared_router",
+                           "ddp_coordinated_trim", "ddp_overlap_router",
+                           "rollout_host_bytes", "rollout_decoder_graph", "rollout_compact_context",
+                           "learner_small_attention", "learner_candidate_gate", "learner_hidden_grad",
+                           "learner_hidden_forward",
+                           "rollout_router_columns", "rollout_summary_graph", "learner_reuse_labels",
+                           "rollout_summary_pages", "rollout_early_ranks", "rollout_reserve_slots",
+                           "learner_parallel_norm", "grid_review_four_warps", "candidate_tiled_feedback",
+                           "candidate_split_report",
+                           "rollout_grouped_graph", "rollout_rank_graph", "learner_review_partials",
+                           "rollout_append_graph", "rollout_grouped_tiles", "rollout_short_graph",
+                           "grid_review_shared", "rollout_fused_readout",
+                           "rollout_fused_residual", "rollout_live_norm",
+                           "learner_grid_init_partials", "learner_candidate_partials", "learner_prefetch",
+                           "learner_adam_graph", "learner_clip_graph", "learner_head_grad", "learner_head_stats"})
+
 _ARCHIVE_FILTERS = ("thin", "strength_behavior", "nearest_pair")
 _RESPONSE_MODES = ("none", "auxiliary")
 # Rollout options removed in December 2026 (non-paged Triton KV cache, private

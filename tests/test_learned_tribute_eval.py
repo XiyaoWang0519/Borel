@@ -165,6 +165,8 @@ def test_scalar_stream_matches_vecenv_on_double_exchanges_with_non_heuristic_cho
 
 
 def test_first_exchange_choice_is_held_until_the_phase_settles():
+    from train.history_events import PublicEvent, apply_and_observe as shared_apply
+
     deal = double_deals(1)[0]
     engine, state = gd.Engine(), gd.MatchState()
     engine.auto_pass = False
@@ -174,12 +176,14 @@ def test_first_exchange_choice_is_held_until_the_phase_settles():
     while int(state.phase) in EXCHANGE:
         phase = int(state.phase)
         before = len(heard)
-        event = apply_and_observe(engine, state, engine.legal_actions(state)[0], [sink])
+        apply = apply_and_observe if held_exchange_count(state) else shared_apply
+        event = apply(engine, state, engine.legal_actions(state)[0], [sink])
         if int(state.phase) == phase:          # the first of two: nothing public yet
             assert event is None and len(heard) == before
             assert held_exchange_count(state) == 1
         else:
             assert len(heard) == before + 2 and event is heard[-1]
+            assert isinstance(event, PublicEvent)
             assert held_exchange_count(state) == 0
     # A copy taken mid-exchange cannot settle: an event would go missing.
     state = gd.MatchState()

@@ -1,12 +1,12 @@
 """Focused CPU contracts for the Borel 3 reference architecture."""
 from dataclasses import asdict, replace
 
+import numpy as np
 import pytest
 import torch
 
 from eval.borel3 import Borel3Policy
 from eval.botzone.numpy_actor import validate_architecture
-from eval.q_offline import hidden_counts
 from train import ckpt
 from train.borel3.auxiliary import (AllocationHead, ENDED, Future, FutureHead, Pair,
                                    RankCountHead, rank_count_targets)
@@ -19,6 +19,7 @@ from train.history_inference import BatchedHistoryCache
 from train.history_learner_graphs import LearnerGraphs
 from train.history_model import StreamBatch, load_history_checkpoint
 from train.history_snapshot_batch import SnapshotHeads
+from train.rollout_targets import hidden_counts
 
 pytestmark = pytest.mark.usefixtures("single_thread")
 SMALL = Borel3Config(width=32, head_dim=16, move_width=16)
@@ -260,3 +261,14 @@ def test_self_play_update_and_resume(tmp_path, slots):
         policy.start_match()
         policy.stream.extend_tokens(*tables[0].stream.arrays())
         assert policy.select(engine, tables[0].state, legal[0], None) == int(out.logits.chunk(2)[0].argmax())
+
+    assert trainer.update() == other.update()
+    for key in ("actor", "critic", "aux", "optimizer"):
+        torch.testing.assert_close(getattr(trainer, key).state_dict(),
+                                   getattr(other, key).state_dict(), rtol=0, atol=0)
+    assert torch.equal(trainer.sampler.get_state(), other.sampler.get_state())
+    for a, b in zip(trainer.tables, other.tables, strict=True):
+        assert a.state.serialize() == b.state.serialize()
+        assert a.stream.match_id == b.stream.match_id
+        for left, right in zip(a.stream.arrays(), b.stream.arrays(), strict=True):
+            np.testing.assert_array_equal(left, right)

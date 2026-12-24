@@ -16,7 +16,7 @@ first version in docs/reports/borel2-exploration-2026-12-14.md. Off unless
    sampler has its own generator, seeded by (seed, rank, update): it draws
    nothing from the rollout's generators and changes no stored row.
 2. **Candidates.** After collection, before the update, each point's
-   probabilities are computed again by ``eval.rerun.SeatRerunner`` (the
+   probabilities are computed again by ``train.rerun.SeatRerunner`` (the
    reference forward of component 1, same weights). The candidates are the
    highest-scored one, the executed one, then the next most probable, up to
    ``branch_candidates``; with probability ``RARE_PROBABILITY`` the last place
@@ -171,7 +171,7 @@ def pick_candidates(probs: np.ndarray, top: int, chosen: int, limit: int,
 
 
 def stream_prefix_record(stream: Any, prefix: int) -> dict[str, Any]:
-    """``eval.rerun.stream_record`` of the first ``prefix`` events (owned copies)."""
+    """``train.rerun.stream_record`` of the first ``prefix`` events (owned copies)."""
     tokens, rounds, phases = stream.arrays()
     if prefix > len(tokens):
         raise ValueError("a branch point cites more history than its match has")
@@ -186,7 +186,7 @@ def run_branches(points: Sequence[BranchPoint], actors: Mapping[int, Any], store
     """Play the points' branches; returns ``(labels by buffer row, RerunPoints,
     expand results, statistics)``. ``actors`` maps each policy identity at the
     points to its ``HistoryActor`` (used as is)."""
-    from eval.rerun import RerunBranch, RerunPoint, SeatRerunner, seat_specs, stream_from_record
+    from train.rerun import RerunBranch, RerunPoint, SeatRerunner, seat_specs, stream_from_record
 
     stats = {"points": len(points), "branches": 0, "steps": 0, "labels": 0}
     if not points:

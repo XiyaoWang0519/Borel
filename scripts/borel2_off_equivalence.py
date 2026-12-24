@@ -107,6 +107,9 @@ def dump(args: argparse.Namespace) -> int:
 
 def differences(a: dict, b: dict) -> list:
     """Every difference between two dumps' runs (empty: bit for bit the same)."""
+    def identical(x, y):
+        return x.shape == y.shape and x.dtype == y.dtype and x.tobytes() == y.tobytes()
+
     problems: list = []
     for name in sorted(set(a) | set(b)):
         if name not in a or name not in b:
@@ -117,14 +120,16 @@ def differences(a: dict, b: dict) -> list:
             if x[part].keys() != y[part].keys():
                 problems.append((name, part, "parameter names"))
             for key in x[part].keys() & y[part].keys():
-                if x[part][key].tobytes() != y[part][key].tobytes():
+                if not identical(x[part][key], y[part][key]):
                     problems.append((name, part, key))
         if len(x["rows"]) != len(y["rows"]):
             problems.append((name, "updates"))
         for i, (r, s) in enumerate(zip(x["rows"], y["rows"])):
-            for key in r:
-                if key not in s or r[key].tobytes() != s[key].tobytes():
+            for key in r.keys() | s.keys():
+                if key not in r or key not in s or not identical(r[key], s[key]):
                     problems.append((name, "rows", i, key))
+        if len(x["lines"]) != len(y["lines"]):
+            problems.append((name, "metric count"))
         for i, (l, m) in enumerate(zip(x["lines"], y["lines"])):
             if l != m:
                 problems.append((name, "metrics", i,
@@ -132,7 +137,7 @@ def differences(a: dict, b: dict) -> list:
         for key in ("config", "model_config", "progress", "population_keys", "payload_keys", "rng"):
             if x[key] != y[key]:
                 problems.append((name, key))
-        if x["sampler"].tobytes() != y["sampler"].tobytes():
+        if not identical(x["sampler"], y["sampler"]):
             problems.append((name, "sampler"))
     return problems
 

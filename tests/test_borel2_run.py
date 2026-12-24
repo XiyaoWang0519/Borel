@@ -13,12 +13,17 @@ from types import SimpleNamespace
 import pytest
 
 from scripts.velocity import borel2_run as run, borel2_stage as stage
-from train.history_config import HistoryPPOConfig, config_dict
+from train.history_config import RUNTIME_FLAGS, RESUME_OVERRIDES, HistoryPPOConfig, config_dict
 from train.history_rollout import HistoryCollector
 
 
 def test_performance_switches_preserve_positional_apis():
-    new_flags = run.RUNTIME_FLAGS - {"learner_cuda_graphs", "rollout_trim_cuda_cache"}
+    from bench.borel2_wall import RUNTIME_FLAGS as wall_flags
+
+    assert run.RUNTIME_FLAGS is wall_flags is RUNTIME_FLAGS
+    assert RUNTIME_FLAGS < RESUME_OVERRIDES
+    assert {"tf32", "microbatch_matches", "balance_candidates"}.isdisjoint(RUNTIME_FLAGS)
+    new_flags = RUNTIME_FLAGS - {"learner_cuda_graphs", "rollout_trim_cuda_cache"}
     params = inspect.signature(HistoryPPOConfig).parameters
     assert {k for k, p in params.items() if p.kind == p.KEYWORD_ONLY} == new_flags
     assert all(params[k].default is False for k in new_flags)

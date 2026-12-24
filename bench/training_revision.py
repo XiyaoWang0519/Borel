@@ -10,7 +10,7 @@ evidence. Initial snapshot clones exercise batching, not population diversity.
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, is_dataclass
+from dataclasses import asdict
 import hashlib
 import json
 from pathlib import Path
@@ -18,45 +18,20 @@ import random
 import time
 from typing import Any
 
-import numpy as np
 import torch
 
 from infra.cpu_budget import host_facts
 from train.ckpt import rng_state
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 
+if __package__:
+    from .state_fingerprint import fingerprint as _fingerprint
+else:
+    from state_fingerprint import fingerprint as _fingerprint
+
 
 def fingerprint(value: Any) -> str:
-    """Hash typed values and array bytes without pickle/storage identities."""
-    digest = hashlib.sha256()
-
-    def add(item: Any) -> None:
-        if isinstance(item, torch.Tensor):
-            digest.update(b"tensor")
-            item = item.detach().cpu().contiguous().numpy()
-        if isinstance(item, np.ndarray):
-            digest.update(b"array")
-            add((str(item.dtype), tuple(item.shape)))
-            digest.update(item.tobytes())
-        elif is_dataclass(item):
-            digest.update(("dataclass:" + type(item).__qualname__).encode())
-            add(asdict(item))
-        elif isinstance(item, dict):
-            digest.update(b"dict")
-            add(len(item))
-            for key in sorted(item, key=repr):
-                add(key)
-                add(item[key])
-        elif isinstance(item, (tuple, list)):
-            digest.update(type(item).__name__.encode())
-            add(len(item))
-            for element in item:
-                add(element)
-        else:
-            digest.update((type(item).__name__ + ":" + repr(item) + "\0").encode())
-
-    add(value)
-    return digest.hexdigest()
+    return _fingerprint(value)["sha256"]
 
 
 def state_fingerprints(trainer: HistoryTrainer) -> dict[str, str]:
@@ -140,6 +115,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                   scope="bounded local CPU diagnostic" if trainer.device.type == "cpu"
                         else "bounded single-process CUDA engineering measurement")
     if args.verify:
+        result["fingerprint_format"] = "trajectory-v1"
         result["updates"] = [verify_update(trainer) for _ in range(args.updates)]
         if not any(line["update_samples"] for line in result["updates"]):
             raise RuntimeError("verification has no completed PPO rows; increase --steps or --updates")

@@ -8,13 +8,13 @@ import gd
 import numpy as np
 import torch
 
-from eval.history_events import apply_and_observe
-from eval.q_offline import team_return
 from train.borel3.auxiliary import ENDED, HORIZON, Future
 from train.borel3.history import PublicCache
 from train.borel3.model import Borel3Actor
+from train.history_events import apply_and_observe
 from train.history_model import DecisionInputs, StreamBatch
 from train.public_history import PublicStream
+from train.rollout_targets import team_return
 
 
 def make_engine() -> gd.Engine:

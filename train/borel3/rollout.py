@@ -7,7 +7,6 @@ import gd
 import numpy as np
 import torch
 
-from eval.q_offline import hidden_counts
 from train.borel3 import DEPTHS
 from train.borel3.attention import Candidates
 from train.borel3.auxiliary import Pair
@@ -16,6 +15,7 @@ from train.borel3.model import Borel3Actor, choose
 from train.borel3.play import PlayRows, Table, continuation, decision_inputs, play_rows
 from train.history_rollout import MatchEventStore, SequenceRolloutBuffer
 from train.history_transfers import download_tensors, upload_arrays
+from train.rollout_targets import hidden_counts
 
 
 @dataclass

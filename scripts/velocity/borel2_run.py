@@ -16,11 +16,10 @@ import subprocess
 import sys
 import time
 
-from bench.borel2_wall import RUNTIME_FLAGS
 from infra.history_artifacts import engine_digest, sha256, source_identity
 from train.ckpt import load_checkpoint
 from train.history_config import (
-    HistoryPPOConfig, build_parser, config_from_args, parse_resume_overrides,
+    RUNTIME_FLAGS, HistoryPPOConfig, build_parser, config_from_args, parse_resume_overrides,
 )
 
 ENGINE = "2dc636ab06cbb36f47fd16d96b9301d89baa2b7ad8233354c494113b72473da6"
