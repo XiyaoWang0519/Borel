@@ -84,6 +84,16 @@ judge, independent of our referee), `ogd_trace_sample.jsonl` (an OpenGuanDan tra
 `v1t_reference.json.gz` (recorded outputs of the compiled V1T agent),
 `danlm_pure_reference.json.gz` (the same for the compiled DanLM v1 agent).
 
+### V1T reference checks
+
+The reference player ran on macOS arm64. [test_v1t.py](test_v1t.py) checks
+the state and legal actions exactly. Its separate score and choice checks
+use the real int8 ONNX weights. On Linux x86-64, even the recorded inputs
+can produce different scores and choices (also observed in `9016e87`).
+To isolate a code change, replay the same deals on both revisions with
+the same weights, CPU and ONNX Runtime version. Keep the original fixture
+and tolerances for the cross-platform comparison.
+
 ## Map
 
 All names are `tests/<name>`.

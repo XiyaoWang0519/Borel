@@ -251,7 +251,9 @@ the chosen actions across runtimes and the exact scores within each one.
 
 ## External opponents
 
-Nothing from these projects is vendored.
+Nothing from these projects is vendored. When comparing checkpoints against
+V1T, keep the CPU, ONNX Runtime version and model file fixed.
+See the [V1T reference checks](../tests/README.md#v1t-reference-checks).
 
 | Files | What they are | Needs |
 |---|---|---|
