@@ -3,36 +3,51 @@
 # internet, never by copying the NFS conda env (small-file reads from /home are
 # what starves other users on the node). Idempotent; flock serializes builders.
 #
-#   build_shm_env.sh env                  # Python + wheels -> $GZ_SHM_ENV
-#   build_shm_env.sh src ARCHIVE|DIR NAME # source -> $GZ_SHM_ROOT/src/NAME-KEY, builds gd._gd_core
+#   build_shm_env.sh env [--print-path]   # prepare the node-local Python env
+#   build_shm_env.sh src ARCHIVE|DIR NAME # stage source and build gd._gd_core
 #
-# KEY is derived from the source's identity (sha256 of the archive, or of a
-# directory's source-identity.json), so a changed source never reuses an older
-# stage; `src` prints the staged path on stdout and logs to stderr.
-# The env is complete only when $GZ_SHM_ENV/.staged_ok exists; a source tree only
-# when .gd_built exists. Both are written last, so a crash leaves no marker.
+# The default env path is $GZ_SHM_ROOT/env/ENV_KEY. ENV_KEY covers the managed
+# interpreter and the dependency inputs. GZ_SHM_ENV can select a dedicated
+# directory instead. The legacy gz-env-local directory is reserved for frozen
+# kits. A published env is identified by .staged_ok and is never replaced here.
+# Source paths include both the source and env keys. `src` and `env --print-path`
+# print only the selected path to stdout.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=gz_job_lib.sh
 source "$HERE/gz_job_lib.sh"
 GZ_SHM_ROOT="${GZ_SHM_ROOT:-/dev/shm/$USER}"
-GZ_SHM_ENV="${GZ_SHM_ENV:-$GZ_SHM_ROOT/gz-env-local}"
 GZ_PYTHON_VERSION="${GZ_PYTHON_VERSION:-3.12.14}"
-GZ_REQUIREMENTS="${GZ_REQUIREMENTS:-$HERE/requirements-velocity.txt}"
+GZ_REQUIREMENTS="$(realpath -m "${GZ_REQUIREMENTS:-$HERE/requirements-velocity.txt}")"
 GZ_TORCH_INDEX="${GZ_TORCH_INDEX:-https://download.pytorch.org/whl/cu128}"
 GZ_FORBID_PREFIX="${GZ_FORBID_PREFIX:-/home}"
-TOOLS="$GZ_SHM_ROOT/tools"
-for p in "$GZ_SHM_ROOT" "$GZ_SHM_ENV"; do
-  case "$(realpath -m "$p")/" in
-    "$GZ_FORBID_PREFIX"/*) echo "build_shm_env: refusing $p: under $GZ_FORBID_PREFIX (NFS)" >&2; exit 2 ;;
-  esac
-done
-case "$(realpath -m "$GZ_SHM_ENV")/" in
-  "$(realpath -m "$GZ_SHM_ROOT")"/*) ;;
-  *) echo "build_shm_env: GZ_SHM_ENV=$GZ_SHM_ENV must live inside GZ_SHM_ROOT=$GZ_SHM_ROOT" >&2; exit 2 ;;
+
+log() { echo "build_shm_env: $*" >&2; }
+
+root=$(realpath -m "$GZ_SHM_ROOT")
+case "$root/" in
+  "$GZ_FORBID_PREFIX"/*) log "refusing $root: under $GZ_FORBID_PREFIX (NFS)"; exit 2 ;;
 esac
 gz_secure_dir "$GZ_SHM_ROOT"
+GZ_SHM_ROOT="$root"
+TOOLS="$GZ_SHM_ROOT/tools"
+
+check_env_path() {
+  [ ! -L "$GZ_SHM_ENV" ] || { log "refusing symlink $GZ_SHM_ENV"; return 2; }
+  GZ_SHM_ENV=$(realpath -m "$GZ_SHM_ENV")
+  case "$GZ_SHM_ENV" in
+    "$GZ_SHM_ROOT/gz-env-local"|"$GZ_SHM_ROOT/gz-env-local/"*)
+      log "refusing to use $GZ_SHM_ENV: reserved for frozen kits"; return 2 ;;
+    "$GZ_SHM_ROOT"/*) ;;
+    *) log "GZ_SHM_ENV=$GZ_SHM_ENV must live inside GZ_SHM_ROOT=$GZ_SHM_ROOT"; return 2 ;;
+  esac
+  case "$GZ_SHM_ENV/" in
+    "$GZ_FORBID_PREFIX"/*) log "refusing $GZ_SHM_ENV: under $GZ_FORBID_PREFIX (NFS)"; return 2 ;;
+  esac
+}
+
+if [ -n "${GZ_SHM_ENV:-}" ]; then check_env_path; fi
 
 export UV_CACHE_DIR="$GZ_SHM_ROOT/cache/uv"
 export UV_PYTHON_INSTALL_DIR="$GZ_SHM_ROOT/uv-python"
@@ -44,8 +59,6 @@ export PYTHONNOUSERSITE=1
 mkdir -p "$TOOLS" "$UV_CACHE_DIR" "$TMPDIR"
 cd "$GZ_SHM_ROOT"
 
-log() { echo "build_shm_env: $*" >&2; }
-
 ensure_uv() {
   [ -x "$TOOLS/uv" ] && return 0
   log "fetching uv from github"
@@ -54,15 +67,49 @@ ensure_uv() {
   "$TOOLS/uv" --version
 }
 
+python_identity() {
+  "$1" -I -S - <<'PYEOF'
+import hashlib
+from pathlib import Path
+import sys
+import sysconfig
+
+base = Path(sys._base_executable).resolve(strict=True)
+print(base, sys.version, sysconfig.get_config_var("SOABI"), sep="\n")
+with base.open("rb") as binary:
+    print(hashlib.file_digest(binary, "sha256").hexdigest())
+PYEOF
+}
+
+select_env() {
+  local mode=$1
+  requirements_sha=$(sha256sum < "$GZ_REQUIREMENTS" | cut -d' ' -f1)
+  if [ "$mode" = env ]; then ensure_uv; fi
+  if ! base_python=$("$TOOLS/uv" python find --managed-python --no-project \
+      --no-python-downloads "$GZ_PYTHON_VERSION" 2>/dev/null); then
+    [ "$mode" = env ] || { log "managed Python missing; run '$0 env' first"; return 1; }
+    "$TOOLS/uv" python install --no-bin "$GZ_PYTHON_VERSION"
+    base_python=$("$TOOLS/uv" python find --managed-python --no-project \
+      --no-python-downloads "$GZ_PYTHON_VERSION")
+  fi
+  python_id=$(python_identity "$base_python")
+  env_key=$(printf '%s\0' guanzero-node-env-v1 "$GZ_PYTHON_VERSION" "$python_id" \
+    "$requirements_sha" "$GZ_TORCH_INDEX" "$GZ_FORBID_PREFIX" | sha256sum | cut -d' ' -f1)
+  GZ_SHM_ENV="${GZ_SHM_ENV:-$GZ_SHM_ROOT/env/$env_key}"
+  check_env_path
+}
+
 env_ok() {
   [ -f "$GZ_SHM_ENV/.staged_ok" ] && [ -x "$GZ_SHM_ENV/bin/python" ] \
-    && "$GZ_SHM_ENV/bin/python" -c "import numpy, torch" >/dev/null 2>&1
+    && [ "$(cat "$GZ_SHM_ENV/.staged_ok")" = "$env_key" ] \
+    && [ "$(python_identity "$GZ_SHM_ENV/bin/python" 2>/dev/null)" = "$python_id" ] \
+    && "$GZ_SHM_ENV/bin/python" -I -c "import numpy, torch" >/dev/null 2>&1
 }
 
 write_sitecustomize() {
   # Runs in every interpreter of this env, including spawned DDP/actor workers.
   local site
-  site="$("$GZ_SHM_ENV/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+  site="$("$GZ_SHM_ENV/bin/python" -I -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
   cat > "$site/sitecustomize.py" <<PYEOF
 """Refuse to run if this interpreter would import from NFS (${GZ_FORBID_PREFIX})."""
 import importlib.util
@@ -98,23 +145,46 @@ PYEOF
 }
 
 build_env() {
-  if env_ok; then log "env ok at $GZ_SHM_ENV"; return 0; fi
-  ensure_uv
-  local t0=$SECONDS
-  rm -rf "$GZ_SHM_ENV"
-  "$TOOLS/uv" python install "$GZ_PYTHON_VERSION"
-  "$TOOLS/uv" venv --seed --python "$GZ_PYTHON_VERSION" "$GZ_SHM_ENV"
+  select_env env
+  if env_ok; then
+    log "env ok at $GZ_SHM_ENV"
+    printf '%s\n' "$GZ_SHM_ENV" >&3
+    return 0
+  fi
+  if [ -e "$GZ_SHM_ENV/.staged_ok" ]; then
+    log "cached env at $GZ_SHM_ENV failed identity or import check; choose a different GZ_SHM_ENV"
+    return 1
+  fi
+  local t0=$SECONDS pending="$GZ_SHM_ENV.building"
+  if [ -e "$GZ_SHM_ENV" ]; then
+    [ -f "$pending" ] || { log "refusing to replace unrecognized directory $GZ_SHM_ENV"; return 1; }
+    rm -rf "$GZ_SHM_ENV"
+  fi
+  mkdir -p "$(dirname "$GZ_SHM_ENV")"
+  touch "$pending"
+  "$TOOLS/uv" venv --seed --no-project --no-python-downloads --python "$base_python" "$GZ_SHM_ENV"
   "$TOOLS/uv" pip install --python "$GZ_SHM_ENV/bin/python" \
     --index-url https://pypi.org/simple --extra-index-url "$GZ_TORCH_INDEX" \
     --index-strategy unsafe-best-match -r "$GZ_REQUIREMENTS"
+  if [ "$(sha256sum < "$GZ_REQUIREMENTS" | cut -d' ' -f1)" != "$requirements_sha" ]; then
+    log "$GZ_REQUIREMENTS changed while installing"
+    return 1
+  fi
+  if [ "$(python_identity "$GZ_SHM_ENV/bin/python")" != "$python_id" ]; then
+    log "Python identity changed while building $GZ_SHM_ENV"
+    return 1
+  fi
   write_sitecustomize
-  "$GZ_SHM_ENV/bin/python" - <<'PYEOF'
+  "$GZ_SHM_ENV/bin/python" -I - <<'PYEOF'
 import sys, numpy, torch
 print("env check", sys.version.split()[0], sys.prefix, "numpy", numpy.__version__,
       "torch", torch.__version__, "cuda", torch.version.cuda, flush=True)
 PYEOF
-  date -u +%FT%TZ > "$GZ_SHM_ENV/.staged_ok"
+  printf '%s\n' "$env_key" > "$GZ_SHM_ENV/.staged_ok.tmp"
+  mv "$GZ_SHM_ENV/.staged_ok.tmp" "$GZ_SHM_ENV/.staged_ok"
+  rm -f "$pending"
   log "env built in $((SECONDS - t0)) s at $GZ_SHM_ENV"
+  printf '%s\n' "$GZ_SHM_ENV" >&3
 }
 
 src_ok() {
@@ -148,8 +218,8 @@ localize_rpath() {
   # point RPATH at them; rename into place so running processes keep their inode.
   local so=$1 rpath lib dir
   if [ ! -x "$GZ_SHM_ENV/bin/patchelf" ]; then
-    ensure_uv
-    "$TOOLS/uv" pip install --python "$GZ_SHM_ENV/bin/python" patchelf
+    log "patchelf is required for prebuilt extensions; include it in GZ_REQUIREMENTS"
+    return 1
   fi
   rpath=$("$GZ_SHM_ENV/bin/patchelf" --print-rpath "$so")
   [ -n "$rpath" ] || return 0
@@ -191,7 +261,8 @@ PYEOF
 
 build_src() {
   local archive=$1 name=$2 key dest work tarball
-  env_ok || { log "env missing; run '$0 env' first"; return 1; }
+  select_env src
+  env_ok || { log "matching env missing or unusable; run '$0 env' first"; return 1; }
   [ -e "$archive" ] || { log "no source at $archive"; return 1; }
   key=$(src_key "$archive")
   if [ -z "$key" ]; then
@@ -199,7 +270,7 @@ build_src() {
     key="unkeyed-$(date -u +%Y%m%dT%H%M%SZ)-$$"
     log "$archive has no source-identity.json; staging an unshared copy"
   fi
-  dest="$GZ_SHM_ROOT/src/$name-$key"
+  dest="$GZ_SHM_ROOT/src/$name-$key-$env_key"
   if src_ok "$dest" && [ "$(cat "$dest/.src_key" 2>/dev/null)" = "$key" ]; then
     for so in "$dest"/python/gd/_gd_core*.so; do localize_rpath "$so"; done
     log "source ok at $dest"
@@ -257,9 +328,13 @@ with_lock() {
 
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 case "${1:-}" in
-  env) with_lock build_env >&2 ;;
+  env) case "${2:-}" in
+         '') [ $# -eq 1 ] || exit 2; with_lock build_env 3>/dev/null >&2 ;;
+         --print-path) [ $# -eq 2 ] || exit 2; with_lock build_env 3>&1 >&2 ;;
+         *) echo "usage: $0 env [--print-path]" >&2; exit 2 ;;
+       esac ;;
   src) [ $# -eq 3 ] || { echo "usage: $0 src ARCHIVE|DIR NAME" >&2; exit 2; }
        # fd 3 carries the staged path; everything else goes to stderr.
        with_lock build_src "$2" "$3" 3>&1 >&2 ;;
-  *) echo "usage: $0 env | src ARCHIVE|DIR NAME" >&2; exit 2 ;;
+  *) echo "usage: $0 env [--print-path] | src ARCHIVE|DIR NAME" >&2; exit 2 ;;
 esac

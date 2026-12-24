@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VELOCITY = ROOT / "scripts" / "velocity"
 LIB = VELOCITY / "gz_job_lib.sh"
 BUILD = VELOCITY / "build_shm_env.sh"
+JOB_ENV_SCRIPT = VELOCITY / "gz_job_env.sh"
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "linux" or shutil.which("rsync") is None or shutil.which("flock") is None,
@@ -353,18 +354,45 @@ def test_shm_root_must_be_private(tmp_path: Path) -> None:
     assert "symlink" in proc.stderr
 
 
-def _fake_env(root: Path) -> Path:
-    env = root / "gz-env-local"
-    (env / "bin").mkdir(parents=True)
-    stubs = root / "stubs"
-    stubs.mkdir()
-    (stubs / "numpy.py").write_text("")
-    (stubs / "torch.py").write_text("")
-    _write_exe(env / "bin" / "python",
-               f'#!/bin/sh\nPYTHONPATH="{stubs}${{PYTHONPATH:+:$PYTHONPATH}}" exec "{sys.executable}" "$@"\n')
-    _write_exe(env / "bin" / "patchelf", "#!/bin/sh\nexit 0\n")
-    (env / ".staged_ok").write_text("test\n")
-    return env
+def _fake_uv(root: Path) -> None:
+    tools = root / "tools"
+    tools.mkdir()
+    _write_exe(tools / "curl", "#!/bin/sh\nexit 99\n")
+    _write_exe(tools / "uv", f"#!{sys.executable}\n" + """\
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+args = sys.argv[1:]
+if args[:2] == ["python", "find"]:
+    if not Path("python-installed").exists():
+        sys.exit(1)
+    print(os.environ.get("TEST_BASE_PYTHON", sys._base_executable))
+elif args[:2] == ["python", "install"]:
+    Path("python-installed").touch()
+elif args[0] == "venv":
+    base = args[args.index("--python") + 1]
+    subprocess.run([base, "-m", "venv", "--without-pip", args[-1]], check=True)
+elif args[:2] == ["pip", "install"]:
+    with open("pip-installs", "a") as log:
+        print(args[-1], file=log)
+    if os.environ.get("TEST_PIP_FAIL"):
+        sys.exit(17)
+    python = Path(args[args.index("--python") + 1])
+    site = Path(subprocess.check_output([
+        python, "-I", "-c", 'import sysconfig; print(sysconfig.get_paths()["purelib"])'
+    ], text=True).strip())
+    (site / "numpy.py").write_text('__version__ = "test"\\n')
+    (site / "torch.py").write_text('from types import SimpleNamespace\\n'
+                                  '__version__ = "test"\\n'
+                                  'version = SimpleNamespace(cuda=None)\\n')
+    patchelf = python.with_name("patchelf")
+    patchelf.write_text("#!/bin/sh\\nexit 0\\n")
+    patchelf.chmod(0o755)
+else:
+    sys.exit(f"unexpected uv args: {args}")
+""")
 
 
 def _source_tree(path: Path, version: str) -> Path:
@@ -385,12 +413,27 @@ def _tar(src: Path, out: Path) -> Path:
     return out
 
 
-def _stage(root: Path, source: Path, name: str) -> subprocess.CompletedProcess[str]:
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("GZ_", "PYTHON"))}
-    env.update({"GZ_SHM_ROOT": str(root), "GZ_SHM_ENV": str(root / "gz-env-local"),
-                "GZ_FORBID_PREFIX": "/nonexistent-nfs"})
-    return subprocess.run(["bash", str(BUILD), "src", str(source), name], env=env,
+def _build_env_vars(root: Path, **overrides: str) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GZ_", "PYTHON", "SLURM_"))}
+    env.update(GZ_SHM_ROOT=str(root), GZ_REQUIREMENTS=str(root / "requirements.txt"),
+               GZ_FORBID_PREFIX="/nonexistent-nfs", PATH=f"{root / 'tools'}:{env['PATH']}")
+    return dict(env, **overrides)
+
+
+def _build(root: Path, *args: str, **overrides: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["bash", str(BUILD), *args], env=_build_env_vars(root, **overrides),
                           capture_output=True, text=True, timeout=60)
+
+
+def _stage(root: Path, source: Path, name: str) -> subprocess.CompletedProcess[str]:
+    return _build(root, "src", str(source), name)
+
+
+def _env_path(root: Path, **overrides: str) -> Path:
+    proc = _build(root, "env", "--print-path", **overrides)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.count("\n") == 1
+    return Path(proc.stdout.strip())
 
 
 @pytest.fixture
@@ -398,8 +441,92 @@ def shm_root(tmp_path: Path) -> Path:
     root = tmp_path / "shm"
     root.mkdir(mode=0o700)
     root.chmod(0o700)
-    _fake_env(root)
+    _fake_uv(root)
+    (root / "requirements.txt").write_text("numpy==1\ntorch==2\n")
+    _env_path(root)
     return root
+
+
+def test_env_cache_hits_with_identical_requirements_in_another_kit(shm_root: Path) -> None:
+    first = _env_path(shm_root)
+    other_requirements = shm_root.parent / "other-kit.txt"
+    shutil.copy2(shm_root / "requirements.txt", other_requirements)
+    again = _env_path(shm_root, GZ_REQUIREMENTS=str(other_requirements))
+    assert first == again
+    assert len((shm_root / "pip-installs").read_text().splitlines()) == 1
+    proc = _build(shm_root, "env")
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == ""
+
+
+@pytest.mark.parametrize("override", ["GZ_PYTHON_VERSION", "GZ_TORCH_INDEX"])
+def test_env_cache_misses_when_requested_inputs_change(shm_root: Path, override: str) -> None:
+    first = _env_path(shm_root)
+    second = _env_path(shm_root, **{override: "changed"})
+    assert first != second
+    assert (first / ".staged_ok").is_file() and (second / ".staged_ok").is_file()
+
+
+def test_env_cache_misses_when_managed_python_changes(shm_root: Path) -> None:
+    base = Path(sys._base_executable).resolve()
+    managed = shm_root / "alternate-python"
+    (managed / "bin").mkdir(parents=True)
+    (managed / "lib").symlink_to(base.parent.parent / "lib", target_is_directory=True)
+    alternate = managed / "bin" / base.name
+    shutil.copy2(base, alternate)
+    first = _env_path(shm_root, TEST_BASE_PYTHON=str(alternate))
+    with alternate.open("ab") as binary:
+        binary.write(b"\0")
+    second = _env_path(shm_root, TEST_BASE_PYTHON=str(alternate))
+    assert first != second
+    assert (first / ".staged_ok").is_file()
+
+
+def test_job_selects_matching_env_and_source_after_requirements_change(tmp_path: Path, shm_root: Path) -> None:
+    legacy = shm_root / "gz-env-local"
+    legacy.mkdir()
+    (legacy / ".staged_ok").write_text("frozen\n")
+    first = _env_path(shm_root)
+    src = _source_tree(tmp_path / "source", "A")
+    before = _stage(shm_root, src, "campaign")
+    assert before.returncode == 0, before.stderr
+    (shm_root / "requirements.txt").write_text("numpy==2\ntorch==2\n")
+    missing = _stage(shm_root, src, "campaign")
+    assert missing.returncode != 0
+    assert "matching env missing" in missing.stderr
+
+    proc = subprocess.run(["bash", "-euo", "pipefail", "-c", 'source "$1"; printf "%s\\n" "$PY" "$S"',
+                           "job", str(JOB_ENV_SCRIPT)], capture_output=True, text=True, timeout=60,
+                          env=_build_env_vars(shm_root, GZ=str(tmp_path), GZ_SRC_ARCHIVE=str(src),
+                                              GZ_SRC_NAME="campaign"))
+    assert proc.returncode == 0, proc.stderr
+    python, staged_source = map(Path, proc.stdout.splitlines())
+    second = _env_path(shm_root)
+    assert first != second and python == second / "bin" / "python"
+    assert staged_source != Path(before.stdout.strip())
+    assert (staged_source / ".gd_built").is_file()
+    assert (first / ".staged_ok").is_file()
+    assert (legacy / ".staged_ok").read_text() == "frozen\n"
+
+
+def test_explicit_env_path_cannot_replace_a_published_env(shm_root: Path) -> None:
+    env = shm_root / "explicit"
+    assert _env_path(shm_root, GZ_SHM_ENV=str(env)) == env
+    first_key = (env / ".staged_ok").read_text()
+    (shm_root / "requirements.txt").write_text("numpy==2\ntorch==2\n")
+    mismatch = _build(shm_root, "env", "--print-path", GZ_SHM_ENV=str(env))
+    assert mismatch.returncode != 0 and mismatch.stdout == ""
+    assert (env / ".staged_ok").read_text() == first_key
+
+
+def test_interrupted_env_build_can_retry_without_publishing_bad_cache(shm_root: Path) -> None:
+    first = _env_path(shm_root)
+    (shm_root / "requirements.txt").write_text("numpy==2\ntorch==2\n")
+    failed = _build(shm_root, "env", "--print-path", TEST_PIP_FAIL="1")
+    assert failed.returncode == 17 and failed.stdout == ""
+    assert set((shm_root / "env").glob("*/.staged_ok")) == {first / ".staged_ok"}
+    second = _env_path(shm_root)
+    assert first != second and (second / ".staged_ok").is_file()
 
 
 def test_source_stage_is_keyed_by_identity(tmp_path: Path, shm_root: Path) -> None:

@@ -13,10 +13,10 @@
 #
 # Inputs: GZ (required); GZ_STAGE_RUN=1 with RUN and R_HOME (training; R_HOME
 # defaults to $GZ/runs/$RUN) to stage the run dir; GZ_SRC_ARCHIVE + GZ_SRC_NAME
-# (source tarball or directory, staged once per node and source identity; a
+# (source tarball or directory, staged per source and environment identity; a
 # source root S on /home is staged automatically); K (kit dir whose *.py/*.json
 # are copied to shm).
-# Outputs: PY, S, K, R (shm run dir when staged), GZ_SHM_ROOT; functions
+# Outputs: PY, S, K, R (shm run dir when staged), GZ_SHM_ROOT, GZ_SHM_ENV; functions
 # gz_start_sync, gz_final_sync. Exits the job (status 2) on any staging or
 # guard failure.
 
@@ -25,25 +25,18 @@ GZ_KIT_LIB="${GZ_KIT_LIB:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 # shellcheck source=gz_job_lib.sh
 source "$GZ_KIT_LIB/gz_job_lib.sh"
 export GZ_SHM_ROOT="${GZ_SHM_ROOT:-/dev/shm/$USER}"
-export GZ_SHM_ENV="${GZ_SHM_ENV:-$GZ_SHM_ROOT/gz-env-local}"
 export GZ_FORBID_PREFIX="${GZ_FORBID_PREFIX:-/home}"
 [ "$GZ_SHM_SYNC_SECS" -ge 300 ] || GZ_SHM_SYNC_SECS=300
 
-for p in "$GZ_SHM_ROOT" "$GZ_SHM_ENV"; do
-  case "$(realpath -m "$p")/" in
-    "$GZ_FORBID_PREFIX"/*) gz_die "guard: $p is under $GZ_FORBID_PREFIX (NFS); the env must be node-local" ;;
-  esac
-done
-case "$(realpath -m "$GZ_SHM_ENV")/" in
-  "$(realpath -m "$GZ_SHM_ROOT")"/*) ;;
-  *) gz_die "GZ_SHM_ENV=$GZ_SHM_ENV must live inside GZ_SHM_ROOT=$GZ_SHM_ROOT" ;;
-esac
-gz_secure_dir "$GZ_SHM_ROOT"
-mkdir -p "$GZ_SHM_ROOT"/{tmp,pycache,cache} || gz_die "cannot create $GZ_SHM_ROOT"
-
 # Never inherit an activated conda/NFS env from the submitting shell.
 unset PYTHONHOME PYTHONPATH CONDA_PREFIX CONDA_DEFAULT_ENV VIRTUAL_ENV
-export PATH="$GZ_SHM_ENV/bin:$(printf '%s' "$PATH" | tr ':' '\n' | grep -v -e '^/home/' -e 'anaconda' -e 'conda' | paste -sd:)"
+export PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v -e '^/home/' -e 'anaconda' -e 'conda' | paste -sd:)"
+export GZ_SHM_ENV
+GZ_SHM_ENV=$(bash "$GZ_KIT_LIB/build_shm_env.sh" env --print-path) \
+  || gz_die "node-local env build failed; NOT falling back to NFS"
+GZ_SHM_ROOT=$(realpath -m "$GZ_SHM_ROOT")
+mkdir -p "$GZ_SHM_ROOT"/pycache || gz_die "cannot create $GZ_SHM_ROOT/pycache"
+export PATH="$GZ_SHM_ENV/bin:$PATH"
 export PYTHONNOUSERSITE=1
 export PYTHONPYCACHEPREFIX="$GZ_SHM_ROOT/pycache"
 export TMPDIR="$GZ_SHM_ROOT/tmp"
@@ -56,10 +49,6 @@ export UV_CACHE_DIR="$GZ_SHM_ROOT/cache/uv"
 export MPLCONFIGDIR="$GZ_SHM_ROOT/cache/matplotlib"
 export GZ_REQUIRE_NODE_LOCAL=1
 
-if [ ! -f "$GZ_SHM_ENV/.staged_ok" ]; then
-  gz_log "no node-local env at $GZ_SHM_ENV; building from the internet"
-  bash "$GZ_KIT_LIB/build_shm_env.sh" env || gz_die "node-local env build failed; NOT falling back to NFS"
-fi
 PY="$GZ_SHM_ENV/bin/python"
 export PYTHON="$PY"
 hash -r
@@ -71,7 +60,7 @@ if [ -z "${GZ_SRC_ARCHIVE:-}" ] && [ -n "${S:-}" ]; then
 fi
 if [ -n "${GZ_SRC_ARCHIVE:-}" ]; then
   : "${GZ_SRC_NAME:?set GZ_SRC_NAME with GZ_SRC_ARCHIVE}"
-  # stdout carries only the staged path, keyed by the source's identity.
+  # stdout carries only the staged path, keyed by source and env identity.
   S=$(bash "$GZ_KIT_LIB/build_shm_env.sh" src "$GZ_SRC_ARCHIVE" "$GZ_SRC_NAME") || gz_die "source staging failed"
   [ -d "$S" ] || gz_die "source staging returned no directory: '$S'"
 fi
