@@ -636,6 +636,7 @@ def test_merged_router_matches_each_identity(device, include_extra):
 
 def test_merged_router_extreme_skew_without_candidate_padding(device, monkeypatch):
     import train.history_snapshot_batch as snapshot
+    import train.history_snapshot_router as snapshot_router
 
     step = _DecoderStep([(1, 1, 1), (2, 2, 1)], seed=22)
     step.counts = np.where(step.identities == 1, 1, 300)
@@ -645,8 +646,8 @@ def test_merged_router_extreme_skew_without_candidate_padding(device, monkeypatc
     )
     policies = _router_players((1, 2), device)
     original_pad = snapshot._pad
-    original_plan = snapshot._plan_candidate_buckets
-    original_report = snapshot.report_attention
+    original_plan = snapshot_router._plan_candidate_buckets
+    original_report = snapshot_router.report_attention
     planned = []
     report_calls = []
 
@@ -664,8 +665,9 @@ def test_merged_router_extreme_skew_without_candidate_padding(device, monkeypatc
         return original_report(q_b, k_x, v_x, rows, n, **kwargs)
 
     monkeypatch.setattr(snapshot, "_pad", row_only_pad)
-    monkeypatch.setattr(snapshot, "_plan_candidate_buckets", track_plan)
-    monkeypatch.setattr(snapshot, "report_attention", track_report)
+    monkeypatch.setattr(snapshot_router, "_pad", row_only_pad)
+    monkeypatch.setattr(snapshot_router, "_plan_candidate_buckets", track_plan)
+    monkeypatch.setattr(snapshot_router, "report_attention", track_report)
     groups, layout, fields, result = _merged_decoder(
         step, policies, device, return_logits=True,
     )

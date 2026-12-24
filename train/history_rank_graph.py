@@ -18,7 +18,8 @@ from train.history_rank_encoder import RANKS, TOKENS, _stacked_body
 from train.history_transfers import upload_arrays
 
 if TYPE_CHECKING:
-    from train.history_snapshot_batch import MergedLayout, SnapshotHeads
+    from train.history_snapshot_layout import MergedLayout
+    from train.history_snapshot_weights import SnapshotHeads
 
 ROWS = 128
 GROUPS = 32

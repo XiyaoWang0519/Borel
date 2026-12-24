@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from train import history_rollout as rollout
-from train import history_snapshot_batch as snapshot_batch
+from train import history_snapshot_weights as snapshot_weights
 from train.history_snapshot_batch import SnapshotHeads
 import tests.test_history_snapshot_batch as snapshot_tests
 
@@ -15,13 +15,13 @@ pytestmark = pytest.mark.usefixtures("no_tf32")
 
 def count_signatures(monkeypatch):
     calls = []
-    original = snapshot_batch.head_signature
+    original = snapshot_weights.head_signature
 
     def counted(actor):
         calls.append(actor)
         return original(actor)
 
-    monkeypatch.setattr(snapshot_batch, "head_signature", counted)
+    monkeypatch.setattr(snapshot_weights, "head_signature", counted)
     return calls
 
 

@@ -4,8 +4,14 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+import torch
 
-from train.history_snapshot_batch import LAYOUT_FIELDS, merged_layout
+from train.history_snapshot_batch import (
+    LAYOUT_FIELDS,
+    _resolve_stream_pad,
+    decoder_extra_arrays,
+    merged_layout,
+)
 
 
 def fixture(seed, unique, input_dtype):
@@ -112,3 +118,33 @@ def test_merged_layout_matches_scalar_placement(seed, unique, input_dtype, singl
             np.testing.assert_array_equal(actual, reference)
         else:
             assert actual == reference, field.name
+
+
+def test_decoder_stream_padding_matches_preuploaded_and_inferred_layout():
+    args = fixture(0, unique=False, input_dtype=np.uint8)
+    slots = args[1]
+    layout = merged_layout(*args)
+    widths = [len(group.keys) for group in args[0]]
+    width = max(widths)
+    expected = np.concatenate([slot * width + np.arange(count)
+                               for slot, count in zip(slots, widths)])
+    round_index = (args[2] % 5).astype(np.int32)
+    effective = (args[2] + 2).astype(np.int32)
+    rounds, padding, prefixes = decoder_extra_arrays(layout, slots, round_index, effective)
+    np.testing.assert_array_equal(rounds, round_index[layout.rows])
+    np.testing.assert_array_equal(padding, expected)
+    np.testing.assert_array_equal(prefixes, effective[layout.rows])
+    for array in (rounds, padding, prefixes):
+        assert array.dtype == np.int64
+        assert array.flags.c_contiguous
+
+    fields = {"row_pad": torch.from_numpy(layout.arrays[LAYOUT_FIELDS.index("row_pad")])}
+    device = torch.device("cpu")
+    for group_slots in (slots, None):
+        result, actual_width = _resolve_stream_pad(layout, group_slots, fields, device)
+        assert actual_width == width
+        torch.testing.assert_close(result, torch.from_numpy(expected))
+    fields["stream_pad"] = torch.from_numpy(padding)
+    result, actual_width = _resolve_stream_pad(layout, slots, fields, device)
+    assert actual_width == width
+    assert result is fields["stream_pad"]

@@ -20,7 +20,8 @@ from train.history_decoder import (
 from train.history_transfers import upload_arrays
 
 if TYPE_CHECKING:
-    from train.history_snapshot_batch import MergedLayout, SnapshotHeads
+    from train.history_snapshot_layout import MergedLayout
+    from train.history_snapshot_weights import SnapshotHeads
 
 ROWS = 128
 LENGTH = 160
@@ -79,7 +80,7 @@ class _DecoderGraph:
         self.graph = None
 
     def _body(self, heads: SnapshotHeads, pool: Tensor) -> Tensor:
-        from train.history_snapshot_batch import step_buckets
+        from train.history_snapshot_weights import step_buckets
 
         t, cfg = heads.tensors, heads.config
         slots, h, width = cfg.private_query_slots, cfg.heads, cfg.width

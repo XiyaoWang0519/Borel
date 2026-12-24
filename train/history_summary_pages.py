@@ -19,7 +19,7 @@ from train.history_transfers import upload_arrays
 
 if TYPE_CHECKING:
     from train.history_paged_cache import KVPagePool, PagedEntry, PagedHistoryCache
-    from train.history_snapshot_batch import SnapshotHeads
+    from train.history_snapshot_weights import SnapshotHeads
 
 MAX_GRAPHS = 48  # per padded event length
 Shape = tuple[int, int, int]
@@ -164,7 +164,7 @@ class PageRun:
 def prepare_pages(cache: PagedHistoryCache, heads: SnapshotHeads, entries: list[PagedEntry],
                   slots: list[int]) -> PageRun | None:
     """Replay the public computation or let the existing path handle the entire wave."""
-    from train.history_snapshot_batch import _slot_layout
+    from train.history_snapshot_layout import _slot_layout
 
     heads.summary_page_attempts += 1
     pool, cfg = cache.pool, heads.config

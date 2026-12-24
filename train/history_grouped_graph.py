@@ -17,7 +17,8 @@ from train.history_candidates import afterstate_features
 from train.history_transfers import upload_arrays
 
 if TYPE_CHECKING:
-    from train.history_snapshot_batch import MergedLayout, SnapshotHeads
+    from train.history_snapshot_layout import MergedLayout
+    from train.history_snapshot_weights import SnapshotHeads
 
 ROWS = 128
 CANDIDATES = 8192

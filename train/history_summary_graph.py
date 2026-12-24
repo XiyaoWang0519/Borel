@@ -16,7 +16,7 @@ from train.history_round_summary import summarize_stacked
 from train.history_transfers import upload_arrays
 
 if TYPE_CHECKING:
-    from train.history_snapshot_batch import SnapshotHeads
+    from train.history_snapshot_weights import SnapshotHeads
 
 LENGTH = 128
 ROWS = 32
@@ -42,7 +42,7 @@ class _Summaries:
         self.checked: dict[tuple[int, int, int], bool] = {}
 
     def _body(self, heads: SnapshotHeads, span: int, repeats: int) -> Tensor:
-        from train.history_snapshot_batch import SUMMARIZER_PREFIX
+        from train.history_snapshot_weights import SUMMARIZER_PREFIX
 
         values = {k[len(SUMMARIZER_PREFIX):]: v for k, v in heads.by_span[span].items()
                   if k.startswith(SUMMARIZER_PREFIX)}

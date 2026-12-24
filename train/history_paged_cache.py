@@ -870,7 +870,8 @@ def _merged_encode_rounds(parts, heads, size: int, rounds: list[int] | None,
 def _merged_project_summary_kv(pool, heads, rows: Tensor, flat: Tensor, entry_slots: list[int],
                                tokens: int) -> None:
     """Project summary rows with each entry's own stacked weights, as for new events."""
-    from train.history_snapshot_batch import _linear, _pad, _slot_layout
+    from train.history_snapshot_batch import _linear
+    from train.history_snapshot_layout import _pad, _slot_layout
     tensors, cfg, eps = heads.tensors, heads.config, heads.eps
     H = cfg.heads
     depth = cfg.width // H

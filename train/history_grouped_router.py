@@ -20,8 +20,8 @@ from train.history_rank_encoder import extract_cand_rank_weights
 from train.history_transfers import upload_arrays
 
 if TYPE_CHECKING:
-    from train.history_model import HistoryPolicyConfig
-    from train.history_snapshot_batch import MergedLayout
+    from train.history_policy_config import HistoryPolicyConfig
+    from train.history_snapshot_layout import MergedLayout
 
 
 @triton.jit

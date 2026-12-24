@@ -19,7 +19,7 @@ from train.history_shared_reduce import _ipc_buffer, _open
 
 if TYPE_CHECKING:
     from train.history_shared_reduce import SharedGpuReducer
-    from train.history_snapshot_batch import SnapshotHeads
+    from train.history_snapshot_weights import SnapshotHeads
 
 Key = tuple[int, str]
 
@@ -153,7 +153,7 @@ class SharedRouter:
     @torch.no_grad()
     def prepare(self, population, heads: SnapshotHeads | None) -> None:
         """Collectively install the resident history before the first decision."""
-        from train.history_snapshot_batch import RESERVED_SLOTS, _router_values
+        from train.history_snapshot_weights import RESERVED_SLOTS, _router_values
 
         r = self.reducer
         # No peer can overwrite a previously exported projection until every

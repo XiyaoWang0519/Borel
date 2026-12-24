@@ -20,7 +20,7 @@ from train.public_history import TOKEN_DIM
 
 if TYPE_CHECKING:
     from train.history_paged_cache import KVPagePool, PagedHistoryCache
-    from train.history_snapshot_batch import SnapshotHeads
+    from train.history_snapshot_weights import SnapshotHeads
 
 EVENTS = 640
 STREAMS = 160
