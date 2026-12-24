@@ -34,4 +34,8 @@
 
 [12 月 14 日的上榜记录](topics/action-set-and-botzone.md#前四组天梯)和[当时的选版依据](reports/local-ladder-2026-12-14.md)对应 u36456。最新存档的实际名次要看该版本的天梯记录。
 
+## 盲测牌桌已完成 32 桌首局模拟
+
+12 月 22 日，[最终版阵容](topics/action-set-and-botzone.md)在本机模拟到 32 桌开局。现有 VPS 的同机评测结束后，[4 个独立推理进程](reports/table-inference-2026-12-22.md)通过 32 桌首局模拟。部署包默认上限 32 桌。当时尚未开放公网。
+
 [训练与恢复](TRAINING.md) · [第一代收官评测](reports/borel1-finals-2026-12-22.md) · [研究边界](DESIGN.md) · [专题与报告](README.md) · [术语](GLOSSARY.md) · [以前的状态](archive/STATUS_HISTORY.md)
