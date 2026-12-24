@@ -40,9 +40,8 @@ import time
 
 import numpy as np
 
+from eval.danlm.plays import DIM_CARDS, RANK_OFFSET, action_identity, single_play
 from eval.danlm.pure import DanLMPlayer, PureDanLM
-from eval.v1t import encoder as enc
-from eval.v1t.player import action_identity
 
 SAMPLES = 20
 
@@ -131,8 +130,8 @@ class Verifier:
     def _is_declaration(self, vector: np.ndarray) -> bool:
         """A lone wild (or wild pair) whose rank bit is not the level rank."""
         level = self.player.round.level
-        cards = np.nonzero(vector[:enc.DIM_CARDS])[0].tolist()
-        rank = int(vector[enc.DIM_CARDS + 11:].argmax())
+        cards = np.nonzero(vector[:DIM_CARDS])[0].tolist()
+        rank = int(vector[RANK_OFFSET:].argmax())
         return cards == [level] and rank != level        # DanLM heart = suit 0: card = rank
 
     def wrap(self, agent) -> None:
@@ -155,7 +154,7 @@ class Verifier:
                               f"theirs {sorted(legal)} ours {mine.legal_cards}")
                 recorder.calls.clear()
                 card = int(fn(hand, legal, *args))
-                self.compare(phase, mine, recorder, enc.single_play(card))
+                self.compare(phase, mine, recorder, single_play(card))
                 return card
             return call
 

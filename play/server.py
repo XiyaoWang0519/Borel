@@ -45,7 +45,7 @@ import numpy as np
 
 from eval.history_policy import HistoryPolicy, apply_and_observe, load_history_policy
 from play.trial import Record, move, player_key
-from play.ttigd_predictions import projected_hands
+from play.predictions import projected_hands
 from train.public_history import PublicStream
 
 HUMAN = 0

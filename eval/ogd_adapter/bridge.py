@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import os
 import sys
-import tempfile
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -28,16 +27,6 @@ def ogd_root() -> Path:
             "Set OGD_ROOT to the clone's root directory."
         )
     return root
-
-
-def ogd_traces_dir() -> Path:
-    """Default output directory for generated traces: ``OGD_TRACES`` or a
-    scratch directory outside the repository. Never a path inside this repo;
-    `.gitignore` also ignores `ogd_traces/` as a defense in depth."""
-    override = os.environ.get("OGD_TRACES", "").strip()
-    if override:
-        return Path(override)
-    return Path(tempfile.gettempdir()) / "gd_ogd_traces"
 
 
 def _ensure_sys_path() -> Path:

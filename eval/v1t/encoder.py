@@ -36,32 +36,16 @@ from typing import Iterable, Sequence
 
 import numpy as np
 
-DIM_CARDS = 54
-DIM_PLAY = 80
+from eval.danlm.bridge import BIG_JOKER as BIG_JOKER, SMALL_JOKER
+from eval.danlm.plays import (DIM_CARDS, DIM_PLAY, TYPE_INDEX as TYPE_INDEX,
+                              card_rank as card_rank, single_play as single_play)
+
 DIM_STATE = 884
 DIM_ROW = DIM_STATE + DIM_PLAY
-SMALL_JOKER, BIG_JOKER = 52, 53
 
 OFF_HAND, OFF_OTHER, OFF_TRICK, OFF_PLAYED = 0, 54, 108, 428
 OFF_FINISHED, OFF_LEVEL, OFF_PHASE, OFF_RECEIVER, OFF_TRIBUTE = 644, 648, 661, 664, 668
 PHASES = {"give": 0, "back": 1, "play": 2}
-
-TYPE_INDEX = {"pass": 0, "single": 1, "double": 2, "triple": 3, "fullhouse": 4, "tube": 5,
-              "plate": 6, "straight": 7, "normalbomb": 8, "flushbomb": 9, "jokerbomb": 10}
-
-
-def card_rank(card: int) -> int:
-    """Natural rank index 0..12 of a DanLM card; 13 and 14 for the jokers."""
-    return 13 + card - SMALL_JOKER if card >= SMALL_JOKER else card % 13
-
-
-def single_play(card: int) -> np.ndarray:
-    """The 80-dim "single" play of one card (DanLM's ``cards_to_actions_80`` row)."""
-    row = np.zeros(DIM_PLAY, np.float32)
-    row[card] = 1.0
-    row[DIM_CARDS + TYPE_INDEX["single"]] = 1.0
-    row[DIM_CARDS + 11 + card_rank(card)] = 1.0
-    return row
 
 
 def tribute_received_rel(records: Iterable[tuple[int, int, int]], player: int) -> np.ndarray:

@@ -203,6 +203,10 @@ def test_merge_checks_deal_set_total_and_order_and_recomputes_statistics():
         pure_arena.merge([dict(a, deal_set_sha256="bad")])
     with pytest.raises(ValueError, match="expected 4"):
         pure_arena.merge([a], expected_deals=4)
+    with pytest.raises(ValueError, match="tile the deals"):
+        pure_arena.merge([a, a])
+    with pytest.raises(ValueError, match="wrong deal set for shard at offset 3"):
+        pure_arena.merge([a, dict(a, deal_offset=3)])
     b = dict(a, per_deal=a["per_deal"][::-1], levels_per_round=-9)
     merged = pure_arena.merge([b], expected_deals=3)
     assert merged["levels_per_round"] == a["levels_per_round"]

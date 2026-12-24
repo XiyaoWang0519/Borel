@@ -224,7 +224,7 @@ class ForecastPanel:
             hands = row.get("predictions",{}).get("hidden_cards",[])
             if hands and any("projected_cards" not in hand for hand in hands):
                 # Older replay logs contain expectations only.
-                from play.ttigd_predictions import complete_hidden_hands
+                from play.predictions import complete_hidden_hands
                 for hand, cards in zip(hands, complete_hidden_hands(hands)):
                     hand["projected_cards"] = cards
             self.canvas.turn+=1

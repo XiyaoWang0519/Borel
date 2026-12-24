@@ -22,10 +22,10 @@ What the agent does, reproduced on our engine's state:
   winner leads again, ``<wind>`` when the winner has finished and the lead
   passes on; the sequence ends with the seat to move.
 * **Decisions.** One Q value per legal play, first maximum wins. The legal set
-  is DanLM's, rebuilt from our full-mode list (``eval.v1t.player``). Tribute and
+  is rebuilt from our full-mode list (``eval.danlm.plays``). Tribute and
   back-tribute are model-driven: one row per legal card, the card as a single.
 
-The player keeps ``eval.v1t.player.V1TPlayer``'s protocol: ``begin_round(deal,
+The player uses the shared public history protocol: ``begin_round(deal,
 state)`` once per round, every applied action through ``observe``.
 """
 from __future__ import annotations
@@ -39,10 +39,10 @@ from typing import Any, Sequence
 import gd
 import numpy as np
 
-from eval.danlm.bridge import BIG_JOKER, card_ours_to_theirs, card_theirs_to_ours, hand_ours_to_theirs
-from eval.v1t import encoder as enc
-from eval.v1t.player import (RoundRecord, V1TPlayer, action_vector, break_ties,
-                             danlm_legal_plays)
+from eval.danlm import plays as enc
+from eval.danlm.bridge import BIG_JOKER, PLAY_TYPES, card_theirs_to_ours, hand_ours_to_theirs
+from eval.danlm.player import FullModePlayer, RoundRecord, anti_tribute_holders as anti_tribute_holders
+from eval.danlm.plays import action_vector, break_ties, danlm_legal_plays, tribute_plays
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_WEIGHTS = "ckpts/DanLM_v1/dansformer_v1_best_eval.pt"
@@ -57,8 +57,6 @@ RANK = 71             # 2..A, SB, HR
 TRI_GIVE, TRI_BACK, TRI_OPPO, SUB, WIND = 86, 87, 88, 89, 90
 VOCAB = 91
 
-_TYPES = ("pass", "single", "double", "triple", "fullhouse", "tube", "plate", "straight",
-          "normalbomb", "flushbomb", "jokerbomb")
 _RUN_LENGTH = {"tube": (3, 2), "plate": (2, 3), "straight": (5, 1), "flushbomb": (5, 1)}
 
 
@@ -106,16 +104,16 @@ def ordered_cards(cards: Sequence[int], play_type: str, rank: int, level: int) -
 
 def play_tokens(vector: np.ndarray, seat: int, level: int) -> list[int]:
     """``<P> <type> [<rank>] cards...`` for one 80-dim DanLM play."""
-    type_index = int(vector[enc.DIM_CARDS:enc.DIM_CARDS + 11].argmax())
+    type_index = int(vector[enc.DIM_CARDS:enc.RANK_OFFSET].argmax())
     tokens = [PLAYER + seat, PLAY_TYPE + type_index]
     if type_index == 0:
         return tokens
-    rank_bits = vector[enc.DIM_CARDS + 11:]
+    rank_bits = vector[enc.RANK_OFFSET:]
     rank = int(rank_bits.argmax()) if rank_bits.any() else -1
     if rank >= 0:
         tokens.append(RANK + rank)
     cards = [c for c in range(enc.DIM_CARDS) for _ in range(int(vector[c]))]
-    tokens.extend(CARD + c for c in ordered_cards(cards, _TYPES[type_index], rank, level))
+    tokens.extend(CARD + c for c in ordered_cards(cards, PLAY_TYPES[type_index], rank, level))
     return tokens
 
 
@@ -278,31 +276,17 @@ class Decision:
     legal_cards: list[int] | None = None   # tribute: DanLM card ints, ascending
 
 
-def anti_tribute_holders(deal: gd.DealSpec, state: gd.MatchState) -> list[int] | None:
-    """Seats recorded as resisting tribute, in the lockstep arena's order (twice for a lone holder)."""
-    order = [int(s) for s in deal.prev_order]
-    if sorted(order) != [0, 1, 2, 3] or state.phase != gd.Phase.Play:
-        return None
-    _, _, p3, p4 = order
-    is_double = (p3 - p4) % 4 == 2
-    holders = [s for s in ((p3, p4) if is_double else (p4,))
-               if list(state.hand(s)).count(BIG_JOKER) >= 2]
-    if not holders and is_double:
-        holders = [p4, p3]
-    return holders * 2 if len(holders) == 1 else holders
-
-
 def _tribute_tokens(kind: int, receiver: int | None, giver: int, card: int | None = None) -> list[int]:
     tokens = [kind, TRI_OPPO if receiver is None else PLAYER + receiver, PLAYER + giver]
     return tokens if card is None else tokens + [CARD + card]
 
 
-class DanLMPlayer(V1TPlayer):
+class DanLMPlayer(FullModePlayer):
     """DanLM v1 behind the scalar ``Policy`` and history protocols."""
 
     def __init__(self, model: Any = None, name: str = "danlm-v1") -> None:
-        network = PureDanLM(model) if model is None or isinstance(model, (str, os.PathLike)) else model
-        super().__init__(network, name)
+        super().__init__(name)
+        self.model = PureDanLM(model) if model is None or isinstance(model, (str, os.PathLike)) else model
         self.holders: list[int] | None = None
         self.plays: list[int] = []
 
@@ -372,7 +356,7 @@ class DanLMPlayer(V1TPlayer):
         phase = state.phase
         actions = self.engine_full.legal_actions(state)
         if phase in (gd.Phase.Tribute, gd.Phase.BackTribute):
-            cards = sorted({card_ours_to_theirs(int(a.cards[0])) for a in actions})
+            cards, legal = tribute_plays(actions)
             if phase == gd.Phase.Tribute:
                 receiver = None if record.is_double else record.prev_order[0]
                 tokens, name = head + _tribute_tokens(TRI_GIVE, receiver, seat), "give"
@@ -380,7 +364,6 @@ class DanLMPlayer(V1TPlayer):
                 tokens = head + self.back_prefix(record) + \
                     _tribute_tokens(TRI_BACK, record.back_to(seat), seat)
                 name = "back"
-            legal = np.stack([enc.single_play(c) for c in cards])
             q = self.model(tokens, seat, hand, legal)
             choice = int(np.argmax(q))
             card = card_theirs_to_ours(cards[choice])

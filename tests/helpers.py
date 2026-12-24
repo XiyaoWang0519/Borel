@@ -113,9 +113,9 @@ def dense(sparse: list, size: int) -> np.ndarray:
 
 def replay(round_: dict, player):
     """Yield (player decision, recorded decision) along a recorded round."""
-    from eval.danlm.arena import deal_from_json
-    from eval.history_policy import apply_and_observe
-    from eval.v1t.player import action_identity
+    from eval.danlm.plays import action_identity
+    from eval.danlm.rounds import deal_from_json
+    from eval.history_events import apply_and_observe
 
     deal = deal_from_json(round_["deal"])
     engine = gd.Engine(gd.RuleConfig.house(), gd.ActionConfig.full())

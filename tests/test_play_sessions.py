@@ -11,7 +11,7 @@ import pytest
 
 from eval.history_policy import HistoryPolicy
 from play.server import Game, PlayServer, RANKS
-from play.ttigd_predictions import projected_hands
+from play.predictions import projected_hands
 from tests.helpers import tiny_actor
 from tests.test_play_support import deal
 
@@ -109,7 +109,7 @@ def test_hands_reserve_public_cards_even_when_logits_disagree():
 
 
 def test_public_transfer_reserves_one_copy_without_claiming_both():
-    from play.ttigd_predictions import hidden_card_estimates
+    from play.predictions import hidden_card_estimates
 
     counts = np.zeros(54)
     counts[[4, 7]] = 2

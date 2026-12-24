@@ -14,7 +14,7 @@ import torch
 
 from eval.history_policy import HistoryPolicy, apply_and_observe, load_history_policy
 from play.server import PlayServer, RANKS, reading_label
-from play.ttigd_predictions import decision_predictions
+from play.predictions import decision_predictions
 
 
 def card_ids(names: list[str]) -> list[int]:

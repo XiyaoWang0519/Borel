@@ -38,6 +38,8 @@ from eval.danlm.bridge import (BIG_JOKER, NormalizedPlay, PlayIndex, card_ours_t
                                level_ours_to_theirs, normalize_action)
 from eval.danlm.platform import danlm_root as _danlm_root_path, require_danlm_platform
 from eval.danlm.results import score_duplicate  # re-exported for arena callers
+from eval.danlm.rounds import (deal_from_json as deal_from_json, deal_to_json as deal_to_json,
+                               generate_deals as generate_deals, has_tribute as has_tribute)
 from eval.duplicate import deal_set_sha256
 from eval.history_events import apply_and_observe, held_exchange_count, needs_history
 from eval.inputs import EvaluationFile, danlm_inputs
@@ -468,56 +470,6 @@ class LockstepRound:
             self.note("their_choice_reading", f"{play} -> {same_cards[0]}")
             return same_cards[0]
         return None
-
-
-# -- deals -----------------------------------------------------------------
-
-def generate_deals(count: int, seed: int, tribute_fraction: float = 0.5) -> list[gd.DealSpec]:
-    """Like ``eval.duplicate.generate_deals`` plus DanLM's random tribute setup."""
-    if count < 1 or not 0 <= tribute_fraction <= 1:
-        raise ValueError("positive deal count and tribute fraction in [0, 1] required")
-    rng = random.Random(seed)
-    deals = []
-    for _ in range(count):
-        deck = [card for card in range(54) for _ in range(2)]
-        rng.shuffle(deck)
-        deal = gd.DealSpec()
-        deal.hands = [sorted(deck[seat * 27:(seat + 1) * 27]) for seat in range(4)]
-        deal.level = rng.randrange(13)
-        deal.team_levels = [deal.level, deal.level]
-        deal.owner = -1
-        if rng.random() < tribute_fraction:
-            order = list(range(4))
-            rng.shuffle(order)
-            deal.prev_order = order
-        else:
-            deal.leader = rng.randrange(4)
-        deals.append(deal)
-    return deals
-
-
-def has_tribute(deal: gd.DealSpec) -> bool:
-    """True when the deal opens in its tribute phase (a full previous order)."""
-    return sorted(int(s) for s in deal.prev_order) == [0, 1, 2, 3]
-
-
-def deal_to_json(deal: gd.DealSpec) -> dict:
-    return {"hands": [list(h) for h in deal.hands], "level": int(deal.level),
-            "team_levels": list(deal.team_levels), "leader": int(deal.leader),
-            "prev_order": list(deal.prev_order) if has_tribute(deal) else []}
-
-
-def deal_from_json(payload: dict) -> gd.DealSpec:
-    deal = gd.DealSpec()
-    deal.hands = payload["hands"]
-    deal.level = payload["level"]
-    deal.team_levels = payload["team_levels"]
-    deal.owner = -1
-    if len(payload["prev_order"]) == 4:
-        deal.prev_order = payload["prev_order"]
-    else:
-        deal.leader = payload["leader"]
-    return deal
 
 
 # -- workers ---------------------------------------------------------------

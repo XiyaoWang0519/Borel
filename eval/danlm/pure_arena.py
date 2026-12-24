@@ -32,11 +32,10 @@ from typing import Any
 
 import numpy as np
 
-from eval.danlm.arena import (deal_from_json, deal_to_json, generate_deals, score_duplicate)
 from eval.danlm.pure import DanLMPlayer, PureDanLM, default_weights_path
-from eval.danlm.results import checked_rows, summarize
+from eval.danlm.results import checked_rows, score_duplicate, summarize
+from eval.danlm.rounds import deal_from_json, deal_to_json, generate_deals, play_leg as play_leg, play_round
 from eval.duplicate import bootstrap_interval, deal_set_sha256
-from eval.v1t.arena import play_leg
 
 _WORKER: dict[str, Any] = {}
 SEATINGS = (("a", ("ours", "danlm", "ours", "danlm")), ("b", ("danlm", "ours", "danlm", "ours")))
@@ -59,8 +58,8 @@ def _run_deals(job: list[dict]) -> list[dict]:
     for item in job:
         deal = deal_from_json(item["deal"])
         for leg, seats in SEATINGS:
-            r = play_leg(deal, seats, policy, danlm, random.Random(item["seed"]))
-            counts = {"danlm_declared_wild": r["v1t_declared_wild"]} if r["v1t_declared_wild"] else {}
+            r = play_round(deal, seats, policy, danlm, random.Random(item["seed"]))
+            counts = {"danlm_declared_wild": r["declared_wild"]} if r["declared_wild"] else {}
             out.append({"id": f"deal-{item['index']}/{leg}", "status": "ok", "seats": list(seats),
                         "finish_order": r["order"], "rewards": r["returns"],
                         "decisions": r["decisions"], "tribute": r["tribute"], "failure": None,

@@ -18,7 +18,7 @@ def main() -> None:
     ).decode().split("\0")
     names = {name for name in files if name.endswith((".cpp", ".h", ".py", "CMakeLists.txt"))}
     names.update(("CMakeLists.txt", "LICENSE", "play/public.py", "play/inference.py", "play/server.py", "play/trial.py",
-                  "play/ttigd_predictions.py", "play/ttigd_win_calibration.json",
+                  "play/predictions.py", "play/ttigd_win_calibration.json",
                   "play/calibration/u36000.json", "play/web/index.html", "play/web/app.js",
                   "play/web/borel.svg", "play/web/style.css", "play/deploy/Caddyfile",
                   "play/deploy/capacity.py", "play/deploy/borel.service", "play/deploy/build.sh", "play/deploy/README.md"))

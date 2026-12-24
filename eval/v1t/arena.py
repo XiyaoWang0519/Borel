@@ -24,70 +24,15 @@ import random
 import time
 from typing import Any
 
-import gd
 import numpy as np
 
-from eval.danlm.arena import deal_from_json, deal_to_json, generate_deals, has_tribute
+from eval.danlm.rounds import (deal_from_json, deal_to_json, generate_deals,
+                               has_tribute as has_tribute, play_leg as play_leg,
+                               tribute_kind as tribute_kind)
 from eval.duplicate import bootstrap_interval
-from eval.history_policy import apply_and_observe, needs_history
 from eval.v1t.player import V1TModel, V1TPlayer, default_model_path
 
 _WORKER: dict[str, Any] = {}
-
-
-def tribute_kind(deal: gd.DealSpec, state: gd.MatchState) -> str:
-    """none, single, double or anti, read right after ``set_deal``."""
-    if not has_tribute(deal):
-        return "none"
-    if state.phase == gd.Phase.Play:
-        return "anti"
-    p3, p4 = int(deal.prev_order[2]), int(deal.prev_order[3])
-    return "double" if (p3 - p4) % 4 == 2 else "single"
-
-
-def play_leg(deal: gd.DealSpec, seats: tuple[str, str, str, str], policy, v1t: V1TPlayer,
-             rng: random.Random, max_decisions: int = 2000) -> dict:
-    """One round; ``seats[s]`` is ``"ours"`` or ``"v1t"``. Returns a JSON-ready record."""
-    rules = gd.RuleConfig.house()
-    engine_full = gd.Engine(rules, gd.ActionConfig.full())
-    engine_canon = gd.Engine(rules, gd.ActionConfig())
-    engine_full.auto_pass = engine_canon.auto_pass = False
-    state = gd.MatchState()
-    engine_full.set_deal(state, deal)
-    kind = tribute_kind(deal, state)
-    v1t.begin_round(deal, state)
-    v1t.start_match()
-    listeners = [v1t]
-    if needs_history(policy):
-        policy.start_match()
-        listeners.append(policy)
-    elif hasattr(policy, "start_match"):
-        policy.start_match()
-    decisions = declared = 0
-    while state.phase != gd.Phase.RoundEnd:
-        if decisions >= max_decisions:
-            raise RuntimeError(f"round exceeded {max_decisions} decisions")
-        seat = int(state.to_move)
-        if seats[seat] == "ours":
-            actions = engine_canon.legal_actions(state)
-            if len(actions) == 1:
-                action = actions[0]
-            else:
-                action = actions[policy.select(engine_canon, state, actions, rng)]
-        else:
-            actions = engine_full.legal_actions(state)
-            if len(actions) == 1:
-                action = actions[0]
-            else:
-                decision = v1t.decide(state)
-                action, declared = decision.action, declared + int(decision.declared)
-        apply_and_observe(engine_full, state, action, listeners)
-        decisions += 1
-    if needs_history(policy) and policy.events_seen != v1t.events_seen:
-        raise RuntimeError("the two players saw different event counts")
-    result = engine_full.end_round(state)
-    return {"order": [int(s) for s in result.order], "returns": [int(r) for r in result.seat_return],
-            "decisions": decisions, "tribute": kind, "v1t_declared_wild": declared}
 
 
 def _init_worker(checkpoint: str, model: str | None, torch_threads: int) -> None:

@@ -177,7 +177,7 @@ own prediction heads at each of the player's play decisions (`/api/insight`):
 
 - beside each other seat, a projected hand: the closest integer deal to the
   model's expected card ownership that matches the public hand sizes.
-  `play.ttigd_predictions.projected_hands` reserves known tribute, return and
+  `play.predictions.projected_hands` reserves known tribute, return and
   anti-tribute cards before assigning the remaining copies. Green fills each visible card from
   the bottom in proportion to confidence. Hover over a card to see its confidence
   as a percentage, including the original estimate during round review. The line below gives the expected number right

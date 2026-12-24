@@ -21,9 +21,8 @@ import pytest
 
 pytest.importorskip("torch")
 
-from eval.danlm import pure  # noqa: E402
+from eval.danlm import plays as enc, pure  # noqa: E402
 from eval.danlm.arena import generate_deals  # noqa: E402
-from eval.v1t import encoder as enc  # noqa: E402
 from tests.helpers import (assert_covers_every_tribute_kind, dense as dense_row,  # noqa: E402
                            recorded_rounds, replay)
 
@@ -49,6 +48,14 @@ def real_model() -> pure.PureDanLM:
 
 def test_fixture_covers_every_tribute_kind():
     assert_covers_every_tribute_kind(ROUNDS)
+
+
+def test_standard_seed_keeps_the_original_deal_sequence():
+    from eval.duplicate import deal_set_sha256
+
+    assert deal_set_sha256(generate_deals(12, 2026111001)) == (
+        "30b9e1b686064c27d8f2aa8a9fa1fa69a75bbd6bcaa62884a8bed52f496b6bf2"
+    )
 
 
 @pytest.mark.parametrize("index", range(len(ROUNDS)), ids=[r["tribute"] for r in ROUNDS])

@@ -19,8 +19,9 @@ import numpy as np
 import pytest
 
 from eval.v1t import encoder as enc
-from eval.v1t.player import V1TPlayer, danlm_order_key, default_model_path
+from eval.v1t.player import V1TPlayer, break_ties, danlm_order_key, default_model_path
 from tests.helpers import assert_covers_every_tribute_kind, dense, recorded_rounds, replay
+from tests.test_public_history import run_isolated
 
 ROUNDS = recorded_rounds("v1t_reference.json.gz")
 
@@ -43,6 +44,35 @@ def real_model():
 
 def test_fixture_covers_every_tribute_kind():
     assert_covers_every_tribute_kind(ROUNDS)
+
+
+def test_round_runner_and_player_imports_need_no_torch():
+    run_isolated("""
+        import gzip
+        import json
+        from pathlib import Path
+        import random
+
+        import numpy as np
+        from eval.danlm import pure, pure_arena, pure_verify
+
+        assert 'eval.v1t' not in sys.modules
+
+        from eval.policies import RandomPolicy
+        from eval.v1t.arena import deal_from_json, play_leg
+        from eval.v1t.player import V1TPlayer
+
+        fixture = Path(sys.argv[1]) / 'tests/fixtures/v1t_reference.json.gz'
+        with gzip.open(fixture, 'rt') as stream:
+            rounds = json.load(stream)['rounds']
+        deal = deal_from_json(next(r['deal'] for r in rounds if r['tribute'] == 'double'))
+        player = V1TPlayer(lambda rows: np.zeros(len(rows), np.float32))
+        result = play_leg(deal, ('ours', 'v1t', 'ours', 'v1t'), policy=RandomPolicy(),
+                          v1t=player, rng=random.Random(115))
+        assert result == {'order': [2, 0, 1, 3], 'returns': [3, -3, 3, -3],
+                          'decisions': 90, 'tribute': 'double', 'v1t_declared_wild': 0}
+        assert player.events_seen == result['decisions']
+    """, blocked_packages={"torch", "onnxruntime"}, blocked_modules={"eval.history_policy"})
 
 
 @pytest.mark.parametrize("index", range(len(ROUNDS)), ids=[r["tribute"] for r in ROUNDS])
@@ -81,6 +111,10 @@ def test_order_key_lists_fewer_wilds_then_lexicographic():
     declared = _single(5, 1)                      # the wild declared as a 3
     assert danlm_order_key(spade, level) < danlm_order_key(natural, level)
     assert danlm_order_key(natural, level) < danlm_order_key(declared, level)
+    plays = np.stack([declared, natural, spade])
+    q = np.ones(len(plays), np.float32)
+    assert break_ties(q, plays, level) == 2
+    assert break_ties(q, plays[::-1], level) == 0
 
 
 def _single(card: int, rank: int) -> np.ndarray:
