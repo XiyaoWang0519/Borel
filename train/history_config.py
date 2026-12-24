@@ -8,212 +8,68 @@ default, help text and choices, whether ``--resume-set`` may change it
 ``foo_bar`` is the flag ``--foo-bar``; a ``bool`` field is a switch that is off
 by default.
 
-Only the standard library is imported, so run preparation never loads torch or
-the engine; the policy architecture is materialized on request. The
-auxiliary-head, observation-mode and archive-filter names are copies of
-``train.history_aux``, ``train.history_decoder`` and ``train.history_population``
-(``tests/test_history_config.py`` checks that they agree).
+The configuration can be parsed with just the standard library. Architecture
+and run checks live in ``train.config``. The engine and the policy class are
+loaded on demand.
 """
 from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, field, fields
-import math
-import numbers
 from typing import Any, TYPE_CHECKING
+
+from train.config.architecture import (
+    AUX_HEADS as _AUX_HEADS,
+    PRIVATE_OBS_MODES as _PRIVATE_OBS_MODES,
+    RESPONSE_MODES as _RESPONSE_MODES,
+    check_architecture as check_architecture,
+)
+from train.config.compatibility import (
+    RETIRED_OPTIONS as RETIRED_OPTIONS,
+    RETIRED_SETTINGS as RETIRED_SETTINGS,
+    RETIRED_SWITCHES as RETIRED_SWITCHES,
+    check_retired_options,
+)
+from train.config.options import (
+    ARCHIVE_FILTERS as _ARCHIVE_FILTERS,
+    DEFAULT_BEHAVIOR_PROBE_ROWS,
+    DEFAULT_BEHAVIOR_PROBE_SEED,
+    REWARD_SEMANTICS as REWARD_SEMANTICS,
+    TRIBUTE_POLICIES,
+    WILD_USAGES as _WILD_USAGES,
+    reward_semantics as reward_semantics,
+)
+from train.config.validation import check_run
 
 if TYPE_CHECKING:
     from train.history_policy_config import HistoryPolicyConfig
 
 
-_AUX_HEADS = ("next", "belief", "outcome", "lead", "rank_count", "can_beat", "branch")
-_PRIVATE_OBS_MODES = ("full", "card_counter", "card_counter_tribute")
-_WILD_USAGES = ("all", "minimal")
-# Who chooses Tribute/BackTribute cards: the engine's fixed rule (greedy_choice,
-# tribute_bot) or the learner's own policy (learned-tribute plan, December 2026).
-TRIBUTE_POLICIES = ("heuristic", "learned")
-
-
-# Shared by the Borel 2 segment launcher and benchmark comparators. Each
-# caller applies its own recipe and precision checks. The training CLI's
-# broader RESUME_OVERRIDES is generated separately from the config fields.
-RUNTIME_FLAGS = frozenset({"rollout_trim_cuda_cache", "rollout_adaptive_trim",
-                           "learner_cuda_graphs", "checkpoint_copy", "checkpoint_overlap",
-                           "ddp_fused_local_sum", "ddp_shared_adam", "ddp_shared_router",
-                           "ddp_coordinated_trim", "ddp_overlap_router",
-                           "rollout_host_bytes", "rollout_decoder_graph", "rollout_compact_context",
-                           "learner_small_attention", "learner_candidate_gate", "learner_hidden_grad",
-                           "learner_hidden_forward",
-                           "rollout_router_columns", "rollout_summary_graph", "learner_reuse_labels",
-                           "rollout_summary_pages", "rollout_early_ranks", "rollout_reserve_slots",
-                           "learner_parallel_norm", "grid_review_four_warps", "candidate_tiled_feedback",
-                           "candidate_split_report",
-                           "rollout_grouped_graph", "rollout_rank_graph", "learner_review_partials",
-                           "rollout_append_graph", "rollout_grouped_tiles", "rollout_short_graph",
-                           "grid_review_shared", "rollout_fused_readout",
-                           "rollout_fused_residual", "rollout_live_norm",
-                           "learner_grid_init_partials", "learner_candidate_partials", "learner_prefetch",
-                           "learner_adam_graph", "learner_clip_graph", "learner_head_grad", "learner_head_stats"})
-
-_ARCHIVE_FILTERS = ("thin", "strength_behavior", "nearest_pair")
-_RESPONSE_MODES = ("none", "auxiliary")
-# Rollout options removed in December 2026 (non-paged Triton KV cache, private
-# CUDA graphs, decision graphs). Checkpoints saved before then still carry
-# them; from_payload drops them when off and refuses a stored config that had
-# one switched on. The budgets and the Triton minimum batch only applied to
-# the removed paths, so any stored value is dropped.
-RETIRED_SWITCHES = ("rollout_private_graphs", "rollout_decision_graphs", "rollout_triton_cache")
-RETIRED_SETTINGS = ("rollout_graph_budget_mb", "rollout_graph_policy_budget_mb",
-                    "rollout_triton_min_batch")
-# Abandoned experiment options removed on December 9, 2026 (reduced-history
-# window, planted-habit diagnostic, private Q/K norms and split fusion, shared
-# router rounds, exploration floor, learning-rate decay, initialization from a
-# checkpoint, in-process snapshot A/B, split rollout device, observation-mask
-# warmup). Stored configs carry them at these values, which from_payload drops;
-# any other stored value is refused. ``rollout_device`` "cuda" was the learner's
-# own device in the old main line.
-RETIRED_OPTIONS = {
-    "window": (0,),
-    "habit_pack": ("",), "habit_axis": ("lead_single",), "habit_strength": (1.0,),
-    "habit_view": ("full",), "habit_init": ("",),
-    "private_qk_norm": ("none",), "private_fusion": ("sum",),
-    "candidate_share_rounds": (False,), "candidate_loop_steps": ("",),
-    "rollout_temperature": (1.0,), "rollout_epsilon": (0.0,), "behaviour_weight_cap": (1.0,),
-    "lr_final": (0.0,), "lr_decay_start": (0,), "lr_decay_updates": (0,),
-    "init_checkpoint": ("",), "batch_snapshot_policies_schedule": ("",),
-    "rollout_device": (None, "cuda"), "obs_mask_warmup_updates": (0,),
-    "normalize_advantages": (True,),
-}
-
-
-REWARD_SEMANTICS = {
-    "reward": "RoundResult.seat_return[team], team = seat % 2, on the team's last stored "
-              "row of the (env, team, round) trajectory; zero elsewhere",
-    "terminal": "done at round end; no bootstrap across rounds (value past the last "
-                "row is zero)",
-    "values": "current HistoryCritic(obs, hidden_counts) at learn time",
-    "trajectories": "completed rounds only; unfinished rounds carry over to the next update",
-    "advantages": "GAE(gamma, gae_lambda), normalized per minibatch",
-    "tribute": "engine greedy heuristic for Tribute/BackTribute rows; those rows are "
-               "never PPO rows but their public exchange events are in the stream",
-}
-
-# ``tribute_policy="learned"``: exchange rows with a real choice are PPO rows.
-_LEARNED_TRIBUTE = {
-    "tribute": "learned: every seat's policy chooses Tribute/BackTribute cards; the "
-               "learner's exchange rows with two or more candidates are PPO rows (same "
-               "loss, same minibatch advantage normalization as Play rows); a single "
-               "forced candidate is executed and not stored. Exchange events are public "
-               "only after the phase settles (simultaneous double tribute/back-tribute)",
-    "simultaneous_steps": "a double tribute or double back-tribute is one time step of "
-                          "the team trajectory: both teammates' rows bootstrap from the "
-                          "first row after the phase, with no gamma*lam between them",
-    "auxiliary_targets": "response and lead labels and losses on Play rows only",
-}
-
-
-def reward_semantics(tribute_policy: str = "heuristic") -> dict[str, str]:
-    """``REWARD_SEMANTICS`` of a run with this tribute policy (manifest record)."""
-    if tribute_policy not in TRIBUTE_POLICIES:
-        raise ValueError(f"tribute_policy must be one of {TRIBUTE_POLICIES}")
-    if tribute_policy == "heuristic":
-        return dict(REWARD_SEMANTICS)
-    return {**REWARD_SEMANTICS, **_LEARNED_TRIBUTE}
-
-
-def _validate_aux_heads(spec: str) -> None:
-    """Reject unknown auxiliary heads. Order is canonicalized when the policy is built."""
-    names = [part.strip() for part in str(spec).split(",") if part.strip()]
-    unknown = set(names) - set(_AUX_HEADS)
-    if unknown:
-        raise ValueError(f"unknown auxiliary heads {sorted(unknown)}; choose from {_AUX_HEADS}")
-
-
-def check_architecture(c: Any) -> None:
-    """Architecture rules shared by ``HistoryPPOConfig`` (checked when a run is
-    configured, without torch) and ``HistoryPolicyConfig`` (checked whenever a
-    model is built or loaded). ``c`` has the fields of both."""
-    if c.response_mode not in _RESPONSE_MODES:
-        raise ValueError("response_mode must be none or auxiliary")
-    if c.private_decoder_layers < 0:
-        raise ValueError("private_decoder_layers must not be negative")
-    if c.private_query_slots < 1:
-        raise ValueError("private_query_slots must be positive")
-    if c.private_obs_mode not in _PRIVATE_OBS_MODES:
-        raise ValueError(f"private_obs_mode must be one of {_PRIVATE_OBS_MODES}")
-    if c.private_query_slots > 1 and c.private_decoder_layers < 1:
-        raise ValueError("private_query_slots > 1 requires private_decoder_layers >= 1")
-    if c.candidate_router_rounds < 0:
-        raise ValueError("candidate_router_rounds must not be negative")
-    if min(c.candidate_router_width, c.candidate_router_heads, c.candidate_router_slots) < 1:
-        raise ValueError("candidate_router_width, candidate_router_heads and "
-                         "candidate_router_slots must be positive")
-    if c.candidate_router_width % c.candidate_router_heads:
-        raise ValueError("candidate_router_width must be divisible by candidate_router_heads")
-    if c.candidate_router_rounds > 0 and c.candidate_context:
-        raise ValueError("candidate_router replaces candidate_context; disable candidate_context")
-    if c.round_summary_tokens < 0 or c.round_summary_tokens % 4:
-        raise ValueError("round_summary_tokens must be 0 (off) or a positive multiple of 4")
-    if c.round_summary_tokens > 0:
-        if c.private_decoder_layers < 1:
-            raise ValueError("round_summary_tokens > 0 requires private_decoder_layers >= 1")
-        if c.round_summary_layers < 1:
-            raise ValueError("round_summary_layers must be positive")
-    if c.private_rank_layers < 0:
-        raise ValueError("private_rank_layers must not be negative")
-    if c.private_rank_layers > 0:
-        if c.private_hidden < 1:
-            raise ValueError("private_rank_layers > 0 requires private_hidden > 0")
-        if c.private_rank_width < 1 or c.private_rank_heads < 1:
-            raise ValueError("private_rank_width and private_rank_heads must be positive")
-        if c.private_rank_width % c.private_rank_heads:
-            raise ValueError("private_rank_width must be divisible by private_rank_heads")
-    if c.candidate_rank_readout and (c.private_rank_layers < 1 or c.candidate_router_rounds < 1):
-        raise ValueError("candidate_rank_readout requires private_rank_layers > 0 and "
-                         "candidate_router_rounds > 0")
-    if c.grid_layers < 0 or c.grid_width < 1:
-        raise ValueError("grid_layers must be nonnegative and grid_width positive")
-    if c.grid_layers:
-        if not (c.candidate_rank_readout and c.round_summary_tokens and c.candidate_afterstate
-                and c.candidate_router_rounds == 4 and c.candidate_router_slots == 8):
-            raise ValueError("grid_layers requires candidate_rank_readout, round summaries, "
-                             "candidate_afterstate and four router rounds with eight slots")
-        reviews = c.grid_reviews.split(",") if c.grid_reviews else []
-        if not set(reviews) <= {"1", "2", "3"} or len(set(reviews)) != len(reviews):
-            raise ValueError("grid_reviews must list unique rounds from 1,2,3 or be empty")
-    if c.critic_teaching and (not c.grid_layers or not c.critic_rank_layers or c.vrpo):
-        raise ValueError("critic_teaching requires a grid and structured value critic without VRPO")
-    if c.critic_rank_layers < 0:
-        raise ValueError("critic_rank_layers must not be negative")
-    if c.critic_rank_layers > 0:
-        if c.critic_rank_width < 1 or c.critic_rank_heads < 1:
-            raise ValueError("critic_rank_width and critic_rank_heads must be positive")
-        if c.critic_rank_width % c.critic_rank_heads:
-            raise ValueError("critic_rank_width must be divisible by critic_rank_heads")
-    if c.vrpo and c.vrpo_q_width < 1:
-        raise ValueError("vrpo_q_width must be positive")
-
-
 def _opt(default: Any, help: str | None = None, *, resume: bool = False,
          policy: bool | str = False, choices: tuple | None = None, cli: bool = True,
-         quiet: bool = False, kw_only: bool = False) -> Any:
+         quiet: bool = False, kw_only: bool = False,
+         collector: bool = False, runtime: bool = False) -> Any:
     """Declare a ``HistoryPPOConfig`` option.
 
     ``resume``: ``--resume-set`` may change it on a resumed run.
     ``policy``: copied into ``policy_config()``; a field name instead of True
     copies it only while that field is nonzero.
+    ``collector``: forward to HistoryCollector without the rollout_ prefix.
+    ``runtime``: allow the segment launcher and speed comparators to vary this
+    execution option while retaining their fixed recipe.
     ``cli``: False when another parser adds the flag (``history_ddp``).
     ``quiet``: left out of the stored configuration (``config_dict``) while at
     its default, so a run that does not use it stores exactly the keys it stored
     before the option existed. Borel 2 options (December 2026) are quiet.
     """
     return field(default=default, kw_only=kw_only, metadata=dict(
-        help=help, resume=resume, policy=policy, choices=choices, cli=cli, quiet=quiet))
+        help=help, resume=resume, policy=policy, choices=choices, cli=cli, quiet=quiet,
+        collector=collector, runtime=runtime))
 
 
-def _runtime_switch(help: str) -> Any:
+def _runtime_switch(help: str, *, collector: bool = False) -> Any:
     """Keep opt-in execution switches out of the original positional signature."""
-    return _opt(False, help, resume=True, quiet=True, kw_only=True)
+    return _opt(False, help, resume=True, quiet=True, kw_only=True, runtime=True, collector=collector)
 
 
 def config_dict(config: Any) -> dict[str, Any]:
@@ -374,10 +230,10 @@ class HistoryPPOConfig:
         "heuristic", "who chooses tribute and back-tribute cards: 'heuristic' (default, the "
                      "engine's fixed rule; exchange rows never train) or 'learned' (the "
                      "policy chooses and its multi-candidate exchange rows are PPO rows). "
-                     "Fixed for a lineage", choices=TRIBUTE_POLICIES)
+                     "Fixed for a lineage", choices=TRIBUTE_POLICIES, collector=True)
     causal_sdpa: bool = _opt(False)
     rollout_kv_cache: bool = _opt(
-        False, "public-only KV cache, invalidated across learner updates")
+        False, "public-only KV cache, invalidated across learner updates", collector=True)
     rollout_batched_attention: bool = _opt(False)
     rollout_wide_projection: bool = _opt(
         False, "with --rollout-batched-attention: one q/out projection over all rows "
@@ -393,7 +249,7 @@ class HistoryPPOConfig:
         False, "use fused FP32 Adam on CUDA for both networks (not bitwise)", resume=True)
     learner_cuda_graphs: bool = _opt(
         False, "replay the rank encoder, public stream and round summary during PPO on CUDA "
-               "with bounded padding and eager fallback", resume=True)
+               "with bounded padding and eager fallback", resume=True, runtime=True)
     learner_small_attention: bool = _runtime_switch(
         "ordered FP32 rank and board attention products during learning (L40S/L4)")
     learner_candidate_gate: bool = _runtime_switch(
@@ -417,10 +273,10 @@ class HistoryPPOConfig:
         False, "split the candidate scorer's first linear layer (and that of the "
                "all-candidate response head) into per-decision and per-candidate halves so "
                "shared state/context columns are projected once per decision (FP32; "
-               "summation order differs)", resume=True)
+               "summation order differs)", resume=True, collector=True)
     candidate_router_triton: bool = _opt(
         False, "fused FP32 Triton report/feedback attention for candidate_router on NVIDIA "
-               "CUDA (no 4D candidate expansion; deterministic)", resume=True)
+               "CUDA (no 4D candidate expansion; deterministic)", resume=True, collector=True)
     candidate_tiled_feedback: bool = _runtime_switch(
         "parallelize feedback over groups of 16 legal candidates in the FP32 router")
     candidate_split_report: bool = _runtime_switch(
@@ -446,29 +302,29 @@ class HistoryPPOConfig:
     rollout_paged_cache: bool = _opt(
         False, "one shared page pool for the public KV cache (snapshots share it, the "
                "learner has its own): fixed operations per encode call (bitwise on CPU; "
-               "tier 2 on CUDA)", resume=True)
+               "tier 2 on CUDA)", resume=True, collector=True)
     rollout_triton_paged_attention: bool = _opt(
         False, "read public encoder K/V directly from pages with Triton on NVIDIA CUDA "
-               "(FP32)", resume=True)
+               "(FP32)", resume=True, collector=True)
     rollout_compact_context: bool = _runtime_switch(
-        "compose public context row indices on CUDA from page ids and lengths")
+        "compose public context row indices on CUDA from page ids and lengths", collector=True)
     rollout_decoder_kv_cache: bool = _opt(
         False, "cache the learner decoder's K/V alongside public rollout pages (tier 2)",
-        resume=True)
+        resume=True, collector=True)
     rollout_snapshot_decoder_kv_cache: bool = _opt(
         False, "cache the snapshot seats' decoder K/V (kv_proj + k_norm, all decoder "
                "layers) in their shared rollout pages too, appended once per new public "
                "token instead of reprojected every step; more pool memory (FP32; snapshot "
-               "seats' reduction order differs)", resume=True)
+               "seats' reduction order differs)", resume=True, collector=True)
     rollout_compact_snapshot_kv: bool = _opt(
-        False, "project only occupied snapshot streams in the merged decoder", resume=True)
+        False, "project only occupied snapshot streams in the merged decoder", resume=True, collector=True)
     rollout_page_span: bool = _opt(
         False, "with --rollout-paged-cache: pad cache attention and decision memory to "
-               "64-token pages, not powers of two (FP32; not bitwise)", resume=True)
+               "64-token pages, not powers of two (FP32; not bitwise)", resume=True, collector=True)
     rollout_prefill_learner_cache: bool = _opt(
         False, "rebuild the learner's public KV cache for all current matches at the start "
                "of each collection, one pass per chunk and round wave (FP32; "
-               "learner seats' reduction order differs)", resume=True)
+               "learner seats' reduction order differs)", resume=True, collector=True)
     profile_collection: bool = _opt(
         False, "synchronized phase timings of collection (diagnostic only)", resume=True)
     profile_learn: bool = _opt(
@@ -480,52 +336,52 @@ class HistoryPPOConfig:
     batch_snapshot_policies: bool = _opt(
         False, "all snapshot identities' rows of a vector step in one merged actor call "
                "(train/history_snapshot_batch.py; same distribution; FP32, snapshot seats' "
-               "reduction order differs)", resume=True)
+               "reduction order differs)", resume=True, collector=True)
     batch_snapshot_encoder: bool = _opt(
         False, "with --batch-snapshot-policies and --rollout-paged-cache: encode all "
                "snapshot identities' public streams in one pass per step over stacked "
-               "encoder weights (FP32; snapshot seats' reduction order differs)", resume=True)
+               "encoder weights (FP32; snapshot seats' reduction order differs)", resume=True, collector=True)
     rollout_joint_learner: bool = _opt(
         False, "include learner rows in the merged snapshot inference call (FP32 order "
-               "may change, learner always samples)", resume=True)
+               "may change, learner always samples)", resume=True, collector=True)
     rollout_grouped_router: bool = _opt(
         False, "group merged router and belief grid projections by identity and skip heavy "
                "padding in the rank encoder and Triton paged cache (IEEE FP32 by default, "
-               "TF32 on NVIDIA Ampere or newer with --tf32)", resume=True)
+               "TF32 on NVIDIA Ampere or newer with --tf32)", resume=True, collector=True)
     rollout_host_bytes: bool = _runtime_switch(
-        "pack binary pending observations and actions as bytes once per vector step")
+        "pack binary pending observations and actions as bytes once per vector step", collector=True)
     rollout_grouped_graph: bool = _runtime_switch(
-        "CUDA graph for the grouped belief grid and candidate router during collection")
+        "CUDA graph for the grouped belief grid and candidate router during collection", collector=True)
     rollout_reserve_slots: bool = _runtime_switch(
-        "reserve at least 24 model slots to avoid repeated table and graph rebuilds")
+        "reserve at least 24 model slots to avoid repeated table and graph rebuilds", collector=True)
     rollout_short_graph: bool = _runtime_switch(
-        "specialize the merged CUDA graph for batches of up to 5120 candidates")
+        "specialize the merged CUDA graph for batches of up to 5120 candidates", collector=True)
     rollout_fused_readout: bool = _runtime_switch(
-        "fuse the five-rank gather and sum in the merged candidate CUDA graph")
+        "fuse the five-rank gather and sum in the merged candidate CUDA graph", collector=True)
     rollout_fused_residual: bool = _runtime_switch(
-        "combine candidate residuals and per-policy gates with grouped CUDA graph projections")
+        "combine candidate residuals and per-policy gates with grouped CUDA graph projections", collector=True)
     rollout_live_norm: bool = _runtime_switch(
-        "skip LayerNorm blocks beyond the actual candidate count in the grouped graph")
+        "skip LayerNorm blocks beyond the actual candidate count in the grouped graph", collector=True)
     rollout_grouped_tiles: bool = _runtime_switch(
-        "wider IEEE FP32 grouped board and candidate projection tiles")
+        "wider IEEE FP32 grouped board and candidate projection tiles", collector=True)
     rollout_router_columns: bool = _runtime_switch(
-        "store grouped 384-wide router projections with contiguous output columns")
+        "store grouped 384-wide router projections with contiguous output columns", collector=True)
     rollout_summary_graph: bool = _runtime_switch(
-        "replay completed public rounds with the original identity grouping on CUDA")
+        "replay completed public rounds with the original identity grouping on CUDA", collector=True)
     rollout_summary_pages: bool = _runtime_switch(
-        "read and store completed public rounds directly in the L40S page cache")
+        "read and store completed public rounds directly in the L40S page cache", collector=True)
     rollout_decoder_graph: bool = _runtime_switch(
-        "compact the private decoder and trunk into a grouped IEEE FP32 CUDA graph")
+        "compact the private decoder and trunk into a grouped IEEE FP32 CUDA graph", collector=True)
     rollout_rank_graph: bool = _runtime_switch(
-        "CUDA graphs for the Borel 2 merged private rank encoder during collection")
+        "CUDA graphs for the Borel 2 merged private rank encoder during collection", collector=True)
     rollout_early_ranks: bool = _runtime_switch(
-        "enqueue this decision's private ranks before preparing its public history pages")
+        "enqueue this decision's private ranks before preparing its public history pages", collector=True)
     rollout_append_graph: bool = _runtime_switch(
-        "CUDA graph for appending merged public events to paged history")
+        "CUDA graph for appending merged public events to paged history", collector=True)
     rollout_trim_cuda_cache: bool | None = _opt(
         None, "torch.cuda.empty_cache() after collect and after learn (allocator timing "
               "only; without it reserved memory only ratchets upward); auto follows "
-              "--batch-snapshot-policies", resume=True)
+              "--batch-snapshot-policies", resume=True, runtime=True)
     rollout_adaptive_trim: bool = _runtime_switch(
         "skip allocator trims while more than 20%% of device memory is free")
     tf32: bool = _opt(
@@ -581,15 +437,15 @@ class HistoryPPOConfig:
     population_archive_max_age_updates: int = _opt(
         0, "evict archive members older than this many updates (0: unbounded)", resume=True)
     population_behavior_probe_rows: int = _opt(
-        128, "number of stratified decisions in the archive behavior probe", resume=True)
+        DEFAULT_BEHAVIOR_PROBE_ROWS, "number of stratified decisions in the archive behavior probe", resume=True)
     population_behavior_probe_seed: int = _opt(
-        20261117, "deterministic seed for generating the archive behavior probe", resume=True)
+        DEFAULT_BEHAVIOR_PROBE_SEED, "deterministic seed for generating the archive behavior probe", resume=True)
     population_recent: int = _opt(4, resume=True)
     snapshot_probability: float = _opt(0.5, resume=True)
     snapshot_greedy: bool = _opt(
         False, "frozen snapshot seats (opponents and partners) play their highest-scored "
                "candidate, as in evaluation, instead of sampling; the learner's seats still "
-               "sample. Changes the training games, not the model", resume=True)
+               "sample. Changes the training games, not the model", resume=True, collector=True)
     ddp_global_minibatch: bool = _opt(
         False, "normalize advantages and weight the loss over the union of the ranks' "
                "minibatches, as one minibatch would be", resume=True, cli=False)
@@ -644,261 +500,12 @@ class HistoryPPOConfig:
     critic_layers: int = _opt(3, policy=True)
 
     def __post_init__(self) -> None:
-        for f in fields(self):
-            value = getattr(self, f.name)
-            if (isinstance(value, numbers.Real) and not isinstance(value, (bool, int))
-                    and not math.isfinite(value)):  # Real also covers NumPy scalars
-                raise ValueError(f"{f.name} must be finite")
-        check_architecture(self)
-        if self.teaching_warmup_updates < 0:
-            raise ValueError("teaching_warmup_updates must be nonnegative")
-        if self.learner_adam_graph and (not self.fused_adam or self.tf32):
-            raise ValueError("learner_adam_graph requires fused_adam and IEEE FP32")
-        if self.learner_clip_graph and self.tf32:
-            raise ValueError("learner_clip_graph requires IEEE FP32")
-        if self.ddp_shared_adam and not self.learner_adam_graph:
-            raise ValueError("ddp_shared_adam requires learner_adam_graph")
-        if self.ddp_shared_router and (not self.rollout_grouped_router or not self.rollout_joint_learner
-                                       or not self.rollout_router_columns or self.tf32
-                                       or self.candidate_router_width != 384):
-            raise ValueError("ddp_shared_router requires the joint grouped FP32 router with 384-wide columns")
-        if self.ddp_shared_adam and self.learner_cuda_graphs:
-            raise ValueError("ddp_shared_adam changes parameter addresses inside learner_cuda_graphs")
-        if (self.learner_head_grad or self.learner_head_stats) and self.tf32:
-            raise ValueError("learner_head_grad and learner_head_stats require IEEE FP32")
-        if self.learner_small_attention and self.tf32:
-            raise ValueError("learner_small_attention requires IEEE FP32")
-        if self.ddp_overlap_router and (
-                self.tf32 or self.candidate_router_width != 384 or self.candidate_router_rounds != 4
-                or self.learner_cuda_graphs):
-            raise ValueError("ddp_overlap_router needs the four-round 384-wide IEEE FP32 router "
-                             "without learner_cuda_graphs")
-        if self.learner_candidate_gate and (self.tf32 or not self.candidate_router_rounds
-                                            or self.candidate_router_width != 384):
-            raise ValueError("learner_candidate_gate requires the 384-wide IEEE FP32 candidate router")
-        if (self.learner_hidden_grad or self.learner_hidden_forward) and (
-                self.tf32 or not self.candidate_router_rounds or self.candidate_router_width != 384
-                or self.negative_slope != .01):
-            raise ValueError("learner_hidden_grad and learner_hidden_forward require the 384-wide "
-                             "IEEE FP32 candidate router with negative_slope=0.01")
-        if self.candidate_router_triton and not self.candidate_router_rounds:
-            raise ValueError("candidate_router_triton requires candidate_router_rounds > 0")
-        if self.learner_candidate_partials and not (
-                self.candidate_router_triton and not self.tf32
-                and (self.candidate_router_slots, self.candidate_router_heads,
-                     self.candidate_router_width) == (8, 8, 384)):
-            raise ValueError("learner_candidate_partials requires the IEEE FP32 "
-                             "Triton router with 8 slots, 8 heads and width 384")
-        if self.candidate_tiled_feedback and not (
-                self.candidate_router_triton and self.rollout_grouped_router and not self.tf32
-                and (self.candidate_router_slots, self.candidate_router_heads,
-                     self.candidate_router_width) == (8, 8, 384)):
-            raise ValueError("candidate_tiled_feedback requires the grouped IEEE FP32 "
-                             "Triton router with 8 slots, 8 heads and width 384")
-        if self.candidate_split_report and not (
-                self.candidate_router_triton and self.rollout_grouped_router and not self.tf32
-                and (self.candidate_router_slots, self.candidate_router_heads,
-                     self.candidate_router_width) == (8, 8, 384)):
-            raise ValueError("candidate_split_report requires the grouped IEEE FP32 "
-                             "Triton router with 8 slots, 8 heads and width 384")
-        if self.learner_grid_init_partials and not (
-                self.candidate_router_triton and self.grid_layers and self.grid_width == 128):
-            raise ValueError("learner_grid_init_partials requires width-128 grid Triton attention")
-        if (self.grid_review_four_warps or self.grid_review_shared or self.learner_review_partials) and not (
-                self.candidate_router_triton and self.grid_layers and self.grid_reviews
-                and self.grid_width == 128):
-            raise ValueError("grid_review_four_warps, grid_review_shared and learner_review_partials require "
-                             "candidate_router_triton and width-128 grid reviews")
-        if self.candidate_router_rounds > 0 and self.factor_scorer_input:
-            raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
-        if self.checkpoint_overlap and not self.checkpoint_copy:
-            raise ValueError("checkpoint_overlap requires checkpoint_copy")
-        if self.profile_collection_warmup < 0:
-            raise ValueError('profile_collection_warmup must not be negative')
-        if self.wild_usage not in _WILD_USAGES:
-            raise ValueError(f"wild_usage must be one of {_WILD_USAGES}")
-        if self.tribute_policy not in TRIBUTE_POLICIES:
-            raise ValueError(f"tribute_policy must be one of {TRIBUTE_POLICIES}")
-        if self.rollout_paged_cache and not self.rollout_kv_cache:
-            raise ValueError('rollout_paged_cache requires rollout_kv_cache')
-        if self.rollout_triton_paged_attention and not self.rollout_paged_cache:
-            raise ValueError("Triton paged attention requires rollout_paged_cache")
-        if self.rollout_compact_context and not (
-                self.rollout_triton_paged_attention and self.round_summary_tokens == 4
-                and self.max_rounds == 16):
-            raise ValueError("rollout_compact_context requires Triton pages and 16 x 4 summaries")
-        if ((self.rollout_decoder_kv_cache or self.rollout_snapshot_decoder_kv_cache)
-                and not (self.rollout_paged_cache and self.private_decoder_layers)):
-            raise ValueError("decoder K/V cache requires rollout_paged_cache and a private decoder")
-        if self.rollout_compact_snapshot_kv and not (self.private_decoder_layers and
-                                                     self.batch_snapshot_policies):
-            raise ValueError("compact snapshot K/V requires merged snapshot policies and a private decoder")
-        if self.rollout_page_span and not self.rollout_paged_cache:
-            raise ValueError('rollout_page_span requires rollout_paged_cache')
-        if self.rollout_prefill_learner_cache and not self.rollout_kv_cache:
-            raise ValueError('rollout_prefill_learner_cache requires the match-keyed '
-                             'rollout_kv_cache')
-        if self.batch_snapshot_encoder and not (self.rollout_paged_cache
-                                                and self.batch_snapshot_policies):
-            raise ValueError('batch_snapshot_encoder requires rollout_paged_cache and merged '
-                             'snapshot policies')
-        if self.rollout_grouped_router and not (
-                self.batch_snapshot_policies and self.candidate_router_triton):
-            raise ValueError("rollout_grouped_router needs batch_snapshot_policies, "
-                             "candidate_router_triton")
-        if self.rollout_adaptive_trim and (self.rollout_trim_cuda_cache is False or (
-                self.rollout_trim_cuda_cache is None and not self.batch_snapshot_policies)):
-            raise ValueError("rollout_adaptive_trim requires CUDA allocator trims to be enabled")
-        if self.ddp_coordinated_trim and not self.rollout_adaptive_trim:
-            raise ValueError("ddp_coordinated_trim requires rollout_adaptive_trim")
-        if self.rollout_grouped_tiles and not (
-                self.rollout_grouped_router and not self.tf32 and self.candidate_router_width == 384
-                and self.candidate_router_slots == 8):
-            raise ValueError("rollout_grouped_tiles requires 384-wide grouped IEEE FP32 inference")
-        if self.rollout_router_columns and not (
-                self.rollout_grouped_router and not self.tf32 and self.candidate_router_width == 384
-                and self.candidate_router_slots == 8 and self.candidate_router_heads == 8):
-            raise ValueError("rollout_router_columns requires the grouped IEEE FP32 Borel 2 router")
-        if self.rollout_summary_graph and not (
-                self.rollout_grouped_router and self.batch_snapshot_encoder and not self.tf32
-                and self.round_summary_tokens == 4 and self.round_summary_layers == 2
-                and self.max_rounds == 16 and self.width == 128 and self.heads == 8
-                and self.negative_slope == .01):
-            raise ValueError("rollout_summary_graph needs grouped Borel 2 summaries in IEEE FP32")
-        if self.rollout_summary_pages and not (
-                self.rollout_summary_graph and self.rollout_snapshot_decoder_kv_cache
-                and self.private_decoder_layers == 3 and self.grid_layers and self.grid_width == 128):
-            raise ValueError("rollout_summary_pages needs the Borel 2 summary graph and decoder pages")
-        if self.rollout_decoder_graph and not (
-                self.rollout_grouped_router and self.batch_snapshot_encoder
-                and self.rollout_snapshot_decoder_kv_cache and not self.tf32
-                and self.private_decoder_layers == 3 and self.private_query_slots == 4
-                and self.round_summary_tokens == 4 and self.max_rounds == 16
-                and self.width == 128 and self.heads == 8 and self.negative_slope == .01
-                and self.private_hidden == 1024 and self.trunk_hidden == 2048):
-            raise ValueError("rollout_decoder_graph needs grouped Borel 2 decoder pages in IEEE FP32")
-        if self.rollout_append_graph and not (
-                self.rollout_grouped_router and self.batch_snapshot_encoder
-                and self.rollout_triton_paged_attention and self.rollout_snapshot_decoder_kv_cache
-                and self.grid_layers and not self.tf32):
-            raise ValueError("rollout_append_graph requires grouped paged grid inference in IEEE FP32")
-        if self.rollout_rank_graph and not (
-                self.rollout_grouped_router and not self.tf32 and self.private_rank_layers == 4
-                and self.private_rank_width == 192 and self.private_rank_heads == 8
-                and self.private_hidden == 1024):
-            raise ValueError("rollout_rank_graph needs grouped Borel 2 rank inference in IEEE FP32")
-        if self.rollout_early_ranks and not (
-                self.rollout_rank_graph and self.batch_snapshot_encoder and self.rollout_kv_cache
-                and self.rollout_paged_cache and self.rollout_snapshot_decoder_kv_cache
-                and self.private_decoder_layers and self.grid_layers):
-            raise ValueError("rollout_early_ranks requires the rank graph and merged decoder and grid pages")
-        if self.rollout_reserve_slots and not self.rollout_grouped_graph:
-            raise ValueError("rollout_reserve_slots requires rollout_grouped_graph")
-        if self.rollout_short_graph and not self.rollout_grouped_graph:
-            raise ValueError("rollout_short_graph requires rollout_grouped_graph")
-        if self.rollout_live_norm and not self.rollout_grouped_graph:
-            raise ValueError("rollout_live_norm requires rollout_grouped_graph")
-        if self.rollout_fused_residual and not (self.rollout_grouped_graph
-                                                and self.candidate_router_width == 384
-                                                and self.candidate_router_rounds == 4):
-            raise ValueError("rollout_fused_residual requires a grouped graph with four 384-wide rounds")
-        if self.rollout_fused_readout and not (
-                self.rollout_grouped_graph and self.candidate_rank_readout
-                and self.candidate_router_width == 384):
-            raise ValueError("rollout_fused_readout requires a grouped graph and 384-wide rank readout")
-        if self.rollout_grouped_graph and not (
-                self.rollout_grouped_router and self.grid_layers and self.grid_width <= 128
-                and self.private_decoder_layers and not self.tf32):
-            raise ValueError("rollout_grouped_graph requires rollout_grouped_router, "
-                             "a private decoder, grid width <= 128 and IEEE FP32")
-        if self.rollout_joint_learner and not (self.batch_snapshot_encoder and
-                self.rollout_decoder_kv_cache == self.rollout_snapshot_decoder_kv_cache):
-            raise ValueError("rollout_joint_learner needs batch_snapshot_encoder "
-                             "and matching decoder KV cache settings")
-        if self.rollout_wide_projection and not self.rollout_batched_attention:
-            raise ValueError('rollout_wide_projection requires rollout_batched_attention')
-        if self.learner_cuda_graphs and not (
-                self.private_rank_layers and self.round_summary_tokens and self.causal_sdpa):
-            raise ValueError("learner_cuda_graphs needs a rank encoder, round summaries and causal_sdpa")
-        if self.learner_length_groups < 0:
-            raise ValueError("learner_length_groups must not be negative")
-        if min(self.num_envs, self.steps_per_update, self.epochs, self.minibatch_matches,
-               self.checkpoint_updates) <= 0:
-            raise ValueError("environment, step, epoch, minibatch and checkpoint counts "
-                             "must be positive")
-        if self.balance_candidates and (
-                self.microbatch_candidates <= 0 or 0 < self.microbatch_matches < self.minibatch_matches):
-            raise ValueError("balance_candidates needs a positive candidate target and "
-                             "room for a full minibatch of matches")
-        if self.microbatch_candidates < 0:
-            raise ValueError("microbatch_candidates must not be negative")
-        if self.microbatch_matches < 0:
-            raise ValueError("microbatch_matches must not be negative")
-        if not 0 < self.gamma <= 1 or not 0 <= self.gae_lambda <= 1:
-            raise ValueError("gamma must be in (0, 1] and gae_lambda in [0, 1]")
-        if self.lr <= 0 or self.clip <= 0 or self.entropy < 0:
-            raise ValueError("lr and clip must be positive; entropy must not be negative")
-        if (self.snapshot_updates < 0 or self.population_recent < 1
-                or not 0 <= self.snapshot_probability <= 1
-                or self.population_archive_every < 0 or self.population_archive_size < 1
-                or not 0 <= self.population_archive_share <= 1):
-            raise ValueError("invalid population schedule")
-        if self.population_archive_filter not in _ARCHIVE_FILTERS:
-            raise ValueError(f"population_archive_filter must be one of {_ARCHIVE_FILTERS}")
-        if not 0 <= self.population_archive_min_tv <= 1:
-            raise ValueError("population_archive_min_tv must be finite and in [0, 1]")
-        if self.population_archive_max_age_updates < 0:
-            raise ValueError("population_archive_max_age_updates must not be negative")
-        if self.population_behavior_probe_rows < 1:
-            raise ValueError("population_behavior_probe_rows must be positive")
-        if self.response_coef < 0:
-            raise ValueError("response_coef must be finite and nonnegative")
-        if self.response_mode != "none" and self.response_coef == 0:
-            raise ValueError("prediction arms require a positive response_coef")
-        if self.learner_chosen_response and self.response_mode != "auxiliary":
-            raise ValueError("learner_chosen_response needs the auxiliary response mode")
-        _validate_aux_heads(self.aux_heads)
-        if self.aux_coef < 0 or self.aux_warmup_updates < 0:
-            raise ValueError("aux_coef must be finite and nonnegative; aux_warmup_updates >= 0")
-        if self.aux_heads and self.aux_coef == 0:
-            raise ValueError("auxiliary heads require a positive aux_coef")
-        if self.can_beat_candidates < 1:
-            raise ValueError("can_beat_candidates must be positive")
-        if not (0.0 < self.entropy_floor <= 1.0):
-            raise ValueError("entropy_floor must lie in (0, 1] (1 is off)")
-        if not (0.0 <= self.entropy_clear_low < self.entropy_clear_high <= 1.0):
-            raise ValueError("entropy_clear_low < entropy_clear_high, both in [0, 1], required")
-        if not (0 <= self.entropy_tighten_start <= self.entropy_tighten_end):
-            raise ValueError("0 <= entropy_tighten_start <= entropy_tighten_end required")
-        if self.entropy_relax_period < 0 or not 0.0 <= self.entropy_relax_share <= 1.0:
-            raise ValueError("entropy_relax_period >= 0 and entropy_relax_share in [0, 1] required")
-        if self.entropy_relax_period and self.entropy_floor == 1.0:
-            raise ValueError("entropy_relax_period relaxes a tightened entropy weight: it needs "
-                             "entropy_floor < 1")
-        if not 0.0 <= self.solo_learner_share <= 1.0:
-            raise ValueError("solo_learner_share must lie in [0, 1]")
-        if self.branch_points < 0 or self.branch_candidates < 2:
-            raise ValueError("branch_points must not be negative; branch_candidates >= 2")
-        if not 0.0 <= self.branch_confident_share <= 1.0:
-            raise ValueError("branch_confident_share must lie in [0, 1]")
-        if not math.isfinite(self.branch_coef) or self.branch_coef < 0 or self.branch_warmup_updates < 0:
-            raise ValueError("branch_coef must be finite and nonnegative; branch_warmup_updates >= 0")
-        if self.branch_points:
-            if "branch" not in [part.strip() for part in str(self.aux_heads).split(",")]:
-                raise ValueError("branch_points needs the branch head (--aux-heads ...,branch)")
-            if self.tribute_policy != "heuristic":
-                raise ValueError("branch learning does not support tribute_policy=learned yet")
-            if self.rollout_joint_learner:
-                raise ValueError("branch learning needs the learner's own actor call; "
-                                 "rollout_joint_learner is not supported")
-        if self.vrpo:
-            if not self.snapshot_greedy:
-                raise ValueError("vrpo requires --snapshot-greedy")
-            if self.tribute_policy != "heuristic":
-                raise ValueError("vrpo requires tribute_policy=heuristic")
-            if self.rollout_joint_learner:
-                raise ValueError("vrpo needs the learner's own actor call; "
-                                 "rollout_joint_learner is not supported")
+        check_run(self)
+
+    def collector_options(self) -> dict[str, Any]:
+        """Static rollout choices. The trainer supplies live objects and callbacks."""
+        return {f.name.removeprefix("rollout_"): getattr(self, f.name)
+                for f in fields(self) if f.metadata["collector"]}
 
     def policy_config(self) -> HistoryPolicyConfig:
         """The stored architecture: the fields declared with ``policy``."""
@@ -920,15 +527,7 @@ class HistoryPPOConfig:
 
     @classmethod
     def from_payload(cls, config: dict[str, Any], **overrides: Any) -> "HistoryPPOConfig":
-        on = [k for k in RETIRED_SWITCHES if config.get(k)]
-        if on:
-            raise ValueError(f"stored config enables removed rollout option(s) {on}; "
-                             "resume it with an older source tree")
-        retired = {k: config[k] for k, allowed in RETIRED_OPTIONS.items()
-                   if k in config and config[k] not in allowed}
-        if retired:
-            raise ValueError(f"stored config sets removed option(s) {retired}; "
-                             "resume it with an older source tree")
+        check_retired_options(config)
         names = {f.name for f in fields(cls)}
         values = {k: v for k, v in config.items() if k in names}
         values.update(overrides)
@@ -942,6 +541,8 @@ class HistoryPPOConfig:
 # change the dynamics: snapshot_updates/snapshot_greedy, negative_slope and
 # wild_usage. Architecture choices are never resumable.
 RESUME_OVERRIDES = frozenset(f.name for f in fields(HistoryPPOConfig) if f.metadata["resume"])
+# Narrower than resume overrides. Each caller also checks its recipe and precision.
+RUNTIME_FLAGS = frozenset(f.name for f in fields(HistoryPPOConfig) if f.metadata["runtime"])
 _SCALARS = {"int": int, "float": float, "float | None": float, "str": str}
 
 

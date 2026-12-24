@@ -21,10 +21,10 @@ import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
+from train.config.architecture import PRIVATE_OBS_MODES as PRIVATE_OBS_MODES
 from train.history_activation import activate, activation_module, check_slope
 from train.history_attention import private_sdpa
 
-PRIVATE_OBS_MODES = ("full", "card_counter", "card_counter_tribute")
 CARD_COUNTER_OBS_KEEP_SLICES = ((0, 216), (648, 968), (1430, 1439))
 # card_counter plus this round's public tribute exchanges and the tribute cards
 # publicly known to still be in a seat's hand (kObsTribute, kObsKnownHoldings).

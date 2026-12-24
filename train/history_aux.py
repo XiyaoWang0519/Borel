@@ -69,10 +69,13 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
+from train.config.architecture import (
+    AUX_HEADS as AUX_HEADS,
+    canonical_aux_heads as canonical_aux_heads,
+    parse_aux_heads as parse_aux_heads,
+)
 from train.public_history import TOKEN_DIM
 from train.rollout_targets import HIDDEN_SEATS, NUM_CARDS
-
-AUX_HEADS = ("next", "belief", "outcome", "lead", "rank_count", "can_beat", "branch")
 
 # Public token layout (train/public_history.py public_token, cpp/include/gd/encoder.h).
 SEAT = slice(0, 4)
@@ -105,19 +108,6 @@ RANK_COUNT_LOGITS = HIDDEN_SEATS * RANK_COUNT_PER_SEAT
 # can_beat: per hidden seat 3 classes (cannot, bomb only, ordinary) + 1 finish logit.
 CAN_BEAT_CLASSES = 3
 CAN_BEAT_LOGITS = HIDDEN_SEATS * (CAN_BEAT_CLASSES + 1)
-
-
-def parse_aux_heads(spec: str) -> tuple[str, ...]:
-    """``"next,belief"`` -> ``("next", "belief")`` in canonical order; "" -> ()."""
-    names = [part.strip() for part in str(spec).split(",") if part.strip()]
-    unknown = set(names) - set(AUX_HEADS)
-    if unknown:
-        raise ValueError(f"unknown auxiliary heads {sorted(unknown)}; choose from {AUX_HEADS}")
-    return tuple(name for name in AUX_HEADS if name in names)
-
-
-def canonical_aux_heads(spec: str) -> str:
-    return ",".join(parse_aux_heads(spec))
 
 
 def _next_slices() -> dict[str, slice]:

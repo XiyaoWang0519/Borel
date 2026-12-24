@@ -145,7 +145,9 @@ For the current training path, see [Borel 2](#borel-2-reference-training). The l
 | [history_optimizer.py](history_optimizer.py) | prod | Adam construction, step placement, moment ownership and parameter mapping for added heads |
 | [history_resume.py](history_resume.py) | prod | Checkpoint payload, effective configuration, identity checks and state restoration |
 | [history_runtime.py](history_runtime.py) | prod | Actor kernel switches, learner graphs, collector setup and CUDA memory trimming |
-| `history_config.py` | prod | `HistoryPPOConfig` (one declaration per option, from which the CLI flags, `RESUME_OVERRIDES` and `policy_config` are generated), validation |
+| `history_config.py` | prod | Run options. Field declarations generate CLI flags, resume overrides, launcher switches, stored policy inputs and collector settings |
+| `config/architecture.py`, `config/validation.py` | prod | Shared policy constraints and ordered checks on a full training configuration |
+| `config/options.py`, `config/compatibility.py` | prod | Rule and archive options, reward records and accepted values for retired checkpoint keys. All modules in `config/` use the standard library only |
 | `history_reporting.py` | prod | Effective run manifest, critic calibration, learned tribute and per-update metrics |
 | `history_profiling.py` | diag | Optional cProfile runs and per-phase torch profiles |
 | `checkpoint_average.py` | diag | Mean of N checkpoints of one lineage, for evaluation only (cannot be resumed) |
@@ -245,7 +247,7 @@ There is **no config file** for the Transformer. A run is defined by command-lin
 ## Three contracts of a config option
 
 An option is declared once, as a `HistoryPPOConfig` field made with `_opt`
-(`history_config.py`): default, help text, choices, and two switches. The field `foo_bar`
+(`history_config.py`): default, help text, choices and routing metadata. The field `foo_bar`
 becomes the flag `--foo-bar` (a `bool` is an off-by-default switch); `resume=True` puts it
 in `RESUME_OVERRIDES`; `policy=True` copies it into `policy_config()` (a field name instead
 of True copies it only while that switch is nonzero, as the router and rank-field sizes
@@ -253,7 +255,7 @@ are). The option then matters in three places:
 
 | Contract | Where | Consequence |
 |---|---|---|
-| Fresh run | The `_opt` declaration; validation in `HistoryPPOConfig.__post_init__`, architecture rules in `check_architecture` (shared with `HistoryPolicyConfig`) | Defines a new lineage |
+| Fresh run | The `_opt` declaration; checks in `config/validation.py`, architecture rules in `config/architecture.py` (shared with `HistoryPolicyConfig`) | Defines a new lineage |
 | Stored architecture | A `HistoryPolicyConfig` field (`history_policy_config.py`) of the same name, filled by `policy_config` and saved as `model_config` through `config_record`; declare it with `_arch(default)` so the record omits it while it is off (`_arch(default, "switch")`: while that switch is off) | Loading calls `HistoryPolicyConfig.from_record(model_config)`: removing or renaming a saved field breaks old checkpoints unless it is listed in `RETIRED_POLICY_KEYS`; changing a default changes the meaning of checkpoints that omit it |
 | Resume | `resume=True`, used via `--resume-set KEY=VALUE`, typed by the field's annotation | The saved `config` replaces the command-line one; only `--updates` and these keys can change it. Absent saved keys take today's defaults, unknown ones are ignored (`HistoryPPOConfig.from_payload`) |
 
@@ -271,13 +273,18 @@ are also keyword-only. This keeps the original positional calls to
 `HistoryPPOConfig` and `HistoryCollector` valid, including all arguments
 through `tribute_policy` on the collector.
 
-`history_config.RUNTIME_FLAGS` lists the implementation switches shared by
-the Borel 2 segment launcher and the two benchmark comparators. Each caller
-checks its own recipe and precision constraints. General `--resume-set`
-eligibility comes from the config fields' `resume` metadata.
+Use `collector=True` for a static setting passed to `HistoryCollector`. The
+keyword is the field name with a leading `rollout_` removed. Live objects,
+callbacks and per-update profiling stay in `history_runtime.make_collector`.
 
-Removing an option: list its stored key and the value it always had in `RETIRED_OPTIONS`
-(`history_config.py`) or `RETIRED_POLICY_KEYS` (`history_policy_config.py`). A stored config with
+`_runtime_switch` also sets `runtime=True`. Only mark an option this way if
+the Borel 2 segment launcher and the benchmark comparators may vary it while
+keeping the recipe fixed. These fields form `history_config.RUNTIME_FLAGS`.
+Each caller checks its own recipe and precision constraints. General
+`--resume-set` eligibility comes from the config fields' `resume` metadata.
+
+When removing an option, list its stored key and inactive value in `config/compatibility.py`
+under `RETIRED_OPTIONS` for runs or `RETIRED_POLICY_KEYS` for stored architectures. A stored config with
 that value loads with the key dropped; any other value is refused with an error naming the
 key. `tests/test_history_config.py` rebuilds the stored configs of the kept checkpoints
 under `.work/` (skipped where absent). Options removed on December 9, 2026: the window

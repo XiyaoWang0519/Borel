@@ -1,5 +1,6 @@
 """Run preparation uses history configuration without loading the training runtime."""
 from dataclasses import asdict
+import inspect
 from pathlib import Path
 import subprocess
 import sys
@@ -480,9 +481,29 @@ def test_config_record_omits_switched_off_groups():
 def test_configuration_name_copies_match_their_owners():
     from train import history_aux, history_config, history_decoder, history_population
 
-    assert history_config._AUX_HEADS == history_aux.AUX_HEADS
-    assert history_config._PRIVATE_OBS_MODES == history_decoder.PRIVATE_OBS_MODES
-    assert history_config._ARCHIVE_FILTERS == history_population.ARCHIVE_FILTERS
+    assert history_config._AUX_HEADS is history_aux.AUX_HEADS
+    assert history_config._PRIVATE_OBS_MODES is history_decoder.PRIVATE_OBS_MODES
+    assert history_config._ARCHIVE_FILTERS is history_population.ARCHIVE_FILTERS
     defaults = HistoryPPOConfig()
     assert defaults.population_behavior_probe_rows == history_population.DEFAULT_BEHAVIOR_PROBE_ROWS
     assert defaults.population_behavior_probe_seed == history_population.DEFAULT_BEHAVIOR_PROBE_SEED
+
+
+def test_collector_settings_cover_only_static_arguments():
+    from train.history_rollout import HistoryCollector
+
+    params = inspect.signature(HistoryCollector).parameters
+    supplied_at_runtime = {
+        "env", "actor", "store", "buffer", "generator", "device", "seat_policy",
+        "resolve_policy", "assignment_log", "identity_update", "profile",
+    }
+    diagnostics = {"record_choices", "reuse_cache_lengths"}
+    settings = HistoryPPOConfig().collector_options()
+    assert settings.keys() == set(params) - supplied_at_runtime - diagnostics
+    assert settings == {k: params[k].default for k in settings}
+    changed = HistoryPPOConfig(rollout_kv_cache=True, batch_snapshot_policies=True,
+                               rollout_host_bytes=True, tribute_policy="learned")
+    assert changed.collector_options() == {
+        **settings, "kv_cache": True, "batch_snapshot_policies": True,
+        "host_bytes": True, "tribute_policy": "learned",
+    }

@@ -30,11 +30,9 @@ import numpy as np
 import torch
 
 from train.common.inputs import DecisionInputs, StreamBatch
+from train.config.options import ARCHIVE_FILTERS, DEFAULT_BEHAVIOR_PROBE_ROWS, DEFAULT_BEHAVIOR_PROBE_SEED
 from train.history_model import HistoryActor
 
-ARCHIVE_FILTERS = ("thin", "strength_behavior", "nearest_pair")
-DEFAULT_BEHAVIOR_PROBE_ROWS = 128
-DEFAULT_BEHAVIOR_PROBE_SEED = 20261117
 
 
 def snapshot_weights(model: HistoryActor) -> dict[str, torch.Tensor]:

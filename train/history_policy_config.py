@@ -6,17 +6,11 @@ from typing import Any
 
 import gd
 
+from train.config.architecture import canonical_aux_heads, check_architecture, parse_aux_heads
+from train.config.compatibility import RETIRED_POLICY_KEYS
 from train.history_activation import check_slope
-from train.history_aux import canonical_aux_heads, parse_aux_heads
 from train.history_candidates import AFTERSTATE_DIM, SEAT_FEATURES
-from train.history_config import check_architecture
 from train.rollout_targets import HIDDEN_DIM
-
-# Architecture keys of options removed on December 9, 2026 (planted-habit style
-# input, private Q/K norms, split private fusion, shared router rounds) and the
-# only value a stored ``model_config`` may carry for each (``from_record``).
-RETIRED_POLICY_KEYS = {"style_input": False, "private_qk_norm": "none",
-                       "private_fusion": "sum", "candidate_share_rounds": False}
 
 
 _PRIVATE_MLP = ("private_hidden", "private_layers", "trunk_hidden")
