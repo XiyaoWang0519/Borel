@@ -15,6 +15,7 @@ import numpy as np
 from train.common.inputs import PLAY_PHASE
 from train.history_snapshot_layout import LAYOUT_FIELDS, MergedLayout, decoder_extra_arrays, merged_layout
 from train.history_transfers import feature_rows
+from train.rollout.cache import snapshot_slots
 from train.rollout.seats import LEARNER
 
 if TYPE_CHECKING:
@@ -202,7 +203,7 @@ def plan_step(rollout: HistoryCollector, r: StepRows) -> StepPlan:
         plan.groups.append(group)
         plan.host_fields.extend(group_fields(r, group, keys))
     if plan.merged:
-        plan.merged_actors, plan.slots = rollout._cache_state.snapshot_slots(rollout, plan.merged)
+        plan.merged_actors, plan.slots = snapshot_slots(rollout, plan.merged)
         plan.layout = merged_layout(
             plan.merged,
             plan.slots,

@@ -52,7 +52,6 @@ from torch.nn import functional as F
 
 from train.history_activation import activate
 from train.history_attention import finish
-from train.history_decoder import compute_stream_pos_arrays
 from train.history_inference import BatchedHistoryCache, bucket
 from train.history_model import HistoryActor
 from train.history_round_summary import RoundStreamView, extend_round_items
@@ -60,7 +59,7 @@ from train.history_paged_attention import (
     PagedAttentionLayout, paged_attention, require_triton, resolve_backend,
 )
 from train.history_transfers import upload_arrays
-from train.public_history import TOKEN_DIM, PublicStream
+from train.public_history import PublicAppend, PublicStream, append_events, compute_stream_pos_arrays
 
 PAGE_TOKENS = 64
 
@@ -68,14 +67,6 @@ PAGE_TOKENS = 64
 def _concrete(device) -> torch.device:
     """``device`` with its index filled in (``cuda`` -> ``cuda:0``), as tensors report it."""
     return torch.empty(0, device=device).device
-
-
-def _write_positions(tokens, rounds, batch, slot, position, limit):
-    """Position metadata in pool write order. A newly appended BOS has no seat or round."""
-    seat, round_ = compute_stream_pos_arrays(tokens[batch, slot, :4], rounds[batch, slot], limit)
-    bos = position == 0
-    seat[bos] = round_[bos] = 0
-    return seat, round_
 
 
 class KVPagePool:
@@ -286,6 +277,29 @@ def _context_table(entries: list[PagedEntry], size: int) -> np.ndarray:
         table.append((e.length, e.round, e.sum_pages[0] if e.round else 0,
                       *(e.pages + zeros)[:blocks]))
     return np.asarray(table, dtype=np.int64)
+
+
+@dataclass(slots=True)
+class _PageWrites:
+    events: PublicAppend
+    starts: np.ndarray
+    ends: np.ndarray
+    table: np.ndarray
+    batch: np.ndarray          # dense stream index of each new token
+    slot: np.ndarray           # column within the current chunk
+    position: np.ndarray       # absolute position in its stream
+    rows: np.ndarray           # physical row in the shared page pool
+    fresh: np.ndarray          # streams appending BOS
+    span: int
+    capacity: int
+
+    def positions(self, source: np.ndarray, limit: int) -> tuple[np.ndarray, np.ndarray]:
+        """Read the token seat and round in page-write order, including new BOS rows."""
+        seat, round_index = compute_stream_pos_arrays(
+            self.events.tokens[source, self.slot, :4], self.events.rounds[source, self.slot], limit)
+        bos = self.position == 0
+        seat[bos] = round_index[bos] = 0
+        return seat, round_index
 
 
 class PagedHistoryCache(BatchedHistoryCache):
@@ -595,6 +609,64 @@ class PagedHistoryCache(BatchedHistoryCache):
         return self.pool.grid_kv.index_select(0, decoder_kv.rows).unflatten(
             0, (decoder_kv.streams, decoder_kv.size)).unbind(2)
 
+    def _prepare_writes(
+        self, entries: list[PagedEntry], counts: list[int], width: int,
+        *, padded_rows: int | None = None, pad: np.ndarray | None = None,
+    ) -> _PageWrites:
+        """Reserve pages and locate each new public token before the single upload.
+
+        Dense stream order selects the physical pages. Padding changes only the
+        source row of the projections. Entry lengths advance after device writes.
+        """
+        starts = np.asarray([entry.length for entry in entries], np.int64)
+        sizes = np.asarray(counts, np.int64)
+        ends = starts + sizes
+        longest = int(ends.max())
+        span = self._span(longest)
+        page_size = self.pool.page_tokens
+        self._allocate_pages(entries, ends)
+        events = append_events((entry.stream for entry in entries), starts, counts, width,
+                               padded_rows=padded_rows, row_index=pad)
+        table = self._page_table(entries, span)
+        batch = np.repeat(np.arange(len(entries), dtype=np.int64), sizes)
+        slot = np.arange(len(batch), dtype=np.int64) - np.repeat(np.cumsum(sizes) - sizes, sizes)
+        position = starts[batch] + slot
+        rows = table[batch, position // page_size] * page_size + position % page_size
+        return _PageWrites(events, starts, ends, table, batch, slot, position, rows,
+                           np.flatnonzero(starts == 0), span, bucket(longest))
+
+    def _append_attention(self, writes: _PageWrites, table: Tensor, starts: Tensor, ends: Tensor,
+                          positions: Tensor, key_positions: Tensor):
+        """Prepare one attention read for all layers of a single or merged append."""
+        span = writes.span
+        if self.attention_backend == "triton":
+            pool = self.pool
+            layout = PagedAttentionLayout.from_host(
+                writes.table, writes.starts, writes.ends, table, starts, ends,
+                page_tokens=pool.page_tokens, span=span, query_width=positions.shape[1],
+                pool_rows=pool.pages * pool.page_tokens)
+
+            def read_pages(query, kv):
+                result = paged_attention(query, kv, layout)
+                self.attention_kernel_calls += 1
+                return result
+
+            return read_pages
+
+        keys = key_positions[:span]
+        allowed = ((keys[None, None] <= positions[:, :, None])
+                   & (keys[None, None] < ends[:, None, None]))
+        rows = self._rows(table, ends, keys).view(-1)
+
+        def read_dense(query, kv):
+            batch, heads, _, depth = query.shape
+            packed = torch.index_select(kv, 0, rows).view(batch, span, 2, heads, depth)
+            packed = packed.permute(2, 0, 3, 1, 4)
+            return F.scaled_dot_product_attention(query, packed[0], packed[1],
+                                                  attn_mask=allowed[:, None], dropout_p=0.0)
+
+        return read_dense
+
     def _append(self, entries: list[PagedEntry], counts: list[int]) -> None:
         if self.attention_backend == "triton" and torch.is_grad_enabled():
             raise RuntimeError("experimental paged attention requires torch.no_grad()")
@@ -602,57 +674,23 @@ class PagedHistoryCache(BatchedHistoryCache):
         actor, cfg, pool = self.actor, self.actor.config, self.pool
         device, dtype = actor.bos.device, actor.bos.dtype
         batch, width = len(entries), max(counts)
-        starts = np.asarray([e.length for e in entries], np.int64)
-        count_array = np.asarray(counts, np.int64)
-        ends = starts + count_array
-        capacity = bucket(int(ends.max()))
-        span = self._span(int(ends.max()))
-        P = pool.page_tokens
-        self._allocate_pages(entries, ends)
-        # Upload only new raw events, not the complete historical prefix.
-        tokens = np.zeros((batch, width, TOKEN_DIM), np.uint8)
-        rounds, phases = np.zeros((batch, width), np.int64), np.zeros((batch, width), np.int64)
-        for i, (entry, count) in enumerate(zip(entries, counts)):
-            begin = max(entry.length - 1, 0)
-            offset = int(entry.length == 0)  # first new item is BOS
-            count -= offset
-            if count:
-                end = begin + count
-                tokens[i, offset:offset + count] = entry.stream.tokens[begin:end]
-                rounds[i, offset:offset + count] = entry.stream.rounds[begin:end]
-                phases[i, offset:offset + count] = entry.stream.phases[begin:end]
-        table = self._page_table(entries, span)
-        # New positions (row b, slot t < count_b) and the pool rows they fill.
-        write_batch = np.repeat(np.arange(batch, dtype=np.int64), count_array)
-        write_slot = np.arange(len(write_batch), dtype=np.int64) - np.repeat(
-            np.cumsum(count_array) - count_array, count_array)
-        position = starts[write_batch] + write_slot
-        write_rows = table[write_batch, position // P] * P + position % P
-        fresh = np.flatnonzero(starts == 0)
-        host_arrays = (tokens, rounds, phases, starts, ends, table, write_batch, write_slot,
-                       write_rows, fresh)
+        writes = self._prepare_writes(entries, counts, width)
+        host_arrays = (*writes.events, writes.starts, writes.ends, writes.table,
+                       writes.batch, writes.slot, writes.rows, writes.fresh)
         if self._track_pos:
-            host_arrays += _write_positions(tokens, rounds, write_batch, write_slot, position, self._pos_limit)
+            host_arrays += writes.positions(writes.batch, self._pos_limit)
         uploaded = upload_arrays(host_arrays, device)
         (t, r, p, start_positions, end_positions, table_d, write_batch_d, write_slot_d,
          write_rows_d, fresh_d) = uploaded[:10]
         state = (actor.public(t.to(dtype)) + actor.round_embedding(r.clamp(0, cfg.max_rounds - 1))
                  + actor.phase_embedding(p.clamp(0, 3)))
-        if len(fresh):
+        if len(writes.fresh):
             state[fresh_d, 0] = actor.bos[0, 0]
-        position_table, key_positions = self._position_buffers(capacity)
+        position_table, key_positions = self._position_buffers(writes.capacity)
         positions = start_positions[:, None] + key_positions[:width]
-        state = state + position_table[positions.clamp(max=capacity - 1)]
-        key_positions = key_positions[:span]
-        layout = None
-        if self.attention_backend == "triton":
-            layout = PagedAttentionLayout.from_host(
-                table, starts, ends, table_d, start_positions, end_positions,
-                page_tokens=P, span=span, query_width=width, pool_rows=pool.pages * P)
-        else:
-            allowed = ((key_positions[None, None] <= positions[:, :, None])
-                       & (key_positions[None, None] < end_positions[:, None, None]))
-            rows = self._rows(table_d, end_positions, key_positions).view(-1)
+        state = state + position_table[positions.clamp(max=writes.capacity - 1)]
+        attend = self._append_attention(
+            writes, table_d, start_positions, end_positions, positions, key_positions)
         heads, depth = cfg.heads, cfg.width // cfg.heads
         for layer_index, layer in enumerate(actor.stream.layers):
             attention = layer.self_attn
@@ -662,14 +700,7 @@ class PagedHistoryCache(BatchedHistoryCache):
             q = qkv[:, :, 0].transpose(1, 2)
             kv = pool.kv[layer_index]
             kv[write_rows_d] = qkv[write_batch_d, write_slot_d, 1:]
-            if layout is not None:
-                attended = paged_attention(q, kv, layout)
-                self.attention_kernel_calls += 1
-            else:
-                # Preserve the default path's exact operands and dispatch.
-                packed = torch.index_select(kv, 0, rows).view(batch, span, 2, heads, depth).permute(2, 0, 3, 1, 4)
-                attended = F.scaled_dot_product_attention(q, packed[0], packed[1],
-                                                          attn_mask=allowed[:, None], dropout_p=0.0)
+            attended = attend(q, kv)
             state = finish(layer, state, attended)
         if actor.stream.norm is not None:
             state = actor.stream.norm(state)
@@ -688,9 +719,9 @@ class PagedHistoryCache(BatchedHistoryCache):
         if self._track_pos:
             pool.pos_seat[write_rows_d] = uploaded[10]
             pool.pos_round[write_rows_d] = uploaded[11]
-        for entry, end in zip(entries, ends.tolist()):
+        for entry, end in zip(entries, writes.ends.tolist()):
             entry.length = end
-        self.encoded_tokens += int(count_array.sum())
+        self.encoded_tokens += sum(counts)
 
 
 # ---- merged snapshot encoding ----------------------------------------------------
@@ -901,75 +932,46 @@ def _merged_append(cache: PagedHistoryCache, entries: list[PagedEntry], counts: 
     Both attend over the real streams and write the same page locations.
     """
     from train.history_snapshot_batch import _linear, _norm
+    from train.history_snapshot_layout import _slot_layout
+
     if cache.attention_backend == "triton" and torch.is_grad_enabled():
         raise RuntimeError("experimental merged attention requires torch.no_grad()")
     pool, tensors, cfg, eps = cache.pool, heads.tensors, heads.config, heads.eps
     device = pool.device
     track_pos = cache._track_pos
     batch, width = len(entries), max(counts)
-    S = max(slots) + 1
-    rank = np.zeros(batch, np.int64)
-    seen: dict[int, int] = {}
-    for i, slot in enumerate(slots):
-        rank[i] = seen.get(slot, 0)
-        seen[slot] = rank[i] + 1
-    M = max(seen.values())
+    pad, S, M = _slot_layout(slots)
     R = S * M
     # A busy policy and many sparse policies can multiply work both in
-    # stream count and in prefix length. Keep small/dense batches on bmm.
-    compact = (grouped and cache.attention_backend == "triton" and len(seen) > 1
+    # stream count and in prefix length. M < batch means multiple policies are present.
+    compact = (grouped and cache.attention_backend == "triton" and M < batch
                and R * width >= max(384, 5 * sum(counts)))
     if compact:
         R = batch
         pad = np.arange(batch, dtype=np.int64)
-    else:
-        pad = np.asarray(slots, np.int64) * M + rank
-    starts = np.asarray([e.length for e in entries], np.int64)
-    count_array = np.asarray(counts, np.int64)
-    ends = starts + count_array
-    capacity = bucket(int(ends.max()))
-    span = cache._span(int(ends.max()))
-    P = pool.page_tokens
-    cache._allocate_pages(entries, ends)
-    tokens = np.zeros((R, width, TOKEN_DIM), np.uint8)
-    rounds, phases = np.zeros((R, width), np.int64), np.zeros((R, width), np.int64)
+    writes = cache._prepare_writes(entries, counts, width, padded_rows=R, pad=pad)
+    capacity, span, fresh = writes.capacity, writes.span, writes.fresh
     starts_pad = np.zeros(R, np.int64)
-    starts_pad[pad] = starts
-    for i, (entry, count) in enumerate(zip(entries, counts)):
-        begin = max(entry.length - 1, 0)
-        offset = int(entry.length == 0)  # first new item is BOS
-        count -= offset
-        if count:
-            end = begin + count
-            tokens[pad[i], offset:offset + count] = entry.stream.tokens[begin:end]
-            rounds[pad[i], offset:offset + count] = entry.stream.rounds[begin:end]
-            phases[pad[i], offset:offset + count] = entry.stream.phases[begin:end]
-    table = cache._page_table(entries, span)
-    write_batch = np.repeat(np.arange(batch, dtype=np.int64), count_array)
-    write_slot = np.arange(len(write_batch), dtype=np.int64) - np.repeat(
-        np.cumsum(count_array) - count_array, count_array)
-    position = starts[write_batch] + write_slot
-    write_rows = table[write_batch, position // P] * P + position % P
-    fresh = np.flatnonzero(starts == 0)
-    write_pad = pad[write_batch]
-    host_arrays = (tokens, rounds, phases, starts_pad, starts, ends, table, pad,
-                   write_pad, write_slot, write_rows, pad[fresh],
-                   np.asarray(slots, np.int64)[fresh])
-    if track_pos:
-        host_arrays += _write_positions(tokens, rounds, write_pad, write_slot, position, cache._pos_limit)
+    starts_pad[pad] = writes.starts
+    write_pad = pad[writes.batch]
+    slot_ids = np.asarray(slots, np.int64)
+    host_arrays = (*writes.events, starts_pad, writes.starts, writes.ends, writes.table, pad,
+                   write_pad, writes.slot, writes.rows, pad[fresh], slot_ids[fresh])
+    position_fields = writes.positions(write_pad, cache._pos_limit) if track_pos else ()
+    host_arrays += position_fields
     if compact and heads.append_graph_enabled:
         from train.history_append_graph import replay_append
-        if replay_append(heads, cache, slots, counts, capacity, span, tokens, rounds, phases,
-                         table, starts, ends, write_pad, write_slot, write_rows, position,
-                         host_arrays[13:15]):
+        if replay_append(heads, cache, slots, counts, capacity, span, *writes.events,
+                         writes.table, writes.starts, writes.ends, write_pad, writes.slot, writes.rows,
+                         writes.position, position_fields):
             cache.attention_kernel_calls += cfg.layers
-            for entry, end in zip(entries, ends.tolist()):
+            for entry, end in zip(entries, writes.ends.tolist()):
                 entry.length = end
             return
     if compact:
-        # One slot and one absolute position per event, plus each new BOS row.
-        host_arrays += (np.asarray(slots, np.int64)[write_batch], position,
-                        (np.cumsum(count_array) - count_array)[fresh])
+        # A slot and an absolute position per new event, plus each new BOS row.
+        sizes = np.asarray(counts, np.int64)
+        host_arrays += (slot_ids[writes.batch], writes.position, (np.cumsum(sizes) - sizes)[fresh])
     uploaded = upload_arrays(host_arrays, device)
     (t, r, p, starts_pad_d, start_positions, end_positions, table_d, pad_d, write_pad_d,
      write_slot_d, write_rows_d, fresh_pad_d, fresh_slot_d) = uploaded[:13]
@@ -1023,16 +1025,8 @@ def _merged_append(cache: PagedHistoryCache, entries: list[PagedEntry], counts: 
         pos = (starts_pad_d[:, None] + key_positions[:width]).clamp(max=capacity - 1)
         state = (state + position_table[pos]).view(S, M * width, W)
     positions = start_positions[:, None] + key_positions[:width]
-    key_positions = key_positions[:span]
-    layout = None
-    if cache.attention_backend == "triton":
-        layout = PagedAttentionLayout.from_host(
-            table, starts, ends, table_d, start_positions, end_positions,
-            page_tokens=P, span=span, query_width=width, pool_rows=pool.pages * P)
-    else:
-        allowed = ((key_positions[None, None] <= positions[:, :, None])
-                   & (key_positions[None, None] < end_positions[:, None, None]))
-        rows = cache._rows(table_d, end_positions, key_positions).view(-1)
+    attend = cache._append_attention(
+        writes, table_d, start_positions, end_positions, positions, key_positions)
     for index in range(cfg.layers):
         hidden = norm(state, f"e{index}_n1")
         qkv = linear(hidden, f"e{index}_in")
@@ -1046,13 +1040,7 @@ def _merged_append(cache: PagedHistoryCache, entries: list[PagedEntry], counts: 
             qkv = qkv.view(R, width, 3, H, depth)
             kv[write_rows_d] = qkv[write_pad_d, write_slot_d, 1:]
             q = qkv[pad_d][:, :, 0].transpose(1, 2)
-        if layout is not None:
-            attended = paged_attention(q, kv, layout)
-            cache.attention_kernel_calls += 1
-        else:
-            packed = torch.index_select(kv, 0, rows).view(batch, span, 2, H, depth).permute(2, 0, 3, 1, 4)
-            attended = F.scaled_dot_product_attention(q, packed[0], packed[1],
-                                                      attn_mask=allowed[:, None], dropout_p=0.0)
+        attended = attend(q, kv)
         if compact:
             attended = attended.transpose(1, 2)[new].reshape(-1, W)
         else:
@@ -1085,5 +1073,5 @@ def _merged_append(cache: PagedHistoryCache, entries: list[PagedEntry], counts: 
     if track_pos:
         pool.pos_seat[write_rows_d] = uploaded[13]
         pool.pos_round[write_rows_d] = uploaded[14]
-    for entry, end in zip(entries, ends.tolist()):
+    for entry, end in zip(entries, writes.ends.tolist()):
         entry.length = end

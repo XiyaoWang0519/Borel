@@ -16,7 +16,6 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Any, Callable, Iterator
 
-import numpy as np
 import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
@@ -24,6 +23,7 @@ from torch.nn import functional as F
 from train.config.architecture import PRIVATE_OBS_MODES as PRIVATE_OBS_MODES
 from train.history_activation import activate, activation_module, check_slope
 from train.history_attention import private_sdpa, project_independent as _project_independent
+from train.public_history import compute_stream_pos_arrays as compute_stream_pos_arrays
 
 CARD_COUNTER_OBS_KEEP_SLICES = ((0, 216), (648, 968), (1430, 1439))
 # card_counter plus this round's public tribute exchanges and the tribute cards
@@ -76,31 +76,6 @@ def mask_public_obs(obs: Tensor, mode: str) -> Tensor:
     if mode == "full":
         return x
     return x * private_obs_keep_mask(x.shape[1], x.device, x.dtype, mode=mode)
-
-
-def compute_stream_pos_arrays(
-    tokens: np.ndarray,
-    rounds: np.ndarray,
-    max_rounds: int,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Return ``(pos_seat_events, pos_round_events)`` as ``uint8 [K]`` arrays.
-
-    Values are 1-based (``1..4`` for seat, ``1..max_rounds`` for round) so ``0``
-    remains reserved for BOS and padding. ``max_rounds`` is the clip bound: a
-    round-summary actor passes ``POS_ROUND_LIMIT`` to keep the true round.
-    """
-    if max_rounds < 1:
-        raise ValueError("max_rounds must be positive")
-    tokens_arr = np.asarray(tokens)
-    rounds_arr = np.asarray(rounds)
-    if len(tokens_arr) != len(rounds_arr):
-        raise ValueError("tokens and rounds must have the same length")
-    if len(tokens_arr) == 0:
-        empty = np.zeros(0, dtype=np.uint8)
-        return empty, empty.copy()
-    pos_seat = (tokens_arr[:, :4].argmax(axis=1) + 1).astype(np.uint8)
-    pos_round = (np.clip(rounds_arr, 0, max_rounds - 1) + 1).astype(np.uint8)
-    return pos_seat, pos_round
 
 
 def extract_stream_pos(

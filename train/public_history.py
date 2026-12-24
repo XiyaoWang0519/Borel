@@ -6,7 +6,7 @@ Arrays stay read-only and retain their contents across append, growth and reset.
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Iterable, NamedTuple, Sequence
 
 import numpy as np
 
@@ -154,3 +154,76 @@ class PublicStream:
 
     def arrays(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         return self.tokens, self.rounds, self.phases
+
+
+class PublicAppend(NamedTuple):
+    tokens: np.ndarray
+    rounds: np.ndarray
+    phases: np.ndarray
+
+    def positions(
+        self, starts: Sequence[int] | np.ndarray, counts: Sequence[int] | np.ndarray,
+        limit: int | None,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Seat and round for dense appends. BOS and padding stay zero."""
+        seat = np.zeros(self.rounds.shape, np.uint8)
+        round_index = np.zeros_like(seat)
+        if limit is not None:
+            columns = np.arange(self.rounds.shape[1])[None, :]
+            visible = (columns < np.asarray(counts)[:, None]) & (columns + np.asarray(starts)[:, None] > 0)
+            batch, slot = np.nonzero(visible)
+            seat[batch, slot], round_index[batch, slot] = compute_stream_pos_arrays(
+                self.tokens[batch, slot, :4], self.rounds[batch, slot], limit)
+        return seat, round_index
+
+
+def append_events(
+    streams: Iterable[PublicStream], starts: Sequence[int] | np.ndarray,
+    counts: Sequence[int] | np.ndarray, width: int, *,
+    padded_rows: int | None = None, row_index: np.ndarray | None = None,
+) -> PublicAppend:
+    """Copy only the new public prefix, optionally placed in padded policy slots.
+
+    Cache lengths count the initial BOS, stream lengths count only game events.
+    """
+    rows = len(starts) if padded_rows is None else padded_rows
+    tokens = np.zeros((rows, width, TOKEN_DIM), np.uint8)
+    rounds = np.zeros((rows, width), np.int64)
+    phases = np.zeros_like(rounds)
+    for i, (stream, start, count) in enumerate(zip(streams, starts, counts, strict=True)):
+        start = int(start)
+        offset = int(start == 0)
+        if count <= offset:
+            continue
+        row = i if row_index is None else row_index[i]
+        first = max(start - 1, 0)
+        last = first + int(count) - offset
+        tokens[row, offset:count] = stream.tokens[first:last]
+        rounds[row, offset:count] = stream.rounds[first:last]
+        phases[row, offset:count] = stream.phases[first:last]
+    return PublicAppend(tokens, rounds, phases)
+
+
+def compute_stream_pos_arrays(
+    tokens: np.ndarray,
+    rounds: np.ndarray,
+    max_rounds: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return ``(pos_seat_events, pos_round_events)`` as ``uint8 [K]`` arrays.
+
+    Values are 1-based (``1..4`` for seat, ``1..max_rounds`` for round) so ``0``
+    remains reserved for BOS and padding. ``max_rounds`` is the clip bound: a
+    round-summary actor passes ``POS_ROUND_LIMIT`` to keep the true round.
+    """
+    if max_rounds < 1:
+        raise ValueError("max_rounds must be positive")
+    tokens_arr = np.asarray(tokens)
+    rounds_arr = np.asarray(rounds)
+    if len(tokens_arr) != len(rounds_arr):
+        raise ValueError("tokens and rounds must have the same length")
+    if len(tokens_arr) == 0:
+        empty = np.zeros(0, dtype=np.uint8)
+        return empty, empty.copy()
+    pos_seat = (tokens_arr[:, :4].argmax(axis=1) + 1).astype(np.uint8)
+    pos_round = (np.clip(rounds_arr, 0, max_rounds - 1) + 1).astype(np.uint8)
+    return pos_seat, pos_round

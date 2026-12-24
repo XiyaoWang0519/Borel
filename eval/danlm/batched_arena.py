@@ -340,9 +340,9 @@ class SlabHistoryCache:
         import torch
         import torch.nn.functional as F
         from train.history_attention import finish, project
-        from train.history_decoder import POS_ROUND_LIMIT, compute_stream_pos_arrays
+        from train.public_history import append_events
+        from train.history_decoder import POS_ROUND_LIMIT
         from train.history_inference import bucket
-        from train.public_history import TOKEN_DIM
 
         actor, cfg = self.actor, self.actor.config
         dtype = actor.bos.dtype
@@ -354,31 +354,14 @@ class SlabHistoryCache:
         span = bucket(int(ends.max()))
         if span > self.capacity:
             self._grow(span)
-        tokens = np.zeros((n, width, TOKEN_DIM), np.uint8)
-        rounds = np.zeros((n, width), np.int64)
-        phases = np.zeros((n, width), np.int64)
-        ps_arr = np.zeros((n, width), np.uint8)
-        pr_arr = np.zeros((n, width), np.uint8)
-        for i, (stream, start, count) in enumerate(zip(streams, starts, counts)):
-            begin = max(int(start) - 1, 0)
-            offset = int(start == 0)              # the first new item is BOS
-            count = int(count) - offset
-            if count:
-                end = begin + count
-                tokens[i, offset:offset + count] = stream.tokens[begin:end]
-                rounds[i, offset:offset + count] = stream.rounds[begin:end]
-                phases[i, offset:offset + count] = stream.phases[begin:end]
-                if self.track_pos:
-                    ps, pr = compute_stream_pos_arrays(
-                        tokens[i, offset:offset + count], rounds[i, offset:offset + count],
-                        POS_ROUND_LIMIT if self.summary else cfg.max_rounds)
-                    ps_arr[i, offset:offset + count] = ps
-                    pr_arr[i, offset:offset + count] = pr
+        events = append_events(streams, starts, counts, width)
+        limit = POS_ROUND_LIMIT if self.summary else cfg.max_rounds
+        ps_arr, pr_arr = events.positions(starts, counts, limit if self.track_pos else None)
         valid = np.arange(width)[None] < counts[:, None]
         slot_arr = np.asarray(slots, np.int64)
         bos_rows = np.flatnonzero(starts == 0)
         (t, r, p, start_t, end_t, slot_t, write_slot, write_pos, flat, bos_t, ps_t,
-         pr_t) = self.upload([tokens, rounds, phases, starts, ends, slot_arr,
+         pr_t) = self.upload([*events, starts, ends, slot_arr,
                               np.broadcast_to(slot_arr[:, None], valid.shape)[valid],
                               (starts[:, None] + np.arange(width)[None])[valid],
                               np.flatnonzero(valid), bos_rows, ps_arr, pr_arr])

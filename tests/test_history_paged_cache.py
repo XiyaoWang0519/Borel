@@ -391,3 +391,33 @@ def test_page_span_configuration():
     with pytest.raises(ValueError, match="page_span"):
         HistoryPPOConfig(rollout_kv_cache=True, rollout_page_span=True)
     HistoryPPOConfig(rollout_kv_cache=True, rollout_paged_cache=True, rollout_page_span=True)
+
+
+def test_page_writes_distinguish_identity_padding_from_physical_pages():
+    actor = fresh_player(HistoryPolicyConfig(width=16, layers=1, heads=4), 17)[0]
+    pool = KVPagePool.for_actor(actor, page_tokens=4, pages=2)
+    cache = PagedHistoryCache(actor, pool)
+    streams = [PublicStream(i) for i in range(3)]
+    for i, stream in enumerate(streams):
+        append(stream, 10, offset=i)
+    entries = [cache._entry((i, i), stream) for i, stream in enumerate(streams)]
+    entries[0].length = 3
+    entries[2].length = 5
+    pad = np.array([4, 0, 3], np.int64)
+    writes = cache._prepare_writes(entries, [3, 2, 0], 3, padded_rows=6, pad=pad)
+    assert [e.length for e in entries] == [3, 0, 5]
+    assert writes.ends.tolist() == [6, 2, 5]
+    assert writes.fresh.tolist() == [1]
+    assert writes.position.tolist() == [3, 4, 5, 0, 1]
+    assert writes.slot.tolist() == [0, 1, 2, 0, 1]
+    assert writes.batch.tolist() == [0, 0, 0, 1, 1]
+    first, second = entries[0].pages
+    third, = entries[1].pages
+    assert writes.rows.tolist() == [first * 4 + 3, second * 4, second * 4 + 1, third * 4, third * 4 + 1]
+    np.testing.assert_array_equal(writes.events.tokens[4], streams[0].tokens[2:5])
+    np.testing.assert_array_equal(writes.events.tokens[0, 1], streams[1].tokens[0])
+    for field in writes.events:
+        assert not field[[1, 2, 3, 5]].any()
+    seat, round_index = writes.positions(pad[writes.batch], 2)
+    assert seat.tolist() == [3, 4, 1, 0, 2]
+    assert round_index.tolist() == [1, 1, 1, 0, 1]

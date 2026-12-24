@@ -8,8 +8,8 @@ it has more than one candidate.
 """
 from __future__ import annotations
 
-from contextlib import AbstractContextManager
-from typing import TYPE_CHECKING, Any, Callable
+from contextlib import ExitStack, contextmanager
+from typing import TYPE_CHECKING, Any, Callable, Iterator
 
 import numpy as np
 import torch
@@ -24,10 +24,10 @@ from train.history_model import HistoryActor, require_history_actor
 from train.history_transfers import download_tensors as _download_tensors, upload_arrays
 from train.public_history import PublicStream
 from train.rollout import inference, planning
-from train.rollout.cache import RolloutCaches
+from train.rollout.cache import begin_collection, make_cache
 from train.rollout.metrics import CollectStats, PhaseTimer, record_candidates
 from train.rollout.planning import StepRows
-from train.rollout.seats import SeatAssignments, SeatPolicy, all_learner, LEARNER
+from train.rollout.seats import SeatPolicy, all_learner, start_match, LEARNER
 from train.rollout.validation import validate_collector
 
 # Existing kits build synthetic batches or profile via the original module.
@@ -142,8 +142,17 @@ class HistoryCollector:
         # frozen snapshot was taken at, -1 for the learner. Kept for the two previous
         # matches of an environment as well, whose rows can still await the learner.
         self.identity_update = identity_update
-        self._seats = SeatAssignments()
-        self._cache_state = RolloutCaches()
+        self.assignments: dict[tuple[int, int], np.ndarray] = {}
+        self._assignments_changed = False
+        self.seat_updates: dict[tuple[int, int], np.ndarray] = {}
+        self.seat_lookup_misses = 0
+        self.caches: dict[int, BatchedHistoryCache] = {}
+        self.kv_pool: KVPagePool | None = None
+        self.learner_pool: KVPagePool | None = None
+        self.snapshot_heads: SnapshotHeads | None = None
+        self._frozen_stack: ExitStack | None = None
+        self._frozen_caches: set = set()
+        self._learner_slot_checked = False
         self.shared_router = None       # optional IPC projection table, only in DDP
         self.profile = profile
         self.round_summary = actor.config.round_summary_tokens > 0
@@ -196,88 +205,117 @@ class HistoryCollector:
 
     def assignment(self, env_id: int, match_id: int) -> np.ndarray:
         key = (int(env_id), int(match_id))
-        seats = self._seats.active.get(key)
-        return self._seats.start(key, self) if seats is None else seats
+        seats = self.assignments.get(key)
+        return start_match(self, key) if seats is None else seats
 
     def seat_features(self, env: np.ndarray, match: np.ndarray, seat: np.ndarray,
                       version: np.ndarray) -> np.ndarray:
-        return self._seats.seat_features(env, match, seat, version)
+        """The critic's seat input (``train.history_candidates.seat_features``) of
+        stored rows. A match this collector no longer knows reads as all-learner
+        and is counted in ``seat_lookup_misses``."""
+        from train.history_candidates import seat_features
 
-    # The trainer, diagnostics and benchmarks inspect these live objects. Keep
-    # one copy of the mutable state even if the policy layout is switched.
-    @property
-    def assignments(self) -> dict[tuple[int, int], np.ndarray]:
-        return self._seats.active
-
-    @assignments.setter
-    def assignments(self, value: dict[tuple[int, int], np.ndarray]) -> None:
-        self._seats.active = value
-
-    @property
-    def seat_updates(self) -> dict[tuple[int, int], np.ndarray]:
-        return self._seats.updates
-
-    @property
-    def seat_lookup_misses(self) -> int:
-        return self._seats.misses
-
-    @property
-    def caches(self) -> dict[int, BatchedHistoryCache]:
-        return self._cache_state.caches
-
-    @property
-    def kv_pool(self) -> KVPagePool | None:
-        return self._cache_state.kv_pool
-
-    @kv_pool.setter
-    def kv_pool(self, value: KVPagePool | None) -> None:
-        self._cache_state.kv_pool = value
-
-    @property
-    def learner_pool(self) -> KVPagePool | None:
-        return self._cache_state.learner_pool
-
-    @learner_pool.setter
-    def learner_pool(self, value: KVPagePool | None) -> None:
-        self._cache_state.learner_pool = value
-
-    @property
-    def snapshot_heads(self) -> SnapshotHeads | None:
-        return self._cache_state.snapshot_heads
-
-    @snapshot_heads.setter
-    def snapshot_heads(self, value: SnapshotHeads | None) -> None:
-        self._cache_state.snapshot_heads = value
-
-    @property
-    def _frozen_stack(self):
-        return self._cache_state._frozen_stack
-
-    @property
-    def _frozen_caches(self):
-        return self._cache_state._frozen_caches
+        learner = np.full(NUM_SEATS, -1, np.int64)
+        updates = np.empty((len(seat), NUM_SEATS), np.int64)
+        for i, key in enumerate(zip(np.asarray(env).tolist(), np.asarray(match).tolist())):
+            found = self.seat_updates.get(key)
+            if found is None:
+                self.seat_lookup_misses += 1
+                found = learner
+            updates[i] = found
+        return seat_features(seat, version, updates)
 
     def _cache(self, identity: int, actor: HistoryActor) -> BatchedHistoryCache:
-        return self._cache_state.get(self, identity, actor)
+        identity = int(identity)
+        cache = self.caches.get(identity)
+        if cache is None or cache.actor is not actor:
+            if cache is not None:
+                cache.clear()
+            cache = make_cache(self, identity, actor)
+            self.caches[identity] = cache
+        if self._frozen_stack is not None and cache not in self._frozen_caches:
+            self._frozen_stack.enter_context(cache.frozen_weights())
+            self._frozen_caches.add(cache)
+        return cache
 
     def _prune_caches(self) -> None:
-        self._cache_state.prune(self.assignments, self.joint_learner)
+        active = {}
+        for key, seats in self.assignments.items():
+            for identity in set(seats.tolist()):
+                active.setdefault(identity, set()).add(key)
+        for identity in list(self.caches):
+            if identity not in active:
+                self.caches.pop(identity).clear()  # paged caches return their pages
+            else:
+                self.caches[identity].prune(active[identity])
+        if self.snapshot_heads is not None:
+            self.snapshot_heads.retain(set(active) if self.joint_learner else set(active) - {LEARNER})
 
     def cache_metrics(self) -> dict:
-        return self._cache_state.metrics(self)
+        metrics = dict(
+            bytes=sum(c.bytes for c in self.caches.values()),
+            entries=sum(len(c.entries) for c in self.caches.values()),
+            encoded_tokens=sum(c.encoded_tokens for c in self.caches.values()),
+            rebuilds=sum(c.rebuilds for c in self.caches.values()),
+            appends=sum(c.appends for c in self.caches.values()),
+        )
+        pools = [pool for pool in (self.kv_pool, self.learner_pool) if pool is not None]
+        if pools:
+            metrics.update(
+                pool_reserved_bytes=sum(pool.reserved_bytes for pool in pools),
+                pool_used_pages=sum(pool.used_pages for pool in pools),
+                pool_pages=sum(pool.pages for pool in pools),
+                pool_grows=sum(pool.grows for pool in pools),
+            )
+        if self.triton_paged_attention:
+            metrics["paged_attention_kernel_calls"] = sum(
+                cache.attention_kernel_calls for cache in self.caches.values()
+            )
+        if self.compact_context:
+            metrics["compact_context_calls"] = sum(
+                cache.compact_context_calls for cache in self.caches.values()
+            )
+        return metrics
 
     def snapshot_head_metrics(self) -> dict:
-        return self._cache_state.snapshot_head_metrics()
+        return self.snapshot_heads.metrics() if self.snapshot_heads is not None else {}
 
     def transfer_metrics(self) -> dict:
-        return self._cache_state.transfer_metrics()
+        return {
+            str(identity): dict(cache.copy_stats)
+            for identity, cache in self.caches.items()
+            if hasattr(cache, "copy_stats")
+        }
 
     def invalidate_learner_cache(self) -> None:
-        self._cache_state.invalidate_learner(self.joint_learner)
+        # Fused Adam can change parameters without advancing Tensor._version.
+        # Drop the stacked learner copy too, retaining all frozen opponents.
+        if self.joint_learner and self.snapshot_heads is not None:
+            self.snapshot_heads.slots.pop(LEARNER, None)
+        # Release before PPO allocates activations; rebuild with updated weights.
+        if LEARNER in self.caches:
+            self.caches[LEARNER].clear()
+        if self.learner_pool is not None:
+            self.learner_pool.reset()
 
-    def frozen_weights(self) -> AbstractContextManager[HistoryCollector]:
-        """Validate all weights once per interval, including caches created mid-step."""
-        return self._cache_state.frozen_weights(self)
+    @contextmanager
+    def frozen_weights(self) -> Iterator[HistoryCollector]:
+        """Trainer-owned scope: weights stay fixed until collection finishes.
+
+        Register caches lazily, including newly encountered snapshot identities.
+        Retain exit checks for caches pruned or replaced during collection.
+        Custom collectors need not enter this scope: their policy callbacks may
+        still mutate weights between steps, with ordinary per-encode checks.
+        """
+        if self._frozen_stack is not None:
+            raise RuntimeError("nested frozen-weight collection is unsupported")
+        try:
+            with ExitStack() as stack:
+                self._frozen_stack = stack
+                yield self
+        finally:
+            self._frozen_stack = None
+            self._frozen_caches.clear()
 
     def _drain(self, stats: CollectStats) -> None:
         """Contract order: public events, then ended rounds (before this batch's rows)."""
@@ -360,9 +398,9 @@ class HistoryCollector:
         self._drain(stats)
         mark("events_and_rounds")
         rows = planning.read_rows(self, batch)
-        if (self.kv_cache or self.snapshot_heads is not None) and self._seats.changed:
+        if (self.kv_cache or self.snapshot_heads is not None) and self._assignments_changed:
             self._prune_caches()
-            self._seats.changed = False
+            self._assignments_changed = False
         mark("metadata_and_assignment")
         plan = planning.plan_step(self, rows)
         mark("input_indexing")
@@ -394,7 +432,7 @@ class HistoryCollector:
             self.version = int(version)
         self.results.clear()
         stats = CollectStats()
-        self._cache_state.begin_collection(self, stats)
+        begin_collection(self, stats)
         for _ in range(int(steps)):
             self.step(stats)
         return stats

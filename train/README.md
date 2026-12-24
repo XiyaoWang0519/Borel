@@ -175,7 +175,7 @@ For the current training path, see [Borel 2](#borel-2-reference-training). The l
 | `history_candidate_router_kernel.py` | prod | Pure-FP32 Triton report/feedback forward and backward kernels (`--candidate-router-triton`, CUDA only) |
 | `history_aux.py` | prod | Auxiliary prediction heads and their labels and losses |
 | `history_response.py` | prod | Labels for the opponent-response and next-trick-leader heads, from public events |
-| `public_history.py` | prod | Public event tokens, `TOKEN_SCHEMA_VERSION`, per-match streams |
+| `public_history.py` | prod | Public event tokens, `TOKEN_SCHEMA_VERSION`, per-match streams and shared packing of incremental public events |
 
 ### Rollout, population and losses
 
@@ -383,7 +383,7 @@ Steps, in order:
    | `history_snapshot_batch.py` | Reimplements the decision path over stacked weights. Update `merged_log_probs` and check the layout, router and the parameter lists and `validate_actor` in `history_snapshot_weights.py` |
    | `history_grouped_router.py` | Keep the grouped projection layout and the choice of row or candidate identity in sync with the router. Check slot reuse, gaps, unequal candidate counts, logits, rank features and new event projections against the padded path |
    | `history_learner_graphs.py` | If the rank encoder, public stream or round summarizer changes, check the live parameter list, static input shapes, padding and gradient accumulation across replay and eager chunks |
-   | `history_inference.py`, `history_paged_cache.py` (`_append`, `_merged_append`), `SlabHistoryCache` in `eval/danlm/batched_arena.py` | Only if the public stream **encoder** changes: each has its own incremental append |
+   | `history_inference.py`, `history_paged_cache.py` (`_append`, `_merged_append`), `SlabHistoryCache` in `eval/danlm/batched_arena.py` | Only if the public stream **encoder** changes: the encoders share `public_history.append_events` for new events and BOS. Both paged paths use `_prepare_writes` and `_append_attention` |
    | `history_paged_attention.py`, `history_paged_attention_kernel.py` | Only if the encoder's **attention** itself changes: they recompute it straight from the cache pages (FP32, head depths in `DEPTHS`). `require_triton` refuses what they do not support |
    | Round summaries, `round_summary_tokens > 0` (all of the above) | Implemented in the reference forward, `BatchedHistoryCache`, `PagedHistoryCache` (page span, decoder K/V pages), learner prefill, the merged snapshot encoder and its decoder K/V, the collector and the learner. The DanLM `SlabHistoryCache` serves round 0 only. The NumPy player requires a decoder actor. The forked search cache rejects round summaries |
    | Rank field frontend, `private_rank_layers > 0` | The reference model and the merged snapshot head (`rk.*` / `rr.*` stacked tensors, each layer's two attention bias tables pre-assembled per round level when a slot is written; `rank_field_stacked`). NumPy Botzone supports the rank frontend on decoder actors, including candidate rank readout with the router. `tests/test_history_rank_encoder.py` checks export |
@@ -404,7 +404,7 @@ Steps, in order:
    Wrappers that replace `decision_states` (`eval/steering.py`) forward keyword arguments.
 
    For critic inputs, also check `history_learner.py` (`critic_seats` and value refresh),
-   `history_losses.py` (`critic_loss`) and `rollout/seats.py` (`seat_features`).
+   `history_losses.py` (`critic_loss`) and `history_rollout.py` (`seat_features`).
 7. **Tests.** Follow `tests/test_history_candidate_features.py` (and
    `tests/test_history_negative_slope.py`): option off is the unchanged model; the
    input reads only permitted information; CLI, resume and Botzone boundaries; scalar,

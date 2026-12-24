@@ -14,12 +14,12 @@ from torch import Tensor
 from torch.nn import functional as F
 
 from train.history_attention import finish, project, validate
-from train.history_decoder import POS_ROUND_LIMIT, compute_stream_pos_arrays
+from train.history_decoder import POS_ROUND_LIMIT
 from train.common.inputs import StreamBatch, sinusoidal
 from train.history_model import HistoryActor, require_history_actor
 from train.history_round_summary import RoundStreamView, extend_round_items, summarize_stacked
 from train.history_transfers import upload_arrays
-from train.public_history import TOKEN_DIM, PublicStream
+from train.public_history import TOKEN_DIM, PublicStream, append_events
 
 
 def bucket(length: int) -> int:
@@ -497,40 +497,18 @@ class BatchedHistoryCache:
         self._require_actor_on_device()
         actor, cfg = self.actor, self.actor.config
         device, dtype = actor.bos.device, actor.bos.dtype
-        batch, width = len(entries), max(counts)
+        width = max(counts)
         starts = [e.length for e in entries]
         ends = [s + n for s, n in zip(starts, counts)]
         for entry, end in zip(entries, ends):
             if entry.capacity < end:       # round-summary entries start small and grow
                 self._grow_entry(entry, bucket(end))
         capacity = bucket(max(ends))
-        # Upload only new raw events, not the complete historical prefix.
-        tokens = np.zeros((batch, width, TOKEN_DIM), np.uint8)
-        rounds, phases = np.zeros((batch, width), np.int64), np.zeros((batch, width), np.int64)
+        events = append_events((entry.stream for entry in entries), starts, counts, width)
+        start_rows = np.asarray(starts, np.int64)
+        host_arrays = (*events, start_rows, np.asarray(ends, np.int64))
         if self._track_pos:
-            ps_arr = np.zeros((batch, width), np.uint8)
-            pr_arr = np.zeros((batch, width), np.uint8)
-        for i, (entry, count) in enumerate(zip(entries, counts)):
-            begin = max(entry.length - 1, 0)
-            offset = int(entry.length == 0)  # first new item is BOS
-            count -= offset
-            if count:
-                end = begin + count
-                tokens[i, offset:offset+count] = entry.stream.tokens[begin:end]
-                rounds[i, offset:offset+count] = entry.stream.rounds[begin:end]
-                phases[i, offset:offset+count] = entry.stream.phases[begin:end]
-                if self._track_pos:
-                    ps, pr = compute_stream_pos_arrays(
-                        tokens[i, offset:offset+count],
-                        rounds[i, offset:offset+count],
-                        self._pos_limit,
-                    )
-                    ps_arr[i, offset:offset+count] = ps
-                    pr_arr[i, offset:offset+count] = pr
-        host_arrays = (tokens, rounds, phases, np.asarray(starts, dtype=np.int64),
-                       np.asarray(ends, dtype=np.int64))
-        if self._track_pos:
-            host_arrays = (*host_arrays, ps_arr, pr_arr)
+            host_arrays += events.positions(start_rows, counts, self._pos_limit)
         uploaded = upload_arrays(host_arrays, device)
         t, r, p, start_positions, end_positions = uploaded[:5]
         state = (actor.public(t.to(dtype)) + actor.round_embedding(r.clamp(0, cfg.max_rounds-1))
@@ -665,28 +643,14 @@ class ForkedHistoryCache:
         starts = self.lengths[rows]
         ends = starts + counts
         capacity = bucket(int(ends.max()))
-        tokens = np.zeros((batch, width, TOKEN_DIM), np.uint8)
-        rounds, phases = np.zeros((batch, width), np.int64), np.zeros((batch, width), np.int64)
-        if self._track_pos:
-            ps_arr = np.zeros((batch, width), np.uint8)
-            pr_arr = np.zeros((batch, width), np.uint8)
-        for i, (row, start, count) in enumerate(zip(rows, starts, counts)):
-            stream, begin = self.streams[row], start - 1   # BOS is already encoded
-            tokens[i, :count] = stream.tokens[begin:begin + count]
-            rounds[i, :count] = stream.rounds[begin:begin + count]
-            phases[i, :count] = stream.phases[begin:begin + count]
-            if self._track_pos:
-                ps, pr = compute_stream_pos_arrays(tokens[i, :count], rounds[i, :count],
-                                                   cfg.max_rounds)
-                ps_arr[i, :count] = ps
-                pr_arr[i, :count] = pr
+        events = append_events((self.streams[row] for row in rows), starts, counts, width)
         valid = np.arange(width)[None] < counts[:, None]
         write_rows = np.broadcast_to(rows[:, None], valid.shape)[valid]
         write_positions = (starts[:, None] + np.arange(width)[None])[valid]
-        host_arrays = (tokens, rounds, phases, starts, ends, rows, write_rows,
+        host_arrays = (*events, starts, ends, rows, write_rows,
                        write_positions, np.flatnonzero(valid))
         if self._track_pos:
-            host_arrays = (*host_arrays, ps_arr, pr_arr)
+            host_arrays += events.positions(starts, counts, cfg.max_rounds)
         uploaded = upload_arrays(host_arrays, device,
                                  packed=torch.device(device).type != "cpu")
         t, r, p, start_positions, end_positions, row_index, write_row, write_position, flat = uploaded[:9]

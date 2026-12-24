@@ -1,12 +1,14 @@
 """Exact parity and bounded storage for host-side KV cache optimizations."""
 import copy
 
+import numpy as np
 import pytest
 import torch
 
 from tests.helpers import CUDA, DEVICES, tiny_actor
 from tests.support.history import append_history as append
 from train import history_inference as inference
+from train.public_history import append_events
 from train.history_inference import BatchedHistoryCache
 from train.history_model import PublicStream, sinusoidal
 
@@ -256,3 +258,27 @@ def test_encoded_memory_matches_original_packing_and_owns_snapshot(lengths, devi
     assert torch.equal(before_growth, saved)
     streams[0].reset(0)
     encode_and_compare()
+
+
+def test_public_append_preserves_prefix_bos_and_padding():
+    # The buffers contain later events. Only the requested interval is visible.
+    streams = [PublicStream(i) for i in range(4)]
+    for stream in streams:
+        append(stream, 37)
+    starts = [0, 0, 17, 36]
+    counts = [1, 3, 4, 0]
+    events = append_events(iter(streams), starts, counts, width=5)
+    assert events.tokens.dtype == np.uint8
+    assert events.rounds.dtype == events.phases.dtype == np.int64
+    for field, name in zip(events, ("tokens", "rounds", "phases"), strict=True):
+        expected = np.zeros_like(field)
+        expected[1, 1:3] = getattr(streams[1], name)[:2]
+        expected[2, :4] = getattr(streams[2], name)[16:20]
+        np.testing.assert_array_equal(field, expected)
+    seat, round_index = events.positions(starts, counts, limit=2)
+    np.testing.assert_array_equal(seat, [
+        [0, 0, 0, 0, 0], [0, 1, 2, 0, 0], [1, 2, 3, 4, 0], [0, 0, 0, 0, 0],
+    ])
+    np.testing.assert_array_equal(round_index, [
+        [0, 0, 0, 0, 0], [0, 1, 1, 0, 0], [1, 2, 2, 2, 0], [0, 0, 0, 0, 0],
+    ])
