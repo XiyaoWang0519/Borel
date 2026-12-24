@@ -5,9 +5,25 @@ causal hint directly avoids materializing a batch/head/length/length padding
 mask. This changes neither the checkpoint tensors nor the attention support.
 """
 import torch
-from torch import Tensor
+from torch import Tensor, nn
 from torch.nn import functional as F
 from torch.nn.attention import SDPBackend, sdpa_kernel
+
+
+def project_independent(layer: nn.Linear, value: Tensor) -> Tensor:
+    """Apply the same one-decision projection to [N, W] or [N, slots, W].
+
+    CUDA baddbmm reduces in a different order even with TF32 off. Keep the
+    original per-decision Linear calls there. CPU can batch them exactly.
+    """
+    if not len(value):
+        return layer(value)
+    if value.device.type == "cuda":
+        return torch.cat([layer(value[i:i + 1]) for i in range(len(value))], dim=0)
+    weights = layer.weight.t()[None].expand(len(value), -1, -1)
+    single = value.ndim == 2
+    out = torch.baddbmm(layer.bias[None, None], value[:, None] if single else value, weights)
+    return out[:, 0] if single else out
 
 
 def private_sdpa(query: Tensor, keys: Tensor, values: Tensor, *, attn_mask: Tensor) -> Tensor:

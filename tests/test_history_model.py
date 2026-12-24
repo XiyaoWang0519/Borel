@@ -18,7 +18,7 @@ import torch
 
 from eval.policies import load_policy
 from tests.support.history import PLAY, Rollout, Snapshot, valid_token
-from train import history_model as hm
+from train import ckpt, history_model as hm
 from train.ckpt import save_checkpoint
 from train.history_model import (
     DecisionInputs,
@@ -78,13 +78,19 @@ def report_diff(a: torch.Tensor, b: torch.Tensor) -> str:
 
 # ---- 1. fresh initialisation --------------------------------------------------------
 
+def test_legacy_checkpoint_imports_for_evaluation_kits():
+    assert hm.load_checkpoint is ckpt.load_checkpoint
+    assert hm.save_checkpoint is ckpt.save_checkpoint
+    assert hm.validate_checkpoint_payload is ckpt.validate_checkpoint_payload
+
+
 def test_fresh_player_never_touches_disk_and_is_seed_deterministic(monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError("fresh_player must not load anything from disk")
 
     monkeypatch.setattr(torch, "load", forbidden)
     monkeypatch.setattr("train.ckpt.load_checkpoint", forbidden)
-    monkeypatch.setattr("train.history_model.load_checkpoint", forbidden)
+    monkeypatch.setattr("train.actor.checkpoint.load_checkpoint", forbidden)
     config = small_config()
     a1, c1 = fresh_player(config, 11)
     a2, c2 = fresh_player(config, 11)

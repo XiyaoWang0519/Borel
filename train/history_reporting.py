@@ -14,7 +14,8 @@ from train.common.buffer import EXCHANGE_PHASES, MatchEventStore, SequenceRollou
 from train.common.segments import segment_entropy, segment_log_softmax
 from train.history_aux import round_outcomes
 from train.history_config import config_dict, reward_semantics
-from train.history_model import STAGE, count_parameters
+from train.actor.checkpoint import STAGE
+from train.history_model import count_parameters
 from train.history_policy_config import config_record
 from train.population.probe import HOUSE_ACTION_SET
 from train.history_response import LEAD_SCHEMA, RESPONSE_SCHEMA

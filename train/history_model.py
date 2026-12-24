@@ -1,7 +1,7 @@
 """History Transformer player for self-play RL (DESIGN.md v0.6, sections 7.2, 7.3, 8.4).
 
 This module is the contract that the sequence trainer (T2) and the
-history-aware evaluators (T3) build on. It contains
+history-aware evaluators (T3) build on. It exposes
 
 * ``PublicStream``: the raw public event store of one match. One token per
   play, pass, engine-resolved pass and public exchange, in order, tagged with
@@ -22,41 +22,57 @@ history-aware evaluators (T3) build on. It contains
   a random start and no teacher, and refuse to load anything else.
 
 Public event storage lives in ``train.public_history``. The shared inputs,
-critic, and checkpoint architecture are also re-exported for compatibility.
+critic, architecture and checkpoint helpers are re-exported for compatibility.
 """
 from __future__ import annotations
 
-from dataclasses import replace
-from pathlib import Path
-from typing import Any, Callable
+from typing import Callable
 
 import torch
 from torch import Tensor, nn
-from torch.nn import functional as F
 
-from train.ckpt import load_checkpoint, save_checkpoint, validate_checkpoint_payload
+from train.actor import decisions, scoring
+from train.actor.checkpoint import (
+    STAGE,
+    checkpoint_payload as checkpoint_payload,
+    extend_actor as extend_actor,
+    history_actor_from_payload as history_actor_from_payload,
+    load_history_checkpoint as load_history_checkpoint,
+    load_history_checkpoint_payload as load_history_checkpoint_payload,
+    save_history_checkpoint as save_history_checkpoint,
+    with_negative_slope as with_negative_slope,
+)
+# Older evaluation kits import low-level checkpoint I/O here.
+from train.ckpt import (
+    load_checkpoint as load_checkpoint, save_checkpoint as save_checkpoint,
+    validate_checkpoint_payload as validate_checkpoint_payload,
+)
 from train.common.critic import HistoryCritic
-from train.common.inputs import (DecisionInputs, MatchGroup, PLAY_PHASE, StreamBatch,
-                                 length_groups, sinusoidal)  # noqa: F401 - compatibility exports
+from train.common.inputs import (
+    DecisionInputs, MatchGroup as MatchGroup, PLAY_PHASE as PLAY_PHASE, StreamBatch,
+    length_groups as length_groups, sinusoidal,
+)
 from train.common.segments import segment_log_softmax
-from train.public_history import TOKEN_DIM, TOKEN_SCHEMA_VERSION, PublicStream, public_token  # noqa: F401 - compatibility export
+from train.public_history import (
+    TOKEN_DIM, TOKEN_SCHEMA_VERSION as TOKEN_SCHEMA_VERSION, PublicStream as PublicStream,
+    public_token as public_token,
+)
 from train.model import mlp, select_actions
 from train.history_activation import activation_module
-from train.history_candidates import afterstate_features, candidate_context
+from train.history_candidates import afterstate_features
 from train.history_candidate_router import CandidateBoardRouter
 from train.history_grid import BeliefGrid, GridContext, TeachingHead
 from train.history_response import LEAD_CLASSES, RESPONSE_CLASSES
 from train.history_aux import (CAN_BEAT_LOGITS, HIDDEN_SEATS, NEXT_LOGITS, NUM_CARDS,
                                RANK_COUNT_LOGITS)
-from train.history_attention import private_sdpa
-from train.history_decoder import (PrivateCrossDecoder, extract_stream_pos,
-                                   infer_decision_rounds, mask_public_obs)
-from train.history_policy_config import (HIDDEN_DIM, RETIRED_POLICY_KEYS, HistoryPolicyConfig,
-                                         config_record)  # noqa: F401 - compatibility exports
+from train.history_attention import private_sdpa, project_independent
+from train.history_decoder import PrivateCrossDecoder, mask_public_obs
+from train.history_policy_config import (
+    HIDDEN_DIM as HIDDEN_DIM, RETIRED_POLICY_KEYS as RETIRED_POLICY_KEYS, HistoryPolicyConfig,
+    config_record as config_record,
+)
 from train.history_round_summary import RoundSummarizer, decode_round_states
-from train.history_rank_encoder import RankFieldPrivateEncoder, candidate_rank_addon
-
-STAGE = "history_ppo"
+from train.history_rank_encoder import RankFieldPrivateEncoder
 
 
 # ---- actor --------------------------------------------------------------------
@@ -331,17 +347,7 @@ class HistoryActor(nn.Module):
                 attn_mask=allowed[:, None, None])[:, :, 0]
         return self.out_proj(out.reshape(-1, width))
 
-    @staticmethod
-    def _project_independent(layer: nn.Linear, value: Tensor) -> Tensor:
-        """Batch independent one-row linear problems without widening GEMM M."""
-        if value.device.type == "cuda":
-            # CUDA baddbmm uses a different reduction from the original M=1
-            # linear call, even with deterministic algorithms and TF32 off.
-            # Keep those projections exact while batching the attention below.
-            return torch.cat([layer(value[index:index + 1])
-                              for index in range(len(value))])
-        weights = layer.weight.t()[None].expand(len(value), -1, -1)
-        return torch.baddbmm(layer.bias[None, None], value[:, None], weights)[:, 0]
+    _project_independent = staticmethod(project_independent)
 
     def _attend_independent(self, query: Tensor, keys: Tensor, values: Tensor,
                             allowed: Tensor) -> Tensor:
@@ -447,85 +453,6 @@ class HistoryActor(nn.Module):
         state = self.attention_norm(query + attended)
         return self.output_norm(state + self.feed_forward(state))
 
-    def _decode_decision_states(self, query: Tensor, encoded: Tensor | None,
-                                inputs: DecisionInputs, collect: list | None = None) -> Tensor:
-        """Decode ``[n, width]`` base states through ``self.private_decoder``."""
-        if self.round_summarizer is not None:
-            return decode_round_states(self, query, encoded, inputs, collect)
-        if encoded is None and inputs.match_groups is not None:
-            s = inputs.streams
-            parts, rows = [], []
-            for group in inputs.match_groups:
-                n = group.tokens
-                group_streams = StreamBatch(
-                    s.tokens[group.matches, :n],
-                    s.rounds[group.matches, :n],
-                    s.phases[group.matches, :n],
-                    s.lengths[group.matches].clamp(max=n),
-                    pos_seat=(s.pos_seat[group.matches, :n + 1]
-                              if s.pos_seat is not None else None),
-                    pos_round=(s.pos_round[group.matches, :n + 1]
-                               if s.pos_round is not None else None),
-                )
-                encoded_g = self.encode_batch(group_streams)
-                if collect is not None:
-                    collect.append((encoded_g, group))
-                pos_seat_g, pos_round_g = extract_stream_pos(
-                    group_streams, encoded_g.shape[1], self.config.max_rounds, encoded_g.device
-                )
-                round_g = infer_decision_rounds(
-                    None if inputs.round_index is None else inputs.round_index[group.rows],
-                    pos_round_g,
-                    group.local_match,
-                    inputs.prefix[group.rows],
-                )
-                parts.append(self.private_decoder(
-                    query[group.rows],
-                    self.attention_norm,
-                    encoded_g,
-                    pos_seat_g,
-                    pos_round_g,
-                    group.local_match,
-                    inputs.prefix[group.rows],
-                    inputs.seat[group.rows],
-                    round_g,
-                    batched_match_attention=self.batched_match_attention,
-                    rank=group.match_rank,
-                    slots=group.match_slots,
-                ))
-                rows.append(group.rows)
-            if not rows:
-                return torch.zeros_like(query)
-            return torch.zeros_like(query).index_copy(0, torch.cat(rows), torch.cat(parts))
-        if encoded is None:
-            encoded = self.encode_batch(inputs.streams)
-        if collect is not None:
-            collect.append((encoded, None))
-        pos_seat, pos_round = extract_stream_pos(
-            inputs.streams, encoded.shape[1], self.config.max_rounds, encoded.device
-        )
-        round_idx = infer_decision_rounds(
-            inputs.round_index, pos_round, inputs.match_index, inputs.prefix
-        )
-        return self.private_decoder(
-            query,
-            self.attention_norm,
-            encoded,
-            pos_seat,
-            pos_round,
-            inputs.match_index,
-            inputs.prefix,
-            inputs.seat,
-            round_idx,
-            one_decision_per_stream=inputs.one_decision_per_stream,
-            batched_private_attention=self.batched_private_attention,
-            wide_private_projection=self.wide_private_projection,
-            batched_match_attention=self.batched_match_attention,
-            rank=inputs.match_rank,
-            slots=inputs.match_slots,
-            cached_kv=inputs.streams.decoder_kv,
-        )
-
     def decision_states(self, encoded: Tensor | None, inputs: DecisionInputs,
                         collect: list | None = None, *, rank_out: list | None = None,
                         precomputed_rank_features: tuple[Tensor, ...] | None = None) -> Tensor:
@@ -554,7 +481,7 @@ class HistoryActor(nn.Module):
                 memory = []
                 base = decode_round_states(self, query, encoded, inputs, collect, grid_memory=memory)
             else:
-                base = self._decode_decision_states(query, encoded, inputs, collect)
+                base = decisions.decode_decision_states(self, query, encoded, inputs, collect)
             readout = self.output_norm(base + self.feed_forward(base))
             if private is None:
                 return readout
@@ -566,63 +493,17 @@ class HistoryActor(nn.Module):
                     identity_match=encoded is not None and inputs.one_decision_per_stream)
             return state
         if encoded is None and inputs.match_groups is not None:
-            attended = self._attend_length_groups(query, inputs, collect)
+            attended = decisions.attend_length_groups(self, query, inputs, collect)
         else:
             if encoded is None:
                 encoded = self.encode_batch(inputs.streams)
             if collect is not None:
                 collect.append((encoded, None))
-            attended = self._attend_encoded(query, encoded, inputs.match_index, inputs.prefix,
-                                            inputs.one_decision_per_stream,
-                                            inputs.match_rank, inputs.match_slots)
+            attended = decisions.attend_encoded(
+                self, query, encoded, inputs.match_index, inputs.prefix,
+                inputs.one_decision_per_stream, inputs.match_rank, inputs.match_slots,
+            )
         return self.fuse(query, attended)
-
-    def _attend_encoded(self, query: Tensor, encoded: Tensor, match_index: Tensor,
-                        prefix: Tensor, one_decision_per_stream: bool,
-                        rank: Tensor | None = None, slots: int = 0) -> Tensor:
-        """Each decision's attention over its encoded stream, positions ``<= prefix``."""
-        keys, values = self.project_keys_values(encoded)
-        positions = torch.arange(encoded.shape[1], device=encoded.device)
-        if self.batched_private_attention and one_decision_per_stream and len(query) > 1:
-            allowed = positions[None] <= prefix[:, None]
-            return self._attend_independent(query, keys, values, allowed)
-        if self.batched_match_attention and not one_decision_per_stream and len(query) > 1:
-            return self._attend_by_match(query, keys, values, match_index, prefix, rank, slots)
-        attended = torch.empty_like(query)
-        for b in range(encoded.shape[0]):
-            if one_decision_per_stream:
-                # The collector already knows this layout on the host.
-                # Keep the same per-match attention shapes, avoiding a
-                # device nonzero (and its CUDA synchronization) per row.
-                rows = slice(b, b + 1)
-            else:
-                rows = (match_index == b).nonzero(as_tuple=True)[0]
-                if not len(rows):
-                    continue
-            allowed = positions[None] <= prefix[rows][:, None]
-            attended[rows] = self._attend(query[rows], keys[b:b + 1], values[b:b + 1], allowed)
-        return attended
-
-    def _attend_length_groups(self, query: Tensor, inputs: DecisionInputs,
-                              collect: list | None = None) -> Tensor:
-        """``_attend_encoded`` per length group: each group's streams are encoded
-        only as far as its decisions read (causal, so every visible position is
-        exactly what the full-length encode gives) and padded only to the
-        group's own longest. Same function; FP32 reduction order may differ."""
-        s = inputs.streams
-        parts, rows = [], []
-        for group in inputs.match_groups:
-            n = group.tokens
-            encoded = self.encode_stream(s.tokens[group.matches, :n], s.rounds[group.matches, :n],
-                                         s.phases[group.matches, :n],
-                                         s.lengths[group.matches].clamp(max=n))
-            if collect is not None:
-                collect.append((encoded, group))
-            parts.append(self._attend_encoded(query[group.rows], encoded, group.local_match,
-                                              inputs.prefix[group.rows], False,
-                                              group.match_rank, group.match_slots))
-            rows.append(group.rows)
-        return torch.zeros_like(query).index_copy(0, torch.cat(rows), torch.cat(parts))
 
     def candidate_features(self, cand: Tensor, rows: Tensor, obs: Tensor | None) -> Tensor:
         """Action-tower input of every candidate: the candidate itself and, with
@@ -686,118 +567,16 @@ class HistoryActor(nn.Module):
             raise ValueError("beat_select needs the can_beat head and a beat_out list")
         if value_rows is not None and (value_out is None or "branch" not in self.aux_head_names):
             raise ValueError("value_rows needs the branch head and a value_out list")
-        if self.candidate_router is not None:
-            if self.factor_scorer_input:
-                raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
-            cand = cand.float()
-            actions = self.action_tower(self.candidate_features(cand, rows, obs))
-            exchange = None
-            if self.grid is not None:
-                if not isinstance(rank_tokens, GridContext):
-                    raise ValueError("belief grid requires the matching GridContext")
-                context = rank_tokens
-                slots = context.slots
-                rank_tokens = self.grid.rank_tokens(slots)
-
-                def exchange(index: int, board: Tensor) -> Tensor:
-                    nonlocal slots
-                    board, slots = self.grid.exchange(index, board, slots, context)
-                    return board
-
-            addon = (candidate_rank_addon(self.cand_rank_proj(rank_tokens), rows, cand,
-                                          self.cand_rank_norm, self.cand_rank_gate)
-                     if self.config.candidate_rank_readout else None)
-            need_response = mode != "none" and predict
-            need_features = (lead_rows is not None or need_response or beat_select is not None
-                             or value_rows is not None)
-            result = self.candidate_router(
-                state, actions, rows, return_features=need_features,
-                offsets=offsets, use_triton=self.candidate_router_triton,
-                cand_addon=addon, exchange=exchange)
-            logits, x_out = result if need_features else (result, None)
-            if teaching_out is not None:
-                teaching_out.append(self.teaching_head(slots))
-            if lead_rows is not None:
-                lead_out.append(self.lead_head(x_out[lead_rows]))
-            if beat_select is not None:
-                picked = beat_select(logits)
-                beat_out.append((picked, self.can_beat_head(x_out[picked])))
-            if value_rows is not None:
-                value_out.append(self.branch_head(x_out[value_rows]).squeeze(-1))
-            response = None
-            if need_response:
-                response = self.response_head(x_out if response_rows is None else x_out[response_rows])
-            if mode == "auxiliary" and torch.is_grad_enabled():
-                logits = logits + self.response_bridge(state.new_zeros(1, RESPONSE_CLASSES)).sum() * 0.0
-            return logits, response
-        actions = self.action_tower(self.candidate_features(cand, rows, obs))
-        context = (candidate_context(actions, rows, len(state))
-                   if self.config.candidate_context else None)
-
-        def assemble_fused(indices: Tensor | None = None) -> Tensor:
-            if indices is None:
-                if context is not None:
-                    return torch.cat((state[rows], actions, context[rows]), dim=-1)
-                return torch.cat((state[rows], actions), dim=-1)
-            sel_rows = rows[indices]
-            if context is not None:
-                return torch.cat((state[sel_rows], actions[indices], context[sel_rows]), dim=-1)
-            return torch.cat((state[sel_rows], actions[indices]), dim=-1)
-
-        response = None
+        heads = None
         need_response = mode != "none" and predict
-        if self.factor_scorer_input:
-            # Project the shared per-decision columns once; [candidates,
-            # fused_width] is never built. Heads that read a few candidates
-            # (lead, chosen-only response) get just those rows.
-            state_width = self.config.state_width
-            action_width = self.config.action_width
-
-            def factored_stack(stack: nn.Sequential) -> Tensor:
-                """``stack(fused)`` over every candidate, its first Linear split
-                into the per-decision and per-candidate columns of ``fused``."""
-                first = stack[0]
-                per_decision = F.linear(state, first.weight[:, :state_width], first.bias)
-                if context is not None:
-                    per_decision = per_decision + F.linear(
-                        context, first.weight[:, state_width + action_width:])
-                hidden = per_decision[rows] + F.linear(
-                    actions, first.weight[:, state_width:state_width + action_width])
-                for layer in stack[1:]:
-                    hidden = layer(hidden)
-                return hidden
-
-            chosen_fused = None
-            if lead_rows is not None:
-                chosen_fused = assemble_fused(lead_rows)
-                lead_out.append(self.lead_head(chosen_fused))
-            if need_response:
-                if response_rows is None:
-                    response = self.response_head[1](factored_stack(self.response_head[0]))
-                elif response_rows is lead_rows and chosen_fused is not None:
-                    response = self.response_head(chosen_fused)
-                else:
-                    response = self.response_head(assemble_fused(response_rows))
-            logits = self.fusion[1](factored_stack(self.fusion[0])).squeeze(-1)
-            if beat_select is not None:
-                picked = beat_select(logits)
-                beat_out.append((picked, self.can_beat_head(assemble_fused(picked))))
-            if value_rows is not None:
-                value_out.append(self.branch_head(assemble_fused(value_rows)).squeeze(-1))
+        if need_response or lead_rows is not None or beat_select is not None or value_rows is not None:
+            heads = scoring.Predictions(need_response, response_rows, lead_rows, lead_out,
+                                        beat_select, beat_out, value_rows, value_out)
+        if self.candidate_router is not None:
+            logits, response = scoring.router_outputs(
+                self, state, cand, offsets, rows, obs, rank_tokens, teaching_out, heads)
         else:
-            fused = assemble_fused()
-            if lead_rows is not None:
-                lead_out.append(self.lead_head(fused[lead_rows]))
-            if need_response:
-                response = self.response_head(
-                    fused if response_rows is None else fused[response_rows]
-                )
-            logits = self.fusion(fused).squeeze(-1)
-            if beat_select is not None:
-                picked = beat_select(logits)
-                beat_out.append((picked, self.can_beat_head(fused[picked])))
-            if value_rows is not None:
-                value_out.append(self.branch_head(fused[value_rows]).squeeze(-1))
+            logits, response = scoring.fusion_outputs(self, state, cand, rows, obs, heads)
         if mode == "auxiliary" and torch.is_grad_enabled():
             # Matched bridge shape/parameter count without response information:
             # keep response_bridge.weight's (zero) gradient without running a
@@ -892,7 +671,7 @@ def _gumbel_argmax(table: Tensor, generator: torch.Generator | None) -> Tensor:
     return (table + gumbel).argmax(1)
 
 
-# ---- checkpoints -------------------------------------------------------------
+# ---- construction -------------------------------------------------------------
 
 def require_history_actor(actor: HistoryActor) -> None:
     """Fail early when a different actor is passed directly, bypassing the stage loader."""
@@ -908,104 +687,3 @@ def fresh_player(config: HistoryPolicyConfig, seed: int) -> tuple[HistoryActor, 
 
 def count_parameters(module: nn.Module) -> int:
     return sum(p.numel() for p in module.parameters())
-
-
-def checkpoint_payload(actor: HistoryActor, critic: HistoryCritic, *, lineage: str, seed: int,
-                       optimizer: dict[str, Any] | None = None, config: dict[str, Any] | None = None,
-                       progress: dict[str, Any] | None = None, rng: dict[str, Any] | None = None,
-                       ) -> dict[str, Any]:
-    """The on-disk record of a history player.
-
-    ``stage`` marks the lineage, ``init``/``teacher`` record the training
-    boundary of DESIGN 1.1, and ``token_schema`` pins what the actor reads.
-    The remaining keys follow ``train.ckpt`` so one atomic writer serves both
-    the old and the new players; old evaluators reject this stage explicitly.
-    """
-    if actor.config != critic.config:
-        raise ValueError("actor and critic must share one architecture config")
-    return {
-        "stage": STAGE, "lineage": str(lineage), "init": "random", "teacher": None,
-        "token_schema": TOKEN_SCHEMA_VERSION, "seed": int(seed),
-        "model_config": config_record(actor.config), "model": actor.state_dict(),
-        "critic": critic.state_dict(), "optimizer": optimizer or {},
-        "config": dict(config or {}, stage=STAGE, init="random", teacher=None),
-        "progress": dict(progress or {}), "rng": dict(rng or {}),
-    }
-
-
-def save_history_checkpoint(path: str | Path, payload: dict[str, Any]) -> None:
-    if payload.get("stage") != STAGE:
-        raise ValueError("only history_ppo payloads are written by this helper")
-    save_checkpoint(path, payload)
-
-
-def load_history_checkpoint(path: str | Path, device: str | torch.device = "cpu"
-                            ) -> tuple[HistoryActor, HistoryCritic, dict[str, Any]]:
-    """Load a history player. Anything else (old MLP stages, teachers) is refused.
-
-    CPU first: the payload is read onto the CPU (memory-mapped when possible,
-    ``train.ckpt.load_cpu``) and only the rebuilt actor and critic move to
-    ``device``. The returned payload stays on the CPU, so a checkpoint's
-    population snapshots and optimizer state never pass through the GPU here;
-    callers move what they need (``optimizer.load_state_dict`` places moments on
-    each parameter's device)."""
-    return load_history_checkpoint_payload(load_checkpoint(path, "cpu"), device)
-
-
-def load_history_checkpoint_payload(payload: dict[str, Any], device: str | torch.device = "cpu"
-                                    ) -> tuple[HistoryActor, HistoryCritic, dict[str, Any]]:
-    """Reconstruct the same actor and critic from a loaded checkpoint."""
-    validate_checkpoint_payload(payload)
-    actor = history_actor_from_payload(payload)
-    critic = HistoryCritic(actor.config)
-    critic.load_state_dict(payload["critic"])
-    return actor.to(device), critic.to(device), payload
-
-
-def history_actor_from_payload(payload: dict[str, Any]) -> HistoryActor:
-    """Build the CPU actor shared by the training and inference file formats."""
-    if payload.get("stage") != STAGE:
-        raise ValueError(f"not a history_ppo checkpoint: stage={payload.get('stage')!r}")
-    if payload.get("init") != "random" or payload.get("teacher") is not None:
-        raise ValueError("history players must start randomly and have no teacher")
-    if payload.get("token_schema") != TOKEN_SCHEMA_VERSION:
-        raise ValueError("token schema mismatch")
-    config = HistoryPolicyConfig.from_record(payload["model_config"])
-    actor = HistoryActor(config)
-    actor.load_state_dict(payload["model"])
-    if actor.obs_mask_prob is not None and float(actor.obs_mask_prob) != 1.0:
-        raise ValueError("checkpoint saved during the removed observation-mask warmup "
-                         "(obs_mask_prob < 1); load it with an older source tree")
-    return actor
-
-
-def with_negative_slope(actor: HistoryActor, critic: HistoryCritic, negative_slope: float
-                        ) -> tuple[HistoryActor, HistoryCritic]:
-    """The same weights with every hidden unit at ``negative_slope``.
-
-    The slope adds no parameter, so both state dicts load unchanged; only the
-    function differs (``train.history_activation``). Used when a run resumes
-    with a different slope than it was saved with."""
-    config = replace(actor.config, negative_slope=negative_slope)
-    new_actor, new_critic = HistoryActor(config), HistoryCritic(config)
-    new_actor.load_state_dict(actor.state_dict())
-    new_critic.load_state_dict(critic.state_dict())
-    device = next(actor.parameters()).device
-    return new_actor.to(device), new_critic.to(device)
-
-
-def extend_actor(base: HistoryActor, config: HistoryPolicyConfig) -> HistoryActor:
-    """The same actor with ``config``'s auxiliary heads added (freshly
-    initialised); every other parameter is copied, so the policy is unchanged.
-    Only ``aux_heads`` may differ between the two configurations, and heads
-    are never removed."""
-    if config_record(replace(base.config, aux_heads=config.aux_heads)) != config_record(config):
-        raise ValueError("extend_actor changes only the auxiliary heads")
-    if not set(base.aux_head_names) <= set(config.aux_head_names):
-        raise ValueError("auxiliary heads cannot be removed from a trained actor")
-    actor = HistoryActor(config)
-    missing, unexpected = actor.load_state_dict(base.state_dict(), strict=False)
-    added = actor.auxiliary_parameter_names() - base.auxiliary_parameter_names()
-    if unexpected or set(missing) != added:
-        raise ValueError(f"extended actor weights do not fit: missing {missing}, extra {unexpected}")
-    return actor.to(next(base.parameters()).device)

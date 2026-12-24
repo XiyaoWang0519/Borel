@@ -52,7 +52,8 @@ from train.history_branch import run_branches
 from train.history_checkpoint_writer import periodic_checkpoints
 from train.history_config import HistoryPPOConfig, build_parser, config_from_args, parse_resume_overrides
 from train.history_learner import HistoryLearner
-from train.history_model import STAGE, fresh_player, save_history_checkpoint
+from train.actor.checkpoint import STAGE, save_history_checkpoint
+from train.history_model import fresh_player
 from train.history_population import HistoryPopulation
 from train.population.probe import (behavior_fingerprint, build_behavior_probe,
                                     decision_inputs_on_device, probe_matches)

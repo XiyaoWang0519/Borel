@@ -157,7 +157,10 @@ For the current training path, see [Borel 2](#borel-2-reference-training). The l
 | File | Status | What it is |
 |---|---|---|
 | `history_policy_config.py` | prod | Stored architecture, compatibility defaults and `config_record` |
-| `history_model.py` | prod | History actor, reference forward pass and checkpoint read/write |
+| `history_model.py` | prod | History actor, layer registration, reference forward and sampling. Preserves the original checkpoint API |
+| `actor/decisions.py` | prod | Private queries over public prefixes, including length-grouped attention and decoding |
+| `actor/scoring.py` | prod | Full legal-action scoring, grid exchange, fusion and optional predictions. All layers stay registered on `HistoryActor` |
+| `actor/checkpoint.py` | prod | Actor-only reconstruction for inference, full training checkpoint I/O, slope changes and adding auxiliary heads |
 | `history_decoder.py` | prod | Multi-layer private cross-attention decoder; observation masking (`--private-obs-mode`); the extra step bucket for round summaries |
 | `history_round_summary.py` | prod | **Round summaries** (`--round-summary-tokens`): the `RoundSummarizer`, the host planner and reference forward that cut a match into rounds, and the pieces the caches share (`RoundStreamView`, `extend_round_items`). See [round summaries](#round-summaries) |
 | `history_attention.py` | prod | Causal and private attention calls (SDPA, PyTorch's attention kernel) |
@@ -304,7 +307,7 @@ others, such as `wild_usage`, `snapshot_updates` or `snapshot_greedy`, change tr
 
 ### Checkpoint contents
 
-- `checkpoint_payload` (`history_model.py`): `stage`, `lineage`, `init`, `teacher`,
+- `checkpoint_payload` (`actor/checkpoint.py`): `stage`, `lineage`, `init`, `teacher`,
   `token_schema`, `seed`, `model_config`, `model`, `critic`, `optimizer`, `config`,
   `progress`, `rng`. `ckpt.save_checkpoint` adds `schema_version`.
 - `HistoryTrainer.payload` updates elapsed time and calls `training_payload`
@@ -363,6 +366,7 @@ Steps, in order:
    rules in `check_architecture`), `resume=True` only if switching mid-run is intended.
 3. Update the stored architecture in `history_policy_config.py`, the actor in
    `history_model.py` (`decision_states`, `candidate_features`, `candidate_outputs`),
+   the relevant paths in `actor/decisions.py` and `actor/scoring.py`,
    and the affected readers in `common/critic.py` or `history_decoder.py`.
 4. **A new per-decision tensor** goes into `common/inputs.py` (`DecisionInputs`) and every place that builds
    or copies one:

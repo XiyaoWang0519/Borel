@@ -254,7 +254,7 @@ def load_history_policy_payload(path: str | Path, payload: dict[str, Any], devic
 
     ``tribute_policy`` is the override of ``load_history_policy``."""
     from train.ckpt import validate_checkpoint_payload
-    from train.history_model import history_actor_from_payload
+    from train.actor.checkpoint import history_actor_from_payload
 
     from .policies import model_digest
 

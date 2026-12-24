@@ -98,3 +98,24 @@ def test_large_private_scores_match_math_outputs_and_gradients_on_cuda():
         for reference, candidate in zip((expected, *expected_grad), (actual, *actual_grad)):
             assert torch.isfinite(candidate).all()
             torch.testing.assert_close(candidate, reference, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("slots", [None, 1, 4])
+def test_independent_projection_preserves_decision_and_slot_dimensions(slots):
+    """Both readers must keep row boundaries, even for an empty batch."""
+    from train import history_decoder
+
+    assert HistoryActor._project_independent is history_attention.project_independent
+    assert history_decoder._project_independent is history_attention.project_independent
+    torch.manual_seed(17)
+    layer = torch.nn.Linear(32, 24)
+    for count in (0, 1, 7):
+        shape = (count, 32) if slots is None else (count, slots, 32)
+        x = torch.randn(*shape, requires_grad=True)
+        out = history_attention.project_independent(layer, x)
+        expected = torch.cat([layer(v) for v in x.split(1)]) if count else layer(x)
+        torch.testing.assert_close(out, expected)
+        grad = torch.randn_like(out)
+        got = torch.autograd.grad(out, x, grad)[0]
+        want = torch.autograd.grad(expected, x, grad)[0]
+        torch.testing.assert_close(got, want)

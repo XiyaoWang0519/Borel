@@ -16,8 +16,8 @@ from infra.history_artifacts import engine_compatible, engine_digest, source_ide
 from train.ckpt import restore_rng, rng_state
 from train.common.critic import HistoryCritic
 from train.history_config import RESUME_OVERRIDES, HistoryPPOConfig, config_dict
-from train.history_model import (HistoryActor, checkpoint_payload, extend_actor,
-                                 load_history_checkpoint, with_negative_slope)
+from train.actor.checkpoint import checkpoint_payload, extend_actor, load_history_checkpoint, with_negative_slope
+from train.history_model import HistoryActor
 from train.history_optimizer import restore_optimizers
 from train.population.checkpoint import population_config_from_state
 from train.public_history import TOKEN_SCHEMA_VERSION

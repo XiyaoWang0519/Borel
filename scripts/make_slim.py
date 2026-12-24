@@ -31,7 +31,7 @@ def make_slim(full: Path, slim: Path) -> dict:
 
     from eval.policies import load_policy
     from infra.history_artifacts import sha256
-    from train.history_model import load_checkpoint
+    from train.ckpt import load_checkpoint
 
     if slim.exists():
         raise FileExistsError(f"refusing to replace {slim}")

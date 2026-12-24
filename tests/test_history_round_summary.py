@@ -669,7 +669,7 @@ def test_round_summary_prefill_stops_at_the_last_public_event():
     streams = [build_stream([]), build_stream(round_events(2))]
     col.store.streams.update(zip(keys, streams))
     col.assignments.update({k: np.zeros(4, np.int64) for k in keys})
-    col._prefill_learner(rollout.CollectStats())
+    col.collect(steps=0)  # Run the actual prefill without advancing either match.
     cache = col.caches[0]
     assert [cache.entries[k].round for k in keys] == [0, 1]
     # The next decision can start a new round before that round emits any event.

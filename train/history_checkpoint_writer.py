@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from train.ckpt import copy_checkpoint
-from train.history_model import save_history_checkpoint
+from train.actor.checkpoint import save_history_checkpoint
 
 if TYPE_CHECKING:
     from train.history_ppo import HistoryTrainer

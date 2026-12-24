@@ -23,7 +23,7 @@ from torch.nn import functional as F
 
 from train.config.architecture import PRIVATE_OBS_MODES as PRIVATE_OBS_MODES
 from train.history_activation import activate, activation_module, check_slope
-from train.history_attention import private_sdpa
+from train.history_attention import private_sdpa, project_independent as _project_independent
 
 CARD_COUNTER_OBS_KEEP_SLICES = ((0, 216), (648, 968), (1430, 1439))
 # card_counter plus this round's public tribute exchanges and the tribute cards
@@ -165,16 +165,6 @@ def infer_decision_rounds(
 
 def _wide_project(layer: nn.Linear, value: Tensor) -> Tensor:
     return layer(value)
-
-
-def _project_independent(layer: nn.Linear, value: Tensor) -> Tensor:
-    """Batch independent per-decision linear ops without widening the GEMM row count."""
-    if len(value) == 0:
-        return layer(value)
-    if value.device.type == "cuda":
-        return torch.cat([layer(value[i : i + 1]) for i in range(len(value))], dim=0)
-    weights = layer.weight.t()[None].expand(len(value), -1, -1)
-    return torch.baddbmm(layer.bias[None, None], value, weights)
 
 
 @lru_cache(maxsize=None)

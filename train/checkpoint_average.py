@@ -21,7 +21,7 @@ import torch
 
 from infra.model_identity import model_digest
 from infra.history_artifacts import sha256
-from train.history_model import load_history_checkpoint, save_history_checkpoint
+from train.actor.checkpoint import load_history_checkpoint, save_history_checkpoint
 
 # Per-input training state that does not survive averaging.
 DROPPED_KEYS = ("population", "schema_version")

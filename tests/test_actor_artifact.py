@@ -25,7 +25,11 @@ def checkpoint(tmp_path):
 
 def test_export_and_load_without_constructing_critic(checkpoint, tmp_path, monkeypatch):
     output = tmp_path / "test.actor.pt"
-    monkeypatch.setattr(model, "HistoryCritic", lambda *_: pytest.fail("critic was built"))
+    def forbidden(*args):
+        pytest.fail("critic was built")
+
+    monkeypatch.setattr(model, "HistoryCritic", forbidden)
+    monkeypatch.setattr("train.actor.checkpoint.HistoryCritic", forbidden)
     export_actor(checkpoint, output)
     with pytest.raises(FileExistsError):
         export_actor(checkpoint, output)
