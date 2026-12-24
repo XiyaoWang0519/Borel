@@ -591,16 +591,24 @@ class HistoryActor(nn.Module):
         return self.candidate_outputs(state, cand, offsets, rows=rows, obs=obs,
                                       rank_tokens=rank_tokens)[0]
 
-    def candidate_log_probs(self, inputs: DecisionInputs, encoded: Tensor | None = None, *,
-                            precomputed_rank_features: tuple[Tensor, ...] | None = None
-                            ) -> Tensor:
-        """Log-probability of every candidate, ``[sum_k]``, softmax within each decision."""
+    def score_candidates(self, inputs: DecisionInputs, encoded: Tensor | None = None, *,
+                         precomputed_rank_features: tuple[Tensor, ...] | None = None
+                         ) -> tuple[Tensor, Tensor]:
+        """Return every raw logit and its decision index, using rank tokens from the same call."""
         rank_out = self.rank_out()
         state = self.decision_states(encoded, inputs, rank_out=rank_out,
                                      precomputed_rank_features=precomputed_rank_features)
         rows = inputs.rows
         logits = self.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows,
                                        obs=inputs.obs, rank_tokens=self.rank_tokens(rank_out))
+        return logits, rows
+
+    def candidate_log_probs(self, inputs: DecisionInputs, encoded: Tensor | None = None, *,
+                            precomputed_rank_features: tuple[Tensor, ...] | None = None
+                            ) -> Tensor:
+        """Log-probability of every candidate, ``[sum_k]``, softmax within each decision."""
+        logits, rows = self.score_candidates(
+            inputs, encoded, precomputed_rank_features=precomputed_rank_features)
         return segment_log_softmax(logits, rows, inputs.decisions)
 
     def forward(self, inputs: DecisionInputs) -> Tensor:
@@ -620,16 +628,8 @@ class HistoryActor(nn.Module):
         this actor, which PPO stores. ``table_out`` (sampling only) receives the
         ``[n, width]`` log-probability table the draw used; nothing else changes.
         """
-        if ((self.config.private_hidden or self.config.candidate_router_rounds > 0)
-                and greedy and inference_log_probs is None):
-            # The small initial scorer scale leaves distinct logits much closer
-            # than one ULP of the normalized log probabilities. Preserve their
-            # order for greedy evaluation and still return the selected logp.
-            rows = inputs.rows
-            rank_out = self.rank_out()
-            state = self.decision_states(encoded, inputs, rank_out=rank_out)
-            logits = self.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows,
-                                           obs=inputs.obs, rank_tokens=self.rank_tokens(rank_out))
+        if greedy and self.config.greedy_from_logits and inference_log_probs is None:
+            logits, rows = self.score_candidates(inputs, encoded)
             choice = select_actions(logits, inputs.offsets)
             log_probs = segment_log_softmax(logits, rows, inputs.decisions)
             return choice, log_probs[inputs.offsets[:-1] + choice]

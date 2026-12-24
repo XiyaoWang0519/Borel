@@ -395,8 +395,12 @@ Steps, in order:
    | Call | Callers |
    |---|---|
    | `candidate_outputs` | `history_losses.py` (`minibatch_loss`) |
-   | `candidate_logits` | `eval/batched.py`, `eval/danlm/batched_arena.py`, `eval/search.py` |
+   | `score_candidates` (all logits and their decision indices) | `act`, `candidate_log_probs`, `history_reporting.py`, `rerun.py`, `eval/batched.py` |
+   | `candidate_logits` (callers that also use the decision state) | `score_candidates`, `eval/danlm/batched_arena.py`, `eval/search.py`, `play/ttigd_calibrate.py` |
    | `candidate_log_probs` (wraps the above) | `history_model.py` (`act`), `history_losses.py`, `history_learner.py`, `population/probe.py`, `play/server.py` |
+
+   `HistoryPolicyConfig.greedy_from_logits` selects how the actor, merged snapshots
+   and replay break near-ties that become exact ties after FP32 normalization.
 
    An actor with `candidate_rank_readout` needs the rank tokens of the same call: pass
    `rank_out=actor.rank_out()` to `decision_states` and `rank_tokens=actor.rank_tokens(rank_out)`

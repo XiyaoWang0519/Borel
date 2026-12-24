@@ -138,7 +138,9 @@ def test_decoder_stream_padding_matches_preuploaded_and_inferred_layout():
         assert array.dtype == np.int64
         assert array.flags.c_contiguous
 
-    fields = {"row_pad": torch.from_numpy(layout.arrays[LAYOUT_FIELDS.index("row_pad")])}
+    # A metadata-only device tensor raises on .item(). The original host
+    # layout already identifies each group, including gaps in the occupied slots.
+    fields = {"row_pad": torch.empty(len(layout.rows), dtype=torch.long, device="meta")}
     device = torch.device("cpu")
     for group_slots in (slots, None):
         result, actual_width = _resolve_stream_pad(layout, group_slots, fields, device)

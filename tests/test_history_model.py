@@ -447,6 +447,24 @@ def old_style_payload(stage: str | None) -> dict:
     return payload
 
 
+@pytest.mark.parametrize("options,expected", [
+    ({}, 0),
+    (dict(private_hidden=32, trunk_hidden=64, private_decoder_layers=1), 1),
+    (dict(candidate_router_rounds=1), 1),
+])
+def test_greedy_preserves_the_models_rule_for_near_ties(rollout, monkeypatch, options, expected):
+    actor = actor_in("eval", small_config(**options))
+    inputs = rollout.step0.inputs()
+    logits = torch.zeros(len(inputs.cand))
+    logits[1] = 1e-9  # Higher score, indistinguishable after FP32 log-softmax.
+    assert inputs.counts[0] >= 2
+    monkeypatch.setattr(actor, "candidate_logits", lambda *args, **kwargs: logits)
+    choice, chosen = actor.act(inputs, greedy=True)
+    logp = actor.candidate_log_probs(inputs)
+    assert logp[0] == logp[1]
+    assert choice[0] == expected and chosen[0] == logp[expected]
+
+
 def test_greedy_indices_are_local_and_take_the_first_tied_play():
     scores = torch.tensor([-4., -1., -1., 0., 2., 5., 6., 6.])
     offsets = torch.tensor([0, 3, 4, 8])

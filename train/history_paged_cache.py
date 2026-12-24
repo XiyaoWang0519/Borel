@@ -501,16 +501,6 @@ class PagedHistoryCache(BatchedHistoryCache):
         return self._gather_outputs(entries, size, decoder_kv=decoder_kv, composed=True,
                                     return_grid_kv=True)
 
-    def _extend_rounds(self, keys, streams, rounds) -> list[PagedEntry]:
-        def append(items, entries, counts):
-            self._append(entries, counts)
-            self.appends += 1
-        return extend_round_items(
-            [self] * len(keys), keys, streams, rounds, self.chunk_size, append,
-            lambda items, entries, rds: self._summarize(entries, rds),
-            lambda items, entries, z, ends, nexts: self._roll_many(
-                [keys[i] for i in items], entries, z, ends, nexts))
-
     def _page_table(self, entries: list[PagedEntry], capacity: int) -> np.ndarray:
         """``[len(entries), blocks]`` page ids covering ``capacity`` positions; 0 pads."""
         P = self.pool.page_tokens

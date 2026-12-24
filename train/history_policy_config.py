@@ -126,6 +126,11 @@ class HistoryPolicyConfig:
         return parse_aux_heads(self.aux_heads)
 
     @property
+    def greedy_from_logits(self) -> bool:
+        """Wide and routed actors distinguish raw scores that round to the same log probability."""
+        return self.private_hidden > 0 or self.candidate_router_rounds > 0
+
+    @property
     def state_width(self) -> int:
         return self.private_hidden or self.width
 

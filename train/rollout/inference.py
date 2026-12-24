@@ -275,17 +275,8 @@ def _merged_snapshot_step(
         rank_graph=need_pos and collector.rank_graph,
     )
     if collector.snapshot_greedy:
-        # Same rule as HistoryActor.act(greedy=True): wide-trunk and router
-        # actors take the argmax of logits, the others of log-probabilities.
         log_probs, logits = log_probs
-        scores = (
-            logits
-            if (
-                collector.snapshot_heads.config.private_hidden
-                or collector.snapshot_heads.config.candidate_router_rounds > 0
-            )
-            else log_probs
-        )
+        scores = logits if collector.snapshot_heads.config.greedy_from_logits else log_probs
         # Identities are nonnegative and the groups are sorted. Only
         # the first group can be the learner, which always samples.
         first = plan.merged[0]

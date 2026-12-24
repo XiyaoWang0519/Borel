@@ -223,23 +223,13 @@ class SeatRerunner:
         actor = self.actors[key]
         inputs, offsets = branch_inputs(self.engine, branches, actor.bos.device)
         with torch.inference_mode():
-            # candidate_log_probs, step by step, so the scores are kept for the greedy rule.
-            rank_out = actor.rank_out()
-            state = actor.decision_states(None, inputs, rank_out=rank_out)
-            rows = inputs.rows
-            logits = actor.candidate_logits(state, inputs.cand, inputs.offsets, rows=rows,
-                                            obs=inputs.obs, rank_tokens=actor.rank_tokens(rank_out))
-            log_probs = segment_log_softmax(logits, rows, inputs.decisions)
-            log_probs = log_probs.float().cpu().numpy()
-            scores = logits.float().cpu().numpy()
+            logits, rows = actor.score_candidates(inputs)
+            log_probs = segment_log_softmax(logits, rows, inputs.decisions).float().cpu().numpy()
+            rank = logits.float().cpu().numpy() if actor.config.greedy_from_logits else log_probs
         self.forward_calls += 1
         if not np.isfinite(log_probs).all():
             raise ValueError("non-finite actor log-probabilities")
         probs = np.exp(log_probs.astype(np.float64))
-        # HistoryActor.act(greedy=True): raw scores for these scorers, whose distinct
-        # logits can be closer than one ULP of the log-probabilities; else log-probs.
-        by_logit = actor.config.private_hidden or actor.config.candidate_router_rounds > 0
-        rank = scores if by_logit else log_probs
         out = []
         for i in range(len(branches)):
             lo, hi = offsets[i], offsets[i + 1]

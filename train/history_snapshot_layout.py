@@ -189,11 +189,11 @@ def _resolve_stream_pad(
     fields: dict[str, Tensor],
     device: torch.device,
 ) -> tuple[Tensor, int]:
-    """Return the device indices and slot width, avoiding host syncs with known slots."""
+    """Resolve slot width from the host layout without reading back device scalars."""
     slots_seq = group_slots
     if slots_seq is None:
-        m = layout.rows_per_slot
-        slots_seq = [int((fields["row_pad"][begin] // m).item()) for begin, _ in layout.group_rows]
+        row_pad = layout.arrays[LAYOUT_FIELDS.index("row_pad")]
+        slots_seq = [int(row_pad[begin]) // layout.rows_per_slot for begin, _ in layout.group_rows]
     if "stream_pad" in fields:
         seen: dict[int, int] = {}
         for (first, last), slot in zip(layout.group_streams, slots_seq):

@@ -74,13 +74,9 @@ def exchange_metrics(buffer: SequenceRolloutBuffer, store: MatchEventStore, acto
     for begin in range(0, len(pick), chunk):
         part = pick[begin:begin + chunk]
         inputs, _ = buffer.decision_inputs(part, store, device)
-        rank_out = actor.rank_out()
-        state = actor.decision_states(None, inputs, rank_out=rank_out)
-        logits = actor.candidate_logits(state, inputs.cand, inputs.offsets,
-                                        rows=inputs.rows, obs=inputs.obs,
-                                        rank_tokens=actor.rank_tokens(rank_out))
-        log_probs = segment_log_softmax(logits, inputs.rows, inputs.decisions)
-        entropy = segment_entropy(log_probs, inputs.rows, inputs.decisions)
+        logits, candidate_rows = actor.score_candidates(inputs)
+        log_probs = segment_log_softmax(logits, candidate_rows, inputs.decisions)
+        entropy = segment_entropy(log_probs, candidate_rows, inputs.decisions)
         greedy[begin:begin + len(part)] = select_actions(logits, inputs.offsets).cpu().numpy()
         norm_entropy[begin:begin + len(part)] = (
             entropy.double().cpu().numpy() / np.log(data["cand_count"][part]))
