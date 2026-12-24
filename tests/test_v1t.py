@@ -77,15 +77,25 @@ def test_round_runner_and_player_imports_need_no_torch():
 
 @pytest.mark.parametrize("index", range(len(ROUNDS)), ids=[r["tribute"] for r in ROUNDS])
 def test_inputs_match_compiled_agent(index):
+    from eval.v1t import verify
+
     player = V1TPlayer(ZeroModel())
+    verifier = verify.Verifier(player)
+    verifier.steps = []
+    recorder = verify.Recorder(None)
     decisions = 0
     for mine, ref in replay(ROUNDS[index], player):
         decisions += 1
         state = dense(ref["state"], enc.DIM_STATE)
         assert np.array_equal(mine.rows[0, :enc.DIM_STATE], state), ref["phase"]
-        theirs = {dense(a, enc.DIM_PLAY).tobytes() for a in ref["actions"]}
+        legal = np.stack([dense(a, enc.DIM_PLAY) for a in ref["actions"]])
+        theirs = {a.tobytes() for a in legal}
         ours = {row.tobytes() for row in mine.rows[:, enc.DIM_STATE:]}
         assert ours == theirs, ref["phase"]
+        rows = np.column_stack((np.tile(state, (len(legal), 1)), legal))
+        recorder.calls = [(rows, np.asarray(ref["q"]))]
+        verifier.compare(mine.phase, mine, recorder, dense(ref["chosen"], enc.DIM_PLAY))
+        assert verifier.steps[-1]["decision"] == ref
     assert decisions > 20
 
 

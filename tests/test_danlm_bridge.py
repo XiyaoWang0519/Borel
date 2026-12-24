@@ -125,3 +125,24 @@ def test_eval_requires_output(module, capsys):
         importlib.import_module(module).main(['duplicate', '--checkpoint', 'unused'])
     assert error.value.code == 2
     assert "--output" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("calls", [[], [(), ()]])
+def test_reference_fixture_needs_one_model_call_per_decision(monkeypatch, calls):
+    from types import SimpleNamespace
+
+    from eval.danlm import arena
+    from eval.danlm.verification import DecisionVerifier
+
+    verifier = DecisionVerifier(SimpleNamespace(begin_round=lambda deal, state: None))
+
+    def play():
+        verifier.compare("play", None, SimpleNamespace(calls=calls), np.zeros(80))
+        return SimpleNamespace(tribute="none", status="ok", divergences=SimpleNamespace(counts={}))
+
+    match = SimpleNamespace(state=None, apply_ours=lambda action: None, play=play)
+    monkeypatch.setattr(arena, "LockstepRound", lambda *a, **kw: match)
+    report, fixtures = verifier.check_rounds(None, arena.generate_deals(1, 7, 0), 7,
+                                              fixture=True, require_agreement=False)
+    assert report["counts"]["model_calls_not_one/play"] == 1
+    assert fixtures == []

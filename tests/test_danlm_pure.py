@@ -60,14 +60,22 @@ def test_standard_seed_keeps_the_original_deal_sequence():
 
 @pytest.mark.parametrize("index", range(len(ROUNDS)), ids=[r["tribute"] for r in ROUNDS])
 def test_inputs_match_compiled_agent(index):
+    from eval.danlm import pure_verify as verify
+
     player = pure.DanLMPlayer(ZeroModel())
+    verifier = verify.Verifier(player)
+    verifier.steps = []
+    recorder = verify.Recorder(None)
     decisions = 0
     for mine, ref in replay(ROUNDS[index], player):
         decisions += 1
         assert mine.phase == ref["phase"]
         assert mine.tokens == ref["tokens"], ref["phase"]
-        assert {row.tobytes() for row in mine.legal} == \
-            {dense(row).tobytes() for row in ref["legal"]}, ref["phase"]
+        legal = np.stack([dense(row) for row in ref["legal"]])
+        assert {row.tobytes() for row in mine.legal} == {row.tobytes() for row in legal}, ref["phase"]
+        recorder.calls = [(ref["tokens"], ref["tokens"][-1] - 1, mine.hand, legal, np.asarray(ref["q"]))]
+        verifier.compare(mine.phase, mine, recorder, dense(ref["chosen"]))
+        assert verifier.steps[-1]["decision"] == ref
     assert decisions > 20
 
 

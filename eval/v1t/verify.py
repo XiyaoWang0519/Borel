@@ -25,18 +25,15 @@ later decisions of that round are counted separately, not dropped.
 from __future__ import annotations
 
 import argparse
-from collections import Counter
 import json
 from pathlib import Path
-import random
 import time
 
 import numpy as np
 
 from eval.v1t import encoder as enc
 from eval.v1t.player import V1TModel, V1TPlayer, default_model_path
-
-SAMPLES = 20
+from eval.danlm.verification import DecisionVerifier, SAMPLES as SAMPLES, sparse
 
 
 class Recorder:
@@ -55,31 +52,11 @@ class Recorder:
         return self
 
 
-class Verifier:
-    def __init__(self, player: V1TPlayer) -> None:
-        self.player = player
-        self.counts: Counter = Counter()
-        self.samples: dict[str, list] = {}
-        self.max_q_diff = 0.0
-        self.round = None
-        self.round_id = ""
-        self.declared = False
-        self.steps: list[dict] | None = None     # fixture capture of the current round
+class Verifier(DecisionVerifier):
+    recorder_type = Recorder
 
-    def note(self, key: str, detail=None) -> None:
-        self.counts[key] += 1
-        if detail is not None:
-            bucket = self.samples.setdefault(key, [])
-            if len(bucket) < SAMPLES:
-                bucket.append(f"{self.round_id}: {detail}")
-
-    def compare(self, phase: str, mine, recorder: Recorder, chosen_theirs: np.ndarray) -> None:
-        tag = f"{phase}/after_declaration" if self.declared else phase
-        self.counts[f"decisions/{tag}"] += 1
-        if len(recorder.calls) != 1:
-            self.note(f"model_calls_not_one/{tag}", len(recorder.calls))
-            return
-        rows, q = recorder.calls[0]
+    def check_call(self, phase: str, tag: str, mine, call: tuple, chosen_theirs: np.ndarray) -> None:
+        rows, q = call
         state_ok = bool((rows[:, :enc.DIM_STATE] == rows[0, :enc.DIM_STATE]).all()) and \
             np.array_equal(rows[0, :enc.DIM_STATE], mine.rows[0, :enc.DIM_STATE])
         if not state_ok:
@@ -112,47 +89,6 @@ class Verifier:
         if self.steps is not None:
             self.steps.append({"decision": fixture_entry(phase, rows, q, chosen_theirs)})
 
-    def _is_declaration(self, vector: np.ndarray) -> bool:
-        """A lone wild (or wild pair) whose rank bit is not the level rank."""
-        level = self.player.round.level
-        wild_t = level                     # DanLM heart = suit 0: card = rank
-        cards = np.nonzero(vector[:enc.DIM_CARDS])[0].tolist()
-        rank = int(vector[enc.DIM_CARDS + 11:].argmax())
-        return cards == [wild_t] and rank != level
-
-    def wrap(self, agent) -> None:
-        recorder = Recorder(agent._model)
-        agent._model = recorder
-        select_play, give, back = agent.select_play, agent.select_tribute_give, agent.select_tribute_back
-
-        def play(obs, rnd):
-            mine = self.player.decide(self.round.state)
-            recorder.calls.clear()
-            index = select_play(obs, rnd)
-            self.compare("play", mine, recorder, np.asarray(obs.legal_plays[index], np.float32))
-            return index
-
-        def tribute(fn, phase):
-            def call(hand, legal, *args):
-                mine = self.player.decide(self.round.state)
-                if mine.legal_cards != sorted(int(c) for c in legal):
-                    self.note(f"tribute_legal_mismatch/{phase}", f"theirs {sorted(legal)} ours {mine.legal_cards}")
-                recorder.calls.clear()
-                card = int(fn(hand, legal, *args))
-                self.compare(phase, mine, recorder, enc.single_play(card))
-                return card
-            return call
-
-        agent.select_play = play
-        agent.select_tribute_give = tribute(give, "give")
-        agent.select_tribute_back = tribute(back, "back")
-
-
-def sparse(vector: np.ndarray) -> list:
-    """[indices, values] of the nonzero entries."""
-    nz = np.nonzero(vector)[0]
-    return [nz.tolist(), vector[nz].astype(float).tolist()]
-
 
 def fixture_entry(phase: str, rows: np.ndarray, q: np.ndarray, chosen: np.ndarray) -> dict:
     """Reference rows (compiled agent's model input) and Q values of one decision."""
@@ -173,57 +109,12 @@ def run(deals: int, seed: int, tribute_fraction: float, model_path: str | None,
     for agent in seats.agents:
         verifier.wrap(agent)
     deal_specs = arena.generate_deals(deals, seed, tribute_fraction)
-    wanted = {"none", "single", "double", "anti"} if fixture else set()
-    fixture_rounds: list[dict] = []
-
-    def logged(apply_ours):
-        # Actions are logged when applied, not when heard: the first choice of
-        # a double exchange stays private until the phase settles, so a replay
-        # must apply it before the second decision while the record lacks it.
-        def apply(a):
-            if verifier.steps is not None:
-                verifier.steps.append({"action": [a.type, sorted(int(c) for c in a.cards),
-                                                  None if a.type in ("Pass", "JokerBomb")
-                                                  else int(a.key)]})
-            apply_ours(a)
-        return apply
-
-    statuses: Counter = Counter()
-    tributes: Counter = Counter()
-    divergences: Counter = Counter()
     started = time.monotonic()
-    for i, deal in enumerate(deal_specs):
-        lockstep = arena.LockstepRound(deal, ("danlm",) * 4, player, seats, random.Random(seed + i),
-                                       round_id=f"deal-{i}")
-        lockstep.apply_ours = logged(lockstep.apply_ours)
-        verifier.round, verifier.round_id, verifier.declared = lockstep, f"deal-{i}", False
-        verifier.steps = [] if wanted else None
-        player.begin_round(deal, lockstep.state)
-        record = lockstep.play()
-        kind = record.tribute
-        if verifier.steps is not None and kind in wanted and record.status == "ok" \
-                and not verifier.declared and not record.divergences.counts:
-            wanted.discard(kind)
-            fixture_rounds.append({"id": f"deal-{i}", "tribute": kind, "deal": arena.deal_to_json(deal),
-                                   "steps": verifier.steps})
-        statuses[record.status] += 1
-        tributes[record.tribute] += 1
-        divergences.update(record.divergences.counts)
-    elapsed = time.monotonic() - started
-    counts = dict(sorted(verifier.counts.items()))
-    decided = {k.split("/", 1)[1]: v for k, v in counts.items() if k.startswith("decisions/")}
-    equal = {k.split("/", 1)[1]: v for k, v in counts.items() if k.startswith("choice_equal/")}
-    report = {
-        "deals": deals, "seed": seed, "tribute_fraction": tribute_fraction,
-        "model": str(Path(model_path or default_model_path())), "elapsed_seconds": elapsed,
-        "rounds": dict(statuses), "tribute_kinds": dict(tributes),
-        "lockstep_divergences": dict(divergences),
-        "decisions": decided, "choices_equal": equal,
-        "decisions_total": sum(decided.values()), "choices_equal_total": sum(equal.values()),
-        "max_abs_q_diff_common_rows": verifier.max_q_diff,
-        "counts": counts, "samples": verifier.samples,
-    }
-    return report, fixture_rounds
+    # V1T fixtures retain the compiled decisions even when the mirror's scores differ.
+    results, fixtures = verifier.check_rounds(seats, deal_specs, seed, fixture=fixture, require_agreement=False)
+    return {"deals": deals, "seed": seed, "tribute_fraction": tribute_fraction,
+            "model": str(Path(model_path or default_model_path())),
+            "elapsed_seconds": time.monotonic() - started, **results}, fixtures
 
 
 def main(argv=None) -> int:
