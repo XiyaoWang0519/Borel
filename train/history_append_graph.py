@@ -12,7 +12,6 @@ import weakref
 
 import numpy as np
 import torch
-from torch import Tensor
 
 from train.history_paged_attention import PagedAttentionLayout, paged_attention
 from train.history_transfers import upload_arrays

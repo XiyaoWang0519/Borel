@@ -153,39 +153,21 @@ def _public_context(
             if collector.round_summary
             else None
         )
+        # Early rank inference delays this same public-only call until the private
+        # projection is queued. No private outputs enter the page pool.
+        encode = partial(
+            merged_encode, parts, collector.snapshot_heads, layout.length,
+            return_pos=need_pos, return_decoder_kv=cached_kv, rounds=rounds,
+            grouped=collector.grouped_router, return_grid_kv=cached_grid_kv, need_memory=need_memory,
+        )
         if collector.early_ranks:
-            # Bind only the original public inputs. The private outputs
-            # never leave the scoring call or enter the public page pool.
-            encode = partial(
-                merged_encode,
-                parts,
-                collector.snapshot_heads,
-                layout.length,
-                return_pos=need_pos,
-                return_decoder_kv=cached_kv,
-                rounds=rounds,
-                grouped=collector.grouped_router,
-                return_grid_kv=cached_grid_kv,
-                need_memory=need_memory,
-            )
-
             def load_public():
                 mark("private_ranks", "snapshot")
                 encoded = encode()
                 mark("public_cache_or_collation", "snapshot")
                 return encoded
         else:
-            encoded = merged_encode(
-                parts,
-                collector.snapshot_heads,
-                layout.length,
-                return_pos=need_pos,
-                return_decoder_kv=cached_kv,
-                rounds=rounds,
-                grouped=collector.grouped_router,
-                return_grid_kv=cached_grid_kv,
-                need_memory=need_memory,
-            )
+            encoded = encode()
             if cached_grid_kv:
                 memory, pos_seat, pos_round, decoder_kv, grid_kv = encoded
             elif cached_kv:

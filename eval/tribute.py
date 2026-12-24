@@ -19,7 +19,7 @@ from typing import Iterable
 import gd
 import numpy as np
 
-from .duplicate import DuplicateScore, RoundScore, bootstrap_interval, generate_deals
+from .duplicate import DuplicateScore, RoundScore, bootstrap_interval, generate_deals, shuffled_hands
 from .history_events import (apply_and_observe, explicit_passes, history_listeners,
                              resolve_forced_passes)
 from .history_policy import HistoryPolicy
@@ -37,12 +37,11 @@ def generate_tribute_deals(count: int, seed: int) -> list[gd.DealSpec]:
     rng = random.Random(seed)
     deals = []
     for _ in range(count):
-        deck = [card for card in range(54) for _ in range(2)]
-        rng.shuffle(deck)
+        hands = shuffled_hands(rng)  # This audit draws the previous order before the level.
         previous = list(range(4))
         rng.shuffle(previous)
         deal = gd.DealSpec()
-        deal.hands = [sorted(deck[seat * 27:(seat + 1) * 27]) for seat in range(4)]
+        deal.hands = hands
         deal.level = rng.randrange(13)
         deal.team_levels = [deal.level, deal.level]
         # Match ownership is intentionally absent, like ordinary duplicate

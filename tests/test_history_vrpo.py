@@ -152,6 +152,17 @@ def _synthetic_round_buffer(seats: list[int], team0_reward: float) -> SequenceRo
     return buf
 
 
+@pytest.mark.parametrize("column", ["cand_probs", "rule_choice"])
+def test_compact_rejects_incomplete_optional_columns(column):
+    buf = _synthetic_round_buffer([0, 1], team0_reward=1.0)
+    if column == "cand_probs":
+        del buf.chunks[0][column]
+    else:
+        buf.chunks[0][column] = np.array([1], np.int32)
+    with pytest.raises(ValueError, match=f"cannot mix rows with and without {column}"):
+        buf.compact()
+
+
 def test_vrpo_finalize_matches_gae_when_q_constant() -> None:
     seats = [0, 1, 2, 3, 0, 1]
     buf = _synthetic_round_buffer(seats, team0_reward=2.0)

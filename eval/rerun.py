@@ -57,9 +57,10 @@ from typing import Mapping, Sequence
 import numpy as np
 
 from train.rerun import (
-    MODES, POINT_SCHEMA, RerunBranch, RerunPoint, SeatRerunner as _SeatRerunner,
-    SeatSpec, _Table, all_greedy, copy_stream, points_of, seat_specs, stream_from_record,
-    stream_record,
+    MODES, POINT_SCHEMA, RerunPoint, SeatRerunner as _SeatRerunner, SeatSpec, points_of, seat_specs,
+    # Re-export the in-memory API for existing replay tools.
+    RerunBranch as RerunBranch, _Table as _Table, all_greedy as all_greedy,
+    copy_stream as copy_stream, stream_from_record as stream_from_record, stream_record as stream_record,
 )
 
 

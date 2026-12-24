@@ -49,36 +49,19 @@ from typing import Any
 import gd
 import numpy as np
 
-from eval.history_events import apply_and_observe, resolve_forced_passes
+from eval.duplicate import make_deal
 from train.common.buffer import compute_gae
 from train.public_history import PublicStream
 from train.q_boost import q_boost_advantages
-from train.rerun import MAX_STEPS, PLAY, ROUND_END, _Listener, inverse_cdf
+from train.rerun import (
+    MAX_STEPS, PLAY as PLAY, ROUND_END as ROUND_END, _Listener as _Listener,
+    advance_to_choice, apply_choice, branch_inputs, inverse_cdf,
+)
 from train.rollout_targets import hidden_counts as hidden_counts, team_return as team_return
 
 ACT_DIM = int(gd.ACT_DIM)
 OBS_DIM = int(gd.OBS_DIM)
 SPLIT_SEED = {"check": 0, "train": 1_000_000, "val": 2_000_000, "test": 3_000_000}
-
-
-# ---- rules of the measurement ---------------------------------------------------------
-
-def make_deal(rng: random.Random, tribute_fraction: float) -> gd.DealSpec:
-    """One independent round; a share of them opens with tribute (random previous order)."""
-    deck = [card for card in range(54) for _ in range(2)]
-    rng.shuffle(deck)
-    deal = gd.DealSpec()
-    deal.hands = [sorted(deck[seat * 27:(seat + 1) * 27]) for seat in range(4)]
-    deal.level = rng.randrange(13)
-    deal.team_levels = [deal.level, deal.level]
-    deal.owner = -1
-    if rng.random() < tribute_fraction:
-        order = list(range(4))
-        rng.shuffle(order)
-        deal.prev_order = order
-    else:
-        deal.leader = rng.randrange(4)
-    return deal
 
 
 def unpack(rows: np.ndarray, dim: int) -> np.ndarray:
@@ -123,7 +106,7 @@ class Rerunner:
         import torch
         from train.ckpt import load_checkpoint
         from train.history_config import HistoryPPOConfig
-        from train.history_model import load_history_checkpoint_payload
+        from train.actor.checkpoint import load_history_checkpoint_payload
 
         torch.set_num_threads(threads)
         payload = load_checkpoint(checkpoint, "cpu")
@@ -146,29 +129,7 @@ class Rerunner:
     def tables(self, branches: list[Branch]) -> list[np.ndarray]:
         """Candidate probabilities (float64) of each branch's pending decision, one batch."""
         torch = self.torch
-        from train.common.inputs import DecisionInputs, StreamBatch
-
-        engine = self.engine
-        obs, cand, offsets, seats, rounds = [], [], [0], [], []
-        for b in branches:
-            seat = int(b.state.to_move)
-            actions = engine.legal_actions(b.state)
-            seats.append(seat)
-            rounds.append(int(b.state.round_index))
-            obs.append(np.asarray(b.state.observation(seat), np.float32))
-            cand.append(np.asarray([engine.encode_action(a, b.state, seat) for a in actions],
-                                   np.float32))
-            offsets.append(offsets[-1] + len(actions))
-        device = self.device
-        inputs = DecisionInputs(
-            streams=StreamBatch.from_streams([b.stream for b in branches], device),
-            match_index=torch.arange(len(branches), device=device),
-            prefix=torch.as_tensor([b.stream.prefix for b in branches], device=device),
-            obs=torch.as_tensor(np.stack(obs), device=device),
-            seat=torch.as_tensor(seats, dtype=torch.long, device=device),
-            cand=torch.as_tensor(np.concatenate(cand), device=device),
-            offsets=torch.as_tensor(offsets, dtype=torch.long, device=device),
-            round_index=torch.as_tensor(rounds, dtype=torch.long, device=device))
+        inputs, offsets = branch_inputs(self.engine, branches, self.device)
         with torch.inference_mode():
             log_probs = self.actor.candidate_log_probs(inputs).float().cpu().numpy()
         if not np.isfinite(log_probs).all():
@@ -200,27 +161,15 @@ class Rerunner:
 
     def force(self, branch: Branch, choice: int) -> None:
         """Apply candidate ``choice`` of the pending play decision without a draw."""
-        actions = self.engine.legal_actions(branch.state)
-        apply_and_observe(self.engine, branch.state, actions[choice], [_Listener(branch.stream)])
+        apply_choice(self.engine, branch.state, branch.stream, choice)
         branch.choices.append(int(choice))
 
     def _advance(self, b: Branch) -> bool:
         """Play everything that needs no model; True when a sampled/greedy decision waits."""
-        listener = [_Listener(b.stream)]
-        while True:
-            resolve_forced_passes(self.engine, b.state, listener)
-            phase = int(b.state.phase)
-            if phase == ROUND_END:
-                b.result = [int(x) for x in self.engine.end_round(b.state).seat_return]
-                return False
-            actions = self.engine.legal_actions(b.state)
-            if phase != PLAY:
-                apply_and_observe(self.engine, b.state, actions[self.engine.greedy(b.state)], listener)
-                continue
-            if len(actions) == 1:
-                apply_and_observe(self.engine, b.state, actions[0], listener)
-                continue
+        if advance_to_choice(self.engine, b.state, b.stream):
             return True
+        b.result = [int(x) for x in self.engine.end_round(b.state).seat_return]
+        return False
 
     def run(self, branches: list[Branch]) -> None:
         """Play every branch to the round end, model decisions batched across branches."""
@@ -243,9 +192,7 @@ class Rerunner:
                     followed = probs
                 if b.record:
                     self._record(b, seat, probs, followed, choice, uniform)
-                actions = self.engine.legal_actions(b.state)
-                apply_and_observe(self.engine, b.state, actions[choice], [_Listener(b.stream)])
-                b.choices.append(choice)
+                self.force(b, choice)
         raise RuntimeError("a round did not end")
 
     def _record(self, b: Branch, seat: int, probs, followed, choice: int, uniform) -> None:

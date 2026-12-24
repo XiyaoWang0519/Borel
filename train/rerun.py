@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import random
-from typing import Any, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 import gd
 import numpy as np
@@ -15,6 +15,9 @@ import numpy as np
 from train.history_events import PLAY, apply_and_observe, resolve_forced_passes
 from train.public_history import PublicStream
 from train.rollout_targets import team_return
+
+if TYPE_CHECKING:
+    from train.common.inputs import DecisionInputs
 
 ROUND_END = int(gd.Phase.RoundEnd)
 MAX_STEPS = 2000
@@ -35,6 +38,59 @@ class _Listener:
 
     def observe(self, event) -> None:
         self.stream.append(event)
+
+
+def branch_inputs(engine: gd.Engine, branches: Sequence[Any], device) -> tuple[DecisionInputs, list[int]]:
+    """Encode each branch's public stream, acting seat and full ordered legal list."""
+    import torch
+    from train.common.inputs import DecisionInputs, StreamBatch
+
+    obs, cand, offsets, seats, rounds = [], [], [0], [], []
+    for b in branches:
+        seat = int(b.state.to_move)
+        actions = engine.legal_actions(b.state)
+        seats.append(seat)
+        rounds.append(int(b.state.round_index))
+        obs.append(np.asarray(b.state.observation(seat), np.float32))
+        cand.append(np.asarray([engine.encode_action(a, b.state, seat) for a in actions],
+                               np.float32))
+        offsets.append(offsets[-1] + len(actions))
+    inputs = DecisionInputs(
+        streams=StreamBatch.from_streams([b.stream for b in branches], device),
+        match_index=torch.arange(len(branches), device=device),
+        prefix=torch.as_tensor([b.stream.prefix for b in branches], device=device),
+        obs=torch.as_tensor(np.stack(obs), device=device),
+        seat=torch.as_tensor(seats, dtype=torch.long, device=device),
+        cand=torch.as_tensor(np.concatenate(cand), device=device),
+        offsets=torch.as_tensor(offsets, dtype=torch.long, device=device),
+        round_index=torch.as_tensor(rounds, dtype=torch.long, device=device))
+    return inputs, offsets
+
+
+def advance_to_choice(engine: gd.Engine, state: gd.MatchState, stream: PublicStream) -> bool:
+    """Resolve passes, fixed tribute and single plays. False leaves the round ready to close."""
+    listeners = [_Listener(stream)]
+    while True:
+        resolve_forced_passes(engine, state, listeners)
+        phase = int(state.phase)
+        if phase == ROUND_END:
+            return False
+        actions = engine.legal_actions(state)
+        if phase != PLAY:
+            action = actions[engine.greedy(state)]
+        elif len(actions) == 1:
+            action = actions[0]
+        else:
+            return True
+        apply_and_observe(engine, state, action, listeners)
+
+
+def apply_choice(engine: gd.Engine, state: gd.MatchState, stream: PublicStream, choice: int) -> None:
+    """Apply an index into the complete legal list without consuming a random draw."""
+    actions = engine.legal_actions(state)
+    if not 0 <= choice < len(actions):
+        raise IndexError("forced candidate outside the legal list")
+    apply_and_observe(engine, state, actions[choice], [_Listener(stream)])
 
 
 @dataclass(frozen=True)
@@ -162,31 +218,10 @@ class SeatRerunner:
 
     def _forward(self, key: str, branches: list[RerunBranch]) -> list[_Table]:
         torch = self.torch
-        from train.common.inputs import DecisionInputs, StreamBatch
         from train.common.segments import segment_log_softmax
 
         actor = self.actors[key]
-        engine = self.engine
-        obs, cand, offsets, seats, rounds = [], [], [0], [], []
-        for b in branches:
-            seat = int(b.state.to_move)
-            actions = engine.legal_actions(b.state)
-            seats.append(seat)
-            rounds.append(int(b.state.round_index))
-            obs.append(np.asarray(b.state.observation(seat), np.float32))
-            cand.append(np.asarray([engine.encode_action(a, b.state, seat) for a in actions],
-                                   np.float32))
-            offsets.append(offsets[-1] + len(actions))
-        device = actor.bos.device
-        inputs = DecisionInputs(
-            streams=StreamBatch.from_streams([b.stream for b in branches], device),
-            match_index=torch.arange(len(branches), device=device),
-            prefix=torch.as_tensor([b.stream.prefix for b in branches], device=device),
-            obs=torch.as_tensor(np.stack(obs), device=device),
-            seat=torch.as_tensor(seats, dtype=torch.long, device=device),
-            cand=torch.as_tensor(np.concatenate(cand), device=device),
-            offsets=torch.as_tensor(offsets, dtype=torch.long, device=device),
-            round_index=torch.as_tensor(rounds, dtype=torch.long, device=device))
+        inputs, offsets = branch_inputs(self.engine, branches, actor.bos.device)
         with torch.inference_mode():
             # candidate_log_probs, step by step, so the scores are kept for the greedy rule.
             rank_out = actor.rank_out()
@@ -248,9 +283,9 @@ class SeatRerunner:
         # probabilities and action indices belong to these exact policies.
         for i, saved in enumerate(point.seats):
             identity = self.identities[saved["model"]]
-            for field in ("model_digest", "policy_id", "wild_usage"):
-                if field in saved and saved[field] != identity.get(field):
-                    raise ValueError(f"point {point.key} seat {i}: {field} mismatch")
+            for key in ("model_digest", "policy_id", "wild_usage"):
+                if key in saved and saved[key] != identity.get(key):
+                    raise ValueError(f"point {point.key} seat {i}: {key} mismatch")
         # Older disk points only recorded the weights. Check the engine order
         # before interpreting their saved indices, too.
         if [a.as_tuple() for a in self.engine.legal_actions(state)] != point.candidates:
@@ -262,39 +297,24 @@ class SeatRerunner:
 
     def force(self, branch: RerunBranch, choice: int) -> None:
         """Apply candidate ``choice`` of the pending play decision without a draw."""
-        actions = self.engine.legal_actions(branch.state)
-        if not 0 <= choice < len(actions):
-            raise IndexError("forced candidate outside the legal list")
-        apply_and_observe(self.engine, branch.state, actions[choice], [_Listener(branch.stream)])
+        apply_choice(self.engine, branch.state, branch.stream, choice)
         branch.choices.append(int(choice))
         branch.steps += 1
 
     def _advance(self, b: RerunBranch) -> bool:
         """Play everything that needs no model; True when a model decision waits."""
-        listener = [_Listener(b.stream)]
-        while True:
-            resolve_forced_passes(self.engine, b.state, listener)
-            phase = int(b.state.phase)
-            if phase == ROUND_END:
-                result = self.engine.end_round(b.state)
-                b.result = [int(x) for x in result.seat_return]
-                b.rounds.append({"round_index": int(result.round_index),
-                                 "seat_return": list(b.result), "order": list(result.order),
-                                 "choices_end": len(b.choices), "draws_end": len(b.draws)})
-                if (b.to_round_end or int(b.state.winner) >= 0
-                        or (b.max_rounds and len(b.rounds) >= b.max_rounds)):
-                    b.done = True
-                    return False
-                self.engine.begin_round(b.state)
-                continue
-            actions = self.engine.legal_actions(b.state)
-            if phase != PLAY:
-                apply_and_observe(self.engine, b.state, actions[self.engine.greedy(b.state)], listener)
-                continue
-            if len(actions) == 1:
-                apply_and_observe(self.engine, b.state, actions[0], listener)
-                continue
-            return True
+        while not advance_to_choice(self.engine, b.state, b.stream):
+            result = self.engine.end_round(b.state)
+            b.result = [int(x) for x in result.seat_return]
+            b.rounds.append({"round_index": int(result.round_index),
+                             "seat_return": list(b.result), "order": list(result.order),
+                             "choices_end": len(b.choices), "draws_end": len(b.draws)})
+            if (b.to_round_end or int(b.state.winner) >= 0
+                    or (b.max_rounds and len(b.rounds) >= b.max_rounds)):
+                b.done = True
+                return False
+            self.engine.begin_round(b.state)
+        return True
 
     def run(self, branches: list[RerunBranch]) -> None:
         """Play every branch to its end, model decisions batched across branches."""
@@ -317,10 +337,7 @@ class SeatRerunner:
                     b.points.append(point)
                 if self.decision_hook is not None:
                     self.decision_hook(b, table, int(choice))
-                actions = self.engine.legal_actions(b.state)
-                apply_and_observe(self.engine, b.state, actions[choice], [_Listener(b.stream)])
-                b.choices.append(int(choice))
-                b.steps += 1
+                self.force(b, choice)
         raise RuntimeError("a branch did not end")
 
     def _point(self, b: RerunBranch, table: _Table) -> dict:

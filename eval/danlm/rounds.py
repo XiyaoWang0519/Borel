@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import gd
 
+from eval.duplicate import make_deal
 from eval.history_events import apply_and_observe, needs_history
 
 if TYPE_CHECKING:
@@ -17,23 +18,7 @@ def generate_deals(count: int, seed: int, tribute_fraction: float = 0.5) -> list
     if count < 1 or not 0 <= tribute_fraction <= 1:
         raise ValueError("positive deal count and tribute fraction in [0, 1] required")
     rng = random.Random(seed)
-    deals = []
-    for _ in range(count):
-        deck = [card for card in range(54) for _ in range(2)]
-        rng.shuffle(deck)
-        deal = gd.DealSpec()
-        deal.hands = [sorted(deck[seat * 27:(seat + 1) * 27]) for seat in range(4)]
-        deal.level = rng.randrange(13)
-        deal.team_levels = [deal.level, deal.level]
-        deal.owner = -1
-        if rng.random() < tribute_fraction:
-            order = list(range(4))
-            rng.shuffle(order)
-            deal.prev_order = order
-        else:
-            deal.leader = rng.randrange(4)
-        deals.append(deal)
-    return deals
+    return [make_deal(rng, tribute_fraction) for _ in range(count)]
 
 
 def has_tribute(deal: gd.DealSpec) -> bool:

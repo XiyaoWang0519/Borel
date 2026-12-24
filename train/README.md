@@ -237,7 +237,7 @@ the slot was just rewritten, so the comparison does not run.
 | `model.py` | Dense layers and the first highest-scoring index in each set of legal plays |
 | `ckpt.py` | Atomic checkpoint save/load and random state |
 | `history_events.py` | Shared scalar engine events, including forced passes and simultaneous exchange settlement. Evaluators can still import them from `eval.history_events` |
-| `rerun.py` | In-memory seat models and continuation from recorded states. The [evaluation wrapper](../eval/rerun.py) owns checkpoint imports and commands |
+| `rerun.py` | In-memory seat models, ordered legal choices and continuation from recorded states. Offline Q replay shares the same public-event handling and actor inputs. The [evaluation wrapper](../eval/rerun.py) owns checkpoint imports and commands |
 | `rollout_targets.py` | Counts of the other hands in relative seat order and validated terminal team rewards. Hidden counts are critic inputs or auxiliary labels |
 
 The [evaluation guide](../eval/README.md#historical-evaluations) explains how to reproduce pre-Borel runs.

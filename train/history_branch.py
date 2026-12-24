@@ -47,7 +47,6 @@ from typing import Any, Mapping, Sequence
 
 import gd
 import numpy as np
-import torch
 from torch import Tensor
 
 HESITANT_MARGIN = 0.2       # top-two probability gap at or below which a row is hesitant

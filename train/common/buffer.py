@@ -316,14 +316,12 @@ class SequenceRolloutBuffer:
             if self.chunks:
                 data = {name: np.concatenate([c[name] for c in self.chunks])
                         for name in (*ROW_FIELDS, "obs", "hidden", "cand")}
-                if any("rule_choice" in c for c in self.chunks):
-                    if not all("rule_choice" in c for c in self.chunks):
-                        raise ValueError("cannot mix rows with and without rule_choice")
-                    data["rule_choice"] = np.concatenate([c["rule_choice"] for c in self.chunks])
-                if any("cand_probs" in c for c in self.chunks):
-                    if not all("cand_probs" in c for c in self.chunks):
-                        raise ValueError("cannot mix rows with and without cand_probs")
-                    data["cand_probs"] = np.concatenate([c["cand_probs"] for c in self.chunks])
+                for name in ("rule_choice", "cand_probs"):
+                    present = [chunk[name] for chunk in self.chunks if name in chunk]
+                    if present:
+                        if len(present) != len(self.chunks):
+                            raise ValueError(f"cannot mix rows with and without {name}")
+                        data[name] = np.concatenate(present)
             else:
                 data = {name: np.zeros(0, np.int64) for name in ROW_FIELDS}
                 data["logp"] = np.zeros(0, np.float32)
@@ -347,6 +345,22 @@ class SequenceRolloutBuffer:
 
     # -- learning -----------------------------------------------------------
 
+    def _prepare_targets(self, values: np.ndarray) -> list[Trajectory]:
+        """Reset training targets and mark the last learner row of each finished trajectory."""
+        self.compact()
+        self.value = values
+        self.reward = np.zeros(self.n_rows, np.float32)
+        self.done = np.zeros(self.n_rows, bool)
+        self.advantage = np.zeros(self.n_rows, np.float32)
+        self.returns = np.zeros(self.n_rows, np.float32)
+        complete = [t for t in self.trajectories if t.complete]
+        for t in complete:
+            last = t.rows[-1]
+            self.reward[last] = t.reward
+            self.done[last] = True
+        self.samples = self.completed_rows()
+        return complete
+
     def finalize(self, values: np.ndarray, gamma: float = 1.0, lam: float = 0.95) -> int:
         """GAE over completed trajectories. ``values`` is one value per stored
         row (``len(self)``); only completed rows are read. Returns the number
@@ -362,18 +376,7 @@ class SequenceRolloutBuffer:
         values = np.asarray(values, np.float32)
         if values.shape != (self.n_rows,):
             raise ValueError("one value per stored row is required")
-        self.compact()
-        self.value = values
-        self.reward = np.zeros(self.n_rows, np.float32)
-        self.done = np.zeros(self.n_rows, bool)
-        self.advantage = np.zeros(self.n_rows, np.float32)
-        self.returns = np.zeros(self.n_rows, np.float32)
-        complete = [t for t in self.trajectories if t.complete]
-        for t in complete:
-            last = t.rows[-1]
-            self.reward[last] = t.reward
-            self.done[last] = True
-        self.samples = self.completed_rows()
+        complete = self._prepare_targets(values)
         if not complete:
             return 0
         longest = max(len(t.rows) for t in complete)
@@ -425,18 +428,8 @@ class SequenceRolloutBuffer:
         v_pi = np.asarray(v_pi, np.float32)
         if q_chosen.shape != (self.n_rows,) or v_pi.shape != (self.n_rows,):
             raise ValueError("one q_chosen and v_pi value per stored row is required")
-        data = self.compact()
-        self.value = q_chosen
-        self.reward = np.zeros(self.n_rows, np.float32)
-        self.done = np.zeros(self.n_rows, bool)
-        self.advantage = np.zeros(self.n_rows, np.float32)
-        self.returns = np.zeros(self.n_rows, np.float32)
-        complete = [t for t in self.trajectories if t.complete]
-        for t in complete:
-            last = t.rows[-1]
-            self.reward[last] = t.reward
-            self.done[last] = True
-        self.samples = self.completed_rows()
+        complete = self._prepare_targets(q_chosen)
+        data = self.data
         if not complete:
             return 0
         by_round: dict[tuple[int, int, int], list[Trajectory]] = {}

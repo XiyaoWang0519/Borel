@@ -6,7 +6,7 @@ import gd
 import pytest
 
 from eval.arena import evaluate_matches, wilson_interval
-from eval.duplicate import (RoundScore, bootstrap_interval, evaluate_duplicates,
+from eval.duplicate import (RoundScore, bootstrap_interval, deal_set_sha256, evaluate_duplicates,
                             generate_deals, play_duplicate, play_round)
 from eval.policies import GreedyPolicy, RandomPolicy, choose_action
 from eval.probes import build_probes
@@ -22,6 +22,23 @@ def test_fixed_deals_are_repeatable_complete_double_decks():
         assert left.owner == -1
     assert generate_deals(1, seed=43)[0].hands != first[0].hands
     assert all(d.level == 12 for d in generate_deals(3, seed=1, level=12))
+
+
+def test_deal_sequences_preserve_each_evaluators_draw_order():
+    from eval.danlm.rounds import generate_deals as arena_deals
+    from eval.q_offline import make_deal
+    from eval.tribute import generate_tribute_deals
+
+    # Six ordered deals from seed 1 before sharing the shuffle. The arena
+    # consumes a tribute draw even at 0.0. The tribute audit draws order first.
+    assert deal_set_sha256(generate_deals(6, 1)) == (
+        "a8c514945541b0920ffd2e8c8b1e840f53ad9c0379cb3a078641b80234ace6a7")
+    assert deal_set_sha256(arena_deals(6, 1, 0.0)) == (
+        "8c36b726f481911936e01fc86317cb969d8b41c93c1c0d9a3cc693b9ee5ac44c")
+    assert deal_set_sha256(generate_tribute_deals(6, 1)) == (
+        "4dd5c8f7845b49011c3418c54f1237480cbf959c04b60d29ef15dcc629bbe4a1")
+    rng = random.Random(1)
+    assert deal_set_sha256([make_deal(rng, 0.5) for _ in range(6)]) == deal_set_sha256(arena_deals(6, 1))
 
 
 def test_duplicate_swaps_policies_without_rotating_deal(monkeypatch):

@@ -285,6 +285,13 @@ def test_forced_branches_match_both_orders_and_leave_the_round_untouched(tiny_ch
     stream_before = copy.deepcopy(original.stream)
     original_draws = original.rng.bit_generator.state
 
+    for invalid in (-1, len(actions)):
+        with pytest.raises(IndexError, match="outside the legal list"):
+            runner.force(original, invalid)
+        assert original.choices == [0]
+        assert original.state.serialize() == state_bytes
+        assert stream_equal(original.stream, stream_before)
+
     def fresh(choice: int):
         # Share the original RNG deliberately so even one unintended draw is observable.
         branch = runner.branch(state_bytes, original.stream, (True,) * 4, rng=original.rng)

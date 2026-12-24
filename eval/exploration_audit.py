@@ -63,12 +63,14 @@ from typing import Any, Callable, Generator, Sequence
 import gd
 import numpy as np
 
+from eval.duplicate import make_deal
 from eval.history_events import apply_and_observe
-from eval.q_offline import (MAX_STEPS, PLAY, ROUND_END, _Listener, hidden_counts, inverse_cdf,
-                            make_deal, predict_v_round, team_return)
-from eval.rerun import (RerunBranch, SeatRerunner, _Table, _parse_seats, _runner_for,
-                        load_points, seat_specs, stream_record)
+from eval.q_offline import predict_v_round
+from eval.rerun import SeatRerunner, _parse_seats, _runner_for, load_points
 from train.public_history import PublicStream
+from train.rerun import (MAX_STEPS, PLAY, ROUND_END, RerunBranch, _Listener, _Table,
+                         inverse_cdf, seat_specs, stream_record)
+from train.rollout_targets import hidden_counts, team_return
 
 CANDIDATE_BUCKETS = ((2, 2), (3, 5), (6, 10), (11, 30), (31, 10_000))
 CARD_BUCKETS = ((1, 5), (6, 10), (11, 18), (19, 27))

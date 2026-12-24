@@ -124,7 +124,9 @@ Track the file digest separately. A matching ID does not authenticate a file.
 `rerun` reads both training checkpoints and verified `.actor.pt` files. New exports
 preserve `wild_usage` (older actor files default to `all`). New points store the model
 digest, policy ID and wild-card setting for every seat. Continuations check those fields
-and the ordered legal candidates before playing. Older points can only verify the fields
+and the ordered legal candidates before playing. Both `rerun` and `q_offline` require
+zero-based choices within the legal list. Invalid indices leave the replay unchanged.
+Older points can only verify the fields
 they recorded and the candidate list.
 
 `inputs.py` checks for replacement of model files during evaluation.
@@ -156,7 +158,7 @@ both assignments. With just one seed it reports no interval.
 | `history_events.py` | Delivers every public engine action to history policies; resets streams. A double tribute or back-tribute is simultaneous: the first choice is held until the phase settles, as in `VecEnv` |
 | `arena.py` | Duplicate rounds and full matches between two policies; also a CLI |
 | `batched.py` | `VecEnv`-based batched evaluator (`arena.py` is the scalar reference) |
-| `duplicate.py` | Fixed deals, duplicate scoring, paired bootstrap intervals |
+| `duplicate.py` | Fixed deals, duplicate scoring and paired bootstrap intervals. DanLM and offline Q runs share the tribute draw. Ordinary duplicates skip that draw |
 
 ## Search (experimental)
 

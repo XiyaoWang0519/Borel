@@ -49,6 +49,34 @@ class DuplicateScore:
         return self.pair_difference / 2
 
 
+def shuffled_hands(rng: random.Random) -> list[list[int]]:
+    """Deal two copies of each card in the reference shuffle order."""
+    deck = [card for card in range(54) for _ in range(2)]
+    rng.shuffle(deck)
+    return [sorted(deck[seat * 27:(seat + 1) * 27]) for seat in range(4)]
+
+
+def make_deal(rng: random.Random, tribute_fraction: float | None = None,
+              *, level: int | None = None) -> gd.DealSpec:
+    """Draw one independent round, preserving the original deal sequences.
+
+    Ordinary duplicates skip the tribute draw. DanLM and offline Q evaluation
+    always take it, including at a tribute fraction of zero.
+    """
+    deal = gd.DealSpec()
+    deal.hands = shuffled_hands(rng)
+    deal.level = rng.randrange(13) if level is None else level
+    deal.team_levels = [deal.level, deal.level]
+    deal.owner = -1  # No asymmetric owner-at-A zero return in independent rounds.
+    if tribute_fraction is not None and rng.random() < tribute_fraction:
+        order = list(range(4))
+        rng.shuffle(order)
+        deal.prev_order = order
+    else:
+        deal.leader = rng.randrange(4)
+    return deal
+
+
 def generate_deals(count: int, seed: int = 0, level: int | None = None) -> list[gd.DealSpec]:
     """Generate a reproducible evaluation set, independently of policy RNGs.
 
@@ -58,20 +86,7 @@ def generate_deals(count: int, seed: int = 0, level: int | None = None) -> list[
     if count < 1 or (level is not None and not 0 <= level <= 12):
         raise ValueError("positive deal count and level in [0, 12] required")
     rng = random.Random(seed)
-    deals = []
-    for _ in range(count):
-        deck = [card for card in range(54) for _ in range(2)]
-        rng.shuffle(deck)
-        deal = gd.DealSpec()
-        deal.hands = [sorted(deck[seat * 27:(seat + 1) * 27]) for seat in range(4)]
-        deal.level = rng.randrange(13) if level is None else level
-        deal.team_levels = [deal.level, deal.level]
-        # These independent rounds have no owner, so the A-owner exception
-        # does not asymmetrically zero one team's training return.
-        deal.owner = -1
-        deal.leader = rng.randrange(4)
-        deals.append(deal)
-    return deals
+    return [make_deal(rng, level=level) for _ in range(count)]
 
 
 def deal_set_sha256(deals: Iterable[gd.DealSpec]) -> str:
