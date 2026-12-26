@@ -125,8 +125,7 @@ def test_rank_critic_train_resume_slim_q_offline_and_audit(tmp_path) -> None:
     assert critic_s.is_structured and critic_s.rank_encoder.negative_slope == 0.05
 
     # Resume for one more update.
-    resumed = HistoryTrainer(cfg, tmp_path / "resumed", resume=ckpt,
-                             resume_overrides={"updates": 2} if False else None)
+    resumed = HistoryTrainer(cfg, tmp_path / "resumed", resume=ckpt)
     resumed.config.updates = 2
     resumed.update()
     assert resumed.progress["updates"] == 2
