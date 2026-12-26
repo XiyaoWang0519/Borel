@@ -17,9 +17,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@v5
-      with:
-        python-version: '3.12'
+    - uses: ./.github/actions/eval-engine
     - name: Host
       shell: bash
       env:
@@ -32,12 +30,7 @@ runs:
         test "$(uname -m)" = arm64
     - name: Dependencies
       shell: bash
-      run: python -m pip install 'torch==2.14.0' 'numpy>=1.26' 'pybind11>=2.12' ninja
-    - name: Build the rules engine
-      shell: bash
-      run: |
-        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$(which python)"
-        cmake --build build -j
+      run: python -m pip install 'torch==2.14.0'
     - name: DanLM
       shell: bash
       env:
@@ -46,7 +39,6 @@ runs:
         git clone --quiet https://github.com/dashidhy/DanLM.git "$RUNNER_TEMP/DanLM"
         git -C "$RUNNER_TEMP/DanLM" checkout --quiet "$DANLM_COMMIT"
         echo "DANLM_ROOT=$RUNNER_TEMP/DanLM" >> "$GITHUB_ENV"
-        echo "PYTHONPATH=python:oracle:." >> "$GITHUB_ENV"
     - name: Model
       shell: bash
       env:

@@ -952,7 +952,7 @@ reward, the kind of near-tie difference the tie tolerance exists for.
 Check a model file for paths and account names before uploading it; a slim copy of the November 30 run had none.
 
 The `style-probe` workflow does the same for `eval.danlm.style_arena` (steered copies of a checkpoint, every move logged): it splits
-the arms over up to five such machines and a last job prints strength and style per arm.
+the arms over up to five such machines. A Linux job summarizes the saved move logs without downloading either player.
 
 ```sh
 gh workflow run style-probe -f arms='base s03:0.5 s04:0.5' -f deals=200 -f machines=3
@@ -975,7 +975,12 @@ The merge checks each shard against its slice of the seed's ordered deals, inclu
 reported score. Pass the planned total with `--expected-deals` to catch a missing final shard. All shards
 must agree on their inputs, engine, referee and source. Use `compare` to diagnose referee differences.
 
-The `danlm-eval-linux` workflow splits the deals over GitHub-hosted Linux runners (4 cores each) and merges the shards; every runner
+On `main`, the two manual Linux workflows build the rules extension once per evaluation.
+The play and merge jobs load the plan job's `eval-engine-linux` artifact for Python 3.12.
+The dedicated Borel 2 dispatch branch still builds each shard locally.
+The merge job needs NumPy and the extension to regenerate and check deals. Only play jobs install PyTorch and load players.
+
+The `danlm-eval-linux` workflow splits the deals over GitHub-hosted Linux runners (4 cores each) and merges the shards. Every play job
 first replays recorded decisions of the compiled agent (`tests/test_danlm_pure.py`). Measured December 3, 2026
 ([report](reports/danlm-on-linux-2026-12-03.md)): on a Mac the rebuilt player chose the compiled agent's play at 50,579 of 50,579
 decisions over 600 rounds; on u16740's 4,000 standard deals the Linux run gave −0.055875 [−0.091, −0.018], and no leg of the 8,000
