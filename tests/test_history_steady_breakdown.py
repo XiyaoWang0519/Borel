@@ -6,11 +6,24 @@ import torch
 from bench import history_steady_breakdown as steady
 
 
-def test_advance_and_breakdown_on_cpu(tmp_path):
-    result = steady.run(checkpoint=None, device="cpu", output_dir=str(tmp_path / "run"),
+def test_advance_and_breakdown_on_cpu(tmp_path, monkeypatch):
+    # Exercise resume here. test_borel2_bench also runs both fresh recipes.
+    config = steady.fresh_config(32, 1, 4, 40, 3)
+    checkpoint = str(steady.HistoryTrainer(config, tmp_path / "source").save())
+    load = torch.load
+    mapped = []
+
+    def record_read(file, **kwargs):
+        if str(file) == checkpoint:
+            mapped.append(kwargs.get("mmap"))
+        return load(file, **kwargs)
+
+    monkeypatch.setattr(torch, "load", record_read)
+    result = steady.run(checkpoint=checkpoint, device="cpu", output_dir=str(tmp_path / "run"),
                         num_envs=4, steps=40, target_prefix=60.0, max_collections=4,
                         minibatches=1, warmup=0, repeats=1, tf32=False, width=32, layers=1,
                         seed=3)
+    assert mapped and all(mapped)
     history = result["advance"]
     assert history and all(h["learner_rows"] >= 0 for h in history)
     # Matches continue across collections: later collections read longer prefixes.
