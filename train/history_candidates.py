@@ -45,8 +45,12 @@ SEAT_FEATURES = 6            # per other seat (next, partner, previous): is snap
 SEAT_AGE_SCALE = 16.0        # log2(1 + age in updates) / 16: 65,535 updates old is 1.0
 
 
-def afterstate_features(obs: Tensor, cand: Tensor, rows: Tensor) -> Tensor:
-    """``[candidates, AFTERSTATE_DIM]`` float features of the hand each candidate leaves.
+def afterstate_features(obs: Tensor, cand: Tensor, rows: Tensor, *,
+                        include_action: bool = False) -> Tensor:
+    """FP32 features of the hand each candidate leaves (``AFTERSTATE_DIM`` columns).
+
+    With ``include_action``, prepend the action in the same concatenation so
+    the scorer never materializes a separate matrix of afterstates.
 
     ``obs`` holds one row per decision, ``cand`` one row per candidate and
     ``rows[c]`` is the decision of candidate ``c``. Both use the engine's card
@@ -56,10 +60,12 @@ def afterstate_features(obs: Tensor, cand: Tensor, rows: Tensor) -> Tensor:
     if obs.shape[-1] < OBS_WILD_HELD + WILD_STATES or cand.shape[-1] < ACT_WILDS + WILD_STATES:
         raise ValueError("afterstate features need the engine's observation and action layouts")
     hand = obs[:, :HAND_DIM].float()
+    if include_action:
+        cand = cand.float()
     played = cand[:, :HAND_DIM].float()
-    held = (hand[:, :NUM_CARD_IDS] + hand[:, NUM_CARD_IDS:])[rows]
-    left = (held - played[:, :NUM_CARD_IDS] - played[:, NUM_CARD_IDS:]).clamp_min(0.0)
-    cards = torch.cat((left >= 1.0, left >= 2.0), dim=-1)
+    # Only the gathered counts are scratch. Neither scorer input is modified.
+    left = (hand[:, :NUM_CARD_IDS] + hand[:, NUM_CARD_IDS:])[rows]
+    left.sub_(played[:, :NUM_CARD_IDS]).sub_(played[:, NUM_CARD_IDS:]).clamp_min_(0.0)
     per_rank = left[:, :RANKS * 4].reshape(len(left), RANKS, 4).sum(-1)
     steps = torch.arange(1, MAX_RANK_COPIES + 1, device=left.device, dtype=left.dtype)
     copies = (per_rank[:, :, None] >= steps).reshape(len(left), RANKS * MAX_RANK_COPIES)
@@ -72,7 +78,9 @@ def afterstate_features(obs: Tensor, cand: Tensor, rows: Tensor) -> Tensor:
     wild_left = (wild_held[rows] - wild_used).clamp_(0, WILD_STATES - 1).long()
     wilds = torch.zeros((len(left), WILD_STATES), device=left.device, dtype=left.dtype)
     wilds.scatter_(1, wild_left[:, None], 1.0)
-    return torch.cat((cards.to(left.dtype), copies.to(left.dtype), size, wilds), dim=-1)
+    # The FP32 one-hot fields promote the Boolean planes during the copy.
+    parts = (left >= 1.0, left >= 2.0, copies, size, wilds)
+    return torch.cat((cand, *parts) if include_action else parts, dim=-1)
 
 
 def candidate_context(features: Tensor, rows: Tensor, decisions: int) -> Tensor:

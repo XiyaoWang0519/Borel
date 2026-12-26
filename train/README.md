@@ -23,6 +23,7 @@ model, collector and trainer still export the old names for existing callers.
 |---|---|
 | Public event tokens and match prefixes | [public_history.py](public_history.py) |
 | Decision inputs, candidate slices, padded streams, length groups and position encodings | [common/inputs.py](common/inputs.py) |
+| Action features and the 243 fields of the remaining hand, joined in one concatenation for PyTorch scorers | [history_candidates.py](history_candidates.py) (`afterstate_features` with `include_action=True`) |
 | Candidate log probabilities and entropy per decision | [common/segments.py](common/segments.py) |
 | Public event store, decision rows, trajectory boundaries and learner batches | [common/buffer.py](common/buffer.py) |
 | Advantage estimation and simultaneous exchange handling | [advantages.py](advantages.py) |
