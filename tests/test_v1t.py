@@ -13,7 +13,9 @@ decision that changed).
 """
 from __future__ import annotations
 
+import hashlib
 import sys
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -33,13 +35,13 @@ class ZeroModel:
         return np.zeros(len(rows), np.float32)
 
 
-def real_model():
+def real_model(*, portable: bool = False):
     pytest.importorskip("onnxruntime")
     if not default_model_path().exists():
         pytest.skip("V1T ONNX model not found (set V1T_ONNX)")
     from eval.v1t.player import V1TModel
 
-    return V1TModel()
+    return V1TModel(portable=portable)
 
 
 def test_fixture_covers_every_tribute_kind():
@@ -112,6 +114,44 @@ def test_q_values_and_choices_match_compiled_agent(index):
         np.testing.assert_allclose(mine.q, q_mine, rtol=1e-4, atol=1e-4)
         assert np.array_equal(mine.vector, dense(ref["chosen"], enc.DIM_PLAY)), ref["phase"]
     print(f"max |dQ| = {worst:.3g} on {sys.platform}")
+
+
+@pytest.mark.parametrize("machine, precision", [("arm64", False), ("x86_64", True)])
+def test_portable_session_options(monkeypatch, machine, precision):
+    from eval.v1t import player
+
+    ort = Mock()
+    ort.__version__ = "test"
+    ort.InferenceSession.return_value.get_providers.return_value = ["CPUExecutionProvider"]
+    monkeypatch.setitem(sys.modules, "onnxruntime", ort)
+    monkeypatch.setattr(player.platform, "machine", lambda: machine)
+    model = player.V1TModel(portable=True)
+    options = ort.InferenceSession.call_args.args[1]
+    if precision:
+        options.add_session_config_entry.assert_called_once_with("session.x64quantprecision", "1")
+        assert options.graph_optimization_level is ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    else:
+        options.add_session_config_entry.assert_not_called()
+        assert options.graph_optimization_level is ort.GraphOptimizationLevel.ORT_DISABLE_ALL
+    assert model.runtime["machine"] == machine and model.runtime["x64quantprecision"] is precision
+
+
+def test_portable_int8_scores_match_both_cpus():
+    # Independent control, using the same inputs but different session options.
+    # All 9,101 scores agreed on macOS arm64 and Linux x86-64 with ORT 1.30.0.
+    expected = {
+        "none": "8102b53ab11cd1a97a53cecb30da4b5296269c3ae4682d10573892ed24ba2c92",
+        "single": "1c71071667d196bc26f82cd02b063589b02dab00b75611fd90ee9bddc816b9b9",
+        "double": "25ca97b076423bd4279d3e526ef9712e92a04988eb3c27266342ded629b32780",
+        "anti": "61ae7144c484d0a3446adf4f6748b29b560c563f33a80142e219dec252f21007",
+    }
+    model = real_model(portable=True)
+    assert model.runtime["portable"]
+    for rnd in ROUNDS:
+        digest = hashlib.sha256()
+        for mine, _ in replay(rnd, V1TPlayer(model)):
+            digest.update(np.asarray(mine.q, dtype="<f4").tobytes())
+        assert digest.hexdigest() == expected[rnd["tribute"]], model.runtime
 
 
 def test_order_key_lists_fewer_wilds_then_lexicographic():

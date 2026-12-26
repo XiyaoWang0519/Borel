@@ -37,14 +37,14 @@ from eval.v1t.player import V1TModel, V1TPlayer, default_model_path
 _WORKER: dict[str, Any] = {}
 
 
-def _init_worker(checkpoint: str, model: str | None, torch_threads: int) -> None:
+def _init_worker(checkpoint: str, model: str | None, torch_threads: int, portable: bool) -> None:
     import torch
 
     from eval.policies import load_policy
 
     torch.set_num_threads(torch_threads)
     _WORKER["policy"] = load_policy(checkpoint)
-    _WORKER["v1t"] = V1TPlayer(V1TModel(model))
+    _WORKER["v1t"] = V1TPlayer(V1TModel(model, portable=portable))
 
 
 def _run_deals(job: list[dict]) -> tuple[dict, list[dict]]:
@@ -56,13 +56,14 @@ def _run_deals(job: list[dict]) -> tuple[dict, list[dict]]:
         for seats in (("ours", "v1t", "ours", "v1t"), ("v1t", "ours", "v1t", "ours")):
             legs.append(play_leg(deal, seats, policy, v1t, random.Random(item["seed"])))
         out.append({"id": item["id"], "legs": legs})
-    return {"checkpoint_name": policy.name, "checkpoint_id": getattr(policy, "checkpoint_id", None),
+    return {"v1t_runtime": getattr(v1t.model, "runtime", None),
+            "checkpoint_name": policy.name, "checkpoint_id": getattr(policy, "checkpoint_id", None),
             "policy_id": getattr(policy, "policy_id", None)}, out
 
 
 def run(checkpoint: str, deals: int, seed: int, workers: int, tribute_fraction: float = 0.5,
         model: str | None = None, torch_threads: int = 1, chunk: int = 8,
-        bootstrap_samples: int = 2000, level: int | None = None) -> dict:
+        bootstrap_samples: int = 2000, level: int | None = None, *, portable: bool = False) -> dict:
     deal_specs = generate_deals(deals, seed, tribute_fraction)
     if level is not None:
         # Same hands and leaders as the random-level set; only the level is pinned.
@@ -77,7 +78,7 @@ def run(checkpoint: str, deals: int, seed: int, workers: int, tribute_fraction: 
     model_file = EvaluationFile(Path(model) if model else default_model_path())
     started = time.monotonic()
     if workers <= 1:
-        _init_worker(checkpoint, model, torch_threads)
+        _init_worker(checkpoint, model, torch_threads, portable)
         identity, results = collect_chunks(map(_run_deals, jobs))
     else:
         from concurrent.futures import ProcessPoolExecutor
@@ -85,7 +86,7 @@ def run(checkpoint: str, deals: int, seed: int, workers: int, tribute_fraction: 
 
         context = multiprocessing.get_context("spawn")
         with ProcessPoolExecutor(workers, mp_context=context, initializer=_init_worker,
-                                 initargs=(checkpoint, model, torch_threads)) as pool:
+                                 initargs=(checkpoint, model, torch_threads, portable)) as pool:
             identity, results = collect_chunks(pool.map(_run_deals, jobs))
     elapsed = time.monotonic() - started
     results.sort(key=lambda r: r["id"])
@@ -117,7 +118,7 @@ def run(checkpoint: str, deals: int, seed: int, workers: int, tribute_fraction: 
         "reading": "levels_per_round is our team's mean net level gain per round over both legs "
                    "of each deal (gd's seat_return); round_win_rate is the fraction of legs whose "
                    "first finisher is on our team. v1t_declared_wild_choices counts V1T picks of a "
-                   "DanLM-only wild declaration, played at the level rank here.",
+                   "wild single or pair declared below the level rank.",
     }
 
 
@@ -135,10 +136,12 @@ def main(argv=None) -> int:
     parser.add_argument("--model", default=None, help="V1T int8 ONNX file (default: V1T_ONNX or "
                                                       "the DanLM checkout)")
     parser.add_argument("--threads", type=int, default=1, help="torch threads per worker")
+    parser.add_argument("--portable", action="store_true",
+                        help="use the x86-64 / arm64 numerical control, separate from native results")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     report = run(args.checkpoint, args.deals, args.seed, args.workers, args.tribute_fraction,
-                 args.model, args.threads, level=args.level)
+                 args.model, args.threads, level=args.level, portable=args.portable)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     ci = report["levels_per_round_ci95"] or [float("nan")] * 2

@@ -50,11 +50,14 @@ def checked_rows(report: dict) -> list[dict]:
 
 def _leg_record(record: dict, team_seat: int) -> dict:
     ok = record["status"] == "ok"
-    return {"status": record["status"],
-            "reward": record["rewards"][team_seat] if ok else None,
-            "round_win": record["finish_order"][0] % 2 == team_seat if ok else None,
-            "decisions": record["decisions"], "failure": record.get("failure"),
-            "divergences": dict(sorted(record["divergences"]["counts"].items()))}
+    leg = {"status": record["status"],
+           "reward": record["rewards"][team_seat] if ok else None,
+           "round_win": record["finish_order"][0] % 2 == team_seat if ok else None,
+           "decisions": record["decisions"], "failure": record.get("failure"),
+           "divergences": dict(sorted(record["divergences"]["counts"].items()))}
+    if "danlm_declared_wild" in record:
+        leg["danlm_declared_wild"] = record["danlm_declared_wild"]
+    return leg
 
 
 def score_duplicate(records: list[dict], deals: int, seed: int,

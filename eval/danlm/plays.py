@@ -8,7 +8,7 @@ import numpy as np
 
 from eval.danlm.bridge import (DIM_CARDS as DIM_CARDS, DIM_RANK, DIM_TYPE,
                                PLAY_TYPES, SMALL_JOKER, TYPE_OURS_TO_THEIRS,
-                               card_ours_to_theirs, power, their_rank_from_key)
+                               card_ours_to_theirs, their_rank_from_key)
 
 RANK_OFFSET = DIM_CARDS + DIM_TYPE
 DIM_PLAY = RANK_OFFSET + DIM_RANK
@@ -52,9 +52,11 @@ def action_identity(action) -> tuple:
     return action.type, tuple(sorted(int(c) for c in action.cards)), key
 
 
-def _vector_power(vector: np.ndarray, level: int) -> int:
-    """gd power of a single/pair DanLM vector (natural rank -> power, jokers 13/14)."""
-    return power(int(vector[RANK_OFFSET:].argmax()), level)
+def is_wild_declaration(row: np.ndarray, level: int) -> bool:
+    """A pure wild single or pair declared below level (DanLM hearts are 0..12)."""
+    return bool(row[level] and not row[RANK_OFFSET + level] and (
+        (row[level] == 1 and row[DIM_CARDS + TYPE_INDEX["single"]]) or
+        (row[level] == 2 and row[DIM_CARDS + TYPE_INDEX["double"]])))
 
 
 def danlm_order_key(play: np.ndarray, level: int) -> tuple:
@@ -92,15 +94,16 @@ def break_ties(q: np.ndarray, plays: np.ndarray, level: int) -> int:
 class LegalPlays:
     rows: np.ndarray                 # (N, 80) float32, DanLM encoding
     actions: list                    # gd action played for each row
-    declared: list[bool]             # row is a DanLM-only wild declaration
+    declared: list[bool]             # pure wild single/pair declared below level
 
 
 def danlm_legal_plays(actions: Sequence, hand: Sequence[int], level: int,
                       lead: np.ndarray | None) -> LegalPlays:
     """DanLM's legal set for a decision, from our FULL-mode legal list.
 
-    ``lead`` is the trick's current top play (DanLM vector) or ``None`` when
-    leading. Order: our engine's order, then the declarations by rank.
+    The house engine supplies all legal declarations in order, including
+    replies. Keep hand and lead for older callers. Never synthesize a row
+    backed by a different reading of the same cards.
     """
     rows: list[np.ndarray] = []
     chosen: list = []
@@ -116,27 +119,7 @@ def danlm_legal_plays(actions: Sequence, hand: Sequence[int], level: int,
         seen.add(key)
         rows.append(row)
         chosen.append(action)
-        declared.append(False)
-    wild = level * 4 + 1                       # heart of the level rank
-    wilds = sum(1 for c in hand if int(c) == wild)
-    lead_type = None if lead is None else int(lead[DIM_CARDS:RANK_OFFSET].argmax())
-    for count, type_name, type_index in ((1, "Single", 1), (2, "Pair", 2)):
-        if wilds < count or (lead is not None and lead_type != type_index):
-            continue
-        reading = next((a for a in actions if a.type == type_name
-                        and [int(c) for c in a.cards] == [wild] * count), None)
-        for rank in range(13):
-            if rank == level:
-                continue
-            if lead is not None and power(rank, level) <= _vector_power(lead, level):
-                continue
-            row = play_vector(type_name, [wild] * count, rank)
-            if row.tobytes() in seen:
-                continue
-            seen.add(row.tobytes())
-            rows.append(row)
-            chosen.append(reading)
-            declared.append(True)
+        declared.append(is_wild_declaration(row, level))
     return LegalPlays(np.stack(rows) if rows else np.zeros((0, DIM_PLAY), np.float32),
                       chosen, declared)
 

@@ -13,11 +13,9 @@ what it does, reproduced on our engine's state:
 * **Legal plays** are DanLM's set, rebuilt from our full-mode list: plays
   identical in DanLM's 80-dim encoding are merged; a full house made of
   level-rank cards only (wilds standing in for another rank) is dropped,
-  since DanLM lists those cards as a bomb only; and DanLM's extra wild
-  declarations are added: a lone wild card as a single of any natural rank,
-  two wild cards as a pair of any natural rank (``RULES.md`` 13.3). When the
-  network picks such a declaration, our engine plays the same cards at the
-  level rank, as the lockstep arena does (``their_choice_reading``).
+  since DanLM lists those cards as a bomb only. The engine supplies wild
+  single and pair declarations at every legal rank. The declared rank is
+  preserved when applying the play and determining legal replies.
 * **Tribute and back-tribute** are model-driven: one row per legal card (the
   card as a single), state from ``encoder.tribute_state`` with the receiver's
   relative seat (3 when a double tribute's receiver is not yet known) and the
@@ -37,7 +35,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 import os
 from pathlib import Path
+import platform
 from typing import Any, Sequence
+import warnings
 
 import gd
 import numpy as np
@@ -63,9 +63,9 @@ def default_model_path() -> Path:
 
 
 class V1TModel:
-    """The int8 ONNX Q-network, one thread, the session options DanLM uses."""
+    """One-thread INT8 inference with DanLM's defaults or a paired CPU control."""
 
-    def __init__(self, path: str | os.PathLike | None = None) -> None:
+    def __init__(self, path: str | os.PathLike | None = None, *, portable: bool = False) -> None:
         import onnxruntime as ort
 
         self.path = Path(path) if path else default_model_path()
@@ -74,8 +74,28 @@ class V1TModel:
         options.inter_op_num_threads = 1
         options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
         options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        machine = platform.machine().lower()
+        precision = False
+        if portable:
+            # On x86 the precision rewrite runs during graph optimisation.
+            # On arm64 the fused DynamicQuantizeMatMul changes rounding.
+            if machine in {"amd64", "x86_64"}:
+                options.add_session_config_entry("session.x64quantprecision", "1")
+                precision = True
+            elif machine in {"arm64", "aarch64"}:
+                options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
+            else:
+                raise ValueError(f"unsupported CPU for portable V1T evaluation: {machine}")
         self.session = ort.InferenceSession(str(self.path), options,
                                             providers=["CPUExecutionProvider"])
+        self.runtime = {"onnxruntime": ort.__version__, "system": platform.system(),
+                        "machine": machine, "providers": self.session.get_providers(),
+                        "portable": portable, "x64quantprecision": precision,
+                        "graph_optimization": options.graph_optimization_level.name}
+        if not portable and machine in {"amd64", "x86_64"}:
+            warnings.warn("V1T int8 scores and choices can differ from the macOS arm64 reference. "
+                          "Compare runs on the same CPU and runtime (tests/test_v1t.py).",
+                          RuntimeWarning, stacklevel=2)
 
     def __call__(self, rows: np.ndarray) -> np.ndarray:
         return self.session.run(None, {"input": np.ascontiguousarray(rows, np.float32)})[0]
@@ -90,7 +110,7 @@ class Decision:
     choice: int
     vector: np.ndarray               # chosen 80-dim play
     action: Any                      # gd action to apply
-    declared: bool = False           # DanLM-only wild declaration, played at the level rank
+    declared: bool = False           # pure wild single/pair declared below the level
     legal_cards: list[int] | None = None   # tribute: DanLM card ints, ascending
 
 

@@ -272,7 +272,7 @@ class Decision:
     choice: int
     vector: np.ndarray               # chosen 80-dim play
     action: Any                      # gd action to apply
-    declared: bool = False           # DanLM-only wild declaration, played at the level rank
+    declared: bool = False           # pure wild single/pair declared below level
     legal_cards: list[int] | None = None   # tribute: DanLM card ints, ascending
 
 

@@ -24,10 +24,9 @@ actions and, at every decision, the compiled agent's tokens, legal rows, Q
 values and choice) for ``tests/test_danlm_pure.py``, which replays them on any
 platform.
 
-A round is tagged ``after_declaration`` from the first time the compiled agent
-declares a lone wild card at another rank (a DanLM-only play our engine plays
-at the level rank): from then on the two engines' tricks differ, so the later
-decisions of that round are counted separately, not dropped.
+The historical ``after_declaration`` tag groups decisions after either player
+chooses a wild single or pair below level. Both engines support these plays.
+The tag alone does not signal a mismatch.
 """
 from __future__ import annotations
 

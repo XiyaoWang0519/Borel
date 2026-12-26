@@ -143,6 +143,10 @@ Workers return the identity of the policy they played with each chunk.
 The coordinator rejects inconsistent identities and needs no extra policy copy.
 `inputs.py` checks for replacement of model files during evaluation.
 `danlm/results.py` owns two-leg scores and validates the local deal indices.
+A pure wild single or pair declared below the level rank keeps its declared
+power. New DanLM reports count those choices per leg under `danlm_declared_wild`
+separately from rule disagreements. Old aggregate zeroes could miss such plays.
+Keep old and new counting formats in separate shard sets.
 For a split run, pass `merge --expected-deals N` with the planned total so a
 missing last shard fails too. `pure_arena compare` may compare referees on the
 same deals. Use `eval.paired` for strength differences with one referee, opponent,
@@ -259,13 +263,21 @@ the chosen actions across runtimes and the exact scores within each one.
 | `botzone/search.py` | Deadline-bounded root search (NumPy only) |
 | `botzone/export.py` | Checkpoint to `.npz` weights |
 | `botzone/pack.py` | Builds the upload zip |
-| `botzone/judge.py` | Local referee for testing bots with our engine |
+| `botzone/judge.py` | Local referee for testing bots with our engine. Each six-game block covers all three openings on both sides. Double anti-tribute hides the holder split as on the platform |
 
 ## External opponents
 
 Nothing from these projects is vendored. When comparing checkpoints against
 V1T, keep the CPU, ONNX Runtime version and model file fixed.
 See the [V1T reference checks](../tests/README.md#v1t-reference-checks).
+Arena outputs include `v1t_runtime` (ONNX Runtime version, system, CPU architecture,
+provider and numerical settings). In the [December 26 replay](../docs/reports/recheck-2026-12-26.md#跨平台评测)
+even the same model and runtime gave different native choices on two CPUs.
+The optional `python -m eval.v1t.arena --portable` mode enabled the x86-64
+quantization precision rewrite or disabled arm64 graph fusion. These settings
+agreed on the four recorded rounds with ONNX Runtime 1.30.0. Run the portable
+score test on each new machine before comparing results. Keep this control
+separate from native evaluations, including historical Mac scores.
 
 | Files | What they are | Needs |
 |---|---|---|

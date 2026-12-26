@@ -211,8 +211,13 @@ def test_arena_uses_worker_identity_once_across_chunks(opponent, tmp_path, monke
         report = pure_arena.run_duplicate(str(checkpoint), 2, 11, weights=str(model), chunk=1)
     else:
         monkeypatch.setattr(arena, "_WORKER", {})
-        monkeypatch.setattr(arena, "V1TModel", lambda path: lambda rows: np.zeros(len(rows), np.float32))
-        report = arena.run(str(checkpoint), 2, 11, workers=1, model=str(model), chunk=1)
+        model_stub = Mock(side_effect=lambda rows: np.zeros(len(rows), np.float32))
+        model_stub.runtime = {"onnxruntime": "test", "machine": "test"}
+        load_v1t = Mock(return_value=model_stub)
+        monkeypatch.setattr(arena, "V1TModel", load_v1t)
+        report = arena.run(str(checkpoint), 2, 11, workers=1, model=str(model), chunk=1, portable=True)
+        load_v1t.assert_called_once_with(str(model), portable=True)
+        assert report["v1t_runtime"] == model_stub.runtime
     loader.assert_called_once_with(str(checkpoint))
     assert report["policy_id"] == "config"
     assert report["checkpoint_name"] == "random" and report["checkpoint_id"] == "weights"

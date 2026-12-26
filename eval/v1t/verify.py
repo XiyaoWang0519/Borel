@@ -17,10 +17,9 @@ recorded. Compared per decision:
     PYTHONPATH=python:oracle:. .work/external/danlm-venv/bin/python -m eval.v1t.verify \\
         --deals 400 --seed 7 --tribute-fraction 0.75 --output .work/v1t-verify.json
 
-A round is tagged ``after_declaration`` from the first time the compiled
-agent declares a lone wild card at another rank (a DanLM-only play our engine
-plays at the level rank): from then on the two engines' tricks differ, so the
-later decisions of that round are counted separately, not dropped.
+The ``after_declaration`` tag separates subsequent decisions after a wild
+single or pair is declared below the level rank. Both engines support these
+plays. The tag alone does not imply a disagreement.
 """
 from __future__ import annotations
 

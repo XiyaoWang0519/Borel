@@ -103,6 +103,12 @@ To isolate a code change, replay the same deals on both revisions with
 the same weights, CPU and ONNX Runtime version. Keep the original fixture
 and tolerances for the cross-platform comparison.
 
+`test_portable_int8_scores_match_both_cpus` separately checks the four complete
+score arrays against SHA-256 digests measured on both CPUs with the arena's
+`--portable` settings. A passing control leaves the original native test
+unchanged. Run both with `V1T_ONNX` pointing to the recorded INT8 model and
+onnxruntime 1.30.0 installed. See the [diagnostic replay](../docs/reports/data/recheck-2026-12-26/v1t/replay.py).
+
 ## Map
 
 All names are `tests/<name>`.

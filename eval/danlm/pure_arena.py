@@ -13,9 +13,9 @@ weight file from a DanLM checkout (``DANLM_V1_WEIGHTS`` or ``DANLM_ROOT``).
 Deals, seeds and seating are those of ``eval.danlm.arena`` and
 ``eval.danlm.batched_arena``; the report has the same fields and the same
 ``per_deal`` records, so ``eval.paired`` reads it. One thing differs: **our
-engine is the referee here**, DanLM's engine there. Where the two engines
-disagree (DanLM lets a lone wild card be declared at another rank; a few of our
-candidate plays have no DanLM row) a round can run differently. ``compare``
+engine is the referee here**, DanLM's engine there. A few of our candidate
+plays have no DanLM row, so a round can run differently. Both engines honor
+the declared rank of a pure wild single or pair. ``compare``
 counts the legs that differ between two reports of the same deals.
 
 ``--deal-offset`` and ``merge`` split one evaluation over several machines:
@@ -59,11 +59,11 @@ def _run_deals(job: list[dict]) -> tuple[dict, list[dict]]:
         deal = deal_from_json(item["deal"])
         for leg, seats in SEATINGS:
             r = play_round(deal, seats, policy, danlm, random.Random(item["seed"]))
-            counts = {"danlm_declared_wild": r["declared_wild"]} if r["declared_wild"] else {}
             out.append({"id": f"deal-{item['index']}/{leg}", "status": "ok", "seats": list(seats),
                         "finish_order": r["order"], "rewards": r["returns"],
                         "decisions": r["decisions"], "tribute": r["tribute"], "failure": None,
-                        "divergences": {"counts": counts, "samples": {}}})
+                        "danlm_declared_wild": r["declared_wild"],
+                        "divergences": {"counts": {}, "samples": {}}})
     return {"checkpoint_name": policy.name, "checkpoint_id": getattr(policy, "checkpoint_id", None),
             "policy_id": getattr(policy, "policy_id", None)}, out
 
@@ -95,7 +95,6 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, workers: int = 1,
                                  initargs=(checkpoint, weights, torch_threads)) as pool:
             identity, records = collect_chunks(pool.map(_run_deals, jobs))
     elapsed = time.monotonic() - started
-    declared = sum(r["divergences"]["counts"].get("danlm_declared_wild", 0) for r in records)
     summary = {"mode": "duplicate", "checkpoint": checkpoint, **identity,
                "engine_digest": engine_digest(),
                **{key: file.digest() for key, file in files.items()},
@@ -107,13 +106,14 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, workers: int = 1,
                "elapsed_seconds": elapsed,
                **score_duplicate(records, len(deal_specs), seed, bootstrap_samples),
                "decisions": sum(r["decisions"] for r in records),
-               "danlm_declared_wild_choices": declared,
+               "danlm_declared_wild_choices": sum(r["danlm_declared_wild"] for r in records),
                "reading": "levels_per_round is our team's mean net level gain per round over "
                           "both legs of each deal, scored by gd; round_win_rate is the fraction "
                           "of legs whose first finisher is on our team. per_deal holds both legs "
                           "of every deal, for eval.paired. danlm_declared_wild_choices counts "
-                          "DanLM picks of a lone wild card declared at another rank, which gd "
-                          "plays at the level rank.",
+                          "DanLM plays of a wild single or two wilds as a pair below level, "
+                          "including the last play of a hand. Earlier reports without per-leg "
+                          "danlm_declared_wild did not count engine-provided declarations.",
                "evaluator": {"backend": "eval.danlm.pure_arena", "device": "cpu",
                              "workers": workers, "torch_threads": torch_threads}}
     if deal_offset:
@@ -143,6 +143,7 @@ def merge(reports: list[dict], bootstrap_samples: int = 2000, *,
         raise ValueError(f"expected {expected_deals} deals, found {total}")
     deal_specs = generate_deals(total, first["seed"], first["tribute_fraction"])
     per_deal, expected = [], 0
+    has_counts = "danlm_declared_wild" in shards[0][0]["legs"][0]
     for report, rows in zip(reports, shards):
         for key in _SAME:
             if report.get(key) != first.get(key):
@@ -155,6 +156,13 @@ def merge(reports: list[dict], bootstrap_samples: int = 2000, *,
         shard = deal_specs[expected:expected + report["deals"]]
         if report["deal_set_sha256"] != deal_set_sha256(shard):
             raise ValueError(f"wrong deal set for shard at offset {expected}")
+        counts = [leg["danlm_declared_wild"] for row in rows for leg in row["legs"]
+                  if "danlm_declared_wild" in leg]
+        if len(counts) != (2 * len(rows) if has_counts else 0):
+            raise ValueError("missing or mixed per-leg DanLM declaration counts")
+        if has_counts and (any(type(n) is not int or n < 0 for n in counts)
+                           or sum(counts) != report.get("danlm_declared_wild_choices")):
+            raise ValueError("invalid DanLM declaration count for shard")
         for entry in rows:
             per_deal.append(dict(entry, deal=expected + entry["deal"]))
         expected += report["deals"]
@@ -176,6 +184,7 @@ def compare(a: dict, b: dict, seed: int = 0, bootstrap_samples: int = 2000) -> d
             or a["deals"] != b["deals"]):
         raise ValueError("the two reports are of different deal sets")
     scores_a, scores_b, legs_differ, deals_differ, examples = [], [], 0, 0, []
+    any_leg_differ = 0
     for da, db in zip(checked_rows(a), checked_rows(b), strict=True):
         if not (da["scored"] and db["scored"]):
             continue
@@ -183,7 +192,8 @@ def compare(a: dict, b: dict, seed: int = 0, bootstrap_samples: int = 2000) -> d
         scores_b.append(db["score"])
         changed = [i for i in (0, 1) if da["legs"][i]["reward"] != db["legs"][i]["reward"]]
         legs_differ += len(changed)
-        deals_differ += bool(changed)
+        any_leg_differ += bool(changed)
+        deals_differ += da["score"] != db["score"]
         if changed and len(examples) < 20:
             examples.append({"deal": da["deal"], "legs": changed,
                              "a": [leg["reward"] for leg in da["legs"]],
@@ -193,6 +203,7 @@ def compare(a: dict, b: dict, seed: int = 0, bootstrap_samples: int = 2000) -> d
     diffs = np.subtract(scores_b, scores_a)
     return {"deals_compared": len(diffs), "legs_compared": 2 * len(diffs),
             "legs_with_a_different_reward": legs_differ, "deals_with_a_different_score": deals_differ,
+            "deals_with_a_different_leg_reward": any_leg_differ,
             "a_levels_per_round": float(np.mean(scores_a)), "b_levels_per_round": float(np.mean(scores_b)),
             "mean_difference_b_minus_a": float(np.mean(diffs)),
             "difference_ci95": list(bootstrap_interval(diffs, seed, bootstrap_samples))

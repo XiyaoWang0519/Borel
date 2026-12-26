@@ -194,9 +194,6 @@ class FullModePlayer(ABC):
         for index, candidate in enumerate(actions):
             if action_identity(candidate) == target:
                 return index
-        for index, candidate in enumerate(actions):        # same cards, other reading
-            if candidate.type == action.type and \
-                    sorted(int(c) for c in candidate.cards) == sorted(int(c) for c in action.cards):
-                return index
+        # A different key changes which replies are legal, even on identical cards.
         raise RuntimeError(f"{self.name}: chosen {action} is not among the offered actions; "
                            "offer the full-mode legal list")

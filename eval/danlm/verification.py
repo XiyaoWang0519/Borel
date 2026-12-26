@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from eval.danlm.plays import DIM_CARDS, RANK_OFFSET, action_identity, single_play
+from eval.danlm.plays import action_identity, is_wild_declaration, single_play
 
 if TYPE_CHECKING:
     from eval.danlm.player import FullModePlayer
@@ -64,11 +64,7 @@ class DecisionVerifier:
         raise NotImplementedError
 
     def _is_declaration(self, vector: np.ndarray) -> bool:
-        """A lone wild (or wild pair) whose rank bit is not the level rank."""
-        level = self.player.round.level
-        cards = np.nonzero(vector[:DIM_CARDS])[0].tolist()
-        rank = int(vector[RANK_OFFSET:].argmax())
-        return cards == [level] and rank != level        # DanLM heart = suit 0: card = rank
+        return is_wild_declaration(vector, self.player.round.level)
 
     def wrap(self, agent) -> None:
         recorder = self.recorder_type(agent._model)
