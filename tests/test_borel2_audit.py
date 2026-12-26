@@ -5,7 +5,7 @@ import pytest
 
 from scripts import check_docs
 from scripts.borel2_live import DEALS, SEED, STEP, WEIGHTS
-from scripts.velocity.borel2_audit import audit, protected_updates
+from scripts.velocity.borel2_audit import _chain, audit, protected_updates
 
 
 def write(path, value):
@@ -64,6 +64,52 @@ def test_offline_handoff_and_incomplete_rank(tmp_path, timed):
     path.write_text("")
     with pytest.raises(ValueError, match="rank-7"):
         audit(root)
+
+
+def test_source_handoff_requires_both_receipts_and_matching_ranks(tmp_path):
+    chain = tmp_path / "chain"
+    digest = "a" * 64
+    write(tmp_path / "verified26377.json",
+          dict(job=1, actual=13, seed=3, expected_latest_sha256=digest))
+    state = dict(job=4, parent=3, start=15, digest=digest)
+    for job, source in [(2, "old"), (3, "new")]:
+        folder = chain / f"borel2-{job}"
+        train = folder / "train"
+        end = 12 + job
+        write(train / "start.json", dict(update=end - 1, seed=3, checkpoint_sha256=digest))
+        write(train / "segment.json", dict(started_update=end - 1, complete=True, interrupted=False,
+                                           stop=end, returncode=0, marks=[[end, 1]], source=source))
+        write(folder / "review.json", dict(account=f"{job}|COMPLETED|0:0|", files=1,
+                                           digest=digest, samples=8, done=end))
+        (folder / "verified.sha256").write_text(f"{digest}  train/latest.pt\n")
+        for rank in range(8):
+            path = train if not rank else train / f"rank-{rank}"
+            write(path / "manifest.json", dict(source=dict(source_sha256=source), lineage="formal",
+                                               engine_digest="engine", distributed=dict(world_size=8, rank=rank)))
+            write(path / "metrics.jsonl", dict(update=end, minibatches=1, update_samples=1,
+                                               global_update_samples=8))
+    with pytest.raises(ValueError, match="identity mismatch"):
+        _chain(tmp_path, state)
+    receipt = dict(previous_source_sha256="old", source_sha256="new")
+    write(chain / "source-after-2.json", receipt)
+    with pytest.raises(ValueError, match="unverified source"):
+        _chain(tmp_path, state)
+    manifest = train / "manifest.json"
+    data = json.loads(manifest.read_text())
+    data["source_changes"] = [dict(receipt, at_update=14, engine_changed=False)]
+    write(manifest, data)
+    assert _chain(tmp_path, state)[0]["source"] == "new"
+    data["engine_digest"] = "changed"
+    write(manifest, data)
+    with pytest.raises(ValueError, match="identity mismatch at 3"):
+        _chain(tmp_path, state)
+    data["engine_digest"] = "engine"
+    write(manifest, data)
+    data["distributed"]["rank"] = 7
+    data["source"]["source_sha256"] = "different"
+    write(train / "rank-7/manifest.json", data)
+    with pytest.raises(ValueError, match="rank-7"):
+        _chain(tmp_path, state)
 
 
 def test_retention_protects_recovery_best_pending_and_nearest_milestones():

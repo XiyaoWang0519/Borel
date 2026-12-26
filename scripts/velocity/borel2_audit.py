@@ -24,7 +24,7 @@ def _require(ok: bool, message: str) -> None:
         raise ValueError(message)
 
 
-def _logs(train: Path, start: int, end: int) -> int:
+def _logs(train: Path, start: int, end: int, identity: dict) -> int:
     # The recovered segment has extra metrics after the last durable update.
     totals = [0] * (end - start)
     global_samples = []
@@ -32,6 +32,9 @@ def _logs(train: Path, start: int, end: int) -> int:
         path = (train if not rank else train / f"rank-{rank}") / "metrics.jsonl"
         manifest = _read(path.with_name("manifest.json"))
         _require(manifest["distributed"]["rank"] == rank, f"wrong rank in {path}")
+        _require(manifest["source"]["source_sha256"] == identity["source"]
+                 and manifest["engine_digest"] == identity["engine"]
+                 and manifest["lineage"] == identity["lineage"], f"identity mismatch in {path}")
         with path.open("rb") as stream:
             for i in range(len(totals)):
                 row = json.loads(next(stream, b"null"))
@@ -70,6 +73,18 @@ def _chain(root: Path, state: dict) -> tuple[dict, dict[int, set[str]], set[int]
                  f"broken resume at {job}")
         current = dict(lineage=manifest["lineage"], engine=manifest["engine_digest"],
                        source=manifest["source"]["source_sha256"])
+        transition = chain / f"source-after-{parent}.json"
+        if identity and transition.exists():
+            # The operator pins the handoff in advance. The trainer must independently
+            # record the same transition at the actual checkpoint boundary.
+            expected = dict(previous_source_sha256=identity["source"], source_sha256=current["source"])
+            changes = manifest.get("source_changes", [])
+            _require(_read(transition) == expected and changes and
+                     all(changes[-1].get(k) == v for k, v in expected.items())
+                     and changes[-1].get("at_update") == start
+                     and changes[-1].get("engine_changed") is False,
+                     f"unverified source transition at {job}")
+            identity = dict(identity, source=current["source"])
         _require((not identity or identity == current) and segment["source"] == current["source"]
                  and manifest["distributed"]["world_size"] == 8, f"identity mismatch at {job}")
         identity = current
@@ -86,7 +101,7 @@ def _chain(root: Path, state: dict) -> tuple[dict, dict[int, set[str]], set[int]
                      and segment["complete"] is not timed and segment["interrupted"] is timed
                      and segment["returncode"] == 0
                      and segment["marks"][-1][0] == end, f"incomplete job {job}")
-        _require(_logs(train, start, end) == review["samples"], f"sample total at {job}")
+        _require(_logs(train, start, end, current) == review["samples"], f"sample total at {job}")
         expected = {f"train/update-{u:06d}.pt": u
                     for u in range(start + 1, end + 1) if u % PERIOD == 0}
         rows = [line.split() for line in (folder / "verified.sha256").read_text().splitlines()]

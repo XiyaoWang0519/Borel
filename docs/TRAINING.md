@@ -590,11 +590,55 @@ cluster through the kit's `vssh.sh` wrapper (`ssh 'command'`, `put FILES REMOTE_
 
 ### Borel 2 on Velocity
 
-The formal run uses two L40S GPUs and eight processes. Since u3200
-the controller schedules one 24-hour allocation at a time. It saves every
-124 updates and resumes from the last verified checkpoint. Before handing
-off, verify all eight ranks, the checkpoint digests, a scheduled stop, an
-empty queue and more than 160 GiB free on shared storage.
+The formal run uses four processes per GPU and saves every 124 updates.
+After u3200 the controller requests one 24-hour normal allocation at a time
+with two L40S GPUs, 32 logical CPUs and 128 GiB RAM. Slurm signals the
+batch shell 15 minutes before expiry. The frozen CLI needs an integer, so
+each launch supplies the starting update plus one billion as a placeholder.
+Only the actual last update determines the next start. There is no cumulative
+target or end date.
+
+After the December 23 out-of-memory failure, the prepared continuation uses
+`--resume-four-matches` for the first recovery and every later handoff.
+This resume-only monitor option keeps eight matches per optimizer minibatch,
+accumulates gradients across passes of at most four whole matches, keeps the
+22,000-candidate target and turns off cross-minibatch candidate balancing.
+Disabling balancing can change which matches share a step. The trainer keeps
+all legal plays, the same two epochs, precision, process count and seed.
+The monitor accepts the original layout or its own four-match output. It
+records the two overrides in the segment arguments. The timed wrapper stages
+the monitor outside the frozen trainer source and checks its digest. The
+u3720 CPU preflight does not establish GPU memory headroom or throughput.
+
+For failed jobs, a final log update and a file digest do not establish the
+update inside `latest.pt`. Use the verified numbered recovery point and its
+matching checkpoint progress. Rebuild counters through that point only.
+Only a successful reviewed handoff can register a non-periodic final save.
+Preserve the failed allocation's files and keep its failure receipt.
+
+The timed wrapper verifies each numbered checkpoint against shared storage
+before releasing older tmpfs copies. It retains the shared checkpoints through
+final verification and checks their file identities at exit. Use the paired
+checkpoint journal alongside the monitor's list of remaining node files. The controller requires the
+scheduled stop receipt, successful trainer and Slurm exits, contiguous
+eight-rank logs, verified digests, an empty queue, over 160 GiB free and no
+stop request. Low space during a run requests a save and stops the chain.
+Inspect the controller and scheduler before manual recovery.
+
+After the controller has reviewed a job and handed off to its successor, a
+separate VPS worker can retire superseded full files from completed jobs.
+It protects the latest five distinct reviewed updates, the current resume
+input, the full checkpoint nearest each 10,000-update milestone, unfinished
+evaluations and the current highest mean net level score in the standard
+4,000-deal DanLM evaluation. Milestones use the nearest multiple of 124.
+For each 1,000-update milestone, it verifies a slim copy on Velocity under
+`retention-v1/slim/` before removing the original. End-of-job SHA-256 lists
+remain historical receipts. Check `retention-v1/removed.jsonl` and actual
+file presence when recovering. All completed evaluation policies and scores
+stay on the VPS. The temporary evaluation full copy is removed only after
+the policy, checkpoint digest and merged result have been checked. The worker
+leaves training and evaluation logs intact. Any verification error pauses
+cleanup independently of the training controller.
 
 #### Formal run handoff
 
@@ -611,7 +655,15 @@ frozen copies. Editing this checkout does not deploy a replacement.
 
 For offline inspection run `python -m scripts.velocity.borel2_audit RUN_DIRECTORY`
 from the repository root. This reads the local journal, checks eight ranks
-through each reviewed checkpoint and replays the protection rules. It lists
+through each reviewed checkpoint and replays the protection rules. For a planned
+trainer upgrade, pin both source digests in `chain/source-after-<parent>.json`
+under `previous_source_sha256` and `source_sha256`. The next reviewed segment
+must record the same change at its starting update. The rules engine and
+lineage must stay unchanged. After job 27457 the timed wrapper checks the
+separate release archive before submission and again at startup. Only the
+first transition uses `--allow-source-change`.
+
+The audit lists
 unscored directories even if no evaluation is running. It cannot establish
 remote file presence or authorize a submission or removal. The private
 workers' `preview` commands can write files and contact remote services.
@@ -1004,7 +1056,7 @@ must agree on their inputs, engine, referee and source. Use `compare` to diagnos
 
 On `main`, the two manual Linux workflows build the rules extension once per evaluation.
 The play and merge jobs load the plan job's `eval-engine-linux` artifact for Python 3.12.
-The dedicated Borel 2 dispatch branch still builds each shard locally.
+The dedicated Borel 2 dispatch branch also shares a single build across its 20 play jobs.
 The merge job needs NumPy and the extension to regenerate and check deals. Only play jobs install PyTorch and load players.
 
 The `danlm-eval-linux` workflow splits the deals over GitHub-hosted Linux runners (4 cores each) and merges the shards. Every play job
@@ -1114,9 +1166,18 @@ at a time. Verify the slim copy with scripts/make_slim.py. Merge all
 4,000 deals with pure_arena merge --expected-deals 4000 before accepting
 a point with scripts.borel2_live.point. Incomplete panels stay private.
 
-The formal controller sends encrypted slim weights to a temporary unpublished
-draft, verifies 20 shards of 200 deals, then removes the secret and draft.
-The local fallback uses eight shards of 500. Never combine the two sets.
+The Borel 2 coordinator dispatches `danlm-eval-linux` on the dedicated
+`eval/borel2-actions` branch at a verified revision. Each of 20 Linux
+runners plays 200 deals. Only the encrypted slim copy goes to an unpublished
+draft. A temporary Actions secret supplies the download link and key.
+After collection, or on failure, the coordinator removes the secret and
+draft. Check the request receipt for cleanup before recovering a failed
+transfer. Never publish the draft or upload a training checkpoint.
+The play jobs return only JSON shards as two-day artifacts. The separate build job publishes
+the rules extension without accessing the model. The coordinator
+verifies model identity, offsets, and the fixed deal set before updating
+the curve. If dispatch or validation fails, it runs the existing six-worker
+CPU evaluation in eight local shards. Never mix local and hosted shards.
 
 Run scripts/borel2_live.py with the public JSON and an existing output
 directory. The JSON contains time (Unix seconds), update, samples, saved

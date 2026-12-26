@@ -145,7 +145,7 @@ def validate_resume(state: dict, manifest: dict, expected: HistoryPPOConfig,
     return saved
 
 
-def command(args: argparse.Namespace, controls: dict[str, bool]) -> list[str]:
+def command(args: argparse.Namespace, controls: dict[str, bool | int]) -> list[str]:
     """Use the ordinary trainer for all ranks. Resume inherits all unmentioned options."""
     cmd = [sys.executable, "-u", "-m"]
     if args.ranks == 1:
@@ -263,6 +263,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--gpus", type=int, choices=[1, 2], required=True)
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--resume", type=Path)
+    parser.add_argument("--resume-four-matches", action="store_true",
+                        help="split eight-match optimizer batches into passes of at most four "
+                             "matches and disable cross-batch balancing on resume")
     parser.add_argument("--checkpoint-sha256")
     parser.add_argument("--allow-source-change", action="store_true")
     settings = parser.add_mutually_exclusive_group()
@@ -273,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if (args.gpus > args.ranks or args.ranks > 4 * args.gpus
             or bool(args.resume) != bool(args.checkpoint_sha256)
-            or (args.allow_source_change and not args.resume)):
+            or ((args.allow_source_change or args.resume_four_matches) and not args.resume)):
         parser.error("check the card layout and the resume path, digest and source flags")
     t0 = time.monotonic()
     identity = source_identity()
@@ -291,6 +294,10 @@ def main(argv: list[str] | None = None) -> int:
         manifest = json.loads((args.resume.parent / "manifest.json").read_text(encoding="utf-8"))
         if args.preset == "l40s-tf32" and state["config"].get("tf32") is True:
             config = replace(config, tf32=True)
+        # Accept exactly the original layout or a previous four-match handoff.
+        # Never accept a different candidate budget or a different optimizer batch.
+        if args.resume_four_matches and state["config"].get("microbatch_matches") == 4:
+            config = replace(config, microbatch_matches=4, balance_candidates=False)
         config = validate_resume(state, manifest, config, identity, args.ranks, args.allow_source_change)
         first = state["progress"]["updates"]
         prior = state["progress"]["elapsed_seconds"]
@@ -299,11 +306,15 @@ def main(argv: list[str] | None = None) -> int:
         controls = l40s_switches(config, args.gpus, args.ranks)
     elif args.preset == "l40s-tf32":
         controls = tf32_switches(config, args.gpus, args.ranks)
+    if args.resume_four_matches:
+        controls = {**controls, "microbatch_matches": 4, "balance_candidates": False}
     config = replace(config, **controls)
     active = {k: getattr(config, k) for k in sorted(RUNTIME_FLAGS)}
     print(json.dumps(dict(source=identity["source_sha256"], engine=ENGINE, seed=config.seed,
                           start=first, stop=args.updates, ranks=args.ranks, gpus=args.gpus,
-                          preset=args.preset, runtime=active, tf32=config.tf32)), flush=True)
+                          preset=args.preset, runtime=active, tf32=config.tf32,
+                          microbatch_matches=config.microbatch_matches,
+                          balance_candidates=config.balance_candidates)), flush=True)
     if args.check_only:
         return 0
     if config.tf32:

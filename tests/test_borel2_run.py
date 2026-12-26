@@ -351,7 +351,7 @@ raise SystemExit(8)
         previous.write_bytes(b"prior")
         (tmp_path / "manifest.json").write_text(json.dumps(manifest))
         argv.extend(["--resume", str(previous), "--checkpoint-sha256", run.sha256(previous),
-                     "--allow-source-change"])
+                     "--allow-source-change", "--resume-four-matches"])
         monkeypatch.setattr(run, "load_checkpoint", lambda path, device: state)
     if mode == "invalid":
         argv += ["--epochs", "1"]
@@ -402,6 +402,8 @@ raise SystemExit(8)
         assert staged != previous and staged.read_bytes() == previous.read_bytes() == b"prior"
     assert run.main([*args[3:], "--check-only"]) == 0
     receipt = json.loads(capsys.readouterr().out)
+    if mode == "resume":
+        assert receipt["microbatch_matches"] == 4 and not receipt["balance_candidates"]
     assert receipt["tf32"] is (mode == "tf32")
     assert receipt["preset"] == preset and receipt["start"] == (42 if mode == "resume" else 0)
     saved = tmp_path / "runs/borel2-2048"
@@ -451,3 +453,42 @@ def test_stage_refuses_dirty_and_existing_directories(tmp_path, monkeypatch):
         key, name = line.split()
         assert key == run.sha256(target / name)
     subprocess.run(["bash", "-n", str(target / "borel2.sh")], check=True)
+
+
+def test_four_match_resume_transition_and_next_handoff(tmp_path, monkeypatch):
+    state, manifest = _saved()
+    path = tmp_path / "latest.pt"
+    path.write_bytes(b"resume")
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(run, "load_checkpoint", lambda *args: state)
+    monkeypatch.setattr(run, "_allocation", lambda *args: {"mps": True})
+    monkeypatch.delenv("NVIDIA_TF32_OVERRIDE", raising=False)
+    seen = []
+
+    def capture(cmd, root, receipt, period):
+        overrides = run.parse_resume_overrides(
+            [cmd[i + 1] for i, item in enumerate(cmd) if item == "--resume-set"])
+        assert "microbatch_matches=4" in receipt["args"]
+        assert "balance_candidates=false" in receipt["args"]
+        seen.append(HistoryPPOConfig.from_payload(state["config"], **overrides))
+        return 0
+
+    monkeypatch.setattr(run, "_run", capture)
+    flags = ["--seed", "627", "--updates", "82", "--gpus", "2", "--ranks", "4",
+             "--preset", "l40s-tf32", "--output"]
+    with pytest.raises(SystemExit):
+        run.main([*flags, str(tmp_path / "fresh"), "--resume-four-matches"])
+    source = ["--resume", str(path), "--checkpoint-sha256", run.sha256(path),
+              "--allow-source-change"]
+    for i in range(2):
+        assert run.main([*flags, str(tmp_path / str(i)), *source, "--resume-four-matches"]) == 0
+        cfg = seen[-1]
+        assert (cfg.minibatch_matches, cfg.microbatch_matches, cfg.balance_candidates,
+                cfg.microbatch_candidates, cfg.epochs, cfg.tf32) == (8, 4, False, 22000, 2, True)
+        state["config"] = config_dict(cfg)
+    assert seen[0] == seen[1]
+    with pytest.raises(ValueError, match="recipe mismatch"):
+        run.main([*flags, str(tmp_path / "default"), *source, "--check-only"])
+    state["config"]["microbatch_candidates"] = 18000
+    with pytest.raises(ValueError, match="recipe mismatch"):
+        run.main([*flags, str(tmp_path / "bad"), *source, "--resume-four-matches", "--check-only"])
