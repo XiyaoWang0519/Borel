@@ -308,6 +308,27 @@ def test_cli_tiny_run(tmp_path):
     assert all(torch.isfinite(p).all() for p in actor.parameters())
 
 
+def test_cli_warns_only_for_explicit_resume_mismatches(tmp_path, capsys, monkeypatch):
+    base = HistoryTrainer(small_config(num_envs=4), tmp_path / "base")
+    checkpoint = base.save(tmp_path / "resume.pt")
+    # Exercise the real CLI through restore. The runner normally replaces these handlers.
+    monkeypatch.setattr(history_ppo.signal, "signal", lambda *args: None)
+    monkeypatch.setattr(history_ppo, "run_profiled", lambda trainer: None)
+    output = tmp_path / "resumed"
+    code = history_ppo.main(["--output", str(output), "--resume", str(checkpoint),
+                             "--num-envs=16", "--seed", "3", "--width", "64", "--tf32",
+                             "--resume-set", "checkpoint_updates=9", "--updates", "2"])
+    assert code == 0
+    err = capsys.readouterr().err
+    # Even an explicitly requested CLI default (16) can conflict with the checkpoint.
+    assert "--num-envs=16" in err and "effective=4" in err and "--resume-set num_envs=16" in err
+    assert "--width=64" in err and "effective=32" in err and "--resume-set width" not in err
+    assert "--tf32" in err and "--resume-set tf32=true" in err
+    assert all(flag not in err for flag in ("--seed", "--updates", "--checkpoint-updates", "--layers"))
+    config = json.loads((output / "manifest.json").read_text())["config"]
+    assert config["num_envs"] == 4 and config["checkpoint_updates"] == 9
+
+
 def test_resume_uses_effective_torch_threads(tmp_path):
     before = torch.get_num_threads()
     try:
@@ -348,6 +369,9 @@ def test_metrics_and_manifest_record_schema(tmp_path):
         belief_loss belief_baseline outcome_loss outcome_baseline lead_loss lead_accuracy
         lead_baseline mean_reward mean_abs_reward mean_return explained_variance
         learn_mean_prefix learn_max_prefix learn_phase_seconds
+        step_snapshot_decisions step_snapshot_seat_matches global_snapshot_counts_since_update
+        global_step_snapshot_decisions global_snapshot_decisions
+        global_step_snapshot_seat_matches global_snapshot_seat_matches
     """.split()
     assert line["microbatches"] == line["minibatches"] > 0
     written = json.loads(trainer.metrics_path.read_text())

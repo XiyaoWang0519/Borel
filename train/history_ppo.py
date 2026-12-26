@@ -50,7 +50,8 @@ from train.ckpt import copy_checkpoint
 from train.common.buffer import MatchEventStore, SequenceRolloutBuffer
 from train.history_branch import run_branches
 from train.history_checkpoint_writer import periodic_checkpoints
-from train.history_config import HistoryPPOConfig, build_parser, config_from_args, parse_resume_overrides
+from train.history_config import (HistoryPPOConfig, build_parser, config_from_args,
+                                  parse_resume_overrides, parse_training_args, warn_ignored_resume_args)
 from train.history_learner import HistoryLearner
 from train.actor.checkpoint import STAGE, save_history_checkpoint
 from train.history_model import fresh_player
@@ -75,6 +76,20 @@ from train.history_optimizer import (_move_optimizer_steps_to_cpu, _own_optimize
 from train.history_profiling import (CPROFILE_BUILTINS_ENV, CPROFILE_ENV, TORCH_PROFILE_ENV,  # noqa: F401
                                      TORCH_PROFILE_UPDATES_ENV)
 from train.history_transfers import runtime_settings as runtime_settings
+
+RANK_ENV_STRIDE = 10_000_000
+
+
+def environment_seed(seed: int, updates: int, rank: int = 0) -> int:
+    """Keep fresh deals and give each positive (update, rank) its own VecEnv seed."""
+    if updates == 0:
+        return seed + RANK_ENV_STRIDE * rank
+    # Legacy offsets (1000 * updates + RANK_ENV_STRIDE * rank) were all even.
+    # Use odd offsets with separate fields so no rank can cancel an update,
+    # including across a change of world size or a resume from an old checkpoint.
+    if not 0 <= rank < 2**16 or not 0 < updates < 2**47:
+        raise ValueError("environment seed requires a 16-bit rank and a 47-bit update")
+    return (seed + 2 * ((updates << 16) | rank) + 1) % 2**64
 
 
 class HistoryTrainer(HistoryLearner):
@@ -145,8 +160,9 @@ class HistoryTrainer(HistoryLearner):
             del state
             gc.collect()
         self.session_first_update = int(self.progress["updates"])
+        env_seed = environment_seed(config.seed, self.session_first_update, getattr(self, "rank", 0))
         self.env = gd.VecEnv(num_envs=config.num_envs, num_threads=config.num_threads,
-                             seed=config.seed + 1000 * self.progress["updates"],
+                             seed=env_seed,
                              actions=config.action_config(),
                              log_public_actions=True, log_env_limit=config.num_envs)
         self.store = MatchEventStore()
@@ -159,6 +175,7 @@ class HistoryTrainer(HistoryLearner):
         self.stop_requested = False
         self.population_event(dict(event="resume" if resumed else "start",
                                    resume_count=self.resume_count,
+                                   at_update=self.session_first_update, env_seed=env_seed,
                                    discarded_partial_trajectories=resumed,
                                    source_change=resumed and bool(self.source_changes)
                                    and self.source_changes[-1]["at_update"] == self.progress["updates"],
@@ -242,6 +259,7 @@ class HistoryTrainer(HistoryLearner):
             if identity not in self.population.models or self.snapshots_stacked():
                 del self.rollout_snapshots[identity]
         self.collector.policy_decisions.clear()
+        self.population.step_snapshot_seat_matches = 0
         if self.collector.branch_sampler is not None:
             self.collector.branch_sampler.start(self.progress["updates"], getattr(self, "rank", 0))
         with self.collector.frozen_weights():
@@ -397,9 +415,20 @@ class HistoryTrainer(HistoryLearner):
             self, collected, stats, collect_seconds=t1 - t0, learn_seconds=t2 - t1_learn,
             pruned=pruned, collection_cache=collection_cache, trim=trim, trims=trims,
             branch=branch, stage_used=stage_used)
+        line["step_snapshot_decisions"] = sum(
+            n for identity, n in self.collector.policy_decisions.items() if identity != 0)
+        line["step_snapshot_seat_matches"] = self.population.step_snapshot_seat_matches
         if self.config.solo_learner_share > 0:
             self.population.tables_assigned = self.population.solo_tables = 0
         self.extend_metrics(line)
+        # Older checkpoints contain only the writer's participation counts.
+        # Start global totals at that boundary, even when the world size changes.
+        line["global_snapshot_counts_since_update"] = self.progress.setdefault(
+            "global_snapshot_counts_since_update", self.session_first_update)
+        for name in ("snapshot_decisions", "snapshot_seat_matches"):
+            step = line.setdefault(f"global_step_{name}", line[f"step_{name}"])
+            key = f"global_{name}"
+            self.progress[key] = line[key] = self.progress.get(key, 0) + step
         with self.metrics_path.open("a") as stream:
             stream.write(json.dumps(line) + "\n")
         return line
@@ -442,12 +471,13 @@ class HistoryTrainer(HistoryLearner):
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    args = parse_training_args(build_parser(), argv)
     config = config_from_args(args)
     trainer = HistoryTrainer(config, args.output, device=args.device, resume=args.resume,
                              allow_source_change=args.allow_source_change,
                              allow_engine_change=args.allow_engine_change,
                              resume_overrides=parse_resume_overrides(args.resume_set))
+    warn_ignored_resume_args(args, trainer.config)
 
     def stop(signum, frame):
         trainer.stop_requested = True

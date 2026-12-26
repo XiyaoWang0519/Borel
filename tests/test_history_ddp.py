@@ -279,7 +279,7 @@ def test_resume_overrides_change_layout_and_are_recorded(tmp_path):
     assert third.config.num_envs == 2 and len(third.config_changes) == 1
 
 
-def test_launcher_continues_single_process_lineage_with_global_counters(tmp_path):
+def test_launcher_continues_single_process_lineage_with_global_counters(tmp_path, capfd):
     """The launcher runs two ranks, checkpoints on rank 0 only, and continues a
     single-process lineage with global counters."""
     import json
@@ -291,10 +291,11 @@ def test_launcher_continues_single_process_lineage_with_global_counters(tmp_path
     before = dict(base.progress)
     output = tmp_path / "run"
     code = main(["--output", str(output), "--world-size", "2", "--resume", str(path),
-                 "--updates", "3", "--resume-set", "num_envs=2",
+                 "--updates", "3", "--num-envs", "64", "--resume-set", "num_envs=2",
                  "--resume-set", "minibatch_matches=1",
                  "--resume-set", "ddp_global_minibatch=true", "--torch-threads", "1"])
     assert code == 0
+    assert capfd.readouterr().err.count("--num-envs=64 ignored (effective=2)") == 1
     lines = [json.loads(l) for l in (output / "metrics.jsonl").read_text().splitlines()]
     other = [json.loads(l) for l in (output / "rank-1" / "metrics.jsonl").read_text().splitlines()]
     assert [l["update"] for l in lines] == [2, 3] and len(other) == 2

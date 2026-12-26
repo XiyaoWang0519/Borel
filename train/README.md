@@ -62,6 +62,31 @@ Keep external run scripts on `python -m train.history_ppo` or
 directly. The entry point keeps existing configuration, optimizer and
 profiling imports available to older run kits.
 
+### Snapshot sampling and participation
+
+Every archive filter, including the default `thin`, checks a positive
+`--population-archive-max-age-updates` at each archive admission. Remove
+members strictly older than the limit before applying capacity rules.
+Zero keeps the original unbounded sampler. Recent snapshots remain eligible
+separately and matches keep their assigned seats. On exact restore an older
+`thin` archive that ignored the cap is trimmed as of its last admission.
+
+For participation across ranks and resumes, read `global_snapshot_decisions`
+and `global_snapshot_seat_matches` once per update from the writer's metrics.
+They count policy calls by row and newly assigned seats respectively, including
+both partners and opponents. The totals in checkpoint `progress` cover updates
+**after** `global_snapshot_counts_since_update` (zero for a fresh run, the
+resume point for a legacy checkpoint). `step_snapshot_*` gives local increments
+and `global_step_snapshot_*` their sum across ranks.
+
+The counters inside `population` are local. Only rank zero restores its own
+per-identity counts. Other ranks start at zero on resume. In distributed logs
+`population.counts_since_update` marks that boundary. Archive replacements,
+rejections and age evictions describe the shared archive and survive resume.
+For [historical logs](../docs/reports/data/recheck-2026-12-26/population/recount.py),
+subtract the previous **writer's** checkpoint value from each rank's segment
+end before summing the increments. Exclude any replayed suffix of a failed run.
+
 ## Borel 3 reference
 
 The [December 23 design](../docs/reports/borel3-model-design-2026-12-23.md)

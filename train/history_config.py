@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, field, fields
+import sys
 from typing import Any, TYPE_CHECKING
 
 from train.config.architecture import (
@@ -615,7 +616,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="retired observation-mask warmup; accepted at 0 only, so "
                              "existing launch scripts keep working (masked actors always mask)")
     parser.add_argument("--device", default="cpu")
-    parser.add_argument("--resume", default=None)
+    parser.add_argument("--resume", default=None,
+                        help="use the saved training configuration except --updates and "
+                             "explicit --resume-set changes")
     parser.add_argument("--allow-source-change", action="store_true",
                         help="resume under different trainer source (same engine and token schema)")
     parser.add_argument("--allow-engine-change", action="store_true",
@@ -626,6 +629,37 @@ def build_parser() -> argparse.ArgumentParser:
                         help="with --resume: change one of the RESUME_OVERRIDES fields "
                              "(recorded)")
     return parser
+
+
+def parse_training_args(parser: argparse.ArgumentParser, argv: list[str] | None) -> argparse.Namespace:
+    """Keep explicit flags, including values equal to the fresh-run defaults.
+
+    Let HistoryPPOConfig supply its defaults. Keep build_parser's public defaults
+    for existing launchers that read the parsed namespace directly.
+    """
+    missing = object()
+    initial = argparse.Namespace(**{f.name: missing for f in fields(HistoryPPOConfig)})
+    args = parser.parse_args(argv, namespace=initial)
+    return argparse.Namespace(**{k: v for k, v in vars(args).items() if v is not missing})
+
+
+def warn_ignored_resume_args(args: argparse.Namespace, effective: HistoryPPOConfig) -> None:
+    """Compare explicit CLI requests with the restored settings before the first update."""
+    if args.resume is None:
+        if args.resume_set:
+            print("WARNING: --resume-set ignored without --resume", file=sys.stderr, flush=True)
+        return
+    for f in fields(effective):
+        key = f.name
+        value = getattr(effective, key)
+        requested = getattr(args, key, value)
+        if requested == value:
+            continue
+        raw = str(requested).lower() if isinstance(requested, bool) else str(requested)
+        hint = (f"use --resume-set {key}={raw} to change it" if key in RESUME_OVERRIDES
+                else "this setting cannot change on resume")
+        print(f"WARNING: --resume: --{key.replace('_', '-')}={raw} ignored (effective={value}). {hint}",
+              file=sys.stderr, flush=True)
 
 
 def config_from_args(args: argparse.Namespace) -> HistoryPPOConfig:

@@ -42,7 +42,6 @@ import sys
 import time
 from typing import Any
 
-import gd
 import numpy as np
 import torch
 import torch.distributed as dist
@@ -53,12 +52,12 @@ from train import history_ppo
 from train.history_checkpoint_writer import periodic_checkpoints
 from train.history_config import (HistoryPPOConfig, add_config_argument,
                                   build_parser as base_parser, config_from_args,
-                                  parse_resume_overrides)
+                                  parse_resume_overrides, parse_training_args, warn_ignored_resume_args)
 from train.history_losses import PreparedInputs, branch_learning
 from train.history_ppo import HistoryTrainer
 
 RANK_SEED_STRIDE = 7919
-RANK_ENV_STRIDE = 10_000_000
+RANK_ENV_STRIDE = history_ppo.RANK_ENV_STRIDE
 DDP_BACKENDS = ("gloo", "ipc")
 
 
@@ -115,20 +114,17 @@ class HistoryDDPTrainer(HistoryTrainer):
         self.check_precision()
         config = self.config
         if self.rank:
-            # Rank 0 keeps the base (or exactly restored) streams; other ranks get
-            # distinct deterministic streams, advanced by the update count on resume.
+            # The base trainer already seeded this rank's environment. The collector
+            # holds the generator and population by reference, so reseed them in place.
             updates = int(self.progress["updates"])
             offset = RANK_SEED_STRIDE * self.rank + 1000 * updates
             self.rng = np.random.default_rng(config.seed + offset)
             self.generator.manual_seed(config.seed + offset)
             self.population.rng = np.random.default_rng(config.seed + 17 + offset)
-            self.env = gd.VecEnv(num_envs=config.num_envs, num_threads=config.num_threads,
-                                 seed=config.seed + 1000 * updates + RANK_ENV_STRIDE * self.rank,
-                                 actions=config.action_config(),
-                                 log_public_actions=True, log_env_limit=config.num_envs)
-            self.store.__init__()
-            self.buffer.__init__()
-            self.collector = self.make_collector()
+            # Only the writer's local seat and decision history was saved.
+            # Archive events are shared, so keep those counters intact.
+            self.population.seat_matches.clear()
+            self.population.decisions.clear()
         self.write_manifest(distributed=self.distributed_settings())
         self.population_event(dict(event="ddp", rank=self.rank, world_size=self.world_size,
                                    lineage=self.lineage, resumed=resume is not None,
@@ -353,7 +349,8 @@ class HistoryDDPTrainer(HistoryTrainer):
         # and a resume with another world size continue the same totals.
         local = torch.tensor([line["update_samples"], line["step_decisions"],
                               line["step_rounds"], line["step_learner_rows"],
-                              line["step_matches"]], dtype=torch.float64)
+                              line["step_matches"], line["step_snapshot_decisions"],
+                              line["step_snapshot_seat_matches"]], dtype=torch.float64)
         totals = local.clone()
         dist.all_reduce(totals)
         for key, index in (("samples", 0), ("decisions", 1), ("rounds", 2),
@@ -370,6 +367,9 @@ class HistoryDDPTrainer(HistoryTrainer):
         line["global_update_samples"] = int(totals[0])
         line["global_step_decisions"] = int(totals[1])
         line["global_step_rounds"] = int(totals[2])
+        line["global_step_snapshot_decisions"] = int(totals[5])
+        line["global_step_snapshot_seat_matches"] = int(totals[6])
+        line["population"]["counts_since_update"] = self.session_first_update if self.rank else 0
         line["global_decisions"] = self.progress["decisions"]
         line["global_collect_seconds"] = float(slowest[0])
         line["global_learn_seconds"] = float(slowest[1])
@@ -450,7 +450,7 @@ def rank_cuda_index(device: str, rank: int, spread_gpus: bool, gpu_count: int) -
 
 def _rank_main(rank: int, world: int, port: int, argv: list[str]) -> None:
     require_node_local(f"history rank {rank}")
-    args = build_parser().parse_args(argv)
+    args = parse_training_args(build_parser(), argv)
     os.environ.update(MASTER_ADDR="127.0.0.1", MASTER_PORT=str(port))
     dist.init_process_group("gloo", rank=rank, world_size=world)
     try:
@@ -466,6 +466,8 @@ def _rank_main(rank: int, world: int, port: int, argv: list[str]) -> None:
                                     resume_overrides=parse_resume_overrides(
                                         args.resume_set),
                                     ddp_backend=args.ddp_backend)
+        if rank == 0:
+            warn_ignored_resume_args(args, trainer.config)
 
         def stop(signum, frame):
             trainer.stop_requested = True

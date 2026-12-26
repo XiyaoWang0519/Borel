@@ -153,6 +153,13 @@ def restore_population(
     rejects = int(state.get("archive_rejects", 0))
     replacements = int(state.get("archive_replacements", 0))
     age_evictions = int(state.get("archive_age_evictions", 0))
+    if not adapt and pool.archive_filter == "thin" and pool.archive_max_age_updates and archive:
+        # Older thin archives ignored the cap. Use the last admission as the
+        # clock so resuming between admissions cannot expire a valid member.
+        cutoff = max(metadata[i]["update"] for i in archive) - pool.archive_max_age_updates
+        kept = [i for i in archive if metadata[i]["update"] >= cutoff]
+        age_evictions += len(archive) - len(kept)
+        archive = kept
     seat_matches = Counter(state["seat_matches"])
     decisions = Counter(state["decisions"])
     rng = copy.deepcopy(pool.rng)

@@ -44,7 +44,20 @@ def select_archive(
     max_age: int,
     min_tv: float,
 ) -> Selection:
-    """Prepare a behavior-filtered admission. Share existing read-only vectors."""
+    """Apply the archive age cap before any mode-specific capacity rule."""
+    selected = Selection([], dict(behaviors), decisions)
+    for member in archive:
+        if max_age > 0 and updates[candidate] - updates[member] > max_age:
+            selected.age_evictions += 1
+            selected.behaviors.pop(member, None)
+        else:
+            selected.members.append(member)
+    if mode == "thin":
+        selected.members.append(candidate)
+        if len(selected.members) > capacity:
+            selected.members = selected.members[::-1][::2][::-1]
+        return selected
+
     if behavior is None or behavior_decisions is None:
         raise ValueError(f"{mode} archive filter requires a behavior fingerprint")
     vector = np.asarray(behavior, dtype=np.float32).reshape(-1)
@@ -59,14 +72,8 @@ def select_archive(
         if vector.shape != next(iter(behaviors.values())).shape:
             raise ValueError("behavior vector layout does not match the probe")
 
-    selected = Selection([], dict(behaviors), count)
+    selected.decisions = count
     selected.behaviors[candidate] = vector
-    for member in archive:
-        if max_age > 0 and updates[candidate] - updates[member] > max_age:
-            selected.age_evictions += 1
-            del selected.behaviors[member]
-        else:
-            selected.members.append(member)
     if not selected.members:
         selected.members.append(candidate)
         return selected

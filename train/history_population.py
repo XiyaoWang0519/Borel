@@ -9,8 +9,10 @@ updates are considered for the historical archive:
   fixed behavior probe, replaces near-duplicates with newer snapshots, and drops
   the oldest member when full.
 - ``archive_filter="nearest_pair"`` preserves long-horizon behavioral diversity by
-  merging/evicting the older member of the closest behavioral pair when full,
-  optionally bounded by ``archive_max_age_updates``.
+  merging/evicting the older member of the closest behavioral pair when full.
+
+All three apply a positive ``archive_max_age_updates`` at archive admission,
+before the capacity rule. This does not expire recent or match-pinned seats.
 
 A snapshot seat draws from the archive with probability ``archive_share``.
 Without an archive the sampler and its random stream are unchanged. Other
@@ -98,6 +100,7 @@ class HistoryPopulation:
         self.solo_share = 0.0
         self.tables_assigned = 0    # tables assigned since the counters were last read
         self.solo_tables = 0        # of those, tables with exactly one learner seat
+        self.step_snapshot_seat_matches = 0
         self.archive: list[int] = []
         self.behaviors: dict[int, np.ndarray] = {}
         self.behavior_decisions: int = 0
@@ -123,7 +126,7 @@ class HistoryPopulation:
         identity = self.next_id
         archive_due = self.archive_every and update % self.archive_every == 0
         selection = None
-        if archive_due and self.archive_filter != "thin":
+        if archive_due:
             updates = {i: int(self.metadata[i]["update"]) for i in self.archive}
             updates[identity] = int(update)
             selection = select_archive(
@@ -145,10 +148,6 @@ class HistoryPopulation:
             self.archive_rejects += selection.rejects
             self.archive_replacements += selection.replacements
             self.archive_age_evictions += selection.age_evictions
-        elif archive_due:
-            self.archive.append(identity)
-            if len(self.archive) > self.archive_size:
-                self.archive = self.archive[::-1][::2][::-1]
         return identity
 
     def set_behavior_probe(
@@ -234,7 +233,9 @@ class HistoryPopulation:
                     seats[seat] = self.rng.choice(pool)
         self.seat_matches.update(seats.tolist())
         self.tables_assigned += 1
-        self.solo_tables += int((seats == 0).sum() == 1)
+        learners = int((seats == 0).sum())
+        self.solo_tables += int(learners == 1)
+        self.step_snapshot_seat_matches += 4 - learners
         return seats.tolist()
 
     def resolve(self, identity: int) -> HistoryActor:
