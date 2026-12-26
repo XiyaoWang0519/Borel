@@ -34,6 +34,11 @@ Helpers that SLURM job scripts use to run from node-local memory (`/dev/shm`) in
 network storage. Tested by `tests/test_velocity_scripts.py` (Linux only). Operating
 guide: [docs/TRAINING.md](../docs/TRAINING.md).
 
+The Borel 2 monitor reads trainer output on one background thread. Its main
+thread checks for pending stop signals even while the trainer is silent.
+A graceful stop still requires the trainer to save a complete checkpoint
+and the wrapper to verify the copy.
+
 | File | What it does | Invoke |
 |---|---|---|
 | `velocity/gz_job_env.sh` | Single entry point for a job: staged Python, source and run directory, periodic sync, guards | `source` it after setting `GZ` (and `RUN` for training); inputs and outputs are in its header |
