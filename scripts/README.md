@@ -52,3 +52,7 @@ New kits resolve the Python environment with `build_shm_env.sh env --print-path`
 The default cache key includes the managed Python binary, version, ABI,
 requirements, Torch index and import guard. Choose a new directory for an
 explicit `GZ_SHM_ENV` when its identity changes. Frozen kits keep their existing environment.
+
+The final checkpoint check inventories both trees before and after hashing.
+If an entry disappears during either scan, verification fails. Finish copying
+files and stop writers before running the verifier again.
