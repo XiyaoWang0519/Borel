@@ -24,15 +24,16 @@ def _files(root: Path) -> dict[str, Stamp]:
         if folder.is_symlink():
             raise ValueError(f"unexpected directory link {folder}")
         for entry in folder.iterdir():
-            if entry.is_symlink():
+            info = entry.lstat()
+            if stat.S_ISLNK(info.st_mode):
                 raise ValueError(f"unexpected link {entry}")
-            if entry.is_dir():
+            if stat.S_ISDIR(info.st_mode):
                 walk(entry)
             elif entry.name.endswith(".pt"):
                 name = entry.relative_to(root).as_posix()
                 if any(c in name for c in "\r\n\\"):
                     raise ValueError(f"invalid checksum path {name!r}")
-                files[name] = _stamp(entry.lstat())
+                files[name] = _stamp(info)
 
     files: dict[str, Stamp] = {}
     walk(root / "train")

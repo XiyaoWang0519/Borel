@@ -86,6 +86,21 @@ def test_never_publish_ambiguous_data(trees, damage):
     assert not (home / "verified.sha256").exists()
 
 
+def test_missing_directory_entry_prevents_receipt(trees, monkeypatch):
+    local, home = trees
+    iterdir = Path.iterdir
+
+    def stale_listing(folder):
+        yield from iterdir(folder)
+        if folder == home / "train":
+            yield folder / "vanished"
+
+    monkeypatch.setattr(Path, "iterdir", stale_listing)
+    with pytest.raises(FileNotFoundError):
+        checks.verify(local, home)
+    assert not (home / "verified.sha256").exists()
+
+
 def test_detect_source_change_after_read(trees, monkeypatch):
     local, home = trees
     before = checks._read
