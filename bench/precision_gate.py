@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict, replace
 import json
+import math
 from pathlib import Path
 import statistics
 import time
@@ -116,8 +117,44 @@ def models(args):
         critic_seat_identity=True, **RECOMMENDED_RANK_CRITIC))
 
 
-def gradient(model) -> Tensor:
-    return torch.cat([p.grad.flatten() for p in model.parameters() if p.grad is not None]).cpu()
+Gradients = dict[str, Tensor | None]
+
+
+def gradient(model: torch.nn.Module) -> Gradients:
+    """Freeze the pre-clipping gradients, including unused parameters."""
+    return {name: None if p.grad is None else p.grad.detach().to("cpu", copy=True)
+            for name, p in model.named_parameters()}
+
+
+def gradient_stats(actual: Gradients, reference: Gradients) -> dict:
+    if actual.keys() != reference.keys():
+        raise ValueError(f"gradient parameter mismatch: missing={sorted(reference.keys() - actual.keys())}, "
+                         f"extra={sorted(actual.keys() - reference.keys())}")
+    unused = []
+    products = []
+    for name, ref in reference.items():
+        grad = actual[name]
+        if grad is None or ref is None:
+            if grad is not ref:
+                raise ValueError(f"{name}: None gradient in {'actual' if grad is None else 'reference'}")
+            unused.append(name)
+            continue
+        if grad.shape != ref.shape:
+            raise ValueError(f"{name}: gradient shape mismatch")
+        # Accumulate each tensor separately to bound FP64 scratch space.
+        x, y = grad.double().reshape(-1), ref.double().reshape(-1)
+        delta = x - y
+        products.append((x.dot(x).item(), y.dot(y).item(), x.dot(y).item(), delta.dot(delta).item()))
+    if not products:
+        raise ValueError(f"no gradients to compare: {unused}")
+    xx, yy, xy, dd = map(math.fsum, zip(*products))
+    if not all(map(math.isfinite, (xx, yy, xy, dd))):
+        raise FloatingPointError("nonfinite gradient comparison")
+    if yy == 0 and xx:
+        raise ValueError("relative gradient error undefined for a zero reference")
+    cosine = xy / (math.sqrt(xx) * math.sqrt(yy)) if xx and yy else float(xx == yy)
+    return dict(cosine=max(-1., min(1., cosine)), rel_l2=math.sqrt(dd / yy) if yy else 0.,
+                matched=len(products), none_grads=unused)
 
 
 def run(args) -> dict:
@@ -187,7 +224,7 @@ def run(args) -> dict:
             stats = compare(logp, ref, counts)
             stats["logp_max"] = float((logp[batch.offsets[:-1] + choice] - collected).abs().max())
             for key, g, base in zip(("actor", "critic"), grads, baseline, strict=True):
-                stats[key] = dict(cosine=float(F.cosine_similarity(g, base, dim=0)), rel_l2=relative(g, base))
+                stats[key] = gradient_stats(g, base)
             for _ in range(args.warmup):
                 step()
             if cuda:
@@ -208,7 +245,8 @@ def run(args) -> dict:
                     gpu_times.append(begin.elapsed_time(end))
                 times.append(1000 * (time.perf_counter() - start))
             peak = torch.cuda.max_memory_allocated() if cuda else None
-            if not all(gradient(m).isfinite().all() for m in modules):
+            if not torch.stack([p.grad.isfinite().all() for m in modules
+                                for p in m.parameters() if p.grad is not None]).all():
                 raise FloatingPointError(f"{name}: nonfinite gradient after timed steps")
             worst = max(max(c["output"], *c["vjp"]) for c in checks.values())
             stats.update(requested=asdict(requested), precision=asdict(mode), tf32=tf32,

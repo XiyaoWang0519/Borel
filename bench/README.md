@@ -48,7 +48,11 @@ last mode with FP8 FFNs. Check the effective flags for fallback. The
 synchronized times and peak allocated bytes cover one fixed PPO minibatch
 through Adam with synthetic advantages and returns, excluding self-play,
 auxiliary heads and distributed communication. Replay compares a greedy
-actor call to the differentiable pass. The stress check uses an independent
+actor call to the differentiable pass. Raw gradients are matched by name
+and shape before clipping. The report lists the matched count and names
+with no gradient on either side. A one-sided omission fails the comparison.
+Cosine and relative L2 use FP64 dot products and differences on the CPU
+outside timed steps. The stress check uses an independent
 double-precision math SDPA reference for boolean and learned masks.
 The diagnostic exits nonzero on a nonfinite result or excessive VJP error,
 replay error, p99 TV or gradient drift. Thresholds are engineering defaults.

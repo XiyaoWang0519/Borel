@@ -197,3 +197,41 @@ def test_cuda_router_projection_and_fused_hidden():
         hidden = _activation(y, layer.weight, layer.bias)
         torch.testing.assert_close(hidden, torch.nn.functional.leaky_relu(layer(y), .01),
                                    rtol=1e-4, atol=1e-4)
+
+
+def test_gradient_stats_named_fp64():
+    from bench.precision_gate import gradient, gradient_stats
+
+    model = nn.Linear(1024, 1024)
+    model.weight.grad = torch.randn_like(model.weight)
+    original = gradient(model)
+    model.weight.grad.mul_(-2)
+    stats = gradient_stats(original, original)
+    assert stats["cosine"] == pytest.approx(1., abs=1e-12)
+    assert stats["rel_l2"] == 0 and stats["none_grads"] == ["bias"]
+    stats = gradient_stats(gradient(model), original)
+    assert stats["cosine"] == pytest.approx(-1., abs=1e-12)
+    assert stats["rel_l2"] == pytest.approx(3., abs=1e-12)
+    with pytest.raises(ValueError, match="missing=.*bias"):
+        gradient_stats({"weight": original["weight"]}, original)
+    with pytest.raises(ValueError, match="bias: None gradient in reference"):
+        gradient_stats(dict(original, bias=torch.zeros(1024)), original)
+    with pytest.raises(ValueError, match="weight: gradient shape"):
+        gradient_stats(dict(original, weight=original["weight"].flatten()), original)
+
+
+def test_gradient_stats_bounds_and_order():
+    from bench.precision_gate import gradient_stats
+
+    rng = torch.Generator().manual_seed(17)
+    for _ in range(20):
+        x, y = torch.randn(2, 41, 23, generator=rng).transpose(1, 2)
+        ref = {"x": x, "y": y}
+        for scale in (-1., 1., 1e-25, 1e25):
+            stats = gradient_stats({"y": y * scale, "x": x * scale}, ref)
+            assert -1 <= stats["cosine"] <= 1
+            assert stats["cosine"] == pytest.approx(1. if scale > 0 else -1., abs=1e-12)
+        stats = gradient_stats({"x": y, "y": -x}, ref)
+        assert -1 <= stats["cosine"] <= 1
+        assert stats["cosine"] == pytest.approx(0., abs=1e-12)
+        assert stats["rel_l2"] == pytest.approx(2**.5, abs=1e-12)
