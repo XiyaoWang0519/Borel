@@ -25,11 +25,6 @@ CUDA = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
 DEVICES = ["cpu", pytest.param("cuda", marks=CUDA)]
 
 
-def skip_without(device: str) -> None:
-    if device == "cuda" and not torch.cuda.is_available():
-        pytest.skip("needs CUDA")
-
-
 @contextmanager
 def torch_mode(*, threads: int | None = None, deterministic: bool = False,
                warn_only: bool = False, tf32: bool | None = None) -> Iterator[None]:

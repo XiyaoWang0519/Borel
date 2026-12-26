@@ -98,9 +98,8 @@ def test_search_spec_takes_config_overrides():
     from eval.policies import load_policy
 
     assert load_policy("search:greedy").config == SearchConfig()
-    tuned = load_policy("search@unseen_threshold=30,time_ms=250.0:greedy").config
-    assert (tuned.unseen_threshold, tuned.time_ms) == (30, 250.0)
-    assert tuned.max_worlds == SearchConfig().max_worlds
+    assert load_policy("search@unseen_threshold=30,time_ms=250.0:greedy").config == SearchConfig(
+        unseen_threshold=30, time_ms=250.0)
     for bad in ("search@no_such_field=1:greedy", "search@unseen_threshold=:greedy",
                 "search@unseen_threshold=30:"):
         with pytest.raises(ValueError):
@@ -275,8 +274,6 @@ def test_search_typed_spec(tmp_path):
     ckpt, _ = make_checkpoint(tmp_path, aux_heads="belief")
     assert load_policy(f"search@sampler=belief,time_ms=1e2:{ckpt}").config == SearchConfig(
         sampler="belief", time_ms=100.0)
-    assert load_policy("search@unseen_threshold=30,time_ms=250.0:greedy").config == SearchConfig(
-        unseen_threshold=30, time_ms=250.0)
     assert load_policy(f"search@time_ms=0.000001:{ckpt}").config == SearchConfig(time_ms=0.000001)
     for n in (30, 40):
         assert load_policy(f"search@unseen_threshold={n}:{ckpt}").config == SearchConfig(

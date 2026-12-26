@@ -1,3 +1,4 @@
+from dataclasses import replace
 import json
 
 import pytest
@@ -29,7 +30,14 @@ def test_steady_breakdown_tracks_present_regions(tmp_path, single_thread, borel2
     assert all(result["minibatch_detail"][0][key] == 0 for key in steady.CUDA_MEMORY_KEYS)
 
 
-def test_benchmark_cpu_json(tmp_path, single_thread):
+def test_benchmark_cpu_json(tmp_path, single_thread, monkeypatch):
+    # Stagger round completions across the timed and profiled updates. Run the
+    # real learner in both without tracing a second epoch of the same samples.
+    def short_trace(*args, **kwargs):
+        return replace(steady.fresh_borel2_config(*args, **kwargs),
+                       num_envs=3, steps_per_update=36, epochs=1)
+
+    monkeypatch.setattr(bench, "fresh_borel2_config", short_trace)
     output = tmp_path / "bench.json"
     assert bench.main(["--scale", "tiny", "--device", "cpu", "--arms", "ref",
                        "--warmup-updates", "1", "--measure-updates", "1",
@@ -46,7 +54,10 @@ def test_benchmark_cpu_json(tmp_path, single_thread):
         assert stat["min"] == stat["median"] == stat["max"] == arm["samples"][0][key] > 0
     for key in steady.CUDA_MEMORY_KEYS:
         assert arm["summary"][key] == {"min": 0, "median": 0, "max": 0}
-    assert arm["summary"]["population_snapshots"]["median"] >= 0
+    assert arm["summary"]["population_snapshots"]["median"] == 1
     assert arm["summary"]["phase_seconds"] and arm["summary"]["learn_phase_seconds"]
     assert arm["summary"]["single_gpu_hours_per_1b_decisions"] is None
-    assert arm["profile_ops"]["aten_dispatches"] > 0
+    profile = arm["profile_ops"]
+    assert profile["aten_dispatches"] == sum(profile["aten_counts"].values()) > 0
+    assert any("backward" in name for name in profile["aten_counts"])
+    assert profile["top_ops"]["self_cpu"]

@@ -250,10 +250,15 @@ def test_flag_off_is_the_unchanged_collector(device):
 
 
 def test_switching_between_collects_keeps_one_consistent_stream(device):
+    modes = []
+
     def between(chunk, policies, collector):
-        collector.batch_snapshot_policies = chunk == 0      # on, off, on
+        modes.append(collector.batch_snapshot_policies)
+        collector.batch_snapshot_policies = chunk == 1
+
     reference_run = run_collector(device, False, kv_cache=True)[0]
     switched = run_collector(device, True, kv_cache=True, between=between)[0]
+    assert modes == [True, False, True]
     assert_same_collection(reference_run, switched)
 
 

@@ -207,7 +207,8 @@ def test_resume_continues_the_schedule(tmp_path) -> None:
     config = small_trainer(updates=3, entropy_floor=0.3, entropy_tighten_start=200,
                            entropy_tighten_end=1100, solo_learner_share=0.5, snapshot_updates=1)
     straight = HistoryTrainer(config, tmp_path / "straight")
-    expected = [straight.update()["entropy_stage"] for _ in range(3)]
+    lines = [straight.update() for _ in range(3)]
+    expected = [line["entropy_stage"] for line in lines]
     first = HistoryTrainer(replace(config, updates=2), tmp_path / "first")
     stages = [first.update()["entropy_stage"] for _ in range(2)]
     path = first.save()
@@ -216,7 +217,7 @@ def test_resume_continues_the_schedule(tmp_path) -> None:
     stages.append(resumed.update()["entropy_stage"])
     assert stages == expected
     assert expected == pytest.approx([0.0, 160 / 900, 520 / 900])
-    line = HistoryTrainer(config, tmp_path / "solo").update()
+    line = lines[0]
     assert line["tables_assigned"] == 4 and line["solo_learner_table_share"] == 0.0
 
 

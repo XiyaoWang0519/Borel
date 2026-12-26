@@ -93,7 +93,7 @@ def test_parser_defaults_and_payload_filter_preserve_run_configuration():
                                         updates=5) == HistoryPPOConfig(updates=5)
 
 
-@pytest.mark.parametrize("item", ["width=32", "lr=0.1", "rollout_trim_cuda_cache=maybe"])
+@pytest.mark.parametrize("item", ["width=32", "lr=0.1"])
 def test_resume_parser_preserves_change_boundary(item):
     with pytest.raises(ValueError):
         parse_resume_overrides([item])

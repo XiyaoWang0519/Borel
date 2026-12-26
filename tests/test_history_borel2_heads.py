@@ -206,7 +206,6 @@ def test_rank_count_loss_masks_baseline_and_empty_seats() -> None:
     # Hypergeometric baseline of one count by hand: 3 fives unseen in 5 cards, the 3-card
     # hand holds 2: C(3,2) C(2,1) / C(5,3) = 6 / 10.
     from math import comb, log
-    assert comb(3, 2) * comb(2, 1) / comb(5, 3) == pytest.approx(0.6)
     k, total, size = target[:2], t["total"][0, :2], t["size"][0, :2, None].expand(2, 16)
     expected = -np.mean([log(comb(int(K), int(x)) * comb(5 - int(K), int(n) - int(x)) / comb(5, int(n)))
                          for x, K, n in zip(k.flatten(), total.flatten(), size.flatten())])

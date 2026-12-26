@@ -14,7 +14,6 @@ from train.common.buffer import MatchEventStore
 from train.history_inference import BatchedHistoryCache
 from train.history_model import DecisionInputs, HistoryPolicyConfig, PublicStream, StreamBatch
 from train.history_paged_cache import KVPagePool, PagedHistoryCache
-from train.public_history import TOKEN_DIM
 
 SMALL = dict(width=32, layers=2, heads=2, action_width=16, fusion_width=16, critic_width=16,
              critic_layers=1, max_rounds=4, private_decoder_layers=2)
@@ -85,11 +84,8 @@ def action(kind=1):
 
 
 def add(stream, seat, kind=1, rnd=0, private_flags=False):
-    token = np.zeros(TOKEN_DIM, np.uint8)
-    token[seat] = token[158 + 10] = 1
-    token[4:158] = action(kind)
     event = SimpleNamespace(seat=seat, cards_left=10, round_index=rnd, phase=0,
-                            encoded_action=token[4:158].copy(), forced=private_flags)
+                            encoded_action=action(kind), forced=private_flags)
     # An event's private engine flag must never affect the public target.
     stream.append(event)
 

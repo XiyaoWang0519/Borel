@@ -394,12 +394,7 @@ def test_float16_weights_widen_to_float32(player, tmp_path):
 def test_numpy_single_reader_options_match_torch(option, tmp_path):
     torch.set_num_threads(1)
     actor, critic = fresh_player(replace(SMALL, **option), seed=11)
-    generator = torch.Generator().manual_seed(5)
-    with torch.no_grad():
-        for parameter in actor.parameters():
-            parameter.add_(torch.randn(parameter.shape, generator=generator) * 0.1)
-        if "private_obs_mode" in option:
-            actor.obs_mask_prob.fill_(1.0)
+    spread(actor)
     path, weights = tmp_path / "small.pt", tmp_path / "small.npz"
     save_history_checkpoint(path, checkpoint_payload(actor, critic, lineage="test", seed=11))
     export(path, weights)

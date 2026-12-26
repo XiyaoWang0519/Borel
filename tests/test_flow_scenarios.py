@@ -44,7 +44,6 @@ def _play(e, m, text):
     want = tuple(sorted(_c(text)))
     a = next(a for a in e.legal_actions(m) if tuple(sorted(a.cards)) == want)
     e.apply(m, a)
-    return a
 
 
 # ---- tricks and the teammate lead -----------------------------------------
@@ -129,14 +128,13 @@ def test_t_flow_08_double_tribute_routes_by_card_power():
     assert g.cid("HR") in m.hand(0), "the higher card goes to the Banker"
     assert g.cid("SB") in m.hand(2), "the other goes to the Follower"
     assert m.to_move == 0
-    back0 = _play(e, m, "S3")
+    _play(e, m, "S3")
     assert m.to_move == 2
     _play(e, m, "S7")
     assert m.phase == gd.Phase.Play
     assert g.cid("S3") in m.hand(1), "the Banker returns to its own payer"
     assert g.cid("S7") in m.hand(3)
     assert m.to_move == 1, "the payer of the higher card leads"
-    assert back0 is not None
 
 
 _FLOW_10_HANDS = [_c("S3 D3 S4"), _c("SB S6 D6"), _c("S7 D7 S8"), _c("SB S9 D9")]

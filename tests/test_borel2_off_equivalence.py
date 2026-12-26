@@ -34,10 +34,9 @@ def test_dumps_of_one_tree_agree_and_a_change_is_reported(tmp_path) -> None:
     run["rows"][0]["logp"] = run["rows"][0]["logp"] * 2
     with open(paths[1], "wb") as handle:
         pickle.dump(data, handle)
-    problems = off.differences(pickle.load(open(paths[0], "rb"))["runs"], data["runs"])
+    problems = off.differences(baseline, data["runs"])
     assert ("tiny", "actor", key) in problems and ("tiny", "rows", 0, "logp") in problems
-    first = pickle.load(open(paths[0], "rb"))["runs"]
-    assert off.largest_gaps(first, first) == {"tiny": {"weights": 0.0, "rows": 0.0}}
-    gaps = off.largest_gaps(first, data["runs"])["tiny"]
+    assert off.largest_gaps(baseline, baseline) == {"tiny": {"weights": 0.0, "rows": 0.0}}
+    gaps = off.largest_gaps(baseline, data["runs"])["tiny"]
     assert abs(gaps["weights"] - 1.0) < 1e-6 and gaps["rows"] > 0
     assert off.main(["compare", *map(str, paths)]) == 1

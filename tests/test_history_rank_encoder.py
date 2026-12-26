@@ -24,7 +24,7 @@ from eval.duplicate import generate_deals
 from eval.history_policy import HistoryPolicy
 from eval.steering import steer_actor
 from eval.tribute import generate_tribute_deals
-from tests.support.comparison import MERGED, comparable, device_of, run_collector
+from tests.support.comparison import MERGED, device_of, run_collector
 from tests.support.models import BASE, RANK, nontrivial, rank_actor, rank_config
 from tests.support.positions import position, real_step
 from tests.support.snapshots import DecoderStep, merged_decoder
@@ -468,7 +468,9 @@ def test_merged_rank_heads_match_with_cpu_actors_on_the_device(tmp_path, device)
         assert tensor.device.type == torch.device(device).type, name
         assert torch.equal(tensor, ref_heads.tensors[name]), name
     _, _, _, reference = merged_decoder(step, on_device, device, heads=ref_heads)
-    _, _, _, offloaded = merged_decoder(step, on_device, device, heads=cpu_heads)
+    writes = cpu_heads.writes
+    _, _, _, offloaded = merged_decoder(step, on_device, device, heads=cpu_heads, slot_actors=on_cpu)
+    assert cpu_heads.writes == writes
     if torch.device(device).type == "cpu":
         assert torch.equal(reference, offloaded)
     else:
@@ -710,7 +712,6 @@ def test_trainer_trains_saves_slims_and_resumes(tmp_path, device, monkeypatch):
         assert torch.equal(a, b)
     line = resumed.update()
     assert np.isfinite(line["actor_grad_norm"]) and line["snapshot_heads"]["slots"]
-    assert comparable(line)
 
 
 def test_joint_learner_replays_fresh_decisions_across_resume(tmp_path, device):

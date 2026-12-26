@@ -509,10 +509,10 @@ def test_resume_is_cpu_first_and_restores_the_exact_state(tmp_path, device, monk
             assert weights_digest(snapshot_weights(model)) == meta["sha256"]
     # The resumed actor computes what the saved one computed.
     actor, _, _ = load_history_checkpoint_payload(saved, "cpu")
-    _, _, inputs = probe_inputs(actor, "cpu")
+    inputs, _, target_inputs = probe_inputs(actor, device)
     with torch.no_grad():
         expected = actor.candidate_log_probs(inputs)
-        got = resumed[0].actor.candidate_log_probs(probe_inputs(actor, device)[2])
+        got = resumed[0].actor.candidate_log_probs(target_inputs)
     if torch.device(device).type == "cpu":
         assert torch.equal(got, expected)
     else:

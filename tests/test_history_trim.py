@@ -164,6 +164,7 @@ def test_coordinated_trim_only_for_shared_ipc_after_learning(monkeypatch):
     trainer.shared_reducer = None
     trainer.trim_cuda_cache("after_learn", records)
     assert records["after_learn"]["mode"] == "local"
+    records.clear()
     trainer.shared_reducer = SimpleNamespace(groups={0: [0], 1: [1]},
                                             trim_allocator=lambda: {"mode": "coordinated"})
     trainer.trim_cuda_cache("after_learn", records)

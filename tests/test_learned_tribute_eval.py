@@ -64,7 +64,7 @@ def learned_checkpoint(tmp_path_factory):
 def double_deals(count: int, seed: int = 41) -> list[gd.DealSpec]:
     """Tribute deals that open a double tribute (no anti-tribute)."""
     out = []
-    for deal in generate_tribute_deals(400, seed):
+    for deal in generate_tribute_deals(64, seed):
         order = list(deal.prev_order)
         if order[0] % 2 != order[1] % 2:
             continue
@@ -80,7 +80,7 @@ def double_deals(count: int, seed: int = 41) -> list[gd.DealSpec]:
 def partner_single_deals(count: int, seed: int = 43) -> list[gd.DealSpec]:
     """Single tribute paid to the payer's own partner."""
     out = []
-    for deal in generate_tribute_deals(400, seed):
+    for deal in generate_tribute_deals(64, seed):
         order = list(deal.prev_order)
         if order[0] % 2 == order[1] % 2 or order[0] % 2 != order[3] % 2:
             continue

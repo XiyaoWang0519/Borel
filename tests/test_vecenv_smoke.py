@@ -28,7 +28,7 @@ def test_vecenv_plays_many_matches():
         steps += 1
         for r in env.drain_finished_rounds():
             finished_rounds += 1
-            assert sorted(r.order) == [0, 1, 2, 3] or r.num_finished_seats == 3
+            assert sorted(r.order) == [0, 1, 2, 3]
             assert r.gain in (1, 2, 3)
             assert sum(r.seat_return) == 0
             if r.match_winner >= 0:
@@ -53,8 +53,9 @@ def test_vecenv_is_deterministic():
             env.step(ch)
         return out
 
-    assert run(5) == run(5)
-    assert run(5) != run(6)
+    trace = run(5)
+    assert trace == run(5)
+    assert trace != run(6)
 
 
 def test_forced_passes_never_reach_a_decision():

@@ -112,8 +112,8 @@ All names are `tests/<name>`.
 | `test_flow_scenarios.py`, `test_engine_invariants.py` | Round-flow scenarios and invariants of `docs/RULES.md` |
 | `test_simultaneous_tribute.py` | Simultaneous double tribute and back-tribute (RULES.md 9.2, T-FLOW-14): hidden first choice, joint reveal, tribute-phase partner bit |
 | `test_encoder_golden.py` | Observation and action encodings |
-| `test_bots.py` | In-engine greedy bot, random walks, `is_legal` |
-| `test_vecenv_smoke.py`, `test_training_env.py` | Vectorized environment buffers, labels, logs |
+| `test_bots.py` | Greedy choices against legal moves, bomb conservation, random opponents and `is_legal` |
+| `test_vecenv_smoke.py`, `test_training_env.py` | Vectorized environment buffers, legal action counts, labels and logs |
 
 ### Transformer model
 
@@ -135,8 +135,9 @@ All names are `tests/<name>`.
 | `test_history_append_graph.py` | Public event ordering, padding, exact CUDA page contents, pool growth and weight refresh |
 | `test_history_summary_graph.py` | Public round summaries, slot grouping, length bounds, masked padding, and CUDA replay after slot writes |
 | `test_history_grid_rollout.py` | Borel 2 merged snapshots and joint learner parity, paged grid K/V, and learner slot invalidation |
-| `test_history_critic_rank.py` | 16-slot critic, `q_offline compare` with disjoint deals, GAE lambdas, variance, slope and Spearman rank correlation, calibration against realized team returns with GAE and VRPO, parameter count, lossless hidden-card features, privacy, train/resume/`make_slim.py`/`exploration_audit`, two-rank DDP |
+| `test_history_critic_rank.py` | 16-slot critic, `q_offline compare` with disjoint deals, GAE lambdas, variance, slope and Spearman rank correlation, calibration against realized team returns with GAE and VRPO, parameter count, lossless hidden-card features, privacy, train/resume/`make_slim.py`/`exploration_audit`, calibration totals across two ranks with nonempty samples |
 | `test_history_vrpo.py` | VRPO / Q-boosting (`--vrpo`), offline policy expectations for sampled and greedy seats, config refusals, zero-init `Q == V`, reduction to GAE when Q is constant, hand-computed two-team sign flips, stored candidate probabilities across `next_iteration` and coexistence with branch learning, flat and structured Critic train/resume/`make_slim.py`, two-rank DDP with exact critic agreement against the final checkpoint |
+| `test_borel2_bench.py` | CPU benchmark output with both measured and profiled learner steps, backward dispatch and trace checks |
 | `test_borel2_off_equivalence.py` | `scripts/borel2_off_equivalence.py`: two dumps of the same tree agree, a changed dump is reported |
 | `test_history_private_sdpa.py` | Private attention dispatch and its CUDA workaround |
 | `test_history_sequence_decoder.py` | The decoder through caches, masking, PPO and evaluation together |
@@ -148,7 +149,7 @@ All names are `tests/<name>`.
 |---|---|
 | `test_history_config.py`, `test_advantages.py` | Configuration, CLI help for both trainers, removed options, saved architecture compatibility and advantages |
 | `test_learned_tribute_train.py` | Learned tribute/back-tribute training (`--tribute-policy learned`): simultaneous invisibility gate across caches, order-invariant simultaneous GAE gate, forced single-candidate skip, aux-head filtering, exchange metrics and resume contract |
-| `test_history_ppo.py`, `test_history_ddp.py`, `test_history_microbatch.py` | End-to-end update, resume, per-epoch global advantage statistics, whole-match and candidate limits, shuffling and balancing, microbatch gradient accumulation |
+| `test_history_ppo.py`, `test_history_ddp.py`, `test_history_microbatch.py` | End-to-end update, resume, per-epoch global advantage statistics, whole-match and candidate limits, shuffling and balancing, microbatch gradient accumulation, two-rank shutdown and saved counters |
 | [test_history_losses.py](test_history_losses.py) | Policy clipping with global advantage statistics, single-row gradients and response masks for exchanges |
 | `test_history_checkpoint_writer.py` | CPU staging on the update boundary, a blocked writer during learning, resume, orderly shutdown and write failures |
 | `test_borel2_learner_opt.py` | Packed inputs, backward order, refreshed values on completed rows, prefetch across microbatches, auxiliary label reuse and invalidation, two complete updates, two-rank resume and padding |

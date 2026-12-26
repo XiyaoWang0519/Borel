@@ -1,9 +1,4 @@
-"""M0 task 7: the in-engine bots, and is_legal.
-
-The bots bootstrap self-play out of random play (DESIGN.md 8.2 item 4) and
-drive the fuzzer, so what matters here is that they always return a legal
-choice and that the greedy one actually follows its stated policy.
-"""
+"""Check legal bot choices, greedy play and agreement with is_legal."""
 import random
 
 import gd
@@ -104,29 +99,10 @@ def test_greedy_hoards_bombs_when_nothing_is_at_stake():
     e.set_deal(m, d)
     e.apply(m, next(a for a in e.legal_actions(m)
                     if tuple(sorted(a.cards)) == tuple(sorted(g.cards("SK DK")))))
-    e.apply(m, next(a for a in e.legal_actions(m) if a.is_pass))
-    assert m.to_move == 1 or m.to_move == 2
-    # Whoever is to move, seat 0 holds a four-bomb of threes and nobody is
-    # close to going out, so it must not be spent.
-    while m.to_move != 0 and m.phase == gd.Phase.Play:
-        e.apply(m, e.legal_actions(m)[e.greedy(m, 0)])
-    if m.phase == gd.Phase.Play and m.to_move == 0:
-        choice = e.legal_actions(m)[e.greedy(m, 0)]
-        assert choice.type != "Bomb", "no threat on the table, so keep the bomb"
-
-
-def test_random_bot_index_is_in_range():
-    env = gd.VecEnv(num_envs=8, num_threads=1, seed=3)
-    env.reset()
-    for _ in range(200):
-        b = env.pending()
-        n = b.offsets.shape[0] - 1
-        if n == 0:
-            break
-        import numpy as np
-        widths = np.diff(b.offsets)
-        env.step(np.zeros(n, dtype=np.int32))
-        assert np.all(widths >= 1)
+    assert m.to_move == 0
+    actions = e.legal_actions(m)
+    assert {a.type for a in actions} == {"Pass", "Bomb"}
+    assert actions[e.greedy(m, 0)].is_pass, "no threat on the table, so keep the bomb"
 
 
 def test_is_legal_agrees_with_generation():

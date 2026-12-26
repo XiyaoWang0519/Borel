@@ -119,9 +119,9 @@ def test_encode_action_tribute_flags():
     m = gd.MatchState()
     e = gd.Engine()
     e.set_deal(m, d)
-    if m.phase != gd.Phase.Tribute:
-        return                                   # anti-tribute, nothing to check
+    assert m.phase == gd.Phase.Tribute
     acts = e.legal_actions(m)
+    assert acts
     seat = m.to_move
     hand = m.hand(seat)
     for a in acts:
@@ -232,7 +232,7 @@ def test_observation_after_tribute_records_the_exchange():
             assert len(m.hand(s)) == 27
         # The tribute counterpart of seat 0 is seat 3, not its partner.
         assert obs[gd.OBS_ROLES + 5] == 0.0
-        assert obs[gd.OBS_KNOWN_HOLDINGS:gd.OBS_KNOWN_HOLDINGS + 3 * 54].sum() >= 0.0
+        assert obs[gd.OBS_KNOWN_HOLDINGS:gd.OBS_KNOWN_HOLDINGS + 3 * 54].sum() == 1.0
         return
     raise AssertionError("no tribute round was produced")
 

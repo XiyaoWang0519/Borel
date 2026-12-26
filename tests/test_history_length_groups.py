@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 import torch
 
+from train.common.buffer import MatchEventStore, SequenceRolloutBuffer
 from train.history_model import length_groups
 from train.history_ppo import HistoryPPOConfig, HistoryTrainer
 from tests.helpers import DEVICES
@@ -79,7 +80,7 @@ def test_config_and_resume_override():
     assert parse_resume_overrides(["learner_length_groups=4"]) == {"learner_length_groups": 4}
 
 
-def test_length_groups_require_the_actor_width(tmp_path):
-    t = trainer(tmp_path)
+def test_length_groups_require_the_actor_width():
+    buffer = SequenceRolloutBuffer()
     with pytest.raises(ValueError, match="width"):
-        t.buffer.training_batch(t.buffer.samples, t.store, "cpu", length_groups=2)
+        buffer.training_batch(np.empty(0, np.int64), MatchEventStore(), "cpu", length_groups=2)

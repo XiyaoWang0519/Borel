@@ -31,7 +31,7 @@ from train.history_ppo import (
     config_from_args,
     parse_resume_overrides,
 )
-from train.history_snapshot_batch import SnapshotHeads, merged_greedy, merged_log_probs
+from train.history_snapshot_batch import merged_greedy
 
 pytestmark = pytest.mark.usefixtures("exact_torch")
 
@@ -57,13 +57,12 @@ def test_merged_greedy_matches_each_identitys_greedy_act(device, name):
     assert torch.equal(choice, torch.cat([c for c, _ in expected]))
     assert float((logp - torch.cat([p for _, p in expected])).abs().max()) < 2e-5
     # The chosen candidate is the best one of its own decision.
-    starts = torch.as_tensor(step.offsets[layout.rows], device=device)
     counts = torch.as_tensor(step.counts[layout.rows], device=device)
     assert bool(((choice >= 0) & (choice < counts)).all())
     merged_starts = torch.cumsum(counts, 0) - counts
     best = torch.stack([log_probs[s:s + c].max() for s, c in zip(merged_starts, counts)])
     assert torch.equal(logp, best)
-    assert len(starts) == len(choice)
+    assert len(layout.rows) == len(choice)
 
 
 def test_merged_greedy_reads_logits_for_wide_trunk_actors(device):
@@ -74,27 +73,8 @@ def test_merged_greedy_reads_logits_for_wide_trunk_actors(device):
     policies = _sharpen(decoder_players(idents, device, decoder_layers=3, query_slots=4,
                                          obs_mode="card_counter", private_hidden=40))
     groups, layout, fields, log_probs = merged_decoder(step, policies, device)
-    # The helper returns log-probabilities only; ask the merged call for logits too.
-    from train.history_decoder import extract_stream_pos
-    from train.history_model import StreamBatch
-    heads = SnapshotHeads()
-    slots = [heads.slot(g.identity, policies[g.identity]) for g in groups]
-    cfg = policies[idents[0]].config
-    memory = torch.zeros(layout.streams, layout.length, cfg.width, device=device)
-    pos_seat = torch.zeros((layout.streams, layout.length), dtype=torch.uint8, device=device)
-    pos_round = torch.zeros_like(pos_seat)
+    _, _, _, (again, logits) = merged_decoder(step, policies, device, return_logits=True)
     with torch.no_grad():
-        for group, (first, last) in zip(groups, layout.group_streams):
-            batch = StreamBatch.from_streams(group.streams, device)
-            encoded = policies[group.identity].encode_batch(batch)
-            span = min(layout.length, encoded.shape[1])
-            memory[first:last, :span] = encoded[:, :span]
-            seat, round_ = extract_stream_pos(batch, encoded.shape[1], cfg.max_rounds, device)
-            pos_seat[first:last, :span] = seat[:, :span].to(torch.uint8)
-            pos_round[first:last, :span] = round_[:, :span].to(torch.uint8)
-        again, logits = merged_log_probs(heads, layout, fields, memory, pos_seat=pos_seat,
-                                         pos_round=pos_round, group_slots=slots,
-                                         return_logits=True)
         expected = torch.cat([policies[g.identity].act(step.inputs_with_round(g, device), None,
                                                        True, max_candidates=g.max_candidates)[0]
                               for g in groups])

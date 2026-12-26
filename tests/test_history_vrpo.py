@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import socket
-import sys
 from pathlib import Path
 
 import gd
@@ -253,18 +252,16 @@ def test_vrpo_collect_stores_probs_carries_unfinished_and_coexists_with_branches
     # Carry unfinished rounds into next update and verify cand_probs remain aligned.
     line1 = trainer.update()
     assert line1["vrpo_q_v_abs_diff"] is not None
-    assert len(trainer.buffer) >= 0
-    if len(trainer.buffer):
-        carried = trainer.buffer.compact()
-        assert "cand_probs" in carried and len(carried["cand_probs"]) == len(carried["cand"])
+    assert len(trainer.buffer) > 0
+    carried = trainer.buffer.compact()
+    assert len(carried["cand_probs"]) == len(carried["cand"])
     line2 = trainer.update()
     assert line2["vrpo_q_v_abs_diff"] is not None
 
 
 @pytest.mark.parametrize("critic_rank_layers", [0, 1])
 def test_vrpo_trains_q_head_resumes_and_makes_slim(tmp_path, critic_rank_layers: int) -> None:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-    import make_slim
+    from scripts import make_slim
 
     cfg = _vrpo_cfg(critic_rank_layers=critic_rank_layers, critic_rank_width=32,
                     critic_rank_heads=4, steps_per_update=140, updates=1, checkpoint_updates=1)

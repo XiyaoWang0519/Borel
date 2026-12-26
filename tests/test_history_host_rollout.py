@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 import torch
 
-from tests.helpers import torch_mode
+from tests.helpers import assert_bits, torch_mode
 from tests.support.history import Rollout, make_env
 from train import history_rollout as rollout
 from train.rollout import inference
@@ -27,13 +27,6 @@ def single_thread():
 @pytest.fixture(scope="module")
 def snapshot():
     return Rollout(num_envs=4, steps=12, seed=19, capture=(0, 4, 11)).last
-
-
-def assert_tensor_bits(actual, expected):
-    assert actual.dtype == expected.dtype
-    assert actual.shape == expected.shape
-    assert torch.equal(actual.contiguous().view(torch.uint8),
-                       expected.contiguous().view(torch.uint8))
 
 
 def assert_array_bits(actual, expected):
@@ -54,12 +47,12 @@ def test_host_indices_preserve_logits_sampling_and_rng(snapshot, device, respons
     fast = replace(original, candidate_rows=original.rows, one_decision_per_stream=True)
     assert torch.equal(original.match_index, torch.arange(original.decisions, device=device))
     assert fast.rows is fast.candidate_rows
-    assert_tensor_bits(fast.rows, original.rows)
+    assert_bits(fast.rows, original.rows)
     with torch.no_grad():
         encoded = actor.encode_batch(original.streams)
         before = actor.decision_states(encoded, original)
         after = actor.decision_states(encoded, fast)
-        assert_tensor_bits(after, before)
+        assert_bits(after, before)
         old_outputs = actor.candidate_outputs(before, original.cand, original.offsets, predict=True)
         new_outputs = actor.candidate_outputs(after, fast.cand, fast.offsets, predict=True,
                                               rows=fast.rows)
@@ -67,8 +60,8 @@ def test_host_indices_preserve_logits_sampling_and_rng(snapshot, device, respons
             if expected is None:
                 assert actual is None
             else:
-                assert_tensor_bits(actual, expected)
-        assert_tensor_bits(actor.candidate_log_probs(fast, encoded),
+                assert_bits(actual, expected)
+        assert_bits(actor.candidate_log_probs(fast, encoded),
                            actor.candidate_log_probs(original, encoded))
         for greedy in (False, True):
             generators = [torch.Generator(device=device).manual_seed(29) for _ in range(2)]
@@ -76,8 +69,8 @@ def test_host_indices_preserve_logits_sampling_and_rng(snapshot, device, respons
                                  max_candidates=int(snapshot.counts.max()))
                        for inputs, generator in zip((original, fast), generators)]
             for actual, expected in zip(samples[1], samples[0]):
-                assert_tensor_bits(actual, expected)
-            assert_tensor_bits(generators[1].get_state(), generators[0].get_state())
+                assert_bits(actual, expected)
+            assert_bits(generators[1].get_state(), generators[0].get_state())
 
 
 def legacy_inputs(*args, **kwargs):
@@ -112,7 +105,7 @@ def test_population_rollout_is_bitwise_unchanged(monkeypatch, device):
         original, original_stats = collect()
     assert asdict(optimized_stats) == asdict(original_stats)
     assert optimized.policy_decisions == original.policy_decisions
-    assert_tensor_bits(optimized.generator.get_state(), original.generator.get_state())
+    assert_bits(optimized.generator.get_state(), original.generator.get_state())
     assert len(optimized.choice_log) == len(original.choice_log)
     for actual, expected in zip(optimized.choice_log, original.choice_log):
         assert_array_bits(actual, expected)
@@ -169,7 +162,7 @@ def test_independent_attention_is_bitwise_across_batch_shapes(device, width, bat
                                              values[b:b + 1], allowed[b:b + 1])
                                for b in range(batch)])
         actual = actor._attend_independent(query, keys, values, allowed)
-    assert_tensor_bits(actual, reference)
+    assert_bits(actual, reference)
 
 
 @pytest.mark.parametrize("width,batch,seed", [(32, 1, 0), (64, 16, 7), (128, 32, 29)])
@@ -190,4 +183,4 @@ def test_batched_one_row_projection_matches_linear_bits(device, width, batch, se
                 value *= torch.pow(2.0, exponent)
             reference = torch.cat([layer(value[b:b + 1]) for b in range(batch)])
             actual = HistoryActor._project_independent(layer, value)
-            assert_tensor_bits(actual, reference)
+            assert_bits(actual, reference)

@@ -61,15 +61,10 @@ def _special(points):
     return later, tribute, finished
 
 
-def test_points_cover_later_rounds_tribute_and_finished_seats(recorded) -> None:
-    _, points = recorded
-    later, tribute, finished = _special(points)
-    assert later and tribute and finished
-
-
 def test_replay_with_the_original_draws_repeats_the_original(runner, recorded) -> None:
     _, points = recorded
     later, tribute, finished = _special(points)
+    assert later and tribute and finished
     picked = {p.key: p for p in (*points[:4], *later[:4], *tribute[:3], *finished[:3])}
     for point in picked.values():
         assert replay_matches_original(runner, point), point.key

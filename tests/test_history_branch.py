@@ -46,8 +46,8 @@ def test_row_state_copies_the_pending_decision_and_changes_nothing() -> None:
     plain.reset()
     probed.reset()
     engine = gd.Engine(gd.RuleConfig.house(), config.action_config())
-    with pytest.raises(Exception):
-        probed.row_state(0)        # before pending()
+    with pytest.raises(RuntimeError, match=r"pending\(\) must precede row_state"):
+        probed.row_state(0)
     for _ in range(150):
         a, b = _pending_record(plain), _pending_record(probed)
         for row in range(len(b["seat"])):
@@ -438,7 +438,6 @@ def _ddp_worker(rank, world, port, root, queue):
                                    + lines[-1]["branch"]["seconds"]),
                        speed=lines[-1]["global_update_decisions_per_sec"],
                        decisions=lines[-1]["global_step_decisions"],
-                       rows=sorted(trainer.branch_last[0][i].row for i in range(len(trainer.branch_last[0]))),
                        finite=all(np.isfinite(l["branch_loss"]) for l in lines),
                        points=[l["branch"]["points"] for l in lines]))
     finally:

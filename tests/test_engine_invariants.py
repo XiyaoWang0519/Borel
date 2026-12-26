@@ -20,7 +20,7 @@ def _conservation(m):
     assert counts == [2] * 54
 
 
-def _play_match(engine, m, rng, check=True):
+def _play_match(engine, m, rng):
     steps = 0
     round_steps = 0
     prev_levels = list(m.levels)
@@ -29,10 +29,9 @@ def _play_match(engine, m, rng, check=True):
             res = engine.end_round(m)
             assert sorted(res.order[:res.num_finished_seats]) == \
                 sorted(set(res.order[:res.num_finished_seats]))
-            if check:
-                for t in (0, 1):
-                    assert m.levels[t] >= prev_levels[t] or m.fails[t] == 0
-                prev_levels = list(m.levels)
+            for t in (0, 1):
+                assert m.levels[t] >= prev_levels[t] or m.fails[t] == 0
+            prev_levels = list(m.levels)
             round_steps = 0
             if m.winner >= 0:
                 break
@@ -40,7 +39,7 @@ def _play_match(engine, m, rng, check=True):
             continue
         acts = engine.legal_actions(m)
         assert acts, (m.phase, m.to_move)
-        if check and m.phase == gd.Phase.Play:
+        if m.phase == gd.Phase.Play:
             leading = m.top_is_open
             has_pass = any(a.type == "Pass" for a in acts)
             assert has_pass != leading
@@ -49,7 +48,6 @@ def _play_match(engine, m, rng, check=True):
             assert round_steps < 600, "round did not terminate"
         engine.apply(m, acts[rng.randrange(len(acts))])
         steps += 1
-    return steps
 
 
 def test_random_matches_hold_every_invariant():
