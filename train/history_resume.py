@@ -13,10 +13,12 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from infra.history_artifacts import engine_compatible, engine_digest, source_identity
-from train.ckpt import restore_rng, rng_state
+from train.ckpt import load_checkpoint, restore_rng, rng_state
 from train.common.critic import HistoryCritic
 from train.history_config import RESUME_OVERRIDES, HistoryPPOConfig, config_dict
-from train.actor.checkpoint import checkpoint_payload, extend_actor, load_history_checkpoint, with_negative_slope
+from train.actor.checkpoint import (
+    checkpoint_payload, extend_actor, load_history_checkpoint_payload, with_negative_slope,
+)
 from train.history_model import HistoryActor
 from train.history_optimizer import restore_optimizers
 from train.population.checkpoint import population_config_from_state
@@ -43,10 +45,13 @@ def load_resume(path: str | Path, updates: int,
     # CPU first: the payload (population snapshots, optimizer state) is read
     # onto the CPU, memory-mapped when possible; only the learner's actor,
     # critic and optimizer moments move to the training device later.
-    actor, critic, payload = load_history_checkpoint(path, "cpu")
+    payload = load_checkpoint(path, "cpu")
     if payload.get("averaged_from"):
         raise ValueError("an averaged checkpoint (train.checkpoint_average) is for "
                          "evaluation only and cannot be resumed")
+    if "slim_copy_of_sha256" in payload:
+        raise ValueError("a slim checkpoint is for evaluation only. Resume from the full checkpoint")
+    actor, critic, payload = load_history_checkpoint_payload(payload, "cpu")
     saved_config = HistoryPPOConfig.from_payload(payload["config"], updates=updates)
     overrides = dict(resume_overrides or {})
     unknown = set(overrides) - RESUME_OVERRIDES

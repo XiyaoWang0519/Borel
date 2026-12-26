@@ -614,28 +614,91 @@ def test_history_policy_uses_one_checkpoint_generation(tmp_path, monkeypatch):
     assert real_load(path, weights_only=False)["seed"] == 18
 
 
-def test_make_slim_drops_population_and_keeps_policy_identity(tmp_path):
-    import importlib.util
-    from pathlib import Path
-
-    script = Path(__file__).resolve().parents[1] / "scripts" / "make_slim.py"
-    spec = importlib.util.spec_from_file_location("make_slim", script)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+def test_make_slim_drops_population_and_keeps_policy_identity(tmp_path, monkeypatch):
+    import json
+    from infra.history_artifacts import sha256
+    from scripts.make_slim import make_slim
+    from train.history_resume import load_resume
 
     full, _ = make_checkpoint(tmp_path)
     payload = torch.load(full, map_location="cpu", weights_only=False)
     payload["population"] = {"archive": torch.zeros(4096)}
+    payload["optimizer"] = {"actor": {"exp_avg": torch.ones(65536)}}
+    payload["rng"] = {"torch": torch.get_rng_state()}
     payload["progress"] = {"updates": 3, "decisions": 4}
     torch.save(payload, full)
+    digest = sha256(full)
+    real_load = torch.load
+    reads = []
+
+    def counted_load(path, **kwargs):
+        reads.append(path)
+        return real_load(path, **kwargs)
 
     slim = tmp_path / "slim.pt"
-    record = module.make_slim(full, slim)
+    monkeypatch.setattr(torch, "load", counted_load)
+    record = make_slim(full, slim)
+    assert reads[0] == full and len(reads) == 2 and reads[1].name == slim.name
+    assert json.loads(slim.with_suffix(".slim.json").read_text()) == record
     kept = torch.load(slim, map_location="cpu", weights_only=False)
     assert "population" not in kept and record["dropped"] == ["population"]
+    assert record["cleared"] == ["optimizer", "rng"]
+    assert kept["optimizer"] == kept["rng"] == {}
+    assert sha256(full) == digest == kept["slim_copy_of_sha256"] == record["full_sha256"]
+    assert sha256(slim) == record["slim_sha256"]
     assert set(payload) - set(kept) == {"population"}
+    for name in ("model", "critic"):
+        torch.testing.assert_close(kept[name], payload[name], rtol=0, atol=0)
     assert load_policy(str(slim)).checkpoint_id == load_policy(str(full)).checkpoint_id
     assert record["checkpoint_id"] == load_policy(str(full)).checkpoint_id
-    assert slim.stat().st_size < full.stat().st_size
+    assert slim.stat().st_size + 65536 * 4 < full.stat().st_size
+    with pytest.raises(ValueError, match="slim checkpoint is for evaluation only"):
+        load_resume(slim, updates=4, resume_overrides=None)
     with pytest.raises(FileExistsError):
-        module.make_slim(full, slim)
+        make_slim(full, slim)
+
+
+def test_slim_rejects_replaced_source_before_writing(tmp_path, monkeypatch):
+    from infra import history_artifacts
+    from scripts.make_slim import make_slim
+
+    full, _ = make_checkpoint(tmp_path)
+    replacement = tmp_path / "next.pt"
+    replacement.write_bytes(full.read_bytes())
+    slim = tmp_path / "slim.pt"
+    sha256 = history_artifacts.sha256
+
+    def racing_digest(path):
+        os.replace(replacement, path)
+        return sha256(path)
+
+    monkeypatch.setattr(history_artifacts, "sha256", racing_digest)
+    with pytest.raises(RuntimeError, match="source checkpoint changed"):
+        make_slim(full, slim)
+    assert not slim.exists() and not slim.with_suffix(".slim.json").exists()
+
+
+@pytest.mark.parametrize("collision", ["slim.pt", "slim.slim.json"])
+def test_slim_never_replaces_a_concurrent_export(tmp_path, monkeypatch, collision):
+    from infra import history_artifacts
+    from scripts.make_slim import make_slim
+
+    full, _ = make_checkpoint(tmp_path)
+    payload = torch.load(full, map_location="cpu", weights_only=False)
+    payload["progress"] = {"updates": 3, "decisions": 4}
+    torch.save(payload, full)
+    slim = tmp_path / "slim.pt"
+    receipt = slim.with_suffix(".slim.json")
+    existing = tmp_path / collision
+    sha256 = history_artifacts.sha256
+
+    def racing_digest(path):
+        if path == full:
+            existing.write_bytes(b"other exporter")
+        return sha256(path)
+
+    monkeypatch.setattr(history_artifacts, "sha256", racing_digest)
+    with pytest.raises(FileExistsError):
+        make_slim(full, slim)
+    assert existing.read_bytes() == b"other exporter"
+    assert not (receipt if existing == slim else slim).exists()

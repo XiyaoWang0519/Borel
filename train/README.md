@@ -326,7 +326,9 @@ others, such as `wild_usage`, `snapshot_updates` or `snapshot_greedy`, change tr
   identities before device setup. `restore_training_state` restores Adam,
   progress and the population before restoring random state. Release the
   mapped checkpoint before rebuilding environments and caches.
-- An averaged checkpoint carries `averaged_from` and is evaluation-only.
+- An averaged checkpoint carries `averaged_from` and a slim copy carries
+  `slim_copy_of_sha256`. Both are for evaluation only. The trainer rejects them
+  before constructing the networks.
 - `history_actor_from_payload` reconstructs the CPU actor from either a validated
   training checkpoint or a Borel inference file. The latter has a separate
   `borel.actor.v1` marker, no optimizer or critic, and cannot resume training.
