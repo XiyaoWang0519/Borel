@@ -33,6 +33,7 @@ import numpy as np
 
 import gd
 from eval.danlm.arena import LockstepRound
+from eval.duplicate import bootstrap_blocks
 
 BOMBS = ("Bomb", "StraightFlush", "JokerBomb")
 BIG_JOKER = 53
@@ -221,6 +222,7 @@ def summarize(by_arm: dict[str, list[dict]], base: str = "base", samples: int = 
             count_round(r, halves[r["deal"] % 2])
         row = {"rounds": counts["rounds"], "net": counts["net"] / max(counts["rounds"], 1),
                "style": style(counts), "style_halves": [style(h) for h in halves]}
+        out[arm] = row
         if base_reward and arm != base:
             by_deal: dict[int, float] = defaultdict(float)
             legs = 0
@@ -229,12 +231,16 @@ def summarize(by_arm: dict[str, list[dict]], base: str = "base", samples: int = 
                 if key in base_reward:
                     by_deal[r["deal"]] += team_reward(r) - base_reward[key]
                     legs += 1
+            if not legs:
+                continue
             x = np.asarray(list(by_deal.values()), np.float64)
-            boots = x[rng.integers(0, len(x), size=(samples, len(x)))].sum(1) / legs
+            boots = np.empty(samples)
+            for block in bootstrap_blocks(samples, len(x)):
+                picks = rng.integers(0, len(x), size=(len(boots[block]), len(x)))
+                boots[block] = x[picks].sum(1) / legs
             row["paired_vs_base"] = {"mean": float(x.sum() / legs), "legs": legs,
                                      "ci95": [float(np.percentile(boots, 2.5)),
                                               float(np.percentile(boots, 97.5))]}
-        out[arm] = row
     # Do two halves of the deals agree on how each arm departs from base?
     arms = [a for a in out if a != base]
     if base in out and len(arms) >= 3:

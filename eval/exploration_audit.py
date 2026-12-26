@@ -63,7 +63,7 @@ from typing import Any, Callable, Generator, Sequence
 import gd
 import numpy as np
 
-from eval.duplicate import make_deal
+from eval.duplicate import bootstrap_blocks, make_deal
 from eval.history_events import apply_and_observe
 from eval.q_offline import predict_v_round
 from eval.rerun import SeatRerunner, _parse_seats, _runner_for, load_points
@@ -94,8 +94,11 @@ def cluster_interval(values: Sequence[float], clusters: Sequence[Any], *, sample
     k = len(sums)
     if k < 2:
         return point, point, point
-    picks = np.random.default_rng(seed).integers(0, k, size=(samples, k))
-    means = sums[picks].sum(1) / counts[picks].sum(1)
+    rng = np.random.default_rng(seed)
+    means = np.empty(samples)
+    for block in bootstrap_blocks(samples, k):
+        picks = rng.integers(0, k, size=(len(means[block]), k))
+        means[block] = sums[picks].sum(1) / counts[picks].sum(1)
     tail = (1 - confidence) / 2
     return point, float(np.quantile(means, tail)), float(np.quantile(means, 1 - tail))
 

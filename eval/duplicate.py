@@ -187,6 +187,13 @@ def ladder_points(levels: Sequence[float]) -> NDArray[np.float64]:
     return (np.sign(levels) + 1) / 2
 
 
+def bootstrap_blocks(samples: int, units: int) -> Iterable[slice]:
+    """Keep at most a million resampled indices per block, or one full draw."""
+    block = max(1, min(256, 1_000_000 // max(1, units)))
+    for start in range(0, samples, block):
+        yield slice(start, min(start + block, samples))
+
+
 def bootstrap_interval(values: ArrayLike, seed: int = 0,
                        samples: int = 2000, confidence: float = 0.95, *,
                        by_seat: bool = False) -> tuple[float, float]:
@@ -204,16 +211,13 @@ def bootstrap_interval(values: ArrayLike, seed: int = 0,
     if stratify:
         seats: NDArray[np.int64] = np.arange(len(data), dtype=np.int64) % 4
         counts = np.bincount(seats)[seats]
-    # Limit scratch memory for the normal 10,000-deal evaluation set.
-    block = max(1, min(256, 1_000_000 // len(data)))
-    for start in range(0, samples, block):
-        stop = min(start + block, samples)
-        shape = (stop - start, len(data))
+    for block in bootstrap_blocks(samples, len(data)):
+        shape = (len(means[block]), len(data))
         if stratify:
             indices = 4 * rng.integers(counts, size=shape, dtype=np.int32) + seats
         else:
             indices = rng.integers(len(data), size=shape)
-        means[start:stop] = data[indices].mean(axis=1)
+        means[block] = data[indices].mean(axis=1)
     tail = (1 - confidence) / 2
     limits: NDArray[np.float64] = np.quantile(means, [tail, 1 - tail])
     return float(limits[0]), float(limits[1])

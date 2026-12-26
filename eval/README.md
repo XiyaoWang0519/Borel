@@ -29,7 +29,9 @@ choices before replaying disagreements with a common continuation depth.
 | `python -m eval.history_frozen` (`history_frozen.py`) | A checkpoint against fixed history checkpoints listed in a `--freeze` JSON |
 
 "Duplicate" means each deal is played twice with the teams swapping seats, so card luck
-largely cancels.
+largely cancels. Duplicate reports, style comparisons and exploration audits draw bootstrap
+samples in blocks of up to one million indices (at least one complete draw). This bounds
+temporary arrays while preserving deal grouping, draw order and each statistic's weighting.
 
 For the DanLM curve, use [the Linux evaluator](../docs/TRAINING.md#against-danlm-on-linux).
 [The operator guide](../docs/TRAINING.md#9-evaluate) defines the shared deals and the Mac reference check.
