@@ -189,7 +189,7 @@ For the current training path, see [Borel 2](#borel-2-reference-training). The l
 | `rollout/validation.py`, `rollout/metrics.py` | prod | Validate the actual collector, device and kernels. Track collection counts and optional phase timings |
 | `history_population.py` | prod | Own-lineage snapshot assignment, admission, counters and lifetime. A failed snapshot cannot consume an identity or become eligible for play |
 | `population/archive.py`, `population/probe.py` | prod | Deterministic archive selection, self-play probe sampling and public probe inputs. Preserve slot order and tie breaks when replacing a member |
-| `population/weights.py`, `population/checkpoint.py` | prod | Frozen actor copies, historical weight digests, exact population restore and adoption under changed archive settings |
+| `population/weights.py`, `population/checkpoint.py` | prod | Frozen actor copies, historical weight digests over contiguous CPU buffers without a second byte copy, exact population restore and adoption under changed archive settings |
 | `advantages.py` | prod | NumPy advantage estimation |
 | `q_boost.py` | opt-in | Q-boosting advantages and critic targets (Fan and Farina 2026), used by `eval/q_offline.py` and online `--vrpo` (`SequenceRolloutBuffer.finalize_vrpo`) |
 | `q_critic.py` | diag | Candidate-scoring Q critic warm-started from the V critic (flat MLP or structured rank critic) and `expected_value`, used by `eval/q_offline.py` and online `--vrpo` |

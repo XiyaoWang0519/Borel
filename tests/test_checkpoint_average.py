@@ -92,16 +92,21 @@ def test_trainer_refuses_to_resume_an_average(tmp_path):
         HistoryTrainer(config, tmp_path / "run", resume=tmp_path / "avg.pt")
 
 
-def test_model_digest_compatibility_noncontiguous():
+def test_weight_digests_match_legacy_byte_streams():
     import hashlib
 
     from eval.policies import model_digest as old_import
     from infra.model_identity import model_digest
+    from train.population.weights import weights_digest
 
-    tensor = torch.arange(12, dtype=torch.int64).reshape(3, 4).t()
-    assert not tensor.is_contiguous()
-    state = {"tensor": tensor}
-    expected = hashlib.sha256(b"tensor:torch.int64:(4, 3)\n" +
-                              tensor.contiguous().numpy().tobytes()).hexdigest()
+    state = {"transposed": torch.arange(12, dtype=torch.int64).reshape(3, 4).t(),
+             "scalar": torch.tensor(-0.0), "empty": torch.empty(2, 0),
+             "weight": torch.tensor([1.5, -2.0], requires_grad=True)}
+    actor, snapshot = hashlib.sha256(), hashlib.sha256()
+    for key, tensor in sorted(state.items()):
+        data = tensor.detach().contiguous().numpy().tobytes()
+        actor.update(f"{key}:{tensor.dtype}:{tuple(tensor.shape)}\n".encode() + data)
+        snapshot.update(key.encode() + str((str(tensor.dtype), tuple(tensor.shape))).encode() + data)
     assert old_import is model_digest
-    assert old_import(state) == expected
+    assert model_digest(state) == actor.hexdigest()
+    assert weights_digest(state) == snapshot.hexdigest()

@@ -43,5 +43,5 @@ def weights_digest(state: dict[str, torch.Tensor]) -> str:
         value = tensor.detach().cpu().contiguous()
         digest.update(name.encode())
         digest.update(str((str(value.dtype), tuple(value.shape))).encode())
-        digest.update(value.numpy().tobytes())
+        digest.update(value.numpy())
     return digest.hexdigest()
