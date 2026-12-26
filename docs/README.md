@@ -2,7 +2,7 @@
 
 Start with [../AGENTS.md](../AGENTS.md) for shared project rules. Use this map
 to pick the documents your task needs.
-Updated December 24, 2026.
+Updated December 26, 2026.
 
 Borel 1 is complete. See the [final head-to-head benchmark](reports/borel1-finals-2026-12-22.md)
 and [current ladder entry](STATUS.md). For Borel 2, start with
@@ -29,13 +29,13 @@ Code directories carry their own maps: [train](../train/README.md),
 [bench](../bench/README.md), [scripts](../scripts/README.md),
 [play](../play/README.md).
 
-## Evidence and history (true when written; not maintained)
+## Evidence and history (dated records)
 
 | Location | What it holds |
 |---|---|
 | [Borel 2 design and training plan](reports/borel2-design-2026-12-18.md) | December 18 design decisions, planned training losses and validation. See the operator guide for the existing trainer. |
 | [Borel 2 Colab rehearsal](reports/borel2-colab-2026-12-20.md) | CUDA checks, the measured training recipe, restart tests, memory use with historical opponents and the reproducible launch kit. |
-| [reports/](reports/README.md) | One Markdown file per experiment, plan or review, named `<topic>-YYYY-MM-DD.md`. Data files in `reports/data/`, figures in `reports/assets/` |
+| [reports/](reports/README.md) | Dated results, plans and reviews, named `<topic>-YYYY-MM-DD.md`. Data files in `reports/data/`, figures in `reports/assets/` |
 | [archive/](archive/) | Trackers and logs of finished stages: [STATUS_HISTORY](archive/STATUS_HISTORY.md) (earlier status pages), [TRAINING_EVIDENCE](archive/TRAINING_EVIDENCE.md) (dated training notes moved out of the guide), [STAGE_C_TODO](archive/STAGE_C_TODO.md) (T0–T8 milestones), [PERF_TODO](archive/PERF_TODO.md), [COMPUTE_GUIDE](archive/COMPUTE_GUIDE.md), [M0](archive/M0_TODO.md), [M1](archive/M1_TODO.md), [M2](archive/M2_TODO.md), [Stage B](archive/STAGE_B_TODO.md), [WORK_LOG](archive/WORK_LOG.md). Their "TODO" names are historical; none is an active queue |
 | [ogd_parity_probes.md](ogd_parity_probes.md), [ogd_profile_findings.md](ogd_profile_findings.md) | Evidence for the OpenGuanDan rule profile; cited by the engine config and `eval/ogd_adapter/` |
 | [assets/](assets/) | Figures used by the root README |
@@ -74,10 +74,27 @@ are in whichever language they were written.
 
 ## Keeping this tree usable
 
-The rules are in [../AGENTS.md](../AGENTS.md) ("Keeping documentation
-usable"). In short: rewrite `STATUS.md` in place; a report file plus one tagged index
-line for a result that changes a decision, a dated paragraph on the topic page
-for a smaller probe; never rewrite old reports; `python scripts/check_docs.py` must pass.
+Use the [shared principles](../AGENTS.md#keeping-documentation-usable).
+Choose the smallest update that lets the next reader understand the finding.
+
+- **Current state** — Update the relevant section of [STATUS.md](STATUS.md)
+  in place. Date changing claims and move outdated status to
+  [the history](archive/STATUS_HISTORY.md).
+- **Research** — Keep the current answer in [topics/](topics/). A small
+  finding, including a negative one, can be a dated paragraph with the
+  measurement, uncertainty and evidence link. Routine debugging needs no report.
+- **Decisions** — For results that change a decision or a topic's conclusion,
+  or a plan the owner will act on, use `reports/<topic>-YYYY-MM-DD.md`.
+  Label plans clearly. Add one tagged entry under the relevant topic in the
+  [index](reports/README.md) and link from the topic page. Put data in
+  `reports/data/` and figures in `reports/assets/`.
+- **Corrections** — Link a dated correction from the affected index entry
+  and update the current answer. Retag superseded reports in the index.
+  Preserve the original record.
+
+Use Markdown links for supporting files so `python scripts/check_docs.py`
+can check them. The checker verifies structure and file references. Review
+the evidence itself before drawing conclusions.
 
 ## How to resolve a disagreement
 

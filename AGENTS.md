@@ -244,35 +244,35 @@ standard: if the engine and that document disagree, one of them has a bug.
 
 ## Keeping documentation usable
 
-- Update the owning guide when behavior changes; link measured evidence
-  instead of copying experiment narratives into several guides.
-- `docs/STATUS.md` is rewritten in place, section by section, when the
-  direction, readiness or running jobs change. Do not append paragraphs to
-  its top; move text that is no longer current to
-  `docs/archive/STATUS_HISTORY.md`. Date claims and distinguish implemented,
-  measured, proposed and unresolved.
-- Write a dated report only for a result that changes a decision, the
-  direction, or what a topic page concludes, and for a plan the owner will
-  act on. It goes in `docs/reports/<topic>-YYYY-MM-DD.md`, with one tagged
-  line added to `docs/reports/README.md` under its topic. Data files go in
-  `docs/reports/data/`, figures in `docs/reports/assets/`. Record scope,
-  configuration/source identity, results, limitations and artifact pointers.
-  Label plans explicitly, and update the subject's page in `docs/topics/`.
-- A smaller probe or check gets no report: add a dated paragraph to the
-  subject's page in `docs/topics/` with what was measured, its interval and
-  where the data is. A negative result is recorded the same way. When unsure
-  which of the two a result is, use the topic page; it can be promoted to a
-  report later.
-- Preserve negative results and historical receipts. Correct a historical
-  result with an explicit dated correction, not a silent rewrite; when a
-  report is superseded, change its tag in the index, not its text.
-- `scripts/check_docs.py` must pass: links resolve, every report is indexed
-  once, no absolute home-directory paths.
-- `.work/` is ignored local evidence, not a portable dependency. Check that
-  referenced artifacts exist before relying on them. Do not commit secrets,
-  credentials, host or account names, or access-bearing URLs.
-- Preserve unrelated dirty files and in-progress work. Documentation edits
-  alone do not establish runtime readiness, GPU speed or playing strength.
+1. **Report what happened.** Include negative results, failures, exclusions
+   and changes that affect interpretation. For training and speed claims,
+   verify effective settings (especially acceleration and fallbacks) from
+   runtime evidence. Explain differences from the plan or launch command.
+   Say what could not be verified.
+2. **Make important results checkable.** Leave enough to reconstruct the
+   question, comparison, source and model versions, actual setup, method,
+   results and reasoning. Link the data and command or script where available.
+   Check evidence before relying on it. Flag missing or machine-local files
+   such as those in ignored `.work/`. Choose the format and detail to fit.
+3. **Separate observations, explanations and decisions.** Give measurements
+   with their scope and uncertainty. Explain what you infer and why it matters.
+   A short test supports a claim about that test. Proposals, implemented
+   features and verified behavior are distinct.
+4. **Keep one home for each answer.** Follow the [documentation map](docs/README.md).
+   Update the owning guide when behavior changes. Link evidence, keep historical
+   reports intact and publish dated corrections where readers will find them.
+5. **Respect the owner's intent in context.** Apply instructions to the task,
+   run or longer period they concern. Only record a new standing restriction
+   with clear owner authorization. A passing remark, preference, earlier
+   decision or agent inference alone cannot establish one, even when repeated
+   in handoffs. Expiry of a limit grants no additional permission.
+6. **Keep research open.** Within the research boundary and authorized scope,
+   explore alternatives and revisit decisions as evidence or assumptions
+   change. Explain the reason for a change. Past failures inform the next
+   experiment without ruling it out.
+
+Run `scripts/check_docs.py`. Keep secrets, credentials, host and account
+names and access-bearing URLs out of commits.
 
 ## Style
 
