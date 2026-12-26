@@ -1,0 +1,36 @@
+{
+  "training_source_sha256": "240a96debbdf5135aeec3960fb6e9a6741ebcc0a608e860b48aefdf8eb3d4c0c",
+  "preset": "l40s-tf32",
+  "gpus": 2,
+  "ranks": 8,
+  "host_memory_gib": 128,
+  "segments": [
+    {
+      "start_update": 800,
+      "end_update": 1600,
+      "logical_cpus": 16,
+      "run_seconds": 10711,
+      "queue_seconds": 0,
+      "saves": 6,
+      "training_samples": 31632378
+    },
+    {
+      "start_update": 1600,
+      "end_update": 2400,
+      "logical_cpus": 32,
+      "run_seconds": 9801,
+      "queue_seconds": 28676,
+      "saves": 7,
+      "training_samples": 31713179
+    },
+    {
+      "start_update": 2400,
+      "end_update": 3200,
+      "logical_cpus": 16,
+      "run_seconds": 10502,
+      "queue_seconds": 7133,
+      "saves": 6,
+      "training_samples": 31783250
+    }
+  ]
+}

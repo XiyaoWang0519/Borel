@@ -474,6 +474,15 @@ paged cache, round summaries, the router (Triton included) and fully merged snap
 
 - Velocity, the university Slurm cluster, runs Borel 2 on two L40S GPUs (48 GB each).
   See [Borel 2 on Velocity](#borel-2-on-velocity) for segment boundaries.
+  When planning a new allocation, check how many CPU cores, GPUs and how much
+  host RAM are free **together**. Compare CPU-hours, GPU-hours and time to finish
+  the same work. For a fixed update count, a smaller CPU allocation wins on elapsed
+  time only if the earlier start covers its additional runtime. In the
+  [December 22 comparison](topics/speed.md#borel-2-的-cpu-核数和排队时间), that difference
+  was 12–15 minutes per 800 updates. Prefer the faster layout when GPU time
+  is scarce. Consider 16 CPUs for a future CPU-constrained window if the queue
+  advantage exceeds the measured cost for that workload. Recheck throughput after
+  recipe changes. Preserve existing queue positions and approved continuation settings.
 - **Earlier Lemma configuration.**
   The Lemma launcher requests 32 CPUs, 160 GB of host RAM and a 24-hour slice. It checks
   both GPUs and the MPS service, then starts eight processes. MPS lets several processes use
