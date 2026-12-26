@@ -130,11 +130,12 @@ UBSAN_OPTIONS=halt_on_error=1 ./build-ubsan/cpp/fuzz/gd_fuzz --rounds 100000 --t
 ```
 
 [CI](../.github/workflows/ci.yml) runs a Linux CPU build, C++ tests, the oracle, pytest, fuzzing, documentation checks,
-and address and undefined behavior sanitizers. Two parallel jobs select complementary
-pytest sets with `-k test_history_` and `-k 'not (test_history_)'`. The second also
-runs the native, fuzz, documentation and sanitizer checks. Both use four pytest
-workers on runners with at least four CPUs and 12 GiB of available memory, otherwise
-two. The `build-and-test` status requires both jobs. Push and PR checks are independent.
+and address and undefined behavior sanitizers. Three jobs split pytest using the same
+two filters. The first runs Borel, snapshots, rank and rerun cases, the second
+runs the remaining history tests, and the third runs everything else plus the
+native, fuzz, documentation and sanitizer checks. Each uses four pytest workers
+on runners with at least four CPUs and 12 GiB of available memory, otherwise
+two. The `build-and-test` status requires all three jobs. Push and PR checks are independent.
 Only newer runs on the same PR supersede earlier PR checks. Use `./scripts/check.sh --full`
 to run the complete release suite locally.
 **CUDA and Triton require separate GPU tests** (section 5).

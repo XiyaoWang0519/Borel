@@ -19,9 +19,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [history, rest]
+        suite: [borel, history, rest]
     env:
-      # History accounts for about 60% of pytest time. Run native checks on the other runner.
+      # Keep expensive snapshots with Borel so the last runner has room for native checks.
+      BOREL: test_borel or test_history_snapshot or test_history_rank or test_rerun
       HISTORY: test_history_
     steps:
       - uses: actions/checkout@v4
@@ -43,9 +44,10 @@ jobs:
             workers=4
           fi
           echo "PYTEST_WORKERS=$workers" >> "$GITHUB_ENV"
-      - name: History tests
-        if: matrix.suite == 'history'
+      - name: Borel and history tests
+        if: matrix.suite != 'rest'
         env:
+          SUITE: ${{ matrix.suite }}
           OMP_NUM_THREADS: 1
           OPENBLAS_NUM_THREADS: 1
           MKL_NUM_THREADS: 1
@@ -53,12 +55,14 @@ jobs:
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$(which python)"
           cmake --build build --target _gd_core --parallel 4
-          python -m pytest -q tests -k "$HISTORY" -n "$PYTEST_WORKERS" --dist=worksteal
+          filter="$BOREL"
+          if [[ $SUITE == history ]]; then filter="($HISTORY) and not ($BOREL)"; fi
+          python -m pytest -q tests --durations=10 -k "$filter" -n "$PYTEST_WORKERS" --dist=worksteal
       - name: Remaining tests, C++, oracle, fuzz and documentation
         if: matrix.suite == 'rest'
         env:
           PY: python
-        run: PYTEST_ADDOPTS="-k 'not ($HISTORY)'" ./scripts/check.sh --full
+        run: PYTEST_ADDOPTS="--durations=10 -k 'not ($HISTORY or $BOREL)'" ./scripts/check.sh --full
       - name: Sanitizers
         if: matrix.suite == 'rest'
         run: |
@@ -67,7 +71,7 @@ jobs:
           ./build-asan/cpp/tests/gd_tests
           ./build-asan/cpp/fuzz/gd_fuzz --rounds 2000 --threads 2 --deep-every 8
 
-  # Preserve the original status for branch protection and require both halves.
+  # Preserve the original status for branch protection and require all suites.
   build-and-test:
     needs: checks
     if: always()
