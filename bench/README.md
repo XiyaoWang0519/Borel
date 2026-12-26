@@ -256,6 +256,15 @@ samples per wall hour. The baseline always runs first. Use at least two
 warmup updates to fill short replay. Different policies can visit different
 positions. These timings do not measure playing strength.
 
+For a Borel 2 seat sampling comparison, use
+`python -m bench.speed_ab_suite --model borel2 --device cuda --snapshot-sweep --warmup 10 --updates 30 --output sweep`.
+Each arm freezes the initial actor before the first deal and uses probability
+0.5, 0.25 or 0.2. The receipt reports wall seconds per update, mean collection
+and learning seconds (slowest rank per phase), collected learner rows per
+update and trainable samples per wall second across ranks. Snapshot seat share
+counts new seat assignments during timing, excluding warmup, and is null if
+no matches started. Short runs can retain many tables from warmup.
+
 Shared flags apply to every arm including the baseline. An arm's own settings
 take precedence. For example, use `--rollout-async-env --rollout-lanes 2
 --amp-bf16 --arms muon` to compare optimizers with the same collection and

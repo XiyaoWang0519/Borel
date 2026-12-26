@@ -170,3 +170,20 @@ def test_combined_benchmark(tmp_path):
     baseline, trial = receipt["arms"]
     assert baseline["config"]["q_cv"] and trial["config"]["critic_epochs"] == 3
     assert all(a["config"]["optimizer"] == "muon" for a in (baseline, trial))
+
+
+def test_snapshot_sweep_measures_learner_samples(tmp_path):
+    import json
+    from bench.speed_ab_suite import main
+
+    output = tmp_path / "sweep"
+    main(["--model", "borel2", "--output", str(output), "--snapshot-sweep",
+          "--warmup", "0", "--updates", "1"])
+    arms = json.loads((output / "receipt.json").read_text())["arms"]
+    assert [row["config"]["snapshot_probability"] for row in arms] == [.5, .25, .2]
+    for row in arms:
+        assert row["seconds_per_update"] == row["wall_seconds"]
+        assert row["collect_seconds"] > 0 and row["learn_seconds"] > 0
+        assert row["learner_rows_per_update"] > 0 and row["vram_peak_bytes"] == 0
+        assert row["learner_samples_per_second"] == row["samples"] / row["wall_seconds"]
+        assert row["assigned_seats"] >= 16 and 0 <= row["snapshot_seat_share"] <= .75

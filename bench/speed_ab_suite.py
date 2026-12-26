@@ -29,12 +29,14 @@ ARMS = {
     "replay": dict(critic_replay_updates=2),
     "paired": dict(paired_branch_points=4),
 }
+SNAPSHOT_ARMS = {"baseline": .5, "snap25": .25, "snap20": .2}
 METRICS = ("approx_kl", "explained_variance", "actor_grad_norm", "critic_grad_norm",
            "paired_branch_seconds", "paired_branch_points", "paired_branch_var_ratio")
 
 
 def build(args, arm: str, rank: int, world: int, device: torch.device):
-    switches = ARMS[arm]
+    switches = (dict(snapshot_probability=SNAPSHOT_ARMS[arm])
+                if args.snapshot_sweep else ARMS[arm])
     if arm == "paired":
         switches = dict(paired_branch_points=args.paired_branch_points)
     switches = {**args.options, **switches}
@@ -77,6 +79,9 @@ def measure(args, arm: str, rank: int, world: int, device: torch.device) -> dict
     if cuda:
         torch.cuda.empty_cache()
     trainer, model = build(args, arm, rank, world, device)
+    if args.snapshot_sweep:
+        # Otherwise cold tables can play the entire timed interval without a snapshot.
+        trainer._snapshot_population(0)
     for _ in range(args.warmup):
         trainer.update()
     if cuda:
@@ -84,18 +89,27 @@ def measure(args, arm: str, rank: int, world: int, device: torch.device) -> dict
         torch.cuda.reset_peak_memory_stats(device)
     if world > 1:
         dist.barrier()
+    if args.snapshot_sweep:
+        before = trainer.population.seat_matches.copy()
     start = time.perf_counter()
     rows = []
     for _ in range(args.updates):
         line = trainer.update()
         rows.append(dict(samples=line.get("rows", line.get("update_samples")),
                          **{k: line.get(k) for k in METRICS}))
+        if args.snapshot_sweep:
+            rows[-1].update(learner_rows=line["step_learner_rows"],
+                            collect_seconds=line.get("global_collect_seconds", line["collect_seconds"]),
+                            learn_seconds=line.get("global_learn_seconds", line["learn_seconds"]))
     if cuda:
         torch.cuda.synchronize(device)
     elapsed = time.perf_counter() - start
     result = dict(rank=rank, seed=trainer.config.seed, wall_seconds=elapsed, updates=rows,
                   vram_peak_bytes=torch.cuda.max_memory_allocated(device) if cuda else 0,
                   device=torch.cuda.get_device_name(device) if cuda else "cpu")
+    if args.snapshot_sweep:
+        seats = trainer.population.seat_matches - before
+        result.update(seats=sum(seats.values()), snapshot_seats=sum(seats.values()) - seats[0])
     if args.model == "borel2":
         trainer.collector.close()
         trainer.close_reducer()
@@ -107,6 +121,16 @@ def measure(args, arm: str, rank: int, world: int, device: torch.device) -> dict
     all_rows = [row for r in ranks for row in r["updates"]]
     samples = sum(row["samples"] for row in all_rows)
     summary = {}
+    if args.snapshot_sweep:
+        total = sum(r["seats"] for r in ranks)
+        frozen = sum(r["snapshot_seats"] for r in ranks)
+        summary.update(seconds_per_update=elapsed / args.updates,
+                       learner_rows_per_update=sum(r["learner_rows"] for r in all_rows) / args.updates,
+                       learner_samples_per_second=samples / elapsed,
+                       snapshot_seat_share=frozen / total if total else None,
+                       assigned_seats=total)
+        for key in ("collect_seconds", "learn_seconds"):
+            summary[key] = statistics.fmean(r[key] for r in all_rows)
     for key in METRICS:
         values = [row[key] for row in all_rows if row[key] is not None]
         summary[key] = statistics.fmean(values) if values else None
@@ -126,10 +150,16 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--warmup", type=int, default=2)
     parser.add_argument("--updates", type=int, default=3)
     parser.add_argument("--paired-branch-points", type=int, default=4)
-    parser.add_argument("--arms", nargs="+", choices=ARMS, default=list(ARMS))
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--arms", nargs="+", choices=ARMS)
+    selection.add_argument("--snapshot-sweep", action="store_true",
+                           help="Borel 2 only: compare 0.5, 0.25 and 0.2 with a frozen initial player")
     for key in COMMON + BOREL2:
         add_config_argument(parser, key)
     args = parser.parse_args(argv)
+    if args.snapshot_sweep and args.model != "borel2":
+        parser.error("--snapshot-sweep requires Borel 2")
+    args.arms = list(SNAPSHOT_ARMS) if args.snapshot_sweep else args.arms or list(ARMS)
     args.options = {k: getattr(args, k) for k in COMMON + BOREL2
                     if getattr(args, k) != parser.get_default(k)}
     if args.model == "borel3" and args.options.keys() & set(BOREL2):
@@ -155,7 +185,7 @@ def main(argv: list[str] | None = None) -> None:
         if world > 1:
             dist.barrier()
         mode = "ddp" if args.model == "borel2" else "independent_seeds"
-        receipt = dict(model=args.model, seed=args.seed, warmup=args.warmup, updates=args.updates,
+        receipt = dict(snapshot_sweep=args.snapshot_sweep, model=args.model, seed=args.seed, warmup=args.warmup, updates=args.updates,
                        world_size=world, mode=mode, smoke=device.type == "cpu", torch=torch.__version__,
                        source=source_identity(), engine_digest=engine_digest(),
                        ddp_backend=args.ddp_backend if args.model == "borel2" else None,

@@ -428,7 +428,7 @@ class HistoryPPOConfig:
            "learner memory while keeping the same global minibatch and optimizer step "
            "(0: disabled)", resume=True)
     gamma: float = _opt(1.0)
-    gae_lambda: float = _opt(0.95)
+    gae_lambda: float = _opt(0.95, resume=True)
     grad_clip: float = _opt(10.0)
     # ---- lifecycle and population ----
     updates: int = _opt(1)
@@ -566,8 +566,8 @@ class HistoryPPOConfig:
 # Resume contract: the stored configuration wins except for these keys (fields
 # declared with ``resume``): batch layout over processes and threads, checkpoint
 # cadence, population schedule, diagnostics, speed paths whose numerics are
-# bitwise or tier 2, the TF32 switch, added auxiliary heads, and three that
-# change the dynamics: snapshot_updates/snapshot_greedy, negative_slope and
+# bitwise or tier 2, the TF32 switch, added auxiliary heads, and changes to
+# training dynamics including gae_lambda, snapshot_probability, negative_slope and
 # wild_usage. Architecture choices are never resumable.
 RESUME_OVERRIDES = frozenset(f.name for f in fields(HistoryPPOConfig) if f.metadata["resume"])
 # Narrower than resume overrides. Each caller also checks its recipe and precision.
@@ -615,20 +615,20 @@ def parse_resume_overrides(items: list[str] | None) -> dict[str, Any]:
 
 # ---- CLI ------------------------------------------------------------------------
 
-EPOCH_FLAGS = frozenset({"actor_epochs", "critic_epochs"})
+DIRECT_RESUME_FLAGS = frozenset({"actor_epochs", "critic_epochs", "snapshot_probability", "gae_lambda"})
 
 
-class _EpochOverride(argparse.Action):
-    """Keep CLI defaults for fresh runs and track explicit zero on resume."""
+class _ResumeOverride(argparse.Action):
+    """Keep CLI defaults for fresh runs and track explicit values on resume."""
 
     def __call__(self, parser, namespace, values, option_string=None):
         setattr(namespace, self.dest, values)
-        namespace._epoch_overrides = getattr(namespace, "_epoch_overrides", {}) | {self.dest: values}
+        namespace._direct_overrides = getattr(namespace, "_direct_overrides", {}) | {self.dest: values}
 
 
 def resume_overrides_from_args(args: argparse.Namespace) -> dict[str, Any]:
     values = parse_resume_overrides(args.resume_set)
-    for key, value in getattr(args, "_epoch_overrides", {}).items():
+    for key, value in getattr(args, "_direct_overrides", {}).items():
         if key in values:
             raise ValueError(f"specify {key} only once on resume")
         values[key] = value
@@ -639,8 +639,8 @@ def add_config_argument(parser: argparse.ArgumentParser, name: str) -> None:
     """Add the flag of ``HistoryPPOConfig`` field ``name`` as declared."""
     f = next(f for f in fields(HistoryPPOConfig) if f.name == name)
     kwargs: dict[str, Any] = dict(default=f.default, help=f.metadata["help"])
-    if name in EPOCH_FLAGS:
-        kwargs["action"] = _EpochOverride
+    if name in DIRECT_RESUME_FLAGS:
+        kwargs["action"] = _ResumeOverride
     if f.type == "bool":
         assert f.default is False, name
         kwargs["action"] = "store_true"

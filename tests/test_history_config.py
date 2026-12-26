@@ -360,7 +360,7 @@ RESUME_KEYS = {
     "rollout_page_span", "rollout_paged_cache",
     "rollout_prefill_learner_cache", "rollout_snapshot_decoder_kv_cache",
     "rollout_trim_cuda_cache", "rollout_triton_paged_attention", "snapshot_greedy",
-    "snapshot_probability", "snapshot_updates", "tf32", "torch_threads", "wild_usage"}
+    "gae_lambda", "snapshot_probability", "snapshot_updates", "tf32", "torch_threads", "wild_usage"}
 # Borel 2 options (December 2026, quiet: stored only when changed from the default).
 BOREL2_RESUME_KEYS = {"actor_epochs", "critic_epochs", "rollout_async_env", "rollout_lanes",
                       "can_beat_candidates", "branch_points", "branch_candidates",
@@ -536,3 +536,41 @@ def test_epoch_resume_cli_and_lineage(tmp_path):
     assert not original.config_changes
     reset = resume(changed.save(), "reset", "--actor-epochs", "0")
     assert reset.config_changes[-1]["changes"] == {"actor_epochs": [1, 0]}
+
+
+def test_resume_recipe_changes_reach_rollout_and_persist(tmp_path):
+    from tests.helpers import small_trainer
+    from train.history_config import resume_overrides_from_args
+    from train.history_ppo import HistoryTrainer
+
+    def resume(path, name, *options):
+        args = build_parser().parse_args(["--output", str(tmp_path / name), "--resume", str(path),
+                                          "--updates", "2", *options])
+        return HistoryTrainer(config_from_args(args), args.output, resume=args.resume,
+                              resume_overrides=resume_overrides_from_args(args))
+
+    old = HistoryTrainer(small_trainer(), tmp_path / "old")
+    old.population.snapshot(0)
+    path = old.save()
+    original = resume(path, "original")
+    changed = resume(path, "changed", "--snapshot-probability", "0.25", "--gae-lambda", "0.90")
+    assert original.population.probability == .5 and original.config.gae_lambda == .95
+    assert changed.config.snapshot_probability == changed.population.probability == .25
+    assert changed.config.gae_lambda == .9
+    assert changed.config_changes == [dict(at_update=0, changes={
+        "snapshot_probability": [.5, .25], "gae_lambda": [.95, .9]})]
+
+    def learner_seats(trainer):
+        return sum((trainer.collector.assignment(0, i) == 0).sum() for i in range(256))
+
+    assert learner_seats(changed) > learner_seats(original)
+    again = resume(changed.save(), "again")
+    assert again.population.probability == .25 and again.config.gae_lambda == .9
+    assert again.config_changes == changed.config_changes
+
+
+@pytest.mark.parametrize("key", ["gae_lambda", "snapshot_probability"])
+def test_resume_recipe_bounds(key):
+    for value in (-.01, 1.01, float("nan")):
+        with pytest.raises(ValueError):
+            HistoryPPOConfig.from_payload({}, **{key: value})

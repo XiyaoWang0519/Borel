@@ -529,6 +529,12 @@ def test_fast_resume_epochs_and_shared_adam(tmp_path, monkeypatch, capsys):
              "--preset", "l40s-tf32-fast", "--output", str(tmp_path / "out"),
              "--resume", str(path), "--checkpoint-sha256", run.sha256(path),
              "--allow-source-change", "--check-only"]
+    for extra in (["--set", "snapshot_probability=0.25", "--set", "gae_lambda=0.90"],
+                  ["--snapshot-probability", "0.25", "--gae-lambda", "0.90"], []):
+        assert run.main(flags + extra) == 0
+        record = json.loads(capsys.readouterr().out)
+        assert (record["snapshot_probability"], record["gae_lambda"]) == (.25, .9)
+        state["config"].update(snapshot_probability=.25, gae_lambda=.9)
     for extra in (["--set", "actor_epochs=1", "--set", "critic_epochs=2"],
                   ["--actor-epochs", "1", "--critic-epochs", "2"], []):
         assert run.main(flags + extra) == 0
