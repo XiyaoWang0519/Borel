@@ -156,6 +156,12 @@ jobs:
               shards=json.dumps(shards),
           )
           PYEOF
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.should_run == 'true'
+      - uses: ./.github/actions/eval-engine
+        if: steps.check.outputs.should_run == 'true'
+        with:
+          mode: publish
 
   play:
     needs: plan
@@ -170,7 +176,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pure-danlm-setup
         with:
-          model: ''
+          engine: download
       - name: Download B+ slim checkpoint from HuggingFace
         env:
           HF_TOKEN: ${{ secrets.HF_UPLOAD_TOKEN }}
@@ -237,9 +243,9 @@ jobs:
       WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/pure-danlm-setup
+      - uses: ./.github/actions/eval-engine
         with:
-          model: ''
+          mode: download
       - uses: actions/download-artifact@v4
         with:
           pattern: bplus-danlm-shard-${{ needs.plan.outputs.updates }}-*

@@ -77,20 +77,18 @@ jobs:
           path: result/
   summary:
     needs: play
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/danlm-setup
-        with:
-          model: ${{ inputs.model }}
-          token: ${{ github.token }}
+      - uses: ./.github/actions/eval-engine
       - uses: actions/download-artifact@v4
         with:
           pattern: style-probe-*
           path: result
           merge-multiple: true
       - name: Statistics
+        shell: bash
         run: |
           python -m eval.danlm.style_arena stats result --output result/summary.json | tee table.txt
           { echo '```'; cat table.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
