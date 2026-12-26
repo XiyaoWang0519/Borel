@@ -347,6 +347,10 @@ class DanLMPlayer(FullModePlayer):
     # -- decisions --------------------------------------------------------------
 
     def decide(self, state: gd.MatchState) -> Decision:
+        return self.decide_from_actions(state, self.engine_full.legal_actions(state))
+
+    def decide_from_actions(self, state: gd.MatchState, actions: Sequence[gd.Action]) -> Decision:
+        """Score the referee's complete full-mode legal list in its original order."""
         record = self._record()
         seat = int(state.to_move)
         level = record.level
@@ -354,7 +358,6 @@ class DanLMPlayer(FullModePlayer):
         hand_ours = [int(c) for c in state.hand(seat)]
         hand = np.asarray(hand_ours_to_theirs(hand_ours), np.float32)
         phase = state.phase
-        actions = self.engine_full.legal_actions(state)
         if phase in (gd.Phase.Tribute, gd.Phase.BackTribute):
             cards, legal = tribute_plays(actions)
             if phase == gd.Phase.Tribute:

@@ -137,6 +137,10 @@ zero-based choices within the legal list. Invalid indices leave the replay uncha
 Older points can only verify the fields
 they recorded and the candidate list.
 
+The gd-refereed DanLM and V1T arenas pass their full legal list directly
+to the opponent for scoring. Standalone callers can still use `decide(state)`.
+Workers return the identity of the policy they played with each chunk.
+The coordinator rejects inconsistent identities and needs no extra policy copy.
 `inputs.py` checks for replacement of model files during evaluation.
 `danlm/results.py` owns two-leg scores and validates the local deal indices.
 For a split run, pass `merge --expected-deals N` with the planned total so a
