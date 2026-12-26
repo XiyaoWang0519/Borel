@@ -464,6 +464,30 @@ class HistoryLearner:
         finally:
             self._play_label_cache = None
 
+    def reduce_critic(self, rows: int) -> int:
+        return rows
+
+    def _critic_step(self, batch: tuple | None) -> int:
+        self.critic_optimizer.zero_grad(set_to_none=True)
+        n = len(batch[-1]) if batch is not None else 0
+        if n:
+            obs, hidden, seats, returns = batch
+            chunk = 256
+            for start in range(0, len(returns), chunk):
+                part = slice(start, start + chunk)
+                inputs = [torch.as_tensor(x[part], device=self.device) for x in (obs, hidden)]
+                if seats is not None:
+                    inputs.append(torch.as_tensor(seats[part], device=self.device))
+                target = torch.as_tensor(returns[part], device=self.device)
+                loss = (self.critic(*inputs) - target).square().sum() * (self.config.value_coef / n)
+                loss.backward()
+        if not self.reduce_critic(n):
+            return 0
+        torch.nn.utils.clip_grad_norm_(self.critic.parameters(), self.config.grad_clip,
+                                       error_if_nonfinite=True)
+        self.critic_optimizer.step()
+        return 1
+
     def _learn(self) -> dict[str, Any]:
         cfg = self.config
         phases = CollectStats()
@@ -497,9 +521,15 @@ class HistoryLearner:
             from train.history_adam_graph import AdamStepGraph
             adam_graph = AdamStepGraph(self.actor_optimizer, self.critic_optimizer,
                                        fixed_grads=fixed or clip_graph is not None)
-        for _ in range(cfg.epochs):
+        actor_epochs = cfg.actor_epochs or cfg.epochs
+        critic_epochs = cfg.critic_epochs or cfg.epochs
+        # Reuse the last permutation, including DDP padding, without consuming actor RNG.
+        extra_batches = []
+        for epoch in range(actor_epochs):
             prepared = None
             for rows, moments, following in self._batch_schedule(samples):
+                if epoch == actor_epochs - 1 and critic_epochs > actor_epochs:
+                    extra_batches.append(rows)
                 self.actor_optimizer.zero_grad(set_to_none=True)
                 self.critic_optimizer.zero_grad(set_to_none=True)
                 mark("minibatch_setup")
@@ -534,7 +564,8 @@ class HistoryLearner:
                 mark("norms_clip_and_stats")
                 if adam_graph is None:
                     self.actor_optimizer.step()
-                    self.critic_optimizer.step()
+                    if epoch < critic_epochs:
+                        self.critic_optimizer.step()
                 elif shared_adam is not None:
                     shared_adam.step(adam_graph)
                 else:
@@ -552,6 +583,16 @@ class HistoryLearner:
                 totals["encoder_grad_norm"] += math.sqrt(encoder_total)
                 totals["critic_grad_norm"] += critic
                 count += 1
+        if extra_batches:
+            extra_steps = 0
+            data = self.buffer.compact()
+            for _ in range(critic_epochs - actor_epochs):
+                for rows in extra_batches:
+                    batch = None if rows is None else (
+                        data["obs"][rows], data["hidden"][rows],
+                        self.critic_seats(rows), self.buffer.returns[rows])
+                    extra_steps += self._critic_step(batch)
+            stats["critic_only_steps"] = extra_steps
         # Every rank took the same optimizer steps; snapshot decisions use this count.
         if clip_graph is not None:
             stats["clip_graph_counts"] = {"replay": clip_graph.replays,

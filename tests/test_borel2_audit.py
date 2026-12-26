@@ -173,3 +173,22 @@ def test_local_evidence_check_is_opt_in(tmp_path, monkeypatch, capsys):
     (tmp_path / ".work").mkdir()
     (tmp_path / ".work/test.log").touch()
     assert check_docs.main(check_work=True) == 0
+
+
+def test_formal_epoch_transition(tmp_path):
+    write(tmp_path / "start.json", {"mps": True})
+    write(tmp_path / "segment.json", dict(preset="l40s-tf32", runtime=dict.fromkeys(FORMAL_TF32, True),
+                                          args=["actor_epochs=1", "critic_epochs=2"]))
+    identity = dict(source="src", engine="engine", lineage="formal")
+    for rank in range(8):
+        folder = tmp_path / f"rank-{rank}" if rank else tmp_path
+        manifest = _manifest(rank, "src")
+        manifest["config"].update(actor_epochs=1, critic_epochs=2)
+        manifest["config_changes"] = [dict(at_update=12506, changes=dict(actor_epochs=[0, 1],
+                                                                         critic_epochs=[0, 2]))]
+        write(folder / "manifest.json", manifest)
+        write(folder / "metrics.jsonl", _formal_row(12507) | dict(critic_only_steps=1))
+    assert _logs(tmp_path, 12506, 12507, identity) == 8
+    write(folder / "metrics.jsonl", _formal_row(12507))
+    with pytest.raises(ValueError, match="extra critic"):
+        _logs(tmp_path, 12506, 12507, identity)

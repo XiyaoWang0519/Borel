@@ -323,6 +323,14 @@ callbacks and per-update profiling stay in `history_runtime.make_collector`.
 the Borel 2 segment launcher and the benchmark comparators may vary it while
 keeping the recipe fixed. These fields form `history_config.RUNTIME_FLAGS`.
 Each caller checks its own recipe and precision constraints. General
+`--actor-epochs` and `--critic-epochs` each inherit `--epochs` at zero.
+On resume, explicit values (including zero) change the saved settings and
+are recorded in `config_changes`. The Borel 2 segment launcher accepts these
+flags on resume. Extra critic passes reuse the last actor minibatches and
+fixed returns, with separate gradient clipping and no actor optimizer step.
+They require a state-value critic and unshared Adam. Extra actor passes
+require eager optimizer steps.
+
 `--resume-set` eligibility comes from the config fields' `resume` metadata.
 
 When removing an option, list its stored key and inactive value in `config/compatibility.py`

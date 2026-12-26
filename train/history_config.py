@@ -399,6 +399,8 @@ class HistoryPPOConfig:
     entropy: float = _opt(0.01)
     value_coef: float = _opt(1.0)
     epochs: int = _opt(2)
+    actor_epochs: int = _opt(0, "actor passes (0 inherits --epochs)", resume=True, quiet=True, kw_only=True)
+    critic_epochs: int = _opt(0, "critic passes (0 inherits --epochs)", resume=True, quiet=True, kw_only=True)
     minibatch_matches: int = _opt(4, resume=True)
     balance_candidates: bool = _opt(
         False, "swap whole matches between full, shuffled minibatches above the candidate "
@@ -538,8 +540,8 @@ class HistoryPPOConfig:
 # Resume contract: the stored configuration wins except for these keys (fields
 # declared with ``resume``): batch layout over processes and threads, checkpoint
 # cadence, population schedule, diagnostics, speed paths whose numerics are
-# bitwise or tier 2, the TF32 switch, added auxiliary heads, and three that
-# change the dynamics: snapshot_updates/snapshot_greedy, negative_slope and
+# bitwise or tier 2, the TF32 switch, added auxiliary heads, and fields that
+# change the dynamics: actor/critic epochs, snapshot_updates/snapshot_greedy, negative_slope and
 # wild_usage. Architecture choices are never resumable.
 RESUME_OVERRIDES = frozenset(f.name for f in fields(HistoryPPOConfig) if f.metadata["resume"])
 # Narrower than resume overrides. Each caller also checks its recipe and precision.
@@ -641,6 +643,19 @@ def parse_training_args(parser: argparse.ArgumentParser, argv: list[str] | None)
     initial = argparse.Namespace(**{f.name: missing for f in fields(HistoryPPOConfig)})
     args = parser.parse_args(argv, namespace=initial)
     return argparse.Namespace(**{k: v for k, v in vars(args).items() if v is not missing})
+
+
+EPOCH_FLAGS = frozenset({"actor_epochs", "critic_epochs"})
+
+
+def resume_overrides_from_args(args: argparse.Namespace) -> dict[str, Any]:
+    """parse_training_args retains only explicitly supplied configuration fields."""
+    values = parse_resume_overrides(args.resume_set)
+    for key in EPOCH_FLAGS.intersection(vars(args)):
+        if key in values:
+            raise ValueError(f"specify {key} only once on resume")
+        values[key] = getattr(args, key)
+    return values
 
 
 def warn_ignored_resume_args(args: argparse.Namespace, effective: HistoryPPOConfig) -> None:

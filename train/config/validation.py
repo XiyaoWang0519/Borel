@@ -25,6 +25,13 @@ def check_run(c: HistoryPPOConfig) -> None:
         if (isinstance(value, numbers.Real) and not isinstance(value, (bool, int))
                 and not math.isfinite(value)):  # Real also covers NumPy scalars
             raise ValueError(f"{f.name} must be finite")
+    actor, critic = c.actor_epochs or c.epochs, c.critic_epochs or c.epochs
+    if min(c.actor_epochs, c.critic_epochs) < 0:
+        raise ValueError("epoch overrides must be nonnegative")
+    if c.learner_adam_graph and actor > critic:
+        raise ValueError("actor-only updates require eager optimizer steps")
+    if critic > actor and (c.vrpo or c.ddp_shared_adam):
+        raise ValueError("critic-only rows require a state-value critic and unshared optimizer state")
     check_architecture(c)
     _check_training_kernels(c)
     _check_router_and_grid(c)

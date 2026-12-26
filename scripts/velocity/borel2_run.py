@@ -20,7 +20,7 @@ import time
 from infra.history_artifacts import engine_digest, sha256, source_identity
 from train.ckpt import load_checkpoint
 from train.history_config import (
-    RUNTIME_FLAGS, HistoryPPOConfig, build_parser, config_from_args, parse_resume_overrides,
+    EPOCH_FLAGS, RUNTIME_FLAGS, HistoryPPOConfig, build_parser, config_from_args, parse_resume_overrides,
 )
 
 ENGINE = "2dc636ab06cbb36f47fd16d96b9301d89baa2b7ad8233354c494113b72473da6"
@@ -133,6 +133,7 @@ def validate_resume(state: dict, manifest: dict, expected: HistoryPPOConfig,
         raise ValueError("resume requires the same process layout and IPC backend")
     saved = HistoryPPOConfig.from_payload(state["config"], updates=expected.updates)
     changes = {k for k, value in vars(expected).items() if getattr(saved, k) != value}
+    changes -= EPOCH_FLAGS
     if changes - RUNTIME_FLAGS:
         raise ValueError(f"recipe mismatch: {sorted(changes - RUNTIME_FLAGS)}")
     progress = state["progress"]
@@ -268,6 +269,8 @@ def main(argv: list[str] | None = None) -> int:
                              "matches and disable cross-batch balancing on resume")
     parser.add_argument("--checkpoint-sha256")
     parser.add_argument("--allow-source-change", action="store_true")
+    for key in sorted(EPOCH_FLAGS):
+        parser.add_argument("--" + key.replace("_", "-"), type=int)
     settings = parser.add_mutually_exclusive_group()
     settings.add_argument("--set", action="append", default=[], metavar="KEY=BOOL")
     settings.add_argument("--preset", choices=["l40s", "l40s-tf32"],
@@ -285,6 +288,9 @@ def main(argv: list[str] | None = None) -> int:
     config = recipe(args.seed, args.updates, args.ranks)
     if args.preset == "l40s-tf32" and not args.resume:
         config = replace(config, tf32=True)
+    epochs = {key: getattr(args, key) for key in sorted(EPOCH_FLAGS) if getattr(args, key) is not None}
+    if epochs and not args.resume:
+        parser.error("epoch changes require --resume")
     controls = switches(args.set)
     first, prior = 0, 0.
     if args.resume:
@@ -306,6 +312,7 @@ def main(argv: list[str] | None = None) -> int:
         controls = l40s_switches(config, args.gpus, args.ranks)
     elif args.preset == "l40s-tf32":
         controls = tf32_switches(config, args.gpus, args.ranks)
+    controls.update(epochs)
     if args.resume_four_matches:
         controls = {**controls, "microbatch_matches": 4, "balance_candidates": False}
     config = replace(config, **controls)
@@ -313,6 +320,7 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps(dict(source=identity["source_sha256"], engine=ENGINE, seed=config.seed,
                           start=first, stop=args.updates, ranks=args.ranks, gpus=args.gpus,
                           preset=args.preset, runtime=active, tf32=config.tf32,
+                          actor_epochs=config.actor_epochs, critic_epochs=config.critic_epochs,
                           microbatch_matches=config.microbatch_matches,
                           balance_candidates=config.balance_candidates)), flush=True)
     if args.check_only:

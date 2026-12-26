@@ -52,7 +52,7 @@ from train import history_ppo
 from train.history_checkpoint_writer import periodic_checkpoints
 from train.history_config import (HistoryPPOConfig, add_config_argument,
                                   build_parser as base_parser, config_from_args,
-                                  parse_resume_overrides, parse_training_args, warn_ignored_resume_args)
+                                  resume_overrides_from_args, parse_training_args, warn_ignored_resume_args)
 from train.history_losses import PreparedInputs, branch_learning
 from train.history_ppo import HistoryTrainer
 
@@ -218,12 +218,27 @@ class HistoryDDPTrainer(HistoryTrainer):
         params = self.parameters_all()
         if self.ddp_backend == "ipc":
             return self.shared_reducer.average_gradients(params, real)
-        flat = torch.cat([(p.grad if (real and p.grad is not None) else torch.zeros_like(p)).reshape(-1)
+        return self._gloo_average(params, int(real))
+
+    def reduce_critic(self, rows: int) -> int:
+        """Reduce only the critic, including padding and unequally sized minibatches."""
+        if self.world_size == 1:
+            return rows
+        weight = rows if self.config.ddp_global_minibatch else int(rows > 0)
+        # A synthesized zero gradient would still advance Adam's Q moments.
+        params = [p for name, p in self.critic.named_parameters() if not name.startswith("cv_head.")]
+        return self._gloo_average(params, weight)
+
+    @staticmethod
+    def _gloo_average(params: list[torch.nn.Parameter], weight: int) -> int:
+        flat = torch.cat([(p.grad if (weight and p.grad is not None) else torch.zeros_like(p)).reshape(-1)
                           for p in params] + [torch.ones(1, dtype=params[0].dtype, device=params[0].device)
-                                              * float(real)])
+                                              * float(bool(weight))])
         # Reduced on a host copy: gloo on CUDA tensors is not relied upon, so
         # several ranks can share one GPU.
         host = flat.cpu()
+        if weight > 1:
+            host.mul_(weight)
         dist.all_reduce(host)
         count = int(round(float(host[-1])))
         if count == 0:
@@ -463,8 +478,7 @@ def _rank_main(rank: int, world: int, port: int, argv: list[str]) -> None:
                                     resume=args.resume,
                                     allow_source_change=args.allow_source_change,
                                     allow_engine_change=args.allow_engine_change,
-                                    resume_overrides=parse_resume_overrides(
-                                        args.resume_set),
+                                    resume_overrides=resume_overrides_from_args(args),
                                     ddp_backend=args.ddp_backend)
         if rank == 0:
             warn_ignored_resume_args(args, trainer.config)

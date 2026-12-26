@@ -59,6 +59,13 @@ def _logs(train: Path, start: int, end: int, identity: dict) -> int:
     _require(config["num_envs"] == 128 and config["steps_per_update"] == 64
              and config["tf32"] is True and baseline["float32_precision"]["effective"] == "tf32",
              f"unexpected table count, rollout or precision in {train}")
+    if start >= 12506:
+        _require((config.get("actor_epochs"), config.get("critic_epochs")) == (1, 2)
+                 and {"actor_epochs=1", "critic_epochs=2"} <= set(segment.get("args", [])),
+                 f"unexpected PPO epochs in {train}")
+        _require(any(item["at_update"] == 12506 and item["changes"].get("actor_epochs") == [0, 1]
+                     and item["changes"].get("critic_epochs") == [0, 2]
+                     for item in baseline.get("config_changes", [])), f"missing epoch transition in {train}")
     mismatch = [k for k, v in flags.items() if config.get(k, False) is not v]
     _require(not mismatch, f"runtime settings differ from manifest in {train}: {mismatch}")
     totals = [0] * (end - start)
@@ -80,6 +87,9 @@ def _logs(train: Path, start: int, end: int, identity: dict) -> int:
                          and row["minibatches"] > 0 and row["update_samples"] > 0,
                          f"missing learning step in {path} at {start + i + 1}")
                 _check_health(row, path)
+                if start >= 12506:
+                    _require(row.get("critic_only_steps") == row["minibatches"],
+                             f"missing extra critic steps in {path} at {row['update']}")
                 _require(row["float32_precision"] == "tf32" and row["step_decisions"] == 8192
                          and row["global_decisions"] == row["update"] * 65536
                          and row["critic_seat_lookup_misses"] == 0,

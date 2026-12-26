@@ -25,8 +25,9 @@ def test_performance_switches_preserve_positional_apis():
     assert {"tf32", "microbatch_matches", "balance_candidates"}.isdisjoint(RUNTIME_FLAGS)
     new_flags = RUNTIME_FLAGS - {"learner_cuda_graphs", "rollout_trim_cuda_cache"}
     params = inspect.signature(HistoryPPOConfig).parameters
-    assert {k for k, p in params.items() if p.kind == p.KEYWORD_ONLY} == new_flags
+    assert {k for k, p in params.items() if p.kind == p.KEYWORD_ONLY} == new_flags | run.EPOCH_FLAGS
     assert all(params[k].default is False for k in new_flags)
+    assert all(params[k].default == 0 for k in run.EPOCH_FLAGS)
     assert new_flags.isdisjoint(config_dict(HistoryPPOConfig()))
     before = (
         "env actor store buffer generator device seat_policy record_choices resolve_policy "
@@ -495,7 +496,9 @@ def test_four_match_resume_transition_and_next_handoff(tmp_path, monkeypatch):
     source = ["--resume", str(path), "--checkpoint-sha256", run.sha256(path),
               "--allow-source-change"]
     for i in range(2):
-        assert run.main([*flags, str(tmp_path / str(i)), *source, "--resume-four-matches"]) == 0
+        epochs = ["--actor-epochs", "1", "--critic-epochs", "2"] if i == 0 else []
+        assert run.main([*flags, str(tmp_path / str(i)), *source, "--resume-four-matches", *epochs]) == 0
+        assert (seen[-1].actor_epochs, seen[-1].critic_epochs) == (1, 2)
         cfg = seen[-1]
         assert (cfg.minibatch_matches, cfg.microbatch_matches, cfg.balance_candidates,
                 cfg.microbatch_candidates, cfg.epochs, cfg.tf32) == (8, 4, False, 22000, 2, True)

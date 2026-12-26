@@ -51,7 +51,8 @@ from train.common.buffer import MatchEventStore, SequenceRolloutBuffer
 from train.history_branch import run_branches
 from train.history_checkpoint_writer import periodic_checkpoints
 from train.history_config import (HistoryPPOConfig, build_parser, config_from_args,
-                                  parse_resume_overrides, parse_training_args, warn_ignored_resume_args)
+                                  parse_resume_overrides, parse_training_args,
+                                  resume_overrides_from_args, warn_ignored_resume_args)
 from train.history_learner import HistoryLearner
 from train.actor.checkpoint import STAGE, save_history_checkpoint
 from train.history_model import fresh_player
@@ -476,7 +477,7 @@ def main(argv: list[str] | None = None) -> int:
     trainer = HistoryTrainer(config, args.output, device=args.device, resume=args.resume,
                              allow_source_change=args.allow_source_change,
                              allow_engine_change=args.allow_engine_change,
-                             resume_overrides=parse_resume_overrides(args.resume_set))
+                             resume_overrides=resume_overrides_from_args(args))
     warn_ignored_resume_args(args, trainer.config)
 
     def stop(signum, frame):

@@ -362,7 +362,7 @@ RESUME_KEYS = {
     "rollout_trim_cuda_cache", "rollout_triton_paged_attention", "snapshot_greedy",
     "snapshot_probability", "snapshot_updates", "tf32", "torch_threads", "wild_usage"}
 # Borel 2 options (December 2026, quiet: stored only when changed from the default).
-BOREL2_RESUME_KEYS = {"can_beat_candidates", "branch_points", "branch_candidates",
+BOREL2_RESUME_KEYS = {"actor_epochs", "critic_epochs", "can_beat_candidates", "branch_points", "branch_candidates",
                       "branch_confident_share", "branch_coef", "branch_warmup_updates",
                       "entropy_floor", "entropy_clear_low", "entropy_clear_high",
                       "entropy_tighten_start", "entropy_tighten_end", "entropy_relax_period",
