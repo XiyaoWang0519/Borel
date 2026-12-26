@@ -658,6 +658,29 @@ def test_make_slim_drops_population_and_keeps_policy_identity(tmp_path, monkeypa
         make_slim(full, slim)
 
 
+def test_legacy_slim_with_training_state_preserves_no_pool_resume(tmp_path):
+    from infra.history_artifacts import sha256
+    from tests.helpers import small_trainer
+    from train.history_ppo import HistoryTrainer
+
+    # The original exporter removed only the population. With snapshots off,
+    # all state required for the next update is still present.
+    original = HistoryTrainer(small_trainer(snapshot_updates=0), tmp_path / "run")
+    original.run()
+    full = tmp_path / "run/latest.pt"
+    payload = torch.load(full, map_location="cpu", weights_only=False)
+    del payload["population"]
+    payload["slim_copy_of_sha256"] = sha256(full)
+    legacy = tmp_path / "legacy.pt"
+    torch.save(payload, legacy)
+    resumed = HistoryTrainer(small_trainer(updates=2), tmp_path / "continued", resume=legacy)
+    assert resumed.progress["updates"] == 1
+    assert resumed.actor_optimizer.state_dict()["state"]
+    assert resumed.generator.get_state().equal(payload["rng"]["sampler"])
+    resumed.update()
+    assert resumed.progress["updates"] == 2
+
+
 def test_slim_rejects_replaced_source_before_writing(tmp_path, monkeypatch):
     from infra import history_artifacts
     from scripts.make_slim import make_slim

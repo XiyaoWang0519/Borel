@@ -869,7 +869,9 @@ count must stay intact. A slim checkpoint cannot replace the full state.
   publishes the copy and then the receipt with hard links. Both paths must be free. Reserve
   `.actor.pt` for inference files. The `.slim.json` record lists omitted keys (`population`) under `dropped`
   and required keys with empty dictionaries (`optimizer`, `rng`) under `cleared`. Older slim copies
-  remain readable for evaluation. Keep the full file for resuming.
+  remain readable for evaluation. Legacy copies that kept both states can
+  still resume runs without snapshots if the usual compatibility checks pass.
+  Keep the full file for resuming.
 - **Inference file** for Borel evaluation and the web table. From a trusted full or slim file, run
   `"$PY" -m eval.export_actor CKPT.pt OUT.actor.pt`. Keep the suffix. The exporter reads the result back,
   checks the policy ID and refuses to replace an existing file. This keeps prediction heads and the trained

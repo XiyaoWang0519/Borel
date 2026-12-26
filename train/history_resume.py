@@ -49,7 +49,9 @@ def load_resume(path: str | Path, updates: int,
     if payload.get("averaged_from"):
         raise ValueError("an averaged checkpoint (train.checkpoint_average) is for "
                          "evaluation only and cannot be resumed")
-    if "slim_copy_of_sha256" in payload:
+    # Legacy exports dropped only the population. Keep their normal resume
+    # checks when both training states are present.
+    if "slim_copy_of_sha256" in payload and (not payload.get("optimizer") or not payload.get("rng")):
         raise ValueError("a slim checkpoint is for evaluation only. Resume from the full checkpoint")
     actor, critic, payload = load_history_checkpoint_payload(payload, "cpu")
     saved_config = HistoryPPOConfig.from_payload(payload["config"], updates=updates)
