@@ -64,6 +64,24 @@ def test_batched_samples_follow_scalar_play_probabilities(single_thread):
     assert np.all(np.abs(actual - expected) < 6 * se + 0.005)
 
 
+def test_scripted_arena_does_not_import_torch():
+    from tests.support.isolated import run_isolated
+
+    run_isolated("""
+        import io, json
+        from contextlib import redirect_stdout
+        from eval.arena import main
+        from eval.ladder import evaluate
+        for backend in ("batched", "scalar"):
+            with redirect_stdout(io.StringIO()) as output:
+                main(["--eval-backend", backend, "--deals", "2", "--matches", "1"])
+            report = json.loads(output.getvalue())
+            assert report["match"]["matches"] == 1 and report["duplicate"]["deals"] == 2
+        ladder = evaluate("greedy", None, ("random", "greedy"), deals=2, seed=13)
+        assert ladder["deals"] == 2 and len(ladder["duplicates"]["pair_scores"]) == 2
+    """, blocked_packages={"torch"}, blocked_modules=set())
+
+
 def test_scripted_policies_skip_encoding_with_identical_results(monkeypatch, single_thread):
     real_vec_env = gd.VecEnv
     calls = []

@@ -40,6 +40,7 @@ Run full panels on [approved evaluation hardware](../AGENTS.md#authorization-and
 from the project root. Use a checkpoint path, `greedy`, `random`, `danlm`
 (DanLM v1 weights below) or `guandan-rl`. Omitting `--partner` gives the
 candidate both team seats. To isolate one seat, keep the other three fixed.
+A lineup using only `random` and `greedy` runs without PyTorch.
 Each unit of `--deals` is a pair of rounds. The second round gets fresh
 cards and the four players in reverse order starting at the opener, as in
 [20 public replays](../docs/reports/botzone-pairs-2026-12-14.md). Seat 0
@@ -156,7 +157,7 @@ both assignments. With just one seed it reports no interval.
 | `policies.py` | `Policy` interface, spec parsing, re-exports `model_digest` from `infra.model_identity` |
 | `history_policy.py` | The Transformer adapter: keeps the public stream of a match, builds model inputs |
 | `history_events.py` | Delivers every public engine action to history policies; resets streams. A double tribute or back-tribute is simultaneous: the first choice is held until the phase settles, as in `VecEnv` |
-| `arena.py` | Duplicate rounds and full matches between two policies; also a CLI |
+| `arena.py` | Duplicate rounds and full matches between two policies. The CLI runs greedy and random policies without PyTorch |
 | `batched.py` | `VecEnv`-based batched evaluator (`arena.py` is the scalar reference) |
 | `duplicate.py` | Fixed deals, duplicate scoring and paired bootstrap intervals. DanLM and offline Q runs share the tribute draw. Ordinary duplicates skip that draw |
 
