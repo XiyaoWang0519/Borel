@@ -144,6 +144,15 @@ def test_network_shapes_and_seat_remap():
         model([pure.PLAYER] * 33, 0, hand, legal)
 
 
+def test_worker_identity():
+    from eval.danlm.results import collect_chunks
+
+    identity = {"checkpoint_id": "one"}
+    assert collect_chunks([(identity, [1]), (identity, [2])]) == (identity, [1, 2])
+    with pytest.raises(ValueError, match="different policies"):
+        collect_chunks([(identity, []), ({"checkpoint_id": "two"}, [])])
+
+
 def test_arena_report_shards_and_compare(tmp_path: Path):
     """The Linux arena end to end with a random actor (needs DanLM's weights)."""
     from eval.danlm import pure_arena

@@ -633,6 +633,8 @@ def test_make_slim_drops_population_and_keeps_policy_identity(tmp_path):
     kept = torch.load(slim, map_location="cpu", weights_only=False)
     assert "population" not in kept and record["dropped"] == ["population"]
     assert set(payload) - set(kept) == {"population"}
+    assert kept["optimizer"] == kept["rng"] == {}
+    assert record["cleared"] == ["optimizer", "rng"]
     assert load_policy(str(slim)).checkpoint_id == load_policy(str(full)).checkpoint_id
     assert record["checkpoint_id"] == load_policy(str(full)).checkpoint_id
     assert slim.stat().st_size < full.stat().st_size

@@ -57,6 +57,9 @@ def play_leg(deal: gd.DealSpec, seats: tuple[str, str, str, str], policy, v1t: V
     kind = tribute_kind(deal, state)
     v1t.begin_round(deal, state)
     v1t.start_match()
+    # Preserve subclass overrides of decide unless the class explicitly opts in.
+    decide_from_actions = (v1t.decide_from_actions
+                           if "decide_from_actions" in vars(type(v1t)) else None)
     listeners = [v1t]
     if needs_history(policy):
         policy.start_match()
@@ -79,7 +82,8 @@ def play_leg(deal: gd.DealSpec, seats: tuple[str, str, str, str], policy, v1t: V
             if len(actions) == 1:
                 action = actions[0]
             else:
-                decision = v1t.decide(state)
+                decision = (decide_from_actions(state, actions) if decide_from_actions is not None
+                            else v1t.decide(state))
                 action, declared = decision.action, declared + int(decision.declared)
         apply_and_observe(engine_full, state, action, listeners)
         decisions += 1
