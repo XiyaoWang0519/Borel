@@ -1,8 +1,9 @@
 # GuanZero agent instructions
 
-Shared instructions for Codex and Claude Code. Codex reads this file directly;
-Claude Code imports it from `CLAUDE.md`. Maintain project instructions here,
-not in two independent copies. Updated December 26, 2026.
+Shared instructions for Codex, Antigravity, and Claude Code. Codex and
+Antigravity read this file directly; Claude Code imports it from `CLAUDE.md`.
+Maintain project instructions here, not in separate copies. Updated December 27,
+2026.
 
 ## Start here
 
@@ -273,6 +274,56 @@ standard: if the engine and that document disagree, one of them has a bug.
 
 Run `scripts/check_docs.py`. Keep secrets, credentials, host and account
 names and access-bearing URLs out of commits.
+
+## DeepSeek Worker delegation
+
+Frontier leads (**GPT-6.3 Astra** on Codex and **Gemini 4 Neon** on Antigravity)
+have full autonomy over whether and how to delegate to **DeepSeek V4.1 Flash**
+via T3 Code's `delegate_task` (`providerInstanceId: "deepseekWorker"`,
+`model: "deepseek-flash[1m]"`, Claude Code harness, `max` effort, 1M context,
+isolated `~/.claude-deepseek` config). There is no mandatory delegation quota.
+
+Treat DeepSeek Flash as a **low-cost, independently thinking engineer whose
+output requires verification**. Weigh lead time and quota saved, specification
+overhead, verification difficulty, error blast radius, parallel wall-clock
+speedup, and risk of wasting rented GPU time:
+
+- **Easy to verify** → delegate end-to-end execution, then review and verify.
+- **Partially verifiable** → delegate investigation, prototyping, or candidate
+  alternatives, then decide and integrate.
+- **Verification costs as much as doing it directly** → handle directly.
+
+Suggested split (not a rigid ban list):
+
+- *Prefer delegating*: large codebase reading, call-chain and dependency
+  tracing, log analysis and statistics, unit and edge-case tests, benchmark
+  scripts, parameter sweeps and ablations, routine feature implementation.
+- *Delegate investigation, prototypes, or candidate ideas* (lead owns design,
+  verification, and final judgment): Nsight profiling investigation,
+  well-specified CUDA/Triton kernels and kernel fusions (when inputs, outputs,
+  dtypes, math, and reference behavior are clear), CUDA Graph and NCCL/multi-GPU
+  investigation, alternative training/systems proposals, and evidence gathering
+  on performance limits.
+
+Invite the worker to propose better approaches when useful, but hold every
+worker result to Borel's verification bar:
+
+1. **No recursive delegation.** A DeepSeek worker executes its assigned task
+   directly and never spawns subagents or additional workers.
+2. **Never weaken checks.** Workers must not relax numerical tolerances, edit
+   assertions, or modify oracle/reference tests to make a check pass.
+3. **No GPU contention or budget creep.** Never run concurrent workers
+   benchmarking on the same GPU, and never let a worker expand GPU/cluster
+   budgets, launch unauthorized runs, or cross `docs/DESIGN.md`'s research
+   boundary.
+4. **Verify end-to-end and systems safety.** Isolated kernel speedups must be
+   confirmed on end-to-end training throughput (`decisions/s`). Before accepting
+   GPU or distributed changes, verify CUDA stream ordering, buffer lifetimes,
+   CUDA Graph capture/replay safety, and cross-GPU/NCCL synchronization.
+5. **Respect noise.** If a measured gain overlaps with measurement noise or
+   uncertainty intervals, label it inconclusive.
+6. **Take over early on stalls.** If a worker repeatedly fails or loops, re-scope
+   the subtask or take over directly.
 
 ## Style
 
