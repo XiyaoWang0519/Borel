@@ -238,7 +238,7 @@ def test_probe_checks_the_mps_clients_visible_processors(monkeypatch, preset, sm
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Velocity wrapper requires GNU userland")
 @pytest.mark.parametrize("mode", [
-    "fresh", "resume", "ecc", "invalid", "parallel", "bad_copy", "bad_serial", "interrupt",
+    "fresh", "resume", "ecc", "invalid", "parallel", "bad_copy", "bad_serial", "interrupt", "thread_interrupt",
     "one_retry", "failed_sync", "sync_marker", "tf32",
 ])
 def test_slurm_script_stages_and_forwards_preset(tmp_path, monkeypatch, capsys, mode):
@@ -290,9 +290,9 @@ mkdir "$R/train"
 echo saved >"$R/train/latest.pt"
 """,
     }
-    if mode == "interrupt":
-        # Run the real Python monitor in a separate process. Only the mock
-        # trainer signals its own Slurm wrapper, after installing its handler.
+    interrupted = mode in ("interrupt", "thread_interrupt")
+    if interrupted:
+        # Keep signals inside the mock job's isolated session.
         stub["monitor"] = stub["monitor"].replace(
             'echo saved >"$R/train/latest.pt"',
             'exec "$REAL_PY" "$GZ/interrupt.py" "$R/train"',
@@ -305,6 +305,15 @@ sys.path[:0] = os.environ["TEST_IMPORTS"].split(os.pathsep)
 from scripts.velocity.borel2_run import _run
 
 root = Path(sys.argv[1])
+if os.environ["TEST_MODE"] == "thread_interrupt":
+    import signal, threading, time
+    def notify():
+        # A signal delivered to a different thread cannot interrupt the
+        # monitor's blocking read. The trainer stays silent until stopped.
+        while not (root / "ready").exists():
+            time.sleep(0.01)
+        signal.pthread_kill(threading.get_ident(), signal.SIGTERM)
+    threading.Thread(target=notify, daemon=True).start()
 cmd = [sys.executable, "-u", str(Path(__file__).with_name("trainer.py")), str(root), str(os.getppid())]
 raise SystemExit(_run(cmd, root, dict(started_update=122, stop=130), 124))
 """
@@ -318,7 +327,10 @@ def stop(sig, frame):
 signal.signal(signal.SIGTERM, stop)
 print(json.dumps({'update': 123}), flush=True)
 assert os.getpid() != os.getpgrp() == int(sys.argv[2])
-os.kill(int(sys.argv[2]), signal.SIGUSR1)
+if os.environ["TEST_MODE"] == "thread_interrupt":
+    (root / "ready").touch()
+else:
+    os.kill(int(sys.argv[2]), signal.SIGUSR1)
 time.sleep(6)
 raise SystemExit(8)
 """
@@ -343,16 +355,16 @@ raise SystemExit(8)
         monkeypatch.setattr(run, "load_checkpoint", lambda path, device: state)
     if mode == "invalid":
         argv += ["--epochs", "1"]
-    if mode in ("parallel", "bad_copy", "interrupt"):
+    if mode in ("parallel", "bad_copy") or interrupted:
         argv += ["--parallel-verify"]
     env = dict(os.environ, SLURM_SUBMIT_DIR=str(tmp_path), SLURM_JOB_ID="2048", USER="test", REAL_PY=sys.executable,
                PATH=f"{tmp_path}:{os.environ['PATH']}", TEST_ERRORS="2" if mode == "ecc" else "0",
                TEST_MODE=mode, SLURM_CPUS_PER_TASK="4")
-    if mode == "interrupt":
+    if interrupted:
         env["TEST_IMPORTS"] = os.pathsep.join(str(Path(p).resolve()) for p in sys.path)
     proc = subprocess.run(
-        argv, env=env, capture_output=True, text=True, start_new_session=mode == "interrupt",
-        timeout=45 if mode == "interrupt" else 15,
+        argv, env=env, capture_output=True, text=True, start_new_session=interrupted,
+        timeout=45 if interrupted else 15,
     )
     copies = 2 if mode in ("failed_sync", "one_retry") else 1
     assert (tmp_path / "calls").read_text().split() == ["stopped"] + ["copy"] * copies
@@ -360,7 +372,7 @@ raise SystemExit(8)
         assert proc.returncode == 4
         assert not (tmp_path / "runs/borel2-2048/verified.sha256").exists()
         return
-    if mode == "interrupt":
+    if interrupted:
         assert proc.returncode == 3, (proc.stdout, proc.stderr)
         saved = tmp_path / "runs/borel2-2048"
         report = json.loads((saved / "train/segment.json").read_text())

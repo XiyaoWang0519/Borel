@@ -6,6 +6,7 @@ all state transitions and checkpoints. No optimization is enabled implicitly.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import fields, replace
 from datetime import datetime, timezone
 import json
@@ -198,32 +199,43 @@ def _allocation(gpus: int) -> dict:
 def _run(cmd: list[str], root: Path, receipt: dict, period: int) -> int:
     marks: list[tuple[int, float]] = []
     saves = {}
-    interrupted = False
+    interrupted = pending = False
+
+    def stop(signum, frame):
+        nonlocal interrupted, pending
+        interrupted = pending = True
+
+    def read_output(proc: subprocess.Popen[str]) -> int:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            if line.startswith('{"update":'):
+                tick = time.monotonic() - start
+                emitted = time.time_ns()
+                update = json.loads(line)["update"]
+                marks.append((update, tick))
+                if update % period == 0:
+                    saves[update] = emitted
+            print(line, end="", flush=True)
+        return proc.wait()
+
     receipt["start_utc"] = datetime.now(timezone.utc).isoformat()
     start = time.monotonic()
-    with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as proc:
-        def stop(signum, frame):
-            nonlocal interrupted
-            interrupted = True
-            if proc.poll() is None:
-                proc.terminate()
-
-        old = {sig: signal.signal(sig, stop) for sig in (signal.SIGTERM, signal.SIGINT)}
-        try:
-            assert proc.stdout is not None
-            for line in proc.stdout:
-                if line.startswith('{"update":'):
-                    tick = time.monotonic() - start
-                    emitted = time.time_ns()
-                    update = json.loads(line)["update"]
-                    marks.append((update, tick))
-                    if update % period == 0:
-                        saves[update] = emitted
-                print(line, end="", flush=True)
-            code = proc.wait()
-        finally:
-            for sig, handler in old.items():
-                signal.signal(sig, handler)
+    old = {sig: signal.signal(sig, stop) for sig in (signal.SIGTERM, signal.SIGINT)}
+    try:
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as proc:
+            # Python handles signals on the main thread. A signal delivered to
+            # another thread cannot wake a blocking read on a silent pipe.
+            with ThreadPoolExecutor(max_workers=1) as reader:
+                child = reader.submit(read_output, proc)
+                while not child.done():
+                    if pending:
+                        pending = False
+                        proc.terminate()
+                    wait((child,), timeout=0.25)
+                code = child.result()
+    finally:
+        for sig, handler in old.items():
+            signal.signal(sig, handler)
     wall = time.monotonic() - start
     files = []
     for update, stamp in saves.items():
