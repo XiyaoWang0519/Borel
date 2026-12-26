@@ -3,31 +3,78 @@ on:
   push:
     branches-ignore: [eval-request]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only a later revision of the same PR can supersede a running check.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  build-and-test:
+  checks:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [borel, history, rest]
+    env:
+      # Keep expensive snapshots with Borel so the last runner has room for native checks.
+      BOREL: test_borel or test_history_snapshot or test_history_rank or test_rerun
+      HISTORY: test_history_
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
       - name: Install build tools
-        run: |
-          sudo apt-get update && sudo apt-get install -y ninja-build
-          python -m pip install -r requirements-dev.txt
+        run: python -m pip install ninja -r requirements-dev.txt
       - name: Install CPU training dependencies
         run: |
           python -m pip install 'torch>=2.9,<3' --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -r requirements-train.txt
-      - name: Release build and full checks
+      - name: Size pytest workers for the runner
+        run: |
+          workers=2
+          if (( $(nproc) >= 4 && $(awk '/^MemAvailable:/ {print $2}' /proc/meminfo) >= 12*1024*1024 )); then
+            workers=4
+          fi
+          echo "PYTEST_WORKERS=$workers" >> "$GITHUB_ENV"
+      - name: Borel and history tests
+        if: matrix.suite != 'rest'
+        env:
+          SUITE: ${{ matrix.suite }}
+          OMP_NUM_THREADS: 1
+          OPENBLAS_NUM_THREADS: 1
+          MKL_NUM_THREADS: 1
+          PYTHONPATH: python:oracle:.
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$(which python)"
+          cmake --build build --target _gd_core --parallel 4
+          filter="$BOREL"
+          if [[ $SUITE == history ]]; then filter="($HISTORY) and not ($BOREL)"; fi
+          python -m pytest -q tests --durations=10 -k "$filter" -n "$PYTEST_WORKERS" --dist=worksteal
+      - name: Remaining tests, C++, oracle, fuzz and documentation
+        if: matrix.suite == 'rest'
         env:
           PY: python
-          PYTEST_WORKERS: 2
-        run: |
-          ./scripts/check.sh --full
+        run: PYTEST_ADDOPTS="--durations=10 -k 'not ($HISTORY or $BOREL)'" ./scripts/check.sh --full
       - name: Sanitizers
+        if: matrix.suite == 'rest'
         run: |
           cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DGD_SANITIZE=ON -DGD_BUILD_PYTHON=OFF -DGD_BUILD_FUZZ=ON
           cmake --build build-asan -j
           ./build-asan/cpp/tests/gd_tests
           ./build-asan/cpp/fuzz/gd_fuzz --rounds 2000 --threads 2 --deep-every 8
+
+  # Preserve the original status for branch protection and require all suites.
+  build-and-test:
+    needs: checks
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.checks.result }}" = success
