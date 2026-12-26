@@ -314,3 +314,25 @@ requires values for seats that have no candidate distribution on that turn.
 `elo.py`, `history_entropy.py`, `private_attention_audit.py`, `tribute_review.py`, the
 `danlm.arena diff` mode and the `arena.py --belief-logs` probe were removed on December 9,
 2026; commit `d18381a` has them.
+
+## Model soup
+
+From the repository root, choose a fresh output name and run:
+
+```sh
+python scripts/average_checkpoints.py --auto-recent 2 --live-dir "$LIVE" \
+    --output soup.pt --print-eval-commands
+```
+
+Set `LIVE` to the directory containing `u<update>/policy.pt`. The script sorts by
+numeric update, checks the selected files against their saved progress and
+averages them uniformly. Use `--weight-scheme linear` to give later inputs
+more weight, or pass explicit paths in order with `--weights 1 3` instead of
+automatic selection. The last input supplies config and progress.
+
+For Borel 2, the printed commands compare the soup with the newest single
+policy on duplicate deals and run the standard DanLM evaluation. Run them
+separately on approved hardware with the usual evaluator environment.
+Keep `soup.soup.json` with `soup.pt` for source updates, normalized weights and
+SHA-256 hashes. The checkpoint works with the ladder and Botzone exporter
+and cannot resume training. Exporting it leaves the live policies unchanged.
