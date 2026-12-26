@@ -46,7 +46,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install huggingface_hub
-        run: python -m pip install --quiet huggingface_hub
+        run: python -m pip install --quiet 'huggingface_hub>=1'
       - id: check
         env:
           HF_TOKEN: ${{ secrets.HF_UPLOAD_TOKEN }}
@@ -61,6 +61,7 @@ jobs:
           import json, os, sys
           from pathlib import Path
           from huggingface_hub import HfApi
+          from huggingface_hub.errors import RemoteEntryNotFoundError
 
           token = os.environ.get("HF_TOKEN", "").strip()
           repo = os.environ.get("HF_REPO", "").strip()
@@ -77,50 +78,43 @@ jobs:
                   print(f"{k}={v}")
 
           if not token or not repo:
-              print("HF_UPLOAD_TOKEN or HF_UPLOAD_REPO secret not set; skipping.", file=sys.stderr)
-              emit(False)
-              raise SystemExit(0)
+              raise SystemExit("HF_UPLOAD_TOKEN and HF_UPLOAD_REPO are required for manual evaluation")
 
-          api = HfApi(token=token)
-          tmp = Path("/tmp/hf-plan")
-          tmp.mkdir(parents=True, exist_ok=True)
-          try:
-              latest_path = api.hf_hub_download(repo, f"{prefix}latest.json", repo_type="dataset", local_dir=tmp)
-              latest = json.loads(Path(latest_path).read_text())
-          except Exception as exc:
-              print(f"No {prefix}latest.json on HF yet ({exc}); skipping.", file=sys.stderr)
-              emit(False)
-              raise SystemExit(0)
-
-          upd = int(latest["updates"])
-          dec = int(latest["decisions"])
-          model_file = str(latest["file"])
-          model_sha = str(latest.get("sha256", ""))
           pick = os.environ.get("PICK_UPDATES", "").strip()
           if pick:
+              if not pick.isdecimal():
+                  raise SystemExit("updates must be a non-negative integer")
               upd = int(pick)
               dec = upd * 65536
               model_file = f"{prefix}slim/u{upd:06d}.slim.pt"
               model_sha = ""
               force = True
-
-          # The run's milestone folder (from historical eval-request pushes) counts too.
-          evaluated = set()
-          last_eval_upd = 0
-          base = prefix.rstrip("/").removesuffix("-milestones")
-          for folder in {prefix, f"{base}/", f"{base}-milestones/"}:
-              try:
-                  hist_path = api.hf_hub_download(repo, f"{folder}eval_danlm_history.json", repo_type="dataset", local_dir=tmp / folder)
-                  hist = json.loads(Path(hist_path).read_text())
-              except Exception:
-                  continue
-              for row in hist:
-                  u = int(row.get("updates", 0))
-                  evaluated.add(u)
-                  if u > last_eval_upd:
-                      last_eval_upd = u
+          else:
+              api = HfApi(token=token)
+              latest_path = api.hf_hub_download(repo, f"{prefix}latest.json", repo_type="dataset")
+              latest = json.loads(Path(latest_path).read_text())
+              upd = int(latest["updates"])
+              dec = int(latest["decisions"])
+              model_file = str(latest["file"])
+              model_sha = str(latest.get("sha256", ""))
 
           if not force:
+              # The run's milestone folder (from historical eval-request pushes) counts too.
+              evaluated = set()
+              base = prefix.rstrip("/").removesuffix("-milestones")
+              for folder in (f"{base}/", f"{base}-milestones/"):
+                  name = f"{folder}eval_danlm_history.json"
+                  try:
+                      hist_path = api.hf_hub_download(repo, name, repo_type="dataset")
+                  except RemoteEntryNotFoundError:
+                      continue
+                  hist = json.loads(Path(hist_path).read_text())
+                  if not isinstance(hist, list) or any(
+                      not isinstance(row, dict) or not str(row.get("updates")).isdecimal() for row in hist
+                  ):
+                      raise ValueError(f"Invalid evaluation history in {name}")
+                  evaluated.update(int(row["updates"]) for row in hist)
+              last_eval_upd = max(evaluated, default=0)
               if upd in evaluated:
                   print(f"u{upd} already evaluated; skipping.", file=sys.stderr)
                   emit(False)
@@ -258,11 +252,12 @@ jobs:
             --output "result/danlm-bplus-u${UPDATES}-${DEALS}.json"
       - name: Publish result to HF, W&B, and GitHub summary
         run: |
-          python -m pip install --quiet huggingface_hub wandb
+          python -m pip install --quiet 'huggingface_hub>=1' wandb
           python - "result/danlm-bplus-u${UPDATES}-${DEALS}.json" <<'PYEOF'
           import json, os, sys, time
           from pathlib import Path
-          from huggingface_hub import HfApi
+          from huggingface_hub import CommitOperationAdd, HfApi
+          from huggingface_hub.errors import RemoteEntryNotFoundError
 
           res_path = Path(sys.argv[1])
           r = json.loads(res_path.read_text())
@@ -284,24 +279,25 @@ jobs:
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as sf:
               sf.write(summary_md)
 
-          # Save JSON and update history on HuggingFace
+          # Read one dataset revision and publish both files only if it is still current.
           api = HfApi(token=os.environ["HF_TOKEN"])
           repo = os.environ["HF_REPO"]
-          api.upload_file(
-              path_or_fileobj=str(res_path),
-              path_in_repo=f"{prefix}eval/{res_path.name}",
-              repo_id=repo,
-              repo_type="dataset",
-              commit_message=f"auto danlm eval u{upd}: {r['levels_per_round']:+.4f} ({r['round_win_rate']*100:.2f}%)",
-          )
-          tmp = Path("/tmp/hf-hist")
-          tmp.mkdir(parents=True, exist_ok=True)
+          revision = api.repo_info(repo, repo_type="dataset").sha
+          if not revision:
+              raise SystemExit("Cannot determine the dataset revision for updating evaluation history")
+          name = f"{prefix}eval_danlm_history.json"
           try:
-              hp = api.hf_hub_download(repo, f"{prefix}eval_danlm_history.json", repo_type="dataset", local_dir=tmp)
-              hist = json.loads(Path(hp).read_text())
-          except Exception:
+              hp = api.hf_hub_download(repo, name, repo_type="dataset", revision=revision)
+          except RemoteEntryNotFoundError:
               hist = []
-          hist = [row for row in hist if int(row.get("updates", -1)) != upd]
+          else:
+              hist = json.loads(Path(hp).read_text())
+              if not isinstance(hist, list) or any(
+                  not isinstance(row, dict) or not str(row.get("updates")).isdecimal() for row in hist
+              ):
+                  raise ValueError(f"Invalid evaluation history in {name}")
+          result_file = f"{prefix}eval/{res_path.name}"
+          hist = [row for row in hist if int(row["updates"]) != upd]
           hist.append({
               "updates": upd,
               "decisions": dec,
@@ -310,16 +306,19 @@ jobs:
               "levels_per_round_ci95": r["levels_per_round_ci95"],
               "round_win_rate": r["round_win_rate"],
               "checkpoint_sha256": r["checkpoint_sha256"],
-              "file": f"{prefix}eval/{res_path.name}",
+              "file": result_file,
               "evaluated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
           })
           hist.sort(key=lambda x: int(x["updates"]))
-          api.upload_file(
-              path_or_fileobj=(json.dumps(hist, indent=2) + "\n").encode(),
-              path_in_repo=f"{prefix}eval_danlm_history.json",
+          api.create_commit(
               repo_id=repo,
               repo_type="dataset",
-              commit_message=f"update eval_danlm_history through u{upd}",
+              parent_commit=revision,
+              operations=[
+                  CommitOperationAdd(path_in_repo=result_file, path_or_fileobj=str(res_path)),
+                  CommitOperationAdd(path_in_repo=name, path_or_fileobj=(json.dumps(hist, indent=2) + "\n").encode()),
+              ],
+              commit_message=f"publish DanLM evaluation and history for u{upd}",
           )
 
           # Log to companion W&B run in the same "guanzero" project (avoids dual-writer race with live training)
