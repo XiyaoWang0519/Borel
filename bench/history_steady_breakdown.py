@@ -47,6 +47,7 @@ from typing import Any, Callable
 import numpy as np
 import torch
 
+from train.ckpt import load_checkpoint
 from train.history_config import HistoryPPOConfig
 from train.history_ppo import HistoryTrainer
 from train.history_rollout import CollectStats, _PhaseTimer
@@ -344,9 +345,8 @@ def run(*, checkpoint: str | None, device: str, output_dir: str, num_envs: int,
     started = time.perf_counter()
     configure_float32_precision(tf32)
     if checkpoint:
-        payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
-        stored = HistoryPPOConfig.from_payload(payload["config"])
-        del payload
+        # Only the config is needed here. Map tensor storage as in the actual resume.
+        stored = HistoryPPOConfig.from_payload(load_checkpoint(checkpoint)["config"])
         overrides: dict[str, Any] = dict(num_envs=num_envs, tf32=tf32, profile_collection=False,
                                          profile_learn=False)
         if stored.microbatch_matches:
