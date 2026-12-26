@@ -471,18 +471,20 @@ def collect(args: argparse.Namespace) -> None:
 # ---- estimators -----------------------------------------------------------------------
 
 def round_estimates(round_: dict, q_chosen: np.ndarray, v_pi: np.ndarray, v_base: np.ndarray,
-                    lam: float) -> dict[str, np.ndarray]:
+                    lam: float, *, gae_only: bool = False) -> dict[str, np.ndarray]:
     """Advantage estimates for every decision of one round, in the mover's own team's view.
 
     ``q_chosen``: Q of the taken candidate, ``v_pi``: policy expectation of Q,
     ``v_base``: the V critic's value of the state; all from the mover's view.
     Own-team chains use that team's rows only (the trainer's trajectory);
     four-seat chains use every row, the other team's values sign-flipped.
+    With gae_only, return just the two GAE chains for a V-critic comparison.
     """
     seat = np.asarray(round_["seat"], np.int64)
     n = len(seat)
     team_of = seat % 2
-    out = {name: np.zeros(n) for name in ("mc", "gae_own", "gae_four", "qboost_own", "qboost_four")}
+    names = ("gae_own", "gae_four") if gae_only else ESTIMATORS
+    out = {name: np.zeros(n) for name in names}
     for team in (0, 1):
         reward = float(round_["team_return"][team])
         mine = np.flatnonzero(team_of == team)
@@ -495,15 +497,17 @@ def round_estimates(round_: dict, q_chosen: np.ndarray, v_pi: np.ndarray, v_base
         dones[0, -1] = True
         gae, _ = compute_gae(v_base[mine][None], last, dones, 1.0, lam)
         out["gae_own"][mine] = gae[0]
-        boost, _ = q_boost_advantages(q_chosen[mine][None], v_pi[mine][None], last, dones, 1.0, lam)
-        out["qboost_own"][mine] = boost[0]
-        out["mc"][mine] = reward - v_base[mine]
         full = np.zeros((1, n))
         full[0, -1] = reward
         done_full = np.zeros((1, n), bool)
         done_full[0, -1] = True
         gae4, _ = compute_gae((sign * v_base)[None], full, done_full, 1.0, lam)
         out["gae_four"][mine] = gae4[0][mine]
+        if gae_only:
+            continue
+        boost, _ = q_boost_advantages(q_chosen[mine][None], v_pi[mine][None], last, dones, 1.0, lam)
+        out["qboost_own"][mine] = boost[0]
+        out["mc"][mine] = reward - v_base[mine]
         boost4, _ = q_boost_advantages((sign * q_chosen)[None], (sign * v_pi)[None], full,
                                        done_full, 1.0, lam)
         out["qboost_four"][mine] = boost4[0][mine]
@@ -668,14 +672,11 @@ def _average_ranks(values: np.ndarray) -> np.ndarray:
     order = np.argsort(x, kind="mergesort")
     sorted_x = x[order]
     ranks = np.empty(n, np.float64)
-    i = 0
-    while i < n:
-        j = i + 1
-        while j < n and sorted_x[j] == sorted_x[i]:
-            j += 1
-        avg = 0.5 * (i + 1 + j)
-        ranks[order[i:j]] = avg
-        i = j
+    # The one-based ranks of an equal run [i, j) span i + 1 through j.
+    changes = np.flatnonzero(sorted_x[1:] != sorted_x[:-1]) + 1
+    bounds = np.concatenate(([0], changes, [n]))
+    averages = 0.5 * (bounds[:-1] + 1 + bounds[1:])
+    ranks[order] = np.repeat(averages, np.diff(bounds))
     return ranks
 
 
@@ -791,7 +792,7 @@ def evaluate_critics(critics: dict[str, Any], test_rounds: list[dict], lambdas: 
             continue
         preds = {name: predict_v_round(model, r, torch) for name, model in critics.items()}
         gae_by = {
-            (name, lam): round_estimates(r, v, v, v, lam)
+            (name, lam): round_estimates(r, v, v, v, lam, gae_only=True)
             for name, v in preds.items() for lam in lambdas
         }
         items = []

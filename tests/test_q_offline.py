@@ -198,6 +198,28 @@ def test_zero_critics_give_every_row_its_own_teams_return() -> None:
         np.testing.assert_allclose(values, expected, err_msg=name)
 
 
+def test_critic_comparison_only_needs_the_two_gae_chains() -> None:
+    from eval.q_offline import ESTIMATORS, round_estimates
+
+    round_ = {"seat": [2, 0, 3, 1, 2], "team_return": [-2, 2]}
+    v = np.array([0.5, -0.25, 0.1, -1.0, 0.75])
+    full = round_estimates(round_, v + 1, v - 1, v, lam=0.7)
+    gae = round_estimates(round_, v, v, v, lam=0.7, gae_only=True)
+    assert tuple(full) == ESTIMATORS
+    assert set(gae) == {"gae_own", "gae_four"}
+    for name, values in gae.items():
+        np.testing.assert_array_equal(values, full[name])
+
+
+def test_spearman_ranks_with_resampled_ties() -> None:
+    from eval.q_offline import _average_ranks, spearman_corr
+
+    values = np.array([7, -2, 7, 4, 9, -2, 7])
+    np.testing.assert_array_equal(_average_ranks(values), [5, 1.5, 5, 3, 7, 1.5, 5])
+    assert spearman_corr(values, -values) == pytest.approx(-1.0)
+    assert np.isnan(spearman_corr(values, np.ones_like(values)))
+
+
 def test_inverse_cdf() -> None:
     from eval.q_offline import inverse_cdf
 
