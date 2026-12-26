@@ -1,0 +1,187 @@
+{
+  "device": "cpu",
+  "threads": 1,
+  "python": "3.12.3",
+  "torch": "2.16.0+cpu",
+  "numpy": "2.5.5",
+  "tool_sha256": "b87bcbad3eab394812160470bdb0ff93cc1cf4af4202f72b5aba0fd4b3cbcb66",
+  "sources": {
+    "bcc0c5b": {
+      "revision": "bcc0c5b2d35f45b6b2512c6b98b8d08fa553a311",
+      "source_sha256": "b4910ec4166966f0dfce951099c4bd905ec1b33e17d6ed6c98c278aad1a946ab",
+      "engine_digest": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594",
+      "dump_sha256": "62de8995a437b8d803488de045128df6fa392fd66406423b8f7ab4d86fb5d524"
+    },
+    "7b2edff": {
+      "revision": "7b2edff8745134f384ac0c2cab2dcb42c85fc785",
+      "source_sha256": "c4f4df8993a616973d9256fde24fb5628845a0b249d32c3daf424a4f946dba13",
+      "engine_digest": "2dc636ab06cbb36f47fd16d96b9301d89baa2b7ad8233354c494113b72473da6",
+      "dump_sha256": "62de8995a437b8d803488de045128df6fa392fd66406423b8f7ab4d86fb5d524"
+    },
+    "f96fea1": {
+      "revision": "f96fea1373cb56888c9db73dff371ec753b21142",
+      "source_sha256": "4e38cbee102aa5378748d0b5fe20c064f45c3e7654a7af463df251bbca148529",
+      "engine_digest": "2dc636ab06cbb36f47fd16d96b9301d89baa2b7ad8233354c494113b72473da6",
+      "dump_sha256": "62de8995a437b8d803488de045128df6fa392fd66406423b8f7ab4d86fb5d524"
+    }
+  },
+  "comparisons": {
+    "7b2edff": {
+      "configs": [
+        "tiny",
+        "live_like",
+        "live_full"
+      ],
+      "devices": [
+        "cpu",
+        "cpu"
+      ],
+      "stored_rows": {
+        "tiny": 1263,
+        "live_like": 1290,
+        "live_full": 1261
+      },
+      "largest_gaps": {
+        "live_full": {
+          "weights": 0.0,
+          "rows": 0.0
+        },
+        "live_like": {
+          "weights": 0.0,
+          "rows": 0.0
+        },
+        "tiny": {
+          "weights": 0.0,
+          "rows": 0.0
+        }
+      },
+      "differences": []
+    },
+    "f96fea1": {
+      "configs": [
+        "tiny",
+        "live_like",
+        "live_full"
+      ],
+      "devices": [
+        "cpu",
+        "cpu"
+      ],
+      "stored_rows": {
+        "tiny": 1263,
+        "live_like": 1290,
+        "live_full": 1261
+      },
+      "largest_gaps": {
+        "live_full": {
+          "weights": 0.0,
+          "rows": 0.0
+        },
+        "live_like": {
+          "weights": 0.0,
+          "rows": 0.0
+        },
+        "tiny": {
+          "weights": 0.0,
+          "rows": 0.0
+        }
+      },
+      "differences": []
+    }
+  },
+  "baseline": {
+    "tiny": {
+      "seed": 3,
+      "initial_precision": {
+        "requested": false,
+        "effective": "ieee",
+        "tf32_matmul": false,
+        "tf32_cudnn": false,
+        "float32_matmul_precision": "highest",
+        "nvidia_tf32_override": null
+      },
+      "effective_by_update": [
+        "ieee",
+        "ieee",
+        "ieee"
+      ],
+      "final_precision": {
+        "requested": false,
+        "effective": "ieee",
+        "tf32_matmul": false,
+        "tf32_cudnn": false,
+        "float32_matmul_precision": "highest",
+        "nvidia_tf32_override": null
+      },
+      "snapshots": 3,
+      "tensors": {
+        "initial_actor": 48,
+        "initial_critic": 8,
+        "actor": 48,
+        "critic": 8
+      }
+    },
+    "live_like": {
+      "seed": 5,
+      "initial_precision": {
+        "requested": false,
+        "effective": "ieee",
+        "tf32_matmul": false,
+        "tf32_cudnn": false,
+        "float32_matmul_precision": "highest",
+        "nvidia_tf32_override": null
+      },
+      "effective_by_update": [
+        "ieee",
+        "ieee",
+        "ieee"
+      ],
+      "final_precision": {
+        "requested": false,
+        "effective": "ieee",
+        "tf32_matmul": false,
+        "tf32_cudnn": false,
+        "float32_matmul_precision": "highest",
+        "nvidia_tf32_override": null
+      },
+      "snapshots": 3,
+      "tensors": {
+        "initial_actor": 159,
+        "initial_critic": 8,
+        "actor": 159,
+        "critic": 8
+      }
+    },
+    "live_full": {
+      "seed": 7,
+      "initial_precision": {
+        "requested": false,
+        "effective": "ieee",
+        "tf32_matmul": false,
+        "tf32_cudnn": false,
+        "float32_matmul_precision": "highest",
+        "nvidia_tf32_override": null
+      },
+      "effective_by_update": [
+        "ieee",
+        "ieee",
+        "ieee"
+      ],
+      "final_precision": {
+        "requested": false,
+        "effective": "ieee",
+        "tf32_matmul": false,
+        "tf32_cudnn": false,
+        "float32_matmul_precision": "highest",
+        "nvidia_tf32_override": null
+      },
+      "snapshots": 3,
+      "tensors": {
+        "initial_actor": 243,
+        "initial_critic": 14,
+        "actor": 243,
+        "critic": 14
+      }
+    }
+  }
+}

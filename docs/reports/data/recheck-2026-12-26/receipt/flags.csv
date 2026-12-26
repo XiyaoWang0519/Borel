@@ -1,0 +1,23 @@
+开关,IEEE,TF32,在当前代码上仅恢复本项的配置校验结果
+candidate_split_report,True,False,"candidate_split_report requires the grouped IEEE FP32 Triton router with 8 slots, 8 heads and width 384"
+candidate_tiled_feedback,True,False,"candidate_tiled_feedback requires the grouped IEEE FP32 Triton router with 8 slots, 8 heads and width 384"
+ddp_overlap_router,True,False,ddp_overlap_router needs the four-round 384-wide IEEE FP32 router without learner_cuda_graphs
+ddp_shared_adam,True,False,ddp_shared_adam requires learner_adam_graph
+ddp_shared_router,True,False,ddp_shared_router requires the joint grouped FP32 router with 384-wide columns
+learner_adam_graph,True,False,learner_adam_graph requires fused_adam and IEEE FP32
+learner_candidate_gate,True,False,learner_candidate_gate requires the 384-wide IEEE FP32 candidate router
+learner_candidate_partials,True,False,"learner_candidate_partials requires the IEEE FP32 Triton router with 8 slots, 8 heads and width 384"
+learner_clip_graph,True,False,learner_clip_graph requires IEEE FP32
+learner_hidden_forward,True,False,learner_hidden_grad and learner_hidden_forward require the 384-wide IEEE FP32 candidate router with negative_slope=0.01
+learner_hidden_grad,True,False,learner_hidden_grad and learner_hidden_forward require the 384-wide IEEE FP32 candidate router with negative_slope=0.01
+learner_small_attention,True,False,learner_small_attention requires IEEE FP32
+rollout_append_graph,True,False,rollout_append_graph requires grouped paged grid inference in IEEE FP32
+rollout_decoder_graph,True,False,rollout_decoder_graph needs grouped Borel 2 decoder pages in IEEE FP32
+rollout_fused_readout,True,False,rollout_fused_readout requires a grouped graph and 384-wide rank readout
+rollout_grouped_graph,True,False,"rollout_grouped_graph requires rollout_grouped_router, a private decoder, grid width <= 128 and IEEE FP32"
+rollout_rank_graph,True,False,rollout_rank_graph needs grouped Borel 2 rank inference in IEEE FP32
+rollout_reserve_slots,True,False,rollout_reserve_slots requires rollout_grouped_graph
+rollout_router_columns,True,False,rollout_router_columns requires the grouped IEEE FP32 Borel 2 router
+rollout_short_graph,True,False,rollout_short_graph requires rollout_grouped_graph
+rollout_summary_graph,True,False,rollout_summary_graph needs grouped Borel 2 summaries in IEEE FP32
+rollout_summary_pages,True,False,rollout_summary_pages needs the summary graph and snapshot decoder cache

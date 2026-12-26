@@ -1,0 +1,165 @@
+{
+  "trainer_revision": "0cb9860775bd01d5a60f7800fad4233920acc7e6",
+  "next_audit_subset": {
+    "runs": 48,
+    "outer_updates": 24064,
+    "steps_per_optimizer": 394244
+  },
+  "history_ppo_sha256": "cf96a20fb31aea7d36f1f1397cbafd837e5fbbf7443cdf5362cd3cc518fd72b6",
+  "groups": {
+    "screen": {
+      "runs": 68,
+      "outer_updates": 36864,
+      "steps_per_optimizer": 622556,
+      "run_range": [
+        8286,
+        17052
+      ],
+      "per_update": {
+        "4": 38,
+        "16": 19359,
+        "14": 306,
+        "18": 17124,
+        "2": 30,
+        "12": 7
+      }
+    },
+    "next": {
+      "runs": 42,
+      "outer_updates": 21504,
+      "steps_per_optimizer": 352084,
+      "run_range": [
+        8184,
+        8820
+      ],
+      "per_update": {
+        "4": 28,
+        "16": 16254,
+        "14": 463,
+        "18": 4743,
+        "2": 14,
+        "12": 2
+      }
+    },
+    "bigger": {
+      "runs": 4,
+      "outer_updates": 1536,
+      "steps_per_optimizer": 25432,
+      "run_range": [
+        6228,
+        6582
+      ],
+      "per_update": {
+        "4": 2,
+        "16": 1032,
+        "14": 23,
+        "18": 477,
+        "2": 2
+      }
+    },
+    "other": {
+      "runs": 2,
+      "outer_updates": 1024,
+      "steps_per_optimizer": 16728,
+      "run_range": [
+        8248,
+        8480
+      ],
+      "per_update": {
+        "4": 1,
+        "16": 803,
+        "14": 17,
+        "18": 202,
+        "2": 1
+      }
+    },
+    "newwide": {
+      "runs": 2,
+      "outer_updates": 384,
+      "steps_per_optimizer": 6572,
+      "run_range": [
+        3276,
+        3296
+      ],
+      "per_update": {
+        "4": 1,
+        "16": 144,
+        "14": 4,
+        "18": 233,
+        "2": 1,
+        "12": 1
+      }
+    }
+  },
+  "adam_per_parameter_steps_verified": false,
+  "outer_updates": 61312,
+  "steps_per_optimizer": 1023372,
+  "fixed_weights_paired_deals": {
+    "rotation": [
+      {
+        "opponent_seed": 18123201,
+        "partner_seed": 18123202
+      },
+      {
+        "opponent_seed": 18123202,
+        "partner_seed": 18123203
+      },
+      {
+        "opponent_seed": 18123203,
+        "partner_seed": 18123201
+      }
+    ],
+    "tied_minus_single": {
+      "n": 6144,
+      "group_means": [
+        0.01416015625,
+        0.100341796875,
+        0.05615234375
+      ],
+      "mean": 0.056884765625,
+      "ci95": [
+        0.01864304236891197,
+        0.09512648888108803
+      ]
+    },
+    "common_vs_critic": {
+      "n": 3072,
+      "group_means": [
+        -0.03076171875,
+        0.05908203125,
+        -0.02587890625
+      ],
+      "mean": 0.0008138020833333334,
+      "ci95": [
+        -0.04021624267311701,
+        0.041843846839783684
+      ]
+    },
+    "training_start_ci": null,
+    "reason": "All three lineups reuse another group's baseline as partner."
+  },
+  "confidence_at_least_090_held_out_mse": {
+    "prediction_minus_zero": {
+      "n": 1306,
+      "group_means": [
+        -0.1341445637100386
+      ],
+      "mean": -0.1341445637100386,
+      "ci95": [
+        -0.16246266264527087,
+        -0.10582646477480634
+      ]
+    },
+    "prediction_minus_first_half_high_confidence_mean": {
+      "n": 1306,
+      "group_means": [
+        0.021089340928506378
+      ],
+      "mean": 0.021089340928506378,
+      "ci95": [
+        -0.0027574926277055267,
+        0.04493617448471828
+      ]
+    }
+  }
+}

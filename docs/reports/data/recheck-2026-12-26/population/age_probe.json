@@ -1,0 +1,108 @@
+{
+  "base": "db24f42",
+  "archive_max_age_updates": 1,
+  "before": {
+    "sha256": {
+      "train/history_population.py": "817d1e26d547862edc537efad9b30063a9d2d4b445be0b89e11d320e48ef5e91",
+      "train/population/archive.py": "cd921f872cb2c520afc395fca6d31248fe5df09a179362302d0e59bcb55987bb"
+    },
+    "thin": {
+      "members": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "evictions": 0,
+      "seats_by_update": {
+        "1": 59,
+        "2": 50,
+        "3": 50,
+        "4": 45,
+        "5": 46,
+        "6": 50
+      },
+      "seats_older_than_limit": 204
+    },
+    "nearest_pair": {
+      "members": [
+        5,
+        6
+      ],
+      "evictions": 4,
+      "seats_by_update": {
+        "5": 159,
+        "6": 141
+      },
+      "seats_older_than_limit": 0
+    },
+    "synthetic": {
+      "nearest_pair": {
+        "max_age": 4000,
+        "admissions": 320,
+        "tables": 3200,
+        "evictions": 1,
+        "replacements": 303,
+        "archive_seats_rng_sha256": "52f7bf5e37cb732a04e427bdd657618c7383852e5d26d4d15e761ac876880fe3"
+      },
+      "thin": {
+        "max_age": 0,
+        "admissions": 320,
+        "tables": 3200,
+        "evictions": 0,
+        "replacements": 0,
+        "archive_seats_rng_sha256": "ef542b4d417d0d5063dc25b90cca1323c53ce671a4f2a09373ce5406aa2fbc8b"
+      }
+    }
+  },
+  "after": {
+    "sha256": {
+      "train/history_population.py": "c2b60623a8521ab509c2ce554c4f473990f65ca8f44aeb3c9e55616766583972",
+      "train/population/archive.py": "91678a6dae9994b54392b665bc358c72e13d7c5f20ca77e77df56f484897200b"
+    },
+    "thin": {
+      "members": [
+        5,
+        6
+      ],
+      "evictions": 4,
+      "seats_by_update": {
+        "5": 159,
+        "6": 141
+      },
+      "seats_older_than_limit": 0
+    },
+    "nearest_pair": {
+      "members": [
+        5,
+        6
+      ],
+      "evictions": 4,
+      "seats_by_update": {
+        "5": 159,
+        "6": 141
+      },
+      "seats_older_than_limit": 0
+    },
+    "synthetic": {
+      "nearest_pair": {
+        "max_age": 4000,
+        "admissions": 320,
+        "tables": 3200,
+        "evictions": 1,
+        "replacements": 303,
+        "archive_seats_rng_sha256": "52f7bf5e37cb732a04e427bdd657618c7383852e5d26d4d15e761ac876880fe3"
+      },
+      "thin": {
+        "max_age": 0,
+        "admissions": 320,
+        "tables": 3200,
+        "evictions": 0,
+        "replacements": 0,
+        "archive_seats_rng_sha256": "ef542b4d417d0d5063dc25b90cca1323c53ce671a4f2a09373ce5406aa2fbc8b"
+      }
+    }
+  }
+}

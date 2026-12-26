@@ -1,0 +1,54 @@
+{
+  "deals": 4000,
+  "changes": {
+    "score": 63,
+    "length": 107,
+    "winner": 20
+  },
+  "legs_changed": 109,
+  "new_minus_old": -0.002125,
+  "paired_normal95": [
+    -0.00722333173110186,
+    0.0029733317311018597
+  ],
+  "paired_bootstrap95": [
+    -0.007375,
+    0.003
+  ],
+  "policy_id": "fa656e34a0cb300c8632dca614f7b5e229338314d3c4cd315a7386efd6ce4a1d",
+  "danlm_sha256": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+  "old_danlm_sha256": null,
+  "sources": [
+    "d3921634c94cee0e1d72aa09e9380ad85c4c5f0f48710bbff5f59d602dd3d15d",
+    "b4910ec4166966f0dfce951099c4bd905ec1b33e17d6ed6c98c278aad1a946ab"
+  ],
+  "match": "signed reward and decision count",
+  "double": {
+    "score_changed": {
+      "legs": 61,
+      "current_matches_new": 61,
+      "old_back_matches_old": 42,
+      "old_back_changes_return": 43,
+      "old_back_changes_play": 43,
+      "old_count_matches_old": 18,
+      "old_count_changes_return": 0,
+      "old_count_changes_play": 20,
+      "both_matches_old": 61,
+      "both_changes_return": 43,
+      "both_changes_play": 61
+    },
+    "length_only": {
+      "legs": 45,
+      "current_matches_new": 45,
+      "old_back_matches_old": 24,
+      "old_back_changes_return": 26,
+      "old_back_changes_play": 26,
+      "old_count_matches_old": 19,
+      "old_count_changes_return": 0,
+      "old_count_changes_play": 20,
+      "both_matches_old": 45,
+      "both_changes_return": 26,
+      "both_changes_play": 45
+    }
+  }
+}

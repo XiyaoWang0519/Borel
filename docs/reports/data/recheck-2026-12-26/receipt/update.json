@@ -1,0 +1,124 @@
+{
+  "common": {
+    "referee": "gd (house rules)",
+    "engine_digest": "2dc636ab06cbb36f47fd16d96b9301d89baa2b7ad8233354c494113b72473da6",
+    "seed": 2026111001,
+    "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+    "tribute_fraction": 0.5,
+    "danlm_weights_sha256": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+    "evaluator": {
+      "backend": "eval.danlm.pure_arena",
+      "device": "cpu",
+      "workers": 4,
+      "torch_threads": 1
+    }
+  },
+  "records": {
+    "9920": {
+      "point": [
+        9920,
+        0.434625,
+        0.40011250000000004,
+        0.472753125
+      ],
+      "shards": 20,
+      "checkpoint_id": "7b1e6e7db081834c580df2a8234c7708f425146fd95ff556ddf681c69ab13db6",
+      "policy_id": "9940335d471280c2a8f045a61e74da109497c90cd6051f75242eb49735b10f6d",
+      "source_sha256": "6e6712e738a9d5261b9d736e70a6090f70e366d5898b70cd7ac72599e4d444ac",
+      "checkpoint_sha256": "d37befd0f0e05a5f1cbe10bb3dbee257ad3fd0931e48911c584d4f02f5ad8a3b"
+    },
+    "10912": {
+      "point": [
+        10912,
+        0.346375,
+        0.30986562500000003,
+        0.38138749999999993
+      ],
+      "shards": 20,
+      "checkpoint_id": "ba7d2c24e00871afa690dcbfd4fa65c058d3605203a35e55c88ffa04ecf063b4",
+      "policy_id": "3e0bb0c72f76e51667b6eae831537dc2a6424237c341d4e491024e7bc96350af",
+      "source_sha256": "6e6712e738a9d5261b9d736e70a6090f70e366d5898b70cd7ac72599e4d444ac",
+      "checkpoint_sha256": "7cdd003d766c56b310ca960837959df91d4c28231dd750c0bfbcd0e55fd35dc6"
+    },
+    "12028": {
+      "point": [
+        12028,
+        0.417625,
+        0.382625,
+        0.45363125
+      ],
+      "shards": 20,
+      "checkpoint_id": "b7db3a69391eecfd00a08389507670c6006688b66fa4c01669f8621dce12ecf3",
+      "policy_id": "ffe9ef5246ded22ade3b08d178db308ec5013c4046f404783c6d0b235d84d28f",
+      "source_sha256": "9ed1702d3c231c860f3c4b7ac370af6b52bdb099db9505ec56220aef8f0c1271",
+      "checkpoint_sha256": "34185de2ad70970b62e56de766f806cd6724a0bf68b92a0128f1baf184b1d3cf"
+    }
+  },
+  "u12028_minus": {
+    "9920": {
+      "twice_score_difference": {
+        "-12": 1,
+        "-11": 1,
+        "-10": 6,
+        "-9": 11,
+        "-8": 24,
+        "-7": 39,
+        "-6": 71,
+        "-5": 103,
+        "-4": 215,
+        "-3": 224,
+        "-2": 393,
+        "-1": 464,
+        "0": 912,
+        "1": 483,
+        "2": 391,
+        "3": 182,
+        "4": 231,
+        "5": 110,
+        "6": 82,
+        "7": 20,
+        "8": 22,
+        "9": 10,
+        "10": 4,
+        "11": 1
+      },
+      "mean": -0.017,
+      "paired_95": [
+        -0.06275,
+        0.028375
+      ]
+    },
+    "10912": {
+      "twice_score_difference": {
+        "-11": 2,
+        "-10": 2,
+        "-9": 6,
+        "-8": 26,
+        "-7": 25,
+        "-6": 64,
+        "-5": 103,
+        "-4": 194,
+        "-3": 215,
+        "-2": 375,
+        "-1": 434,
+        "0": 854,
+        "1": 536,
+        "2": 465,
+        "3": 233,
+        "4": 201,
+        "5": 122,
+        "6": 81,
+        "7": 30,
+        "8": 16,
+        "9": 11,
+        "10": 4,
+        "11": 1
+      },
+      "mean": 0.07125,
+      "paired_95": [
+        0.026375,
+        0.116625
+      ]
+    }
+  }
+}

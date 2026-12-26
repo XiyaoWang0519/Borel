@@ -1,0 +1,217 @@
+{
+  "archived_pilot_source": "db24f42 evaluation modules, CPU, prebuilt extension SHA256 af419ba4e64d567aedb0edd67d9054a3ba00acbef7f02bcde1748c22f3299a99",
+  "intervals": "Paired percentile bootstrap, 50000 draws, by deal for 174 and by match within sign for 123. Null for degenerate intervals. Sparse nonzero effects can make bootstrap intervals optimistic. Hoeffding intervals use bounded independent units, conditional on fixed calibration. Sign tests omit ties. All intervals are marginal.",
+  "missing": "No per-action logs for 174, original 700 pairs per style for 123, or paired search outcomes for the 055 checkpoints available here.",
+  "055_published_arithmetic_and_deal_generator_only": {
+    "new_games": 0,
+    "reported_budget_fraction": 0.013080063317503957,
+    "reported_first_to_last_levels_per_100M": 0.036690400221956375,
+    "documented_seed": 20260929,
+    "generated_common_deals": 200,
+    "actual_overlap": null,
+    "caution": "The common-deal count assumes the documented seed. The nine-point fit uses rounded marginal intervals. The correlation bound is a sensitivity calculation, not a measured interval.",
+    "marginal_95_normal_approx_independent_errors": {
+      "n": 9,
+      "mean": 0.24464783816563654,
+      "half_width": 0.04775445860916829,
+      "chi_squared": 16.081868497193664,
+      "slope_per_billion": -0.0776224929900679,
+      "slope_half_width": 0.04422387205843308
+    },
+    "slope_half_width_upper_bound_arbitrary_correlation_given_same_SEs": 0.11521962605278648
+  },
+  "174_published_arithmetic_only": {
+    "deals": 200,
+    "nonzero": [
+      0.5,
+      0.5,
+      1.0,
+      1.5
+    ],
+    "mean": 0.0175,
+    "two_sided_sign_p": 0.125
+  },
+  "174_035": {
+    "new_duplicate_deals": 32,
+    "seed": 20261020,
+    "design": "Rebuilt avg4 vs plain avg4, both seats. All roots completed 32 worlds. Batch 128 with a 120 s cap replaces batch 8 and 10 s. No DanLM games.",
+    "distinction": "prior_05 and prior_0 agree by construction and were checked per root. mean_05 removes the prior, mean_0 also removes the 0.5 margin.",
+    "caveat": "New games. Historical summary reported no negative prior_05 results. Old search traces unavailable.",
+    "archived_spot_check": "prior.py --check-deal 11 reproduced both leg scores and trigger/override counts in all three standard duplicate runs.",
+    "negative_prior_deal_indices": [
+      11
+    ],
+    "prior_gap_must_exceed_by_candidate_count": {
+      "2": 0.8472978603872034,
+      "3": 1.5404450409471488,
+      "4": 1.945910149055313
+    },
+    "same_plain_roots_and_overrides": {
+      "roots": 191,
+      "prior_05": 2,
+      "mean_05": 8,
+      "mean_0": 23
+    },
+    "on_policy_triggers_overrides": {
+      "prior_05": [
+        188,
+        2
+      ],
+      "mean_05": [
+        198,
+        5
+      ],
+      "mean_0": [
+        206,
+        18
+      ]
+    },
+    "levels_per_round": {
+      "prior_05_minus_plain": {
+        "mean": 0.0,
+        "positive": 1,
+        "negative": 1,
+        "two_sided_sign_p": 1.0,
+        "bootstrap95": [
+          -0.046875,
+          0.046875
+        ],
+        "hoeffding95": [
+          -1.44048,
+          1.44048
+        ]
+      },
+      "mean_05_minus_plain": {
+        "mean": 0.09375,
+        "positive": 4,
+        "negative": 0,
+        "two_sided_sign_p": 0.125,
+        "bootstrap95": [
+          0.015625,
+          0.203125
+        ],
+        "hoeffding95": [
+          -1.34673,
+          1.53423
+        ]
+      },
+      "mean_0_minus_plain": {
+        "mean": 0.078125,
+        "positive": 5,
+        "negative": 1,
+        "two_sided_sign_p": 0.21875,
+        "bootstrap95": [
+          -0.109375,
+          0.25
+        ],
+        "hoeffding95": [
+          -1.36236,
+          1.51861
+        ]
+      },
+      "mean_05_minus_prior_05": {
+        "mean": 0.09375,
+        "positive": 3,
+        "negative": 0,
+        "two_sided_sign_p": 0.25,
+        "bootstrap95": [
+          0.0,
+          0.234375
+        ],
+        "hoeffding95": [
+          -2.78722,
+          2.97472
+        ]
+      },
+      "mean_0_minus_mean_05": {
+        "mean": -0.015625,
+        "positive": 2,
+        "negative": 2,
+        "two_sided_sign_p": 1.0,
+        "bootstrap95": [
+          -0.1875,
+          0.125
+        ],
+        "hoeffding95": [
+          -2.89659,
+          2.86534
+        ]
+      }
+    }
+  },
+  "123": {
+    "design": "Two prefix rounds, then third-round play by u2623. Only one search per arm at the first nontrivial team turn with min hand <= 10. Top 4, 4 worlds, both style signs, margin 0.02. No posterior-gap filter or seat swap.",
+    "visibility": "Both arms keep public match state and their own hand. The current arm resets all public events and style counts before third-round exchanges. Candidates, rollouts and decisions use only that arm's stream.",
+    "weights": "Separate 4 calibration games per style, two rounds each. Laplace-smoothed frequencies for all public opponent plays including forced passes. Independence approximation, no use of actual opponent legal sets or true sign at decision time. No validation of posterior accuracy.",
+    "scope": "New, reduced pilot. Each pair starts at the same third-round state. Differences include greedy decisions before and after the search. The two styles share seeds. No claim about the value of full-round search.",
+    "pass": {
+      "new_pairs": 8,
+      "divergent": 3,
+      "searched": {
+        "full": 8,
+        "current": 8
+      },
+      "full_minus_current_win_pp": {
+        "mean": 0.0,
+        "positive": 0,
+        "negative": 0,
+        "two_sided_sign_p": null,
+        "bootstrap95": null,
+        "hoeffding95": [
+          -96.03228,
+          96.03228
+        ]
+      },
+      "full_minus_current_return": {
+        "mean": -0.25,
+        "positive": 0,
+        "negative": 2,
+        "two_sided_sign_p": null,
+        "bootstrap95": [
+          -0.625,
+          0.0
+        ],
+        "hoeffding95": [
+          -6,
+          5.51194
+        ]
+      }
+    },
+    "bomb": {
+      "new_pairs": 8,
+      "divergent": 3,
+      "searched": {
+        "full": 8,
+        "current": 8
+      },
+      "full_minus_current_win_pp": {
+        "mean": 12.5,
+        "positive": 1,
+        "negative": 0,
+        "two_sided_sign_p": null,
+        "bootstrap95": [
+          0.0,
+          37.5
+        ],
+        "hoeffding95": [
+          -83.53228,
+          100
+        ]
+      },
+      "full_minus_current_return": {
+        "mean": 0.375,
+        "positive": 2,
+        "negative": 1,
+        "two_sided_sign_p": null,
+        "bootstrap95": [
+          -0.25,
+          1.125
+        ],
+        "hoeffding95": [
+          -5.38694,
+          6
+        ]
+      }
+    }
+  }
+}

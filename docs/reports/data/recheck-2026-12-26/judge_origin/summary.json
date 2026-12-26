@@ -1,0 +1,221 @@
+{
+  "seed": 20261004,
+  "npz_sha256": "828fa0c589a7fad70cf3ca62e7a144f361022ef5ee8c5fa550ad8dabb21619bf",
+  "historical_source": "8bc9dfa3b0e5a6c75a5cff4430c9826daa8f8c5f",
+  "three_archives": {
+    "games": 600,
+    "wins": 558,
+    "net_levels": 1432,
+    "plays": 55611,
+    "multi_candidate": 22126,
+    "resisted": 65
+  },
+  "historical_replay": {
+    "games": 600,
+    "wins": 558,
+    "net_levels": 1432,
+    "plays": 55611,
+    "multi_candidate": 22126,
+    "resisted": 65
+  },
+  "current_judge_sha256": "636b4670d7ec139fc6f1d935779805578a0e344a982a5647027bd5945980ed5b",
+  "same_opening_and_seats": {
+    "games": 400,
+    "historical_wins": 378,
+    "current_wins": 330,
+    "historical_net": 994,
+    "current_net": 666,
+    "historical_minus_current": {
+      "loss_to_win": 60,
+      "win_to_loss": 12,
+      "win_rate": 0.12,
+      "win_rate_95": [
+        0.08,
+        0.16
+      ],
+      "levels": 0.82,
+      "levels_95": [
+        0.64,
+        1.0025
+      ]
+    }
+  },
+  "matched_raw_judge_returns": 120,
+  "masked": 0,
+  "balanced_prefix": {
+    "full": {
+      "games": 120,
+      "wins": 92,
+      "net_levels": 160,
+      "plays": 12151,
+      "multi_candidate": 4494,
+      "resisted": 10
+    },
+    "no_low": {
+      "games": 120,
+      "wins": 90,
+      "net_levels": 160,
+      "plays": 12066,
+      "multi_candidate": 4506,
+      "resisted": 10
+    },
+    "minimal": {
+      "games": 120,
+      "wins": 90,
+      "net_levels": 157,
+      "plays": 12075,
+      "multi_candidate": 4511,
+      "resisted": 10
+    },
+    "suit": {
+      "games": 120,
+      "wins": 104,
+      "net_levels": 246,
+      "plays": 11218,
+      "multi_candidate": 4437,
+      "resisted": 10
+    },
+    "canonical": {
+      "games": 120,
+      "wins": 105,
+      "net_levels": 249,
+      "plays": 11239,
+      "multi_candidate": 4445,
+      "resisted": 10
+    },
+    "both": {
+      "games": 120,
+      "wins": 106,
+      "net_levels": 255,
+      "plays": 11278,
+      "multi_candidate": 4438,
+      "resisted": 10
+    }
+  },
+  "low_declarations_by_actor": 19,
+  "low_declaration_games": 18,
+  "modes": [
+    "current Botzone",
+    "actor: disable low pure-wild declarations",
+    "also restrict actor to minimal wild usage",
+    "also merge suits for actor",
+    "also prune weaker readings for actor",
+    "also use the same restrictions for greedy"
+  ],
+  "method": "paired percentile, 10000 draws within 6 schedule positions (4 for unchanged deals), seed 20261226",
+  "effects": {
+    "no_low_minus_full": {
+      "loss_to_win": 0,
+      "win_to_loss": 2,
+      "win_rate": -0.016666666666666666,
+      "win_rate_95": [
+        -0.041666666666666664,
+        0.0
+      ],
+      "levels": 0.0,
+      "levels_95": [
+        -0.13333333333333333,
+        0.11666666666666667
+      ]
+    },
+    "minimal_minus_no_low": {
+      "loss_to_win": 0,
+      "win_to_loss": 0,
+      "win_rate": 0.0,
+      "win_rate_95": [
+        0.0,
+        0.0
+      ],
+      "levels": -0.025,
+      "levels_95": [
+        -0.06666666666666667,
+        0.0
+      ]
+    },
+    "suit_minus_minimal": {
+      "loss_to_win": 20,
+      "win_to_loss": 6,
+      "win_rate": 0.11666666666666667,
+      "win_rate_95": [
+        0.03333333333333333,
+        0.2
+      ],
+      "levels": 0.7416666666666667,
+      "levels_95": [
+        0.4083333333333333,
+        1.0833333333333333
+      ]
+    },
+    "canonical_minus_suit": {
+      "loss_to_win": 1,
+      "win_to_loss": 0,
+      "win_rate": 0.008333333333333333,
+      "win_rate_95": [
+        0.0,
+        0.025
+      ],
+      "levels": 0.025,
+      "levels_95": [
+        -0.025,
+        0.1
+      ]
+    },
+    "both_minus_canonical": {
+      "loss_to_win": 2,
+      "win_to_loss": 1,
+      "win_rate": 0.008333333333333333,
+      "win_rate_95": [
+        -0.016666666666666666,
+        0.03333333333333333
+      ],
+      "levels": 0.05,
+      "levels_95": [
+        -0.025,
+        0.13333333333333333
+      ]
+    },
+    "suit_minus_full": {
+      "loss_to_win": 18,
+      "win_to_loss": 6,
+      "win_rate": 0.1,
+      "win_rate_95": [
+        0.025,
+        0.175
+      ],
+      "levels": 0.7166666666666667,
+      "levels_95": [
+        0.4,
+        1.0416666666666667
+      ]
+    },
+    "canonical_minus_full": {
+      "loss_to_win": 18,
+      "win_to_loss": 5,
+      "win_rate": 0.10833333333333334,
+      "win_rate_95": [
+        0.03333333333333333,
+        0.18333333333333332
+      ],
+      "levels": 0.7416666666666667,
+      "levels_95": [
+        0.425,
+        1.0666666666666667
+      ]
+    },
+    "both_minus_full": {
+      "loss_to_win": 19,
+      "win_to_loss": 5,
+      "win_rate": 0.11666666666666667,
+      "win_rate_95": [
+        0.041666666666666664,
+        0.19166666666666668
+      ],
+      "levels": 0.7916666666666666,
+      "levels_95": [
+        0.4666666666666667,
+        1.125
+      ]
+    }
+  },
+  "current_score_sha256": "1623ae931d29655405a3dec911be5380bcd7a0264eb2408e1f58ca44141e7f08"
+}

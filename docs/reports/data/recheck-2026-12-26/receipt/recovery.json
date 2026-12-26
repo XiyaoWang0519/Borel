@@ -1,0 +1,52 @@
+{
+  "original_shape": [
+    3839,
+    29
+  ],
+  "sources": [
+    {
+      "job": "26377",
+      "first": 1,
+      "last": 13,
+      "duplicate_rank_rows": 0,
+      "beyond_fixed_size": 0
+    },
+    {
+      "job": "26381",
+      "first": 14,
+      "last": 800,
+      "duplicate_rank_rows": 0,
+      "beyond_fixed_size": 0
+    },
+    {
+      "job": "26427",
+      "first": 801,
+      "last": 1600,
+      "duplicate_rank_rows": 0,
+      "beyond_fixed_size": 0
+    },
+    {
+      "job": "26434",
+      "first": 1601,
+      "last": 2400,
+      "duplicate_rank_rows": 0,
+      "beyond_fixed_size": 0
+    },
+    {
+      "job": "26687",
+      "first": 2401,
+      "last": 3200,
+      "duplicate_rank_rows": 0,
+      "beyond_fixed_size": 0
+    },
+    {
+      "job": "26769",
+      "first": 3201,
+      "last": 3839,
+      "duplicate_rank_rows": 0,
+      "beyond_fixed_size": 0
+    }
+  ],
+  "selected_jobs_reproduce_archive": true,
+  "max_absolute_error": 0.0
+}

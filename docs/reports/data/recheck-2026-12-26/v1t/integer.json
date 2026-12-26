@@ -1,0 +1,119 @@
+{
+  "version": "1.30.0",
+  "native": {
+    "decisions": 290,
+    "identical_default_Q": 290,
+    "above_tolerance": 9097,
+    "raw_argmax_changes": 6,
+    "max_abs_error": 0.2122371792793274,
+    "columns": [
+      "total",
+      "wrong",
+      "decisions_with_wrong",
+      "max_integer_error",
+      "explained_by_pair_saturation"
+    ],
+    "layers": [
+      [
+        4659712,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        9319424,
+        4963,
+        122,
+        626,
+        4963
+      ],
+      [
+        4659712,
+        252,
+        10,
+        637,
+        252
+      ],
+      [
+        9319424,
+        71,
+        11,
+        1913,
+        71
+      ],
+      [
+        4659712,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        9101,
+        8942,
+        282,
+        13889,
+        8942
+      ]
+    ]
+  },
+  "unsigned": {
+    "decisions": 290,
+    "identical_default_Q": null,
+    "above_tolerance": 8986,
+    "raw_argmax_changes": 5,
+    "max_abs_error": 0.08973824977874756,
+    "columns": [
+      "total",
+      "wrong",
+      "decisions_with_wrong",
+      "max_integer_error",
+      "explained_by_pair_saturation"
+    ],
+    "layers": [
+      [
+        4659712,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        9319424,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        4659712,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        9319424,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        4659712,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        9101,
+        0,
+        0,
+        0,
+        0
+      ]
+    ]
+  }
+}

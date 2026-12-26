@@ -1,0 +1,81 @@
+{
+  "segments": [
+    {
+      "job": 26377,
+      "first": 1,
+      "last": 13,
+      "snapshot_decisions": 29288,
+      "snapshot_seat_matches": 786,
+      "source_sha256": "65eb6acbf7404ee44cef3254c44b29bfc5e9e1189f56af7e42504cdda364e065"
+    },
+    {
+      "job": 26381,
+      "first": 14,
+      "last": 800,
+      "snapshot_decisions": 18656414,
+      "snapshot_seat_matches": 107642,
+      "source_sha256": "240a96debbdf5135aeec3960fb6e9a6741ebcc0a608e860b48aefdf8eb3d4c0c"
+    },
+    {
+      "job": 26427,
+      "first": 801,
+      "last": 1600,
+      "snapshot_decisions": 19112087,
+      "snapshot_seat_matches": 99956,
+      "source_sha256": "240a96debbdf5135aeec3960fb6e9a6741ebcc0a608e860b48aefdf8eb3d4c0c"
+    },
+    {
+      "job": 26434,
+      "first": 1601,
+      "last": 2400,
+      "snapshot_decisions": 19062794,
+      "snapshot_seat_matches": 98397,
+      "source_sha256": "240a96debbdf5135aeec3960fb6e9a6741ebcc0a608e860b48aefdf8eb3d4c0c"
+    },
+    {
+      "job": 26687,
+      "first": 2401,
+      "last": 3200,
+      "snapshot_decisions": 19018879,
+      "snapshot_seat_matches": 97021,
+      "source_sha256": "240a96debbdf5135aeec3960fb6e9a6741ebcc0a608e860b48aefdf8eb3d4c0c"
+    },
+    {
+      "job": 26769,
+      "first": 3201,
+      "last": 3720,
+      "snapshot_decisions": 12336801,
+      "snapshot_seat_matches": 62985,
+      "source_sha256": "240a96debbdf5135aeec3960fb6e9a6741ebcc0a608e860b48aefdf8eb3d4c0c"
+    },
+    {
+      "job": 27296,
+      "first": 3721,
+      "last": 10241,
+      "snapshot_decisions": 159029899,
+      "snapshot_seat_matches": 738380,
+      "source_sha256": "240a96debbdf5135aeec3960fb6e9a6741ebcc0a608e860b48aefdf8eb3d4c0c"
+    }
+  ],
+  "ranks": 8,
+  "rows": 81928,
+  "non_writer_handoffs": 42,
+  "negative_raw": 20,
+  "above_8192_raw": 5,
+  "non_writer_raw_range": [
+    -57010,
+    41589
+  ],
+  "all_ranks_corrected_range": [
+    2572,
+    3370
+  ],
+  "snapshot_decisions": 247246162,
+  "naive_last_rank_sum": 246939539,
+  "snapshot_seat_matches": 1205167,
+  "global_update_samples_sum": 403455411,
+  "archive_filter": "nearest_pair",
+  "archive_max_age_updates": 4000,
+  "first_age_eviction": 4064,
+  "age_evictions": 28
+}

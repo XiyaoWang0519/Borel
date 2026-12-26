@@ -1,0 +1,103 @@
+{
+  "source": "33c51c8aef0355451db36087dadc04cdca93536f",
+  "deal_seed": 2026122602,
+  "unique_deals": 64,
+  "rounds": 1920,
+  "protocol": "house, paired seed+i, league minus frozen in levels per round",
+  "intervals": "pointwise 95% percentile, 10000 shared whole-deal draws, seed 0",
+  "opponents_with_negative_upper_bound": [],
+  "results": {
+    "style1": {
+      "league": 2.9296875,
+      "frozen": 2.90625,
+      "mean": 0.0234375,
+      "ci95": [
+        -0.078125,
+        0.125
+      ],
+      "nonzero_deals": 4
+    },
+    "style2": {
+      "league": 2.953125,
+      "frozen": 2.984375,
+      "mean": -0.03125,
+      "ci95": [
+        -0.109375,
+        0.0234375
+      ],
+      "nonzero_deals": 5
+    },
+    "style3": {
+      "league": 2.9765625,
+      "frozen": 2.9375,
+      "mean": 0.0390625,
+      "ci95": [
+        -0.0234375,
+        0.125
+      ],
+      "nonzero_deals": 7
+    },
+    "style4": {
+      "league": 2.96875,
+      "frozen": 2.9296875,
+      "mean": 0.0390625,
+      "ci95": [
+        -0.0625,
+        0.15625
+      ],
+      "nonzero_deals": 4
+    },
+    "style5": {
+      "league": 2.953125,
+      "frozen": 2.9453125,
+      "mean": 0.0078125,
+      "ci95": [
+        -0.09375,
+        0.1015625
+      ],
+      "nonzero_deals": 6
+    },
+    "ppo_b": {
+      "league": 0.3671875,
+      "frozen": 0.609375,
+      "mean": -0.2421875,
+      "ci95": [
+        -0.640625,
+        0.15625
+      ],
+      "nonzero_deals": 51
+    },
+    "b9_m1": {
+      "league": 0.3125,
+      "frozen": 0.25,
+      "mean": 0.0625,
+      "ci95": [
+        -0.3828125,
+        0.5078125
+      ],
+      "nonzero_deals": 55
+    },
+    "direct": {
+      "league": -0.0234375,
+      "mean": -0.0234375,
+      "ci95": [
+        -0.3203125,
+        0.2734375
+      ],
+      "nonzero_deals": 48
+    },
+    "five_bots_mean": {
+      "mean": 0.015625,
+      "ci95": [
+        -0.028125,
+        0.0609375
+      ],
+      "nonzero_deals": 19
+    }
+  },
+  "style_seed": 2026122601,
+  "styles": "first five fixed StyleSpace.default() heldout draws",
+  "other_opponents": "B6 ppo-b and B9 m1, both trained against frozen M1",
+  "scope": "Exploratory. Fixed opponents and checkpoints, no training-seed variation.",
+  "fresh_direct_lower_above_zero": false
+}

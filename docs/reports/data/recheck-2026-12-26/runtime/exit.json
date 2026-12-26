@@ -1,0 +1,81 @@
+{
+  "collected_toronto": "2026-12-26T02:44:24-05:00",
+  "reports": [
+    84,
+    85,
+    187
+  ],
+  "scope": "Offline Linux shell tests with synthetic exit codes and disposable processes. No live job, GPU or network storage was used.",
+  "before_revision": "db24f422e217011faa2e8749f99a0cc5111722b5",
+  "sha256_current": {
+    "scripts/velocity/gz_job_lib.sh": "27c2a5e5f906ad187906c83dca91e150918b11592fffa351a67ad6c9c401dd3b",
+    "scripts/velocity/borel2.sh": "826aa7ce483c538ad15037ce39d79c5926d0377909552e899c25ce3a26a63d59"
+  },
+  "commands_from_built_checkout": [
+    "python -m pytest -q tests/test_velocity_scripts.py -k 'sync or final_copy'",
+    "python -m pytest -q tests/test_borel2_run.py -k slurm_script_stages_and_forwards_preset"
+  ],
+  "final_copy": {
+    "method": "Run the real gz_on_exit trap under set -euo pipefail. Stub timeout to return logs_rc on the first call and checkpoint_rc on the second. No periodic failure marker.",
+    "cases": [
+      {
+        "logs_rc": 23,
+        "checkpoint_rc": 0,
+        "prior": 0,
+        "before": 0,
+        "after": 4
+      },
+      {
+        "logs_rc": 0,
+        "checkpoint_rc": 23,
+        "prior": 0,
+        "before": 0,
+        "after": 4
+      },
+      {
+        "logs_rc": 23,
+        "checkpoint_rc": 23,
+        "prior": 0,
+        "before": 0,
+        "after": 4
+      },
+      {
+        "logs_rc": 23,
+        "checkpoint_rc": 23,
+        "prior": 7,
+        "before": 7,
+        "after": 7
+      },
+      {
+        "logs_rc": 0,
+        "checkpoint_rc": 0,
+        "prior": 0,
+        "before": 0,
+        "after": 0
+      }
+    ]
+  },
+  "historical_profile": {
+    "input": ".work/velocity-greedy-fresh-2026-11-30/profile-step.sh",
+    "sha256": "3ecd38157abc2ebfaefabd571d65ea3cc7eba24a1dcd5055d16290bcbe5ffe5c",
+    "lines": "45-56",
+    "method": "Execute only the indicated loop in bash after this setup. Each 5 s polling interval becomes 5 ms. The new process group ignores TERM but exits naturally after 2 s.",
+    "setup": [
+      "setsid bash -c 'trap \"\" TERM; exec sleep 2' &",
+      "pid=$!",
+      "sleep 0.10",
+      "t0=$SECONDS limit=0 waited=0 index=0 arm=test",
+      "sleep() { command sleep 0.005; }"
+    ],
+    "simulated_grace_s": 0.09,
+    "elapsed_including_setup_s": 2.036,
+    "result": "Reached the modeled 90 s grace. wait returned 0 only at natural exit, before the script could send KILL. This historical helper is absent from the current Borel 2 launcher."
+  },
+  "current_telemetry": {
+    "case": "test_slurm_script_stages_and_forwards_preset[stalled_telemetry]",
+    "method": "A synthetic diagnostic sampler ignores TERM and attempts to write a marker after 6 s. The wrapper must complete final copy and verification without waiting for that marker.",
+    "before_waited_for_marker": true,
+    "after_waited_for_marker": false,
+    "after_checkpoint_digest_verified": true
+  }
+}

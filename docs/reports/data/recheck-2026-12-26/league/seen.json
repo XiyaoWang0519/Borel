@@ -1,0 +1,70 @@
+{
+  "source": "33c51c8aef0355451db36087dadc04cdca93536f",
+  "deal_seed": 20260924,
+  "unique_deals": 32,
+  "rounds": 640,
+  "protocol": "house, paired seed+i, league minus frozen in levels per round",
+  "intervals": "pointwise 95% percentile, 10000 shared whole-deal draws, seed 0",
+  "opponents_with_negative_upper_bound": [],
+  "results": {
+    "greedy": {
+      "league": 2.109375,
+      "frozen": 1.828125,
+      "mean": 0.28125,
+      "ci95": [
+        -0.09375,
+        0.6875
+      ],
+      "nonzero_deals": 22
+    },
+    "styled:bomb-happy": {
+      "league": 1.765625,
+      "frozen": 1.765625,
+      "mean": 0.0,
+      "ci95": [
+        -0.46875,
+        0.46875
+      ],
+      "nonzero_deals": 21
+    },
+    "styled:bomb-shy": {
+      "league": 2.296875,
+      "frozen": 1.953125,
+      "mean": 0.34375,
+      "ci95": [
+        -0.015625,
+        0.71875
+      ],
+      "nonzero_deals": 22
+    },
+    "styled:high-lead": {
+      "league": 2.828125,
+      "frozen": 2.8125,
+      "mean": 0.015625,
+      "ci95": [
+        -0.265625,
+        0.296875
+      ],
+      "nonzero_deals": 8
+    },
+    "styled:low-lead": {
+      "league": 2.640625,
+      "frozen": 2.34375,
+      "mean": 0.296875,
+      "ci95": [
+        -0.015625,
+        0.625
+      ],
+      "nonzero_deals": 22
+    },
+    "five_bots_mean": {
+      "mean": 0.1875,
+      "ci95": [
+        0.0,
+        0.3875
+      ],
+      "nonzero_deals": 29
+    }
+  },
+  "scope": "Historical G3 prefix. No original individual scores for comparison."
+}

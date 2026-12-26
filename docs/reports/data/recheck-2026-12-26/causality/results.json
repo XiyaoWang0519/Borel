@@ -1,0 +1,818 @@
+{
+  "source": "85b7a94992c3fdde115a2a0f58eb75d08af3359e",
+  "torch": "2.16.0+cpu",
+  "numpy": "2.5.5",
+  "device": "CPU math SDPA",
+  "deal_seed": 20261226127,
+  "sampling_seed": 20261226128,
+  "steps": 320,
+  "tables": 8,
+  "scope": "New frozen u86800 self-play, no historical batch. First and last multi-choice decisions after round one, seat 0 in each first match. Other versions reuse the same batch and advantages with probabilities reanchored to each model.",
+  "fields": [
+    "early_visible_norm",
+    "early_prior_rounds_norm",
+    "early_suffix_norm",
+    "late_same_suffix_norm",
+    "late_margin_same_suffix_norm"
+  ],
+  "perturbation": "Reverse real suffix tokens. Keep round and phase metadata fixed.",
+  "attention": "Reconstructed FP32 softmax of captured late Q and K. Heads with any nonzero suffix weight and minimum per-head logit gap from peak to best suffix token, including BOS among visible keys.",
+  "sample": {
+    "rounds": 33,
+    "collected_rows": 2472,
+    "completed_rows": 2175,
+    "pairs": [
+      {
+        "table": 0,
+        "early_prefix": 94,
+        "late_prefix": 352,
+        "real_suffix": 258
+      },
+      {
+        "table": 1,
+        "early_prefix": 95,
+        "late_prefix": 382,
+        "real_suffix": 287
+      },
+      {
+        "table": 2,
+        "early_prefix": 106,
+        "late_prefix": 356,
+        "real_suffix": 250
+      },
+      {
+        "table": 3,
+        "early_prefix": 103,
+        "late_prefix": 358,
+        "real_suffix": 255
+      },
+      {
+        "table": 4,
+        "early_prefix": 82,
+        "late_prefix": 367,
+        "real_suffix": 285
+      },
+      {
+        "table": 5,
+        "early_prefix": 111,
+        "late_prefix": 367,
+        "real_suffix": 256
+      },
+      {
+        "table": 6,
+        "early_prefix": 82,
+        "late_prefix": 324,
+        "real_suffix": 242
+      },
+      {
+        "table": 7,
+        "early_prefix": 82,
+        "late_prefix": 361,
+        "real_suffix": 279
+      }
+    ],
+    "tokens_sha256": "f5d8fa1eedaee89fbe0cd00cf848b3073f0a2a4d2e1266f0760fd3eb77e77efe"
+  },
+  "models": {
+    "66092": {
+      "recorded_logp": false,
+      "unchanged_weights": true,
+      "accumulated_gradients": false,
+      "by_table": [
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 4,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.444854736328125,
+          "late_logp": -0.007153375539928675,
+          "late_margin": 4.9365997314453125,
+          "projection": [
+            6.530022041719797e-06,
+            6.530022041719797e-06,
+            0.0,
+            4.558075266546342e-05,
+            0.04179908741923102
+          ],
+          "encoded": [
+            6.535185733194185e-05,
+            6.535185733194185e-05,
+            0.0,
+            0.0005248741072511552,
+            0.4813220800862607
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 2,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.03436279296875,
+          "late_logp": -1.5986675024032593,
+          "late_margin": 0.28033447265625,
+          "projection": [
+            0.004500425530760438,
+            0.004500425530760438,
+            0.0,
+            9.281268565258108e-05,
+            0.002621928395631186
+          ],
+          "encoded": [
+            0.02993802860046224,
+            0.02993802860046224,
+            0.0,
+            0.0016217242611015973,
+            0.04054780423084958
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 3,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.0172119140625,
+          "late_logp": -6.236597537994385,
+          "late_margin": 1.5628509521484375,
+          "projection": [
+            1.7496510032265896e-05,
+            1.7496510032265896e-05,
+            0.0,
+            0.0011669390788799493,
+            0.0072840533615948794
+          ],
+          "encoded": [
+            0.00013700486925626411,
+            0.00013700486925626411,
+            0.0,
+            0.02807945419365312,
+            0.1440463087952456
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 3,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.1316986083984375,
+          "late_logp": -0.005600594449788332,
+          "late_margin": 5.28765869140625,
+          "projection": [
+            0.03306830009614847,
+            0.03306830009614847,
+            0.0,
+            7.307158560382512e-06,
+            0.04292821193719579
+          ],
+          "encoded": [
+            0.4064628453405638,
+            0.4064628453405638,
+            0.0,
+            8.484774563775131e-05,
+            0.49294503602248985
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 3,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.14703369140625,
+          "late_logp": 0.0,
+          "late_margin": 21.350189208984375,
+          "projection": [
+            0.001294221924399813,
+            0.001294221924399813,
+            0.0,
+            6.226842740127895e-13,
+            0.013916262200969655
+          ],
+          "encoded": [
+            0.013991677729825026,
+            0.013991677729825026,
+            0.0,
+            1.0490080157373175e-11,
+            0.4233973671748703
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 4,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.069549560546875,
+          "late_logp": -2.6171722412109375,
+          "late_margin": 0.535400390625,
+          "projection": [
+            0.00018142110547054562,
+            0.00018142110547054562,
+            0.0,
+            0.0026272740652348156,
+            0.0062916906197296694
+          ],
+          "encoded": [
+            0.0015757345797779456,
+            0.0015757345797779456,
+            0.0,
+            0.04418112402535813,
+            0.0828399952702713
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 2,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.0725555419921875,
+          "late_logp": -9.536738616588991e-07,
+          "late_margin": 14.41973876953125,
+          "projection": [
+            0.0034584975507520885,
+            0.0034584975507520885,
+            0.0,
+            5.455885067810961e-09,
+            0.009062285518723507
+          ],
+          "encoded": [
+            0.035155825895728965,
+            0.035155825895728965,
+            0.0,
+            1.6599993425638917e-07,
+            0.26838547022005227
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 3,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.11200714111328125,
+          "late_logp": -4.768370445162873e-07,
+          "late_margin": 14.478965759277344,
+          "projection": [
+            7.51562973190592e-10,
+            7.51562973190592e-10,
+            0.0,
+            6.234647438313503e-08,
+            0.04266875455516054
+          ],
+          "encoded": [
+            2.9649164954233865e-09,
+            2.9649164954233865e-09,
+            0.0,
+            1.1033958301706081e-06,
+            0.746286168709972
+          ]
+        }
+      ],
+      "file_sha256": "e2ce86427c34a34d37a28c2cf2d39e5ef85904e5665feefc71e905f0e2cd7d19",
+      "original_sha256": "d0334d66c7051fe7641aefec177ecee82b44cdf3a493dc94854e28d83eede7c8"
+    },
+    "73780": {
+      "recorded_logp": false,
+      "unchanged_weights": true,
+      "accumulated_gradients": false,
+      "by_table": [
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 2,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.110565185546875,
+          "late_logp": -0.6443502306938171,
+          "late_margin": 0.10009765625,
+          "projection": [
+            3.906438694823668e-06,
+            2.1119394389215233e-06,
+            0.0,
+            0.002124767494227104,
+            0.029238513473408324
+          ],
+          "encoded": [
+            5.547481316430023e-05,
+            4.190319810063868e-05,
+            0.0,
+            0.04961077624251416,
+            0.682684334926782
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 2,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.0323333740234375,
+          "late_logp": -1.8114861249923706,
+          "late_margin": 0.252532958984375,
+          "projection": [
+            0.0008290752895071006,
+            0.0008290752895071006,
+            0.0,
+            0.00018466065016677053,
+            0.009150340602753765
+          ],
+          "encoded": [
+            0.012242686936697791,
+            0.012242686936697791,
+            0.0,
+            0.0018060986500436408,
+            0.06911007524421738
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 2,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.0866546630859375,
+          "late_logp": -2.590874195098877,
+          "late_margin": 2.429443359375,
+          "projection": [
+            7.553908464216988e-06,
+            4.415095941483734e-06,
+            0.0,
+            0.0013559376850928696,
+            0.007031930527076519
+          ],
+          "encoded": [
+            8.766527830022975e-05,
+            5.722348615011405e-05,
+            0.0,
+            0.02869137344525217,
+            0.13982333521917037
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 2,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.05584716796875,
+          "late_logp": -0.00027247529942542315,
+          "late_margin": 8.291458129882812,
+          "projection": [
+            0.005124172669197144,
+            0.005124172669197144,
+            0.0,
+            2.0199615313471871e-07,
+            0.022006176863006575
+          ],
+          "encoded": [
+            0.09182979342858912,
+            0.09182979342858912,
+            0.0,
+            2.982948409975182e-06,
+            0.3315060410151474
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 2,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.161712646484375,
+          "late_logp": 0.0,
+          "late_margin": 26.228836059570312,
+          "projection": [
+            2.1126247687226466e-05,
+            1.4480940163828649e-05,
+            0.0,
+            2.0572304753846332e-15,
+            0.011041671899078256
+          ],
+          "encoded": [
+            0.0003551531884105408,
+            0.00030108934578592023,
+            0.0,
+            5.411694419663778e-14,
+            0.34386447330988434
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 2,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.3134613037109375,
+          "late_logp": -3.8831186294555664,
+          "late_margin": 0.4457244873046875,
+          "projection": [
+            6.748905714974558e-05,
+            6.748905714974558e-05,
+            0.0,
+            0.003588132872480171,
+            0.0013622043156411002
+          ],
+          "encoded": [
+            0.000836735529119287,
+            0.000836735529119287,
+            0.0,
+            0.07122044979734918,
+            0.03991284220000137
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 2,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.0737152099609375,
+          "late_logp": 0.0,
+          "late_margin": 20.3349609375,
+          "projection": [
+            0.0007327282429509594,
+            0.0007327282429509594,
+            0.0,
+            3.9663395035793963e-11,
+            0.05949052760829986
+          ],
+          "encoded": [
+            0.01722253961849514,
+            0.01722253961849514,
+            0.0,
+            3.9341746544190604e-10,
+            0.42597145254909524
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 2,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.320709228515625,
+          "late_logp": -9.929640509653836e-05,
+          "late_margin": 9.471145629882812,
+          "projection": [
+            3.346405013720641e-08,
+            1.691954860682704e-08,
+            0.0,
+            1.7120263638756725e-06,
+            0.010040595741490441
+          ],
+          "encoded": [
+            3.9748969019121423e-07,
+            1.6861195774041908e-07,
+            0.0,
+            5.4023879008705905e-05,
+            0.2545747832428116
+          ]
+        }
+      ],
+      "file_sha256": "09b24d131be76484b8b51ec00764e6e5cb37816ae61c1d7c6a745ff45df9874d",
+      "original_sha256": "fa10bd1ac34c91e173902be28bb22f8d31233de50f534fa89fdb6d092d74fefb"
+    },
+    "81344": {
+      "recorded_logp": false,
+      "unchanged_weights": true,
+      "accumulated_gradients": false,
+      "by_table": [
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 6,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.5234375,
+          "late_logp": -0.10946951806545258,
+          "late_margin": 2.1568756103515625,
+          "projection": [
+            1.1837533060007924e-06,
+            1.1837533060007924e-06,
+            0.0,
+            0.00035080761584046566,
+            0.02211389068980312
+          ],
+          "encoded": [
+            3.2027616096380107e-05,
+            3.2027616096380107e-05,
+            0.0,
+            0.007822229379510121,
+            0.4930902826280732
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 8,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.0853118896484375,
+          "late_logp": -1.5364441871643066,
+          "late_margin": 0.7946624755859375,
+          "projection": [
+            0.0007216416081142048,
+            0.0007216416081142048,
+            0.0,
+            0.00010636528094294214,
+            0.002385417434112597
+          ],
+          "encoded": [
+            0.010354353973417586,
+            0.010354353973417586,
+            0.0,
+            0.003115785796752261,
+            0.08209171757182328
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 7,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.007476806640625,
+          "late_logp": -5.963076114654541,
+          "late_margin": 2.64764404296875,
+          "projection": [
+            8.147453675857471e-06,
+            8.147453675857471e-06,
+            0.0,
+            0.0028612633243677165,
+            0.017476133706123748
+          ],
+          "encoded": [
+            0.0001532320866790206,
+            0.0001532320866790206,
+            0.0,
+            0.07226539299610052,
+            0.36032936877051114
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 8,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.0446014404296875,
+          "late_logp": -0.07965092360973358,
+          "late_margin": 2.7086639404296875,
+          "projection": [
+            0.018094834480644188,
+            0.018094834480644188,
+            0.0,
+            8.588363653835709e-05,
+            0.032533889557312276
+          ],
+          "encoded": [
+            0.3373114635267788,
+            0.3373114635267788,
+            0.0,
+            0.0017491092410184424,
+            0.6831843491585099
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 6,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.102203369140625,
+          "late_logp": -1.1920928244535389e-07,
+          "late_margin": 16.141754150390625,
+          "projection": [
+            0.00018001416110812333,
+            0.00018001416110812333,
+            0.0,
+            1.3173588963461043e-10,
+            0.0341509170371641
+          ],
+          "encoded": [
+            0.001355862290749862,
+            0.001355862290749862,
+            0.0,
+            3.5876404767028753e-09,
+            0.9017425288134898
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 8,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.0311431884765625,
+          "late_logp": -2.6297388076782227,
+          "late_margin": 0.0700531005859375,
+          "projection": [
+            0.00029173662332132735,
+            0.00029173662332132735,
+            0.0,
+            0.004694130722143073,
+            0.0014701504336223149
+          ],
+          "encoded": [
+            0.0026500002094526644,
+            0.0026500002094526644,
+            0.0,
+            0.09177880761086024,
+            0.060982395248094415
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 8,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.1343841552734375,
+          "late_logp": -0.001545069506391883,
+          "late_margin": 6.4991302490234375,
+          "projection": [
+            0.002981113592646961,
+            0.002981113592646961,
+            0.0,
+            5.809294485650556e-05,
+            0.04046664698263234
+          ],
+          "encoded": [
+            0.10395267356555644,
+            0.10395267356555644,
+            0.0,
+            0.0015022203366600471,
+            1.0439830192341535
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 7,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.2998809814453125,
+          "late_logp": -0.5020933151245117,
+          "late_margin": 0.437835693359375,
+          "projection": [
+            4.917541924829986e-10,
+            4.917541924829986e-10,
+            0.0,
+            0.020582680032844868,
+            0.017683755872158573
+          ],
+          "encoded": [
+            1.2314049462208864e-08,
+            1.2314049462208864e-08,
+            0.0,
+            0.550687165029663,
+            0.47416455896304727
+          ]
+        }
+      ],
+      "file_sha256": "df180186407a51973469f493fde066434074b46af67909b9f9cef7d0baf7f8d3",
+      "original_sha256": "7f01eb72f9ee6aad7873963a96e152c418d322db9844a08c9130c332950aec8c"
+    },
+    "86800": {
+      "recorded_logp": true,
+      "unchanged_weights": true,
+      "accumulated_gradients": false,
+      "by_table": [
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 1,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.11798095703125,
+          "late_logp": -0.002848617034032941,
+          "late_margin": 5.8594970703125,
+          "projection": [
+            6.550106100653348e-07,
+            6.550106100653348e-07,
+            0.0,
+            8.699085064649791e-06,
+            0.019989076468503147
+          ],
+          "encoded": [
+            1.2185929955223238e-05,
+            1.2185929955223238e-05,
+            0.0,
+            0.00016538187278815456,
+            0.3800217605385391
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 1,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.018096923828125,
+          "late_logp": -1.4033539295196533,
+          "late_margin": 0.1630706787109375,
+          "projection": [
+            0.0004266993119677762,
+            0.0004266993119677762,
+            0.0,
+            6.577011021088466e-05,
+            0.0013702493766003083
+          ],
+          "encoded": [
+            0.0021679966064305197,
+            0.0021679966064305197,
+            0.0,
+            0.0013003677747506536,
+            0.01879517157628945
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 1,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.00689697265625,
+          "late_logp": -2.0279009342193604,
+          "late_margin": 1.5390777587890625,
+          "projection": [
+            3.152336773067306e-07,
+            3.152336773067306e-07,
+            0.0,
+            0.0019659789643037212,
+            0.029615277221192945
+          ],
+          "encoded": [
+            2.187164508455731e-06,
+            2.187164508455731e-06,
+            0.0,
+            0.022601088465301435,
+            0.2255289954171848
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 1,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.0505828857421875,
+          "late_logp": -0.028486821800470352,
+          "late_margin": 3.57977294921875,
+          "projection": [
+            0.01661745491861139,
+            0.01661745491861139,
+            0.0,
+            5.908738276786107e-06,
+            0.006577989601970505
+          ],
+          "encoded": [
+            0.14158856620746385,
+            0.14158856620746385,
+            0.0,
+            0.0001476320366529933,
+            0.1646416339905603
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 108822.6875,
+          "late_heads_reading_suffix": 0,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.0,
+          "late_logp": -2.658331868587993e-05,
+          "late_margin": 10.53436279296875,
+          "projection": [
+            0.00043078681069255124,
+            0.00043078681069255124,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "encoded": [
+            0.00652918040204159,
+            0.00652918040204159,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 0.0,
+          "late_heads_reading_suffix": 1,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.05841064453125,
+          "late_logp": -2.9400205612182617,
+          "late_margin": 0.301300048828125,
+          "projection": [
+            6.093871234013799e-05,
+            6.093871234013799e-05,
+            0.0,
+            0.0031238151957344805,
+            0.0016964679826099846
+          ],
+          "encoded": [
+            0.00044553605382781597,
+            0.00044553605382781597,
+            0.0,
+            0.0250758156298987,
+            0.03969651539409794
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 130526.125,
+          "late_heads_reading_suffix": 0,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.0,
+          "late_logp": -0.00032455421751365066,
+          "late_margin": 8.048294067382812,
+          "projection": [
+            0.00044054840843355306,
+            0.00044054840843355306,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "encoded": [
+            0.008484074045901149,
+            0.008484074045901149,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "late_min_head_gap_to_suffix": 89214.125,
+          "late_heads_reading_suffix": 0,
+          "early_max_score_change": 0.0,
+          "late_max_score_change": 0.0,
+          "late_logp": -0.0001481661747675389,
+          "late_margin": 8.821945190429688,
+          "projection": [
+            8.990321145964166e-09,
+            8.990321145964166e-09,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "encoded": [
+            1.0916973372172983e-07,
+            1.0916973372172983e-07,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      ],
+      "file_sha256": "7953e75cd3a7c29d99fca9e30f4018dff17546105b02c240a62f4e02b33e64e5",
+      "original_sha256": "639ccda15452ef101561e836f684f238cb985bfcf412edd48fb063e383d4c720"
+    }
+  }
+}

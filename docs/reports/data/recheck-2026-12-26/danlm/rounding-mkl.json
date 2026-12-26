@@ -1,0 +1,90 @@
+{
+  "torch": "2.16.0+cpu",
+  "mkl_cbwr": "COMPATIBLE",
+  "legs": [
+    {
+      "deal": 85,
+      "leg": "b",
+      "tribute": "anti",
+      "old": [
+        -3,
+        77
+      ],
+      "new": [
+        -1,
+        97
+      ],
+      "cpu": [
+        -1,
+        97
+      ],
+      "step": 11,
+      "mover": "Sketch",
+      "seat": 3,
+      "chosen": "Pass",
+      "runner_up": "Bomb",
+      "gap": 1.52587890625e-05,
+      "next_smallest_gap": 0.0019080638885498047,
+      "runner_up_then_greedy": [
+        -3,
+        77
+      ]
+    },
+    {
+      "deal": 714,
+      "leg": "a",
+      "tribute": "none",
+      "old": [
+        3,
+        82
+      ],
+      "new": [
+        3,
+        91
+      ],
+      "cpu": [
+        3,
+        91
+      ],
+      "step": 37,
+      "mover": "Sketch",
+      "seat": 2,
+      "chosen": "Pass",
+      "runner_up": "Single",
+      "gap": 6.103515625e-05,
+      "next_smallest_gap": 0.0025457143783569336,
+      "runner_up_then_greedy": [
+        3,
+        82
+      ]
+    },
+    {
+      "deal": 1059,
+      "leg": "a",
+      "tribute": "single",
+      "old": [
+        3,
+        58
+      ],
+      "new": [
+        -3,
+        94
+      ],
+      "cpu": [
+        3,
+        58
+      ],
+      "step": 6,
+      "mover": "DanLM",
+      "seat": 1,
+      "chosen": "Bomb",
+      "runner_up": "Pass",
+      "gap": 4.76837158203125e-07,
+      "next_smallest_gap": 0.0002586841583251953,
+      "runner_up_then_greedy": [
+        -3,
+        94
+      ]
+    }
+  ]
+}

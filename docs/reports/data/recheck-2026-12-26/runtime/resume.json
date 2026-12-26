@@ -1,0 +1,73 @@
+{
+  "collected_toronto": "2026-12-26T02:44:24-05:00",
+  "reports": [
+    225
+  ],
+  "scope": "Two independent one-update CPU resumes of one tiny random u0 checkpoint. Tests option handling only. No 5090, MPS, eight-rank memory or speed measurement.",
+  "commands_from_built_checkout": [
+    "export PYTHONPATH=python:oracle:. OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1",
+    "D=$(mktemp -d)",
+    "python -c 'import sys; from train.history_ppo import HistoryTrainer; from tests.helpers import small_trainer; HistoryTrainer(small_trainer(num_envs=128,steps_per_update=64,torch_threads=1),sys.argv[1]).save()' \"$D/base\"",
+    "python -m train.history_ppo --output \"$D/ordinary\" --resume \"$D/base/latest.pt\" --updates 1 --num-envs 64",
+    "python -m train.history_ppo --output \"$D/override\" --resume \"$D/base/latest.pt\" --updates 1 --resume-set num_envs=64",
+    "python -m pytest -q tests/test_history_ppo.py::test_cli_warns_only_for_explicit_resume_mismatches tests/test_history_ddp.py::test_launcher_continues_single_process_lineage_with_global_counters"
+  ],
+  "source": {
+    "revision": "db24f422e217011faa2e8749f99a0cc5111722b5",
+    "dirty": true,
+    "source_sha256": "2c5c9180484732357779015e7006d94c31c055881cd72c1edb279866f45841ac"
+  },
+  "cli_sha256": {
+    "tests/helpers.py": "6bbae5e7a2fbfe7b5e0d5332c79ec93acdb1da13e31d9d57c5858bf039bbae2b",
+    "train/history_config.py": "1804247816b18197e4e14a0e4a9a0d0f49e1a920ba6aa98a9a6994d015172965",
+    "train/history_ppo.py": "7e1bef0598a62b00df733b0672757e1f2dbec2f33c61f30074892063c43a4673",
+    "train/history_resume.py": "ee45dbea917cfbcb89dc46a56ffe8df16de4bcf827a41791578cc67d87fbd2a0"
+  },
+  "python": "3.12.3",
+  "torch": "2.16.0+cpu",
+  "device": "cpu",
+  "engine_digest": "2dc636ab06cbb36f47fd16d96b9301d89baa2b7ad8233354c494113b72473da6",
+  "engine_binary_sha256": "121f6cd2c79fccf3844b86bfc71cb9f9d7601e68eacaf3380d42961eabce0645",
+  "checkpoint_sha256": "6a3fc99b31a6b510f797137a8a83932bf05821dfee51bfe102eb68f730fe12b5",
+  "replay_note": "Commands assume an unchanged source tree during each pair. The original pair used one frozen source snapshot. New runs generate new lineage IDs and timestamps, so compare settings and counts rather than receipt hashes.",
+  "runs": [
+    {
+      "arm": "ordinary",
+      "effective_num_envs": 128,
+      "stderr": "WARNING: --resume: --num-envs=64 ignored (effective=128). use --resume-set num_envs=64 to change it",
+      "config_changes": [],
+      "metrics": {
+        "update": 1,
+        "step_decisions": 8192,
+        "collection_steps": 64,
+        "decisions": 8192
+      },
+      "manifest_sha256": "831761174aec658fc386877d3f0efb4e52ae63f1ebfec46a6198fe70127fe8c7",
+      "metrics_sha256": "fae3d328d39b4f991ca1eb4c05071a863826a29c3a95f0cde0831faab7d4ebd9"
+    },
+    {
+      "arm": "override",
+      "effective_num_envs": 64,
+      "stderr": "",
+      "config_changes": [
+        {
+          "at_update": 0,
+          "changes": {
+            "num_envs": [
+              128,
+              64
+            ]
+          }
+        }
+      ],
+      "metrics": {
+        "update": 1,
+        "step_decisions": 4096,
+        "collection_steps": 64,
+        "decisions": 4096
+      },
+      "manifest_sha256": "ae2f9e2b1d2fdceaffd4a8d4614f95619b2b1d7b33675e0b5289368a1c46f933",
+      "metrics_sha256": "e0c9e9a46d3ee3440694e4fcce1ba798e1ccd8ea6917ce7065cfcc6f100f4fd9"
+    }
+  ]
+}

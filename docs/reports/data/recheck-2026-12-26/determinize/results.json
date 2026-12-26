@@ -1,0 +1,11 @@
+{
+  "base": "db24f42", "deals_per_profile": 256, "stages": 3, "observers": 4, "draws_per_sampler": 8,
+  "checks": [
+    {"profile": "house", "sampler": "uniform", "no_tribute": 64, "single": 60, "double": 102, "anti": 30, "wild_tributes": 0, "worlds": 24576, "invalid_before": 2939, "invalid_after": 0, "same_no_transfer": 9024, "different_private_input": 20624, "different_sample_for_same_public_info": 0},
+    {"profile": "house", "sampler": "weighted", "no_tribute": 64, "single": 60, "double": 102, "anti": 30, "wild_tributes": 0, "worlds": 24576, "invalid_before": 2842, "invalid_after": 0, "same_no_transfer": 9024, "different_private_input": 20624, "different_sample_for_same_public_info": 0},
+    {"profile": "ogd", "sampler": "uniform", "no_tribute": 64, "single": 60, "double": 102, "anti": 30, "wild_tributes": 0, "worlds": 24576, "invalid_before": 2822, "invalid_after": 0, "same_no_transfer": 9024, "different_private_input": 20456, "different_sample_for_same_public_info": 0},
+    {"profile": "ogd", "sampler": "weighted", "no_tribute": 64, "single": 60, "double": 102, "anti": 30, "wild_tributes": 0, "worlds": 24576, "invalid_before": 2759, "invalid_after": 0, "same_no_transfer": 9024, "different_private_input": 20456, "different_sample_for_same_public_info": 0},
+    {"profile": "botzone", "sampler": "uniform", "no_tribute": 64, "single": 60, "double": 102, "anti": 30, "wild_tributes": 13, "worlds": 24576, "invalid_before": 2891, "invalid_after": 0, "same_no_transfer": 9024, "different_private_input": 20560, "different_sample_for_same_public_info": 0},
+    {"profile": "botzone", "sampler": "weighted", "no_tribute": 64, "single": 60, "double": 102, "anti": 30, "wild_tributes": 13, "worlds": 24576, "invalid_before": 2794, "invalid_after": 0, "same_no_transfer": 9024, "different_private_input": 20560, "different_sample_for_same_public_info": 0}
+  ]
+}

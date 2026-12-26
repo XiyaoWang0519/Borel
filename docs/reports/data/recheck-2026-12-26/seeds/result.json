@@ -1,0 +1,46 @@
+{
+  "legacy_revision": "db24f42",
+  "engine_source_digest": "2dc636ab06cbb36f47fd16d96b9301d89baa2b7ad8233354c494113b72473da6",
+  "unit": "Equal initial VecEnv state hashes at the same table, earlier rank r vs later rank r-1.",
+  "ranks": 8,
+  "tables_per_rank": 128,
+  "comparisons_per_gap": 896,
+  "scope": "Exact counts for synthetic starts. Later play and training outcomes were outside the test.",
+  "effect": "Update zero is unchanged. Resuming at a positive update changes deals even on rank zero.",
+  "probes": [
+    {
+      "seed": 2026122101,
+      "first_update": 0,
+      "same_first_session": true,
+      "gap_10000": {
+        "legacy": 896,
+        "legacy_to_fixed": 0,
+        "fixed": 0,
+        "replay_identical": true
+      },
+      "gap_10001": {
+        "legacy": 0,
+        "legacy_to_fixed": 0,
+        "fixed": 0,
+        "replay_identical": true
+      }
+    },
+    {
+      "seed": 2026122193,
+      "first_update": 3720,
+      "same_first_session": false,
+      "gap_10000": {
+        "legacy": 896,
+        "legacy_to_fixed": 0,
+        "fixed": 0,
+        "replay_identical": true
+      },
+      "gap_10001": {
+        "legacy": 0,
+        "legacy_to_fixed": 0,
+        "fixed": 0,
+        "replay_identical": true
+      }
+    }
+  ]
+}

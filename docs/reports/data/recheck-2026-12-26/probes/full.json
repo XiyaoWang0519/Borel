@@ -1,0 +1,2934 @@
+{
+ "source_base": "db24f422e217011faa2e8749f99a0cc5111722b5",
+ "inputs_sha256": {
+  "analysis.tgz": "5ee66fe85929d24493cd8b259669dc44c715e57f3bc81859b75627fdaf3df709",
+  "numbers.tgz": "648fc82ea8d94c1fe0ce89c8aaeb3f08577f3f3981d43c6858e575769a1588b5",
+  "trials.tgz": "f80f9057363e75b1e3193832b00e44624164c9afe88b02b0d01a2b8a600cdadb",
+  "seeds.tgz": "13cc134009a46fccb5a6c21034c3adcf97f3edca806d13875b96177fea81099f"
+ },
+ "method": "Pass 1 fits all stages on groups 0-2, selects on 3. Pass 2 locks parameters, refits through 3. Null keeps baseline. Estimates cross-fit only within the current pass.",
+ "intervals": "Estimate, pointwise normal 95% match-cluster limits, decision-weighted, conditional on fitted models and directions. No correction for multiple comparisons.",
+ "units": "Benefits are MSE reductions. Branch compares adding each block to board+activation. fixed_1 forces ridge 1. diff_pp is target minus mean of 48 matched shuffles in percentage points.",
+ "full_old": {
+  "params": {
+   "gain_board": 1.0,
+   "gain_activation": 10.0,
+   "gain_direct": 10.0,
+   "gain_true_counts_and_ability": 10.0,
+   "gain_true_with_hands": 10.0,
+   "loss_board": 1.0,
+   "loss_activation": 100.0,
+   "loss_direct": 10.0,
+   "loss_true_counts_and_ability": null,
+   "loss_true_with_hands": null,
+   "net_board": 10.0,
+   "net_activation": 100.0,
+   "net_direct": 10.0,
+   "net_true_counts_and_ability": 10.0,
+   "net_true_with_hands": 10.0
+  },
+  "held": 3634,
+  "matches": 384,
+  "gain": {
+   "activation_mse": [
+    0.6826713,
+    0.58926356,
+    0.77607904
+   ],
+   "activation_vs_board": [
+    0.00055121,
+    -0.00090289,
+    0.00200532
+   ],
+   "true_counts_and_ability": [
+    0.00051526,
+    -0.00067571,
+    0.00170624
+   ],
+   "true_counts_and_ability_fixed_1": [
+    -0.0029462,
+    -0.00671305,
+    0.00082065
+   ],
+   "true_with_hands": [
+    0.00063756,
+    -0.00142402,
+    0.00269913
+   ],
+   "true_with_hands_fixed_1": [
+    -0.00859957,
+    -0.0154538,
+    -0.00174535
+   ]
+  },
+  "loss": {
+   "activation_mse": [
+    1.24256831,
+    1.11906491,
+    1.36607172
+   ],
+   "activation_vs_board": [
+    0.00373516,
+    0.00127854,
+    0.00619177
+   ],
+   "true_counts_and_ability": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "true_counts_and_ability_fixed_1": [
+    -0.00166131,
+    -0.00612021,
+    0.00279759
+   ],
+   "true_with_hands": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "true_with_hands_fixed_1": [
+    -0.01180217,
+    -0.02192446,
+    -0.00167988
+   ]
+  },
+  "net": {
+   "activation_mse": [
+    2.29644686,
+    2.09574254,
+    2.49715118
+   ],
+   "activation_vs_board": [
+    0.02658965,
+    0.01733452,
+    0.03584477
+   ],
+   "direct_switch_net": [
+    -0.00302697,
+    -0.02132788,
+    0.01527394
+   ],
+   "activation_switch_net": [
+    -0.00247661,
+    -0.01835783,
+    0.01340461
+   ],
+   "true_counts_and_ability": [
+    0.00037819,
+    -0.00297369,
+    0.00373007
+   ],
+   "true_counts_and_ability_fixed_1": [
+    -0.00950292,
+    -0.02068566,
+    0.00167981
+   ],
+   "true_with_hands": [
+    0.00067158,
+    -0.00499291,
+    0.00633606
+   ],
+   "true_with_hands_fixed_1": [
+    -0.02050584,
+    -0.04187207,
+    0.00086039
+   ]
+  }
+ },
+ "full_old_note": "Final frozen contrast and recorded probabilities. Two underflowed runner-up scores recovered by CPU forward. No full per-candidate activations for estimated counts/ability.",
+ "full_flip_bounds": {
+  "next_opponent": {
+   "archive": {
+    "n": 2806,
+    "excluded": 176,
+    "feasible_diff_pp": [
+     -0.4038964,
+     0.4632929
+    ]
+   },
+   "new": {
+    "n": 3977,
+    "excluded": 237,
+    "feasible_diff_pp": [
+     -0.366168,
+     0.4526025
+    ]
+   }
+  },
+  "next_opponent_extra": {
+   "archive": {
+    "n": 2806,
+    "excluded": 176,
+    "feasible_diff_pp": [
+     -0.2472381,
+     0.427655
+    ]
+   },
+   "new": {
+    "n": 3977,
+    "excluded": 237,
+    "feasible_diff_pp": [
+     -0.2750189,
+     0.3771687
+    ]
+   }
+  },
+  "partner": {
+   "archive": {
+    "n": 2768,
+    "excluded": 214,
+    "feasible_diff_pp": [
+     -0.3567558,
+     0.3251445
+    ]
+   },
+   "new": {
+    "n": 3869,
+    "excluded": 345,
+    "feasible_diff_pp": [
+     -0.2724649,
+     0.2584647
+    ]
+   }
+  },
+  "partner_extra": {
+   "archive": {
+    "n": 2768,
+    "excluded": 214,
+    "feasible_diff_pp": [
+     -0.3650349,
+     0.1806358
+    ]
+   },
+   "new": {
+    "n": 3869,
+    "excluded": 345,
+    "feasible_diff_pp": [
+     -0.2681571,
+     0.3101577
+    ]
+   }
+  },
+  "previous_opponent": {
+   "archive": {
+    "n": 2842,
+    "excluded": 140,
+    "feasible_diff_pp": [
+     -0.2946868,
+     0.3166784
+    ]
+   },
+   "new": {
+    "n": 3952,
+    "excluded": 262,
+    "feasible_diff_pp": [
+     -0.3605769,
+     0.6072874
+    ]
+   }
+  },
+  "previous_opponent_extra": {
+   "archive": {
+    "n": 2842,
+    "excluded": 140,
+    "feasible_diff_pp": [
+     -0.2221147,
+     0.1759324
+    ]
+   },
+   "new": {
+    "n": 3952,
+    "excluded": 262,
+    "feasible_diff_pp": [
+     -0.2593623,
+     0.2783401
+    ]
+   }
+  }
+ },
+ "bounds_note": "The original per-point flip files were not archived. These deterministic limits on the old final-model effect use aggregate counts and live-seat denominators, not sampling uncertainty.",
+ "sample_rule": "Within each group keep local match numbers divisible by 1. Same points for every re-evaluated age. Refit probes and interventions on this subsample only.",
+ "sample": {
+  "68722": {
+   "model_digest": "e7514b1a9aded9a2dc50efb5cd4b6adb5dfd8334ecdd12460fe063cb8bd69d3a",
+   "checkpoint_sha256": "bb430033f477c21c612e54ccc7649ab2d6e29c187e3f250c2b11707cf163f6be",
+   "recorded": 9037,
+   "changed": 0,
+   "max_probability_error": 0.00014375303665103978,
+   "readout_params": {
+    "first": 0.01,
+    "partner_first_private": 10.0,
+    "partner_first_read": 1.0,
+    "partner_first_state": 10.0,
+    "rank2_private": 1.0,
+    "rank2_read": null,
+    "rank2_state": 0.1,
+    "rank2_extra": null,
+    "rank4_private": 1.0,
+    "rank4_read": 10.0,
+    "rank4_state": 1.0,
+    "rank4_extra": 100.0,
+    "any_board": 0.01,
+    "any_aux": 0.01,
+    "any_extra": 0.1,
+    "any_x": 0.1,
+    "any_public": 1.0,
+    "any_private": 1.0,
+    "any_read": 1.0,
+    "any_state": 1.0,
+    "any_hiddenlast": 1.0,
+    "any_cand0": 0.1,
+    "any_cand1": 0.1,
+    "any_cand2": 0.1,
+    "any_cand3": 0.1,
+    "any_cand4": 0.1,
+    "any_cand5": 0.1,
+    "any_cand6": 0.1,
+    "ordinary_board": 0.01,
+    "ordinary_aux": 0.01,
+    "ordinary_extra": 0.1,
+    "ordinary_x": 0.1,
+    "finish_board": 0.01,
+    "finish_aux": 0.01,
+    "finish_extra": 0.01,
+    "finish_x": 0.01,
+    "bomb_only_board": 0.01,
+    "bomb_only_aux": 0.01,
+    "bomb_only_extra": 0.1,
+    "bomb_only_x": 0.1
+   },
+   "readouts": {
+    "archive": {
+     "partner_first_private": [
+      0.01263698,
+      0.00938173,
+      0.01589223
+     ],
+     "partner_first_read": [
+      0.01155047,
+      0.00785508,
+      0.01524585
+     ],
+     "partner_first_state": [
+      0.01953681,
+      0.0155262,
+      0.02354742
+     ],
+     "rank2_private": [
+      0.02298285,
+      0.02196575,
+      0.02399996
+     ],
+     "rank2_read": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rank2_state": [
+      0.02652243,
+      0.02532952,
+      0.02771534
+     ],
+     "rank2_extra": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rank4_private": [
+      0.00169855,
+      0.00143023,
+      0.00196687
+     ],
+     "rank4_read": [
+      0.00011964,
+      7.637e-05,
+      0.00016291
+     ],
+     "rank4_state": [
+      0.00081224,
+      0.00065225,
+      0.00097224
+     ],
+     "rank4_extra": [
+      8.644e-05,
+      6.035e-05,
+      0.00011253
+     ],
+     "any_extra": [
+      0.00813748,
+      0.00683825,
+      0.00943672
+     ],
+     "next_opponent_extra": [
+      0.00573998,
+      0.00395022,
+      0.00752973
+     ],
+     "partner_extra": [
+      0.01175091,
+      0.0093905,
+      0.01411132
+     ],
+     "previous_opponent_extra": [
+      0.00594595,
+      0.00378608,
+      0.00810581
+     ],
+     "any_x": [
+      0.0130674,
+      0.01144762,
+      0.01468718
+     ],
+     "who": [
+      0.05244029,
+      0.02418898,
+      0.0806916
+     ],
+     "any_public": [
+      0.0004913,
+      4.843e-05,
+      0.00093417
+     ],
+     "any_private": [
+      0.00781004,
+      0.00633559,
+      0.0092845
+     ],
+     "any_read": [
+      0.00363583,
+      0.00272776,
+      0.0045439
+     ],
+     "any_state": [
+      0.01071869,
+      0.0092448,
+      0.01219257
+     ],
+     "any_hiddenlast": [
+      0.00482048,
+      0.00411319,
+      0.00552776
+     ],
+     "any_cand0": [
+      0.01262051,
+      0.01101112,
+      0.0142299
+     ],
+     "any_cand1": [
+      0.01260187,
+      0.01098855,
+      0.01421518
+     ],
+     "any_cand2": [
+      0.01258268,
+      0.01096923,
+      0.01419613
+     ],
+     "any_cand3": [
+      0.0125855,
+      0.01097167,
+      0.01419932
+     ],
+     "any_cand4": [
+      0.01258428,
+      0.01096315,
+      0.01420541
+     ],
+     "any_cand5": [
+      0.01281295,
+      0.01116778,
+      0.01445811
+     ],
+     "any_cand6": [
+      0.01289107,
+      0.01127051,
+      0.01451162
+     ],
+     "ordinary_extra": [
+      0.00107564,
+      0.00056985,
+      0.00158143
+     ],
+     "ordinary_x": [
+      0.00156298,
+      0.0009556,
+      0.00217037
+     ],
+     "finish_extra": [
+      0.0041627,
+      0.00287863,
+      0.00544677
+     ],
+     "finish_x": [
+      0.00479316,
+      0.00332603,
+      0.00626028
+     ],
+     "bomb_only_extra": [
+      0.00767156,
+      0.00608131,
+      0.00926182
+     ],
+     "bomb_only_x": [
+      0.01138823,
+      0.00958844,
+      0.01318803
+     ]
+    },
+    "new": {
+     "partner_first_private": [
+      0.00820558,
+      0.00550894,
+      0.01090223
+     ],
+     "partner_first_read": [
+      0.0033509,
+      -0.00031786,
+      0.00701965
+     ],
+     "partner_first_state": [
+      0.01023527,
+      0.00667096,
+      0.01379958
+     ],
+     "rank2_private": [
+      0.02048838,
+      0.01934551,
+      0.02163124
+     ],
+     "rank2_read": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rank2_state": [
+      0.02322231,
+      0.02189898,
+      0.02454564
+     ],
+     "rank2_extra": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rank4_private": [
+      0.0012893,
+      0.00102736,
+      0.00155125
+     ],
+     "rank4_read": [
+      0.00016662,
+      0.00011805,
+      0.00021518
+     ],
+     "rank4_state": [
+      0.00071333,
+      0.00056903,
+      0.00085763
+     ],
+     "rank4_extra": [
+      9.948e-05,
+      7.037e-05,
+      0.00012859
+     ],
+     "any_extra": [
+      0.00817006,
+      0.00682811,
+      0.009512
+     ],
+     "next_opponent_extra": [
+      0.00440294,
+      0.0027677,
+      0.00603818
+     ],
+     "partner_extra": [
+      0.01146303,
+      0.00921749,
+      0.01370857
+     ],
+     "previous_opponent_extra": [
+      0.00716877,
+      0.00492644,
+      0.00941111
+     ],
+     "any_x": [
+      0.01244602,
+      0.0107738,
+      0.01411823
+     ],
+     "who": [
+      0.02928571,
+      0.00678168,
+      0.05178975
+     ],
+     "any_public": [
+      0.00025275,
+      -0.00018325,
+      0.00068875
+     ],
+     "any_private": [
+      0.00736246,
+      0.00579457,
+      0.00893036
+     ],
+     "any_read": [
+      0.00270132,
+      0.00165113,
+      0.00375151
+     ],
+     "any_state": [
+      0.01037032,
+      0.00881734,
+      0.0119233
+     ],
+     "any_hiddenlast": [
+      0.00455596,
+      0.0039108,
+      0.00520112
+     ],
+     "any_cand0": [
+      0.01191862,
+      0.0102975,
+      0.01353975
+     ],
+     "any_cand1": [
+      0.01189634,
+      0.01028022,
+      0.01351245
+     ],
+     "any_cand2": [
+      0.01187014,
+      0.01026055,
+      0.01347974
+     ],
+     "any_cand3": [
+      0.01186926,
+      0.01026196,
+      0.01347657
+     ],
+     "any_cand4": [
+      0.01190571,
+      0.01029536,
+      0.01351606
+     ],
+     "any_cand5": [
+      0.01235175,
+      0.01070322,
+      0.01400028
+     ],
+     "any_cand6": [
+      0.01238716,
+      0.01072838,
+      0.01404595
+     ],
+     "ordinary_extra": [
+      0.00106677,
+      0.00062922,
+      0.00150433
+     ],
+     "ordinary_x": [
+      0.00166502,
+      0.00112575,
+      0.00220429
+     ],
+     "finish_extra": [
+      0.00335981,
+      0.00207705,
+      0.00464257
+     ],
+     "finish_x": [
+      0.00394213,
+      0.00245085,
+      0.00543342
+     ],
+     "bomb_only_extra": [
+      0.00882221,
+      0.0073961,
+      0.01024832
+     ],
+     "bomb_only_x": [
+      0.01276417,
+      0.01104127,
+      0.01448708
+     ]
+    }
+   },
+   "intervention": {
+    "next_opponent": {
+     "archive": {
+      "n": 2806,
+      "target_flips": 11,
+      "shuffled_flips_of_48": 494,
+      "diff_pp": [
+       0.02524353,
+       -0.14561313,
+       0.19610018
+      ],
+      "axis_benefit": [
+       0.01053819,
+       0.00724478,
+       0.0138316
+      ]
+     },
+     "new": {
+      "n": 3977,
+      "target_flips": 15,
+      "shuffled_flips_of_48": 486,
+      "diff_pp": [
+       0.12257983,
+       -0.05051897,
+       0.29567864
+      ],
+      "axis_benefit": [
+       0.00646437,
+       0.00350445,
+       0.0094243
+      ]
+     }
+    },
+    "next_opponent_extra": {
+     "archive": {
+      "n": 2806,
+      "target_flips": 10,
+      "shuffled_flips_of_48": 277,
+      "diff_pp": [
+       0.1507187,
+       -0.00905422,
+       0.31049162
+      ],
+      "axis_benefit": [
+       0.00304364,
+       0.00072292,
+       0.00536436
+      ]
+     },
+     "new": {
+      "n": 3977,
+      "target_flips": 10,
+      "shuffled_flips_of_48": 382,
+      "diff_pp": [
+       0.05133685,
+       -0.09572721,
+       0.19840092
+      ],
+      "axis_benefit": [
+       0.0002973,
+       -0.00177683,
+       0.00237143
+      ]
+     }
+    },
+    "partner": {
+     "archive": {
+      "n": 2768,
+      "target_flips": 4,
+      "shuffled_flips_of_48": 311,
+      "diff_pp": [
+       -0.08956527,
+       -0.2162396,
+       0.03710906
+      ],
+      "axis_benefit": [
+       0.01180223,
+       0.00877211,
+       0.01483234
+      ]
+     },
+     "new": {
+      "n": 3869,
+      "target_flips": 9,
+      "shuffled_flips_of_48": 354,
+      "diff_pp": [
+       0.04200052,
+       -0.07552494,
+       0.15952597
+      ],
+      "axis_benefit": [
+       0.01008823,
+       0.00723368,
+       0.01294277
+      ]
+     }
+    },
+    "partner_extra": {
+     "archive": {
+      "n": 2768,
+      "target_flips": 5,
+      "shuffled_flips_of_48": 300,
+      "diff_pp": [
+       -0.04515896,
+       -0.17785063,
+       0.08753271
+      ],
+      "axis_benefit": [
+       0.00995567,
+       0.00707488,
+       0.01283646
+      ]
+     },
+     "new": {
+      "n": 3869,
+      "target_flips": 11,
+      "shuffled_flips_of_48": 364,
+      "diff_pp": [
+       0.08830878,
+       -0.03927357,
+       0.21589113
+      ],
+      "axis_benefit": [
+       0.00912578,
+       0.00639169,
+       0.01185986
+      ]
+     }
+    },
+    "previous_opponent": {
+     "archive": {
+      "n": 2842,
+      "target_flips": 6,
+      "shuffled_flips_of_48": 256,
+      "diff_pp": [
+       0.02345766,
+       -0.13229822,
+       0.17921354
+      ],
+      "axis_benefit": [
+       0.00979412,
+       0.00651867,
+       0.01306957
+      ]
+     },
+     "new": {
+      "n": 3952,
+      "target_flips": 17,
+      "shuffled_flips_of_48": 624,
+      "diff_pp": [
+       0.10121457,
+       -0.07314634,
+       0.27557549
+      ],
+      "axis_benefit": [
+       0.01147164,
+       0.00850961,
+       0.01443367
+      ]
+     }
+    },
+    "previous_opponent_extra": {
+     "archive": {
+      "n": 2842,
+      "target_flips": 4,
+      "shuffled_flips_of_48": 224,
+      "diff_pp": [
+       -0.02345766,
+       -0.13972059,
+       0.09280527
+      ],
+      "axis_benefit": [
+       0.00520181,
+       0.00246785,
+       0.00793578
+      ]
+     },
+     "new": {
+      "n": 3952,
+      "target_flips": 9,
+      "shuffled_flips_of_48": 457,
+      "diff_pp": [
+       -0.01317898,
+       -0.15613644,
+       0.12977848
+      ],
+      "axis_benefit": [
+       0.00644647,
+       0.00389603,
+       0.00899691
+      ]
+     }
+    }
+   },
+   "branch": {
+    "params": {
+     "gain_board": 1.0,
+     "gain_activation": 10.0,
+     "gain_direct": 10.0,
+     "gain_true_counts_and_ability": 10.0,
+     "gain_true_with_hands": 10.0,
+     "gain_estimates": 10.0,
+     "loss_board": 1.0,
+     "loss_activation": 100.0,
+     "loss_direct": 10.0,
+     "loss_true_counts_and_ability": null,
+     "loss_true_with_hands": null,
+     "loss_estimates": null,
+     "net_board": 10.0,
+     "net_activation": 100.0,
+     "net_direct": 10.0,
+     "net_true_counts_and_ability": 10.0,
+     "net_true_with_hands": 10.0,
+     "net_estimates": 1.0
+    },
+    "held": 3634,
+    "matches": 384,
+    "gain": {
+     "activation_mse": [
+      0.6826713,
+      0.58926356,
+      0.77607904
+     ],
+     "activation_vs_board": [
+      0.00055121,
+      -0.00090289,
+      0.00200532
+     ],
+     "true_counts_and_ability": [
+      0.00051526,
+      -0.00067571,
+      0.00170624
+     ],
+     "true_counts_and_ability_fixed_1": [
+      -0.0029462,
+      -0.00671305,
+      0.00082065
+     ],
+     "true_with_hands": [
+      0.00063756,
+      -0.00142402,
+      0.00269913
+     ],
+     "true_with_hands_fixed_1": [
+      -0.00859957,
+      -0.0154538,
+      -0.00174535
+     ],
+     "estimates": [
+      0.00095017,
+      -0.00036481,
+      0.00226515
+     ],
+     "estimates_fixed_1": [
+      -0.00074242,
+      -0.00380696,
+      0.00232212
+     ]
+    },
+    "loss": {
+     "activation_mse": [
+      1.24256831,
+      1.1190649,
+      1.36607171
+     ],
+     "activation_vs_board": [
+      0.00373516,
+      0.00127854,
+      0.00619177
+     ],
+     "true_counts_and_ability": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "true_counts_and_ability_fixed_1": [
+      -0.00166131,
+      -0.00612021,
+      0.00279759
+     ],
+     "true_with_hands": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "true_with_hands_fixed_1": [
+      -0.01180217,
+      -0.02192446,
+      -0.00167988
+     ],
+     "estimates": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "estimates_fixed_1": [
+      -0.00130691,
+      -0.00570885,
+      0.00309503
+     ]
+    },
+    "net": {
+     "activation_mse": [
+      2.29644686,
+      2.09574254,
+      2.49715117
+     ],
+     "activation_vs_board": [
+      0.02658965,
+      0.01733453,
+      0.03584477
+     ],
+     "direct_switch_net": [
+      -0.00302697,
+      -0.02132788,
+      0.01527394
+     ],
+     "activation_switch_net": [
+      -0.00247661,
+      -0.01835783,
+      0.01340461
+     ],
+     "true_counts_and_ability": [
+      0.00037819,
+      -0.00297369,
+      0.00373007
+     ],
+     "true_counts_and_ability_fixed_1": [
+      -0.00950292,
+      -0.02068565,
+      0.00167981
+     ],
+     "true_with_hands": [
+      0.00067158,
+      -0.00499291,
+      0.00633606
+     ],
+     "true_with_hands_fixed_1": [
+      -0.02050584,
+      -0.04187207,
+      0.00086039
+     ],
+     "estimates": [
+      -0.00794917,
+      -0.01915008,
+      0.00325174
+     ],
+     "estimates_fixed_1": [
+      -0.00794917,
+      -0.01915008,
+      0.00325174
+     ]
+    }
+   },
+   "mean_abs_contrast_error": 5.437910033379012e-08
+  },
+  "36456": {
+   "model_digest": "7c865b6550f4abeaae7d4efc24a9d59c74e33409d99508ca1c838b6fbccd0358",
+   "checkpoint_sha256": "ccd957669f75093881bb286deb578ed1b6d7b797941922f01bda3a88e9148564",
+   "recorded": 1726,
+   "changed": 0,
+   "max_probability_error": 3.74537434576494e-05,
+   "readout_params": {
+    "first": 0.01,
+    "partner_first_private": 10.0,
+    "partner_first_read": 1.0,
+    "partner_first_state": 10.0,
+    "rank2_private": 1.0,
+    "rank2_read": null,
+    "rank2_state": 0.1,
+    "rank2_extra": null,
+    "rank4_private": 1.0,
+    "rank4_read": 10.0,
+    "rank4_state": 1.0,
+    "rank4_extra": 100.0,
+    "any_board": 0.01,
+    "any_aux": 0.01,
+    "any_extra": 0.1,
+    "any_x": 0.1,
+    "any_public": 1.0,
+    "any_private": 1.0,
+    "any_read": 1.0,
+    "any_state": 1.0,
+    "any_hiddenlast": 1.0,
+    "any_cand0": 0.1,
+    "any_cand1": 0.1,
+    "any_cand2": 0.1,
+    "any_cand3": 0.1,
+    "any_cand4": 0.1,
+    "any_cand5": 0.1,
+    "any_cand6": 0.1,
+    "ordinary_board": 0.01,
+    "ordinary_aux": 0.01,
+    "ordinary_extra": 0.1,
+    "ordinary_x": 0.01,
+    "finish_board": 0.01,
+    "finish_aux": 0.01,
+    "finish_extra": 0.01,
+    "finish_x": 0.01,
+    "bomb_only_board": 0.01,
+    "bomb_only_aux": 0.01,
+    "bomb_only_extra": 0.1,
+    "bomb_only_x": 0.1
+   },
+   "readouts": {
+    "archive": {
+     "partner_first_private": [
+      0.01106048,
+      0.00775072,
+      0.01437023
+     ],
+     "partner_first_read": [
+      0.01249338,
+      0.00886593,
+      0.01612083
+     ],
+     "partner_first_state": [
+      0.0173203,
+      0.01336408,
+      0.02127651
+     ],
+     "rank2_private": [
+      0.02252901,
+      0.02154404,
+      0.02351399
+     ],
+     "rank2_read": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rank2_state": [
+      0.0270022,
+      0.02578221,
+      0.02822218
+     ],
+     "rank2_extra": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rank4_private": [
+      0.00157098,
+      0.00132007,
+      0.0018219
+     ],
+     "rank4_read": [
+      0.00011518,
+      6.205e-05,
+      0.00016831
+     ],
+     "rank4_state": [
+      0.00100558,
+      0.00084316,
+      0.00116801
+     ],
+     "rank4_extra": [
+      9.564e-05,
+      6.829e-05,
+      0.00012298
+     ],
+     "any_extra": [
+      0.00784725,
+      0.00652788,
+      0.00916661
+     ],
+     "next_opponent_extra": [
+      0.0059651,
+      0.00413521,
+      0.00779498
+     ],
+     "partner_extra": [
+      0.01115462,
+      0.008775,
+      0.01353424
+     ],
+     "previous_opponent_extra": [
+      0.0054363,
+      0.00333827,
+      0.00753434
+     ],
+     "any_x": [
+      0.01228673,
+      0.01066059,
+      0.01391286
+     ],
+     "who": [
+      0.04724818,
+      0.02160224,
+      0.07289413
+     ],
+     "any_public": [
+      0.00035718,
+      -6.299e-05,
+      0.00077735
+     ],
+     "any_private": [
+      0.00827428,
+      0.00684073,
+      0.00970782
+     ],
+     "any_read": [
+      0.0034354,
+      0.00253354,
+      0.00433727
+     ],
+     "any_state": [
+      0.01096041,
+      0.00948956,
+      0.01243126
+     ],
+     "any_hiddenlast": [
+      0.00414878,
+      0.00336255,
+      0.00493501
+     ],
+     "any_cand0": [
+      0.01205329,
+      0.01045064,
+      0.01365594
+     ],
+     "any_cand1": [
+      0.01201589,
+      0.01040745,
+      0.01362432
+     ],
+     "any_cand2": [
+      0.01191332,
+      0.01030759,
+      0.01351904
+     ],
+     "any_cand3": [
+      0.01196161,
+      0.01034921,
+      0.013574
+     ],
+     "any_cand4": [
+      0.01198994,
+      0.01037687,
+      0.01360302
+     ],
+     "any_cand5": [
+      0.01219143,
+      0.01055103,
+      0.01383182
+     ],
+     "any_cand6": [
+      0.01222086,
+      0.01059349,
+      0.01384824
+     ],
+     "ordinary_extra": [
+      0.00087603,
+      0.00041307,
+      0.00133899
+     ],
+     "ordinary_x": [
+      0.00099845,
+      0.00023697,
+      0.00175992
+     ],
+     "finish_extra": [
+      0.00428335,
+      0.00297026,
+      0.00559643
+     ],
+     "finish_x": [
+      0.0049563,
+      0.00345249,
+      0.0064601
+     ],
+     "bomb_only_extra": [
+      0.00802905,
+      0.00653211,
+      0.00952599
+     ],
+     "bomb_only_x": [
+      0.01148964,
+      0.00978849,
+      0.01319078
+     ]
+    },
+    "new": {
+     "partner_first_private": [
+      0.00748117,
+      0.00472172,
+      0.01024063
+     ],
+     "partner_first_read": [
+      0.00350384,
+      -0.00039614,
+      0.00740382
+     ],
+     "partner_first_state": [
+      0.00833434,
+      0.00486573,
+      0.01180296
+     ],
+     "rank2_private": [
+      0.02002827,
+      0.01893197,
+      0.02112457
+     ],
+     "rank2_read": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rank2_state": [
+      0.02313774,
+      0.02179224,
+      0.02448324
+     ],
+     "rank2_extra": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rank4_private": [
+      0.00119336,
+      0.00094021,
+      0.00144652
+     ],
+     "rank4_read": [
+      0.00012469,
+      6.517e-05,
+      0.0001842
+     ],
+     "rank4_state": [
+      0.00074389,
+      0.00059134,
+      0.00089644
+     ],
+     "rank4_extra": [
+      0.00011191,
+      7.981e-05,
+      0.00014402
+     ],
+     "any_extra": [
+      0.00646946,
+      0.00521023,
+      0.0077287
+     ],
+     "next_opponent_extra": [
+      0.00283604,
+      0.00116412,
+      0.00450795
+     ],
+     "partner_extra": [
+      0.00926526,
+      0.00711515,
+      0.01141537
+     ],
+     "previous_opponent_extra": [
+      0.00603203,
+      0.00394387,
+      0.00812019
+     ],
+     "any_x": [
+      0.01086294,
+      0.0092413,
+      0.01248459
+     ],
+     "who": [
+      0.03821429,
+      0.01485718,
+      0.0615714
+     ],
+     "any_public": [
+      0.00026625,
+      -0.00012321,
+      0.00065571
+     ],
+     "any_private": [
+      0.00759673,
+      0.00592556,
+      0.00926791
+     ],
+     "any_read": [
+      0.00268286,
+      0.00165699,
+      0.00370873
+     ],
+     "any_state": [
+      0.00954574,
+      0.0079605,
+      0.01113098
+     ],
+     "any_hiddenlast": [
+      0.00432877,
+      0.00359382,
+      0.00506372
+     ],
+     "any_cand0": [
+      0.0109673,
+      0.0093539,
+      0.0125807
+     ],
+     "any_cand1": [
+      0.01089989,
+      0.00928445,
+      0.01251533
+     ],
+     "any_cand2": [
+      0.01076226,
+      0.0091455,
+      0.01237902
+     ],
+     "any_cand3": [
+      0.01071531,
+      0.00910734,
+      0.01232327
+     ],
+     "any_cand4": [
+      0.0106311,
+      0.0090393,
+      0.0122229
+     ],
+     "any_cand5": [
+      0.01070078,
+      0.00908958,
+      0.01231199
+     ],
+     "any_cand6": [
+      0.01083434,
+      0.00922783,
+      0.01244084
+     ],
+     "ordinary_extra": [
+      0.00101918,
+      0.0006278,
+      0.00141057
+     ],
+     "ordinary_x": [
+      0.00139625,
+      0.00073705,
+      0.00205545
+     ],
+     "finish_extra": [
+      0.00315463,
+      0.00183135,
+      0.00447792
+     ],
+     "finish_x": [
+      0.00373607,
+      0.00219986,
+      0.00527229
+     ],
+     "bomb_only_extra": [
+      0.00795479,
+      0.00658586,
+      0.00932373
+     ],
+     "bomb_only_x": [
+      0.0118706,
+      0.01021867,
+      0.01352253
+     ]
+    }
+   },
+   "intervention": {
+    "next_opponent": {
+     "archive": {
+      "n": 2806,
+      "target_flips": 6,
+      "shuffled_flips_of_48": 215,
+      "diff_pp": [
+       0.05419933,
+       -0.08346522,
+       0.19186389
+      ],
+      "axis_benefit": [
+       0.00917439,
+       0.00586145,
+       0.01248733
+      ]
+     },
+     "new": {
+      "n": 3977,
+      "target_flips": 10,
+      "shuffled_flips_of_48": 675,
+      "diff_pp": [
+       -0.10214986,
+       -0.24895171,
+       0.04465199
+      ],
+      "axis_benefit": [
+       0.00644685,
+       0.00328373,
+       0.00960997
+      ]
+     }
+    },
+    "next_opponent_extra": {
+     "archive": {
+      "n": 2806,
+      "target_flips": 3,
+      "shuffled_flips_of_48": 167,
+      "diff_pp": [
+       -0.0170765,
+       -0.11493106,
+       0.08077805
+      ],
+      "axis_benefit": [
+       0.00282525,
+       0.00044036,
+       0.00521014
+      ]
+     },
+     "new": {
+      "n": 3977,
+      "target_flips": 12,
+      "shuffled_flips_of_48": 500,
+      "diff_pp": [
+       0.03981225,
+       -0.10190331,
+       0.18152781
+      ],
+      "axis_benefit": [
+       -0.00071061,
+       -0.00295237,
+       0.00153115
+      ]
+     }
+    },
+    "partner": {
+     "archive": {
+      "n": 2768,
+      "target_flips": 2,
+      "shuffled_flips_of_48": 228,
+      "diff_pp": [
+       -0.09934971,
+       -0.20249395,
+       0.00379453
+      ],
+      "axis_benefit": [
+       0.01129155,
+       0.00822258,
+       0.01436052
+      ]
+     },
+     "new": {
+      "n": 3869,
+      "target_flips": 10,
+      "shuffled_flips_of_48": 503,
+      "diff_pp": [
+       -0.01238477,
+       -0.13652082,
+       0.11175129
+      ],
+      "axis_benefit": [
+       0.00831255,
+       0.00539046,
+       0.01123465
+      ]
+     }
+    },
+    "partner_extra": {
+     "archive": {
+      "n": 2768,
+      "target_flips": 1,
+      "shuffled_flips_of_48": 220,
+      "diff_pp": [
+       -0.12945568,
+       -0.21689677,
+       -0.0420146
+      ],
+      "axis_benefit": [
+       0.00988809,
+       0.00692509,
+       0.01285109
+      ]
+     },
+     "new": {
+      "n": 3869,
+      "target_flips": 10,
+      "shuffled_flips_of_48": 485,
+      "diff_pp": [
+       -0.00269234,
+       -0.13541254,
+       0.13002786
+      ],
+      "axis_benefit": [
+       0.00780752,
+       0.00504179,
+       0.01057325
+      ]
+     }
+    },
+    "previous_opponent": {
+     "archive": {
+      "n": 2842,
+      "target_flips": 6,
+      "shuffled_flips_of_48": 252,
+      "diff_pp": [
+       0.02638987,
+       -0.11985015,
+       0.17262988
+      ],
+      "axis_benefit": [
+       0.00845255,
+       0.00532866,
+       0.01157644
+      ]
+     },
+     "new": {
+      "n": 3952,
+      "target_flips": 10,
+      "shuffled_flips_of_48": 514,
+      "diff_pp": [
+       -0.01792341,
+       -0.14750828,
+       0.11166145
+      ],
+      "axis_benefit": [
+       0.00992716,
+       0.00695847,
+       0.01289585
+      ]
+     }
+    },
+    "previous_opponent_extra": {
+     "archive": {
+      "n": 2842,
+      "target_flips": 4,
+      "shuffled_flips_of_48": 204,
+      "diff_pp": [
+       -0.00879662,
+       -0.13850959,
+       0.12091635
+      ],
+      "axis_benefit": [
+       0.00413089,
+       0.00142937,
+       0.0068324
+      ]
+     },
+     "new": {
+      "n": 3952,
+      "target_flips": 6,
+      "shuffled_flips_of_48": 455,
+      "diff_pp": [
+       -0.08803559,
+       -0.19537052,
+       0.01929933
+      ],
+      "axis_benefit": [
+       0.00502651,
+       0.00242042,
+       0.0076326
+      ]
+     }
+    }
+   },
+   "branch": {
+    "params": {
+     "gain_board": 1.0,
+     "gain_activation": 100.0,
+     "gain_direct": 10.0,
+     "gain_true_counts_and_ability": 10.0,
+     "gain_true_with_hands": 10.0,
+     "gain_estimates": 10.0,
+     "loss_board": 1.0,
+     "loss_activation": 10.0,
+     "loss_direct": 10.0,
+     "loss_true_counts_and_ability": null,
+     "loss_true_with_hands": null,
+     "loss_estimates": null,
+     "net_board": 10.0,
+     "net_activation": 100.0,
+     "net_direct": 10.0,
+     "net_true_counts_and_ability": 10.0,
+     "net_true_with_hands": 10.0,
+     "net_estimates": 10.0
+    },
+    "held": 3634,
+    "matches": 384,
+    "gain": {
+     "activation_mse": [
+      0.67992123,
+      0.5869325,
+      0.77290997
+     ],
+     "activation_vs_board": [
+      0.00045697,
+      -5.965e-05,
+      0.00097359
+     ],
+     "true_counts_and_ability": [
+      0.00056519,
+      -0.00069958,
+      0.00182995
+     ],
+     "true_counts_and_ability_fixed_1": [
+      -0.00300589,
+      -0.00686647,
+      0.00085468
+     ],
+     "true_with_hands": [
+      0.00071691,
+      -0.00142663,
+      0.00286046
+     ],
+     "true_with_hands_fixed_1": [
+      -0.00846455,
+      -0.01537132,
+      -0.00155778
+     ],
+     "estimates": [
+      0.00096413,
+      -0.00045775,
+      0.00238601
+     ],
+     "estimates_fixed_1": [
+      -0.00052055,
+      -0.00371968,
+      0.00267859
+     ]
+    },
+    "loss": {
+     "activation_mse": [
+      1.23265052,
+      1.10982847,
+      1.35547258
+     ],
+     "activation_vs_board": [
+      0.00677278,
+      0.00044986,
+      0.0130957
+     ],
+     "true_counts_and_ability": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "true_counts_and_ability_fixed_1": [
+      -0.0006538,
+      -0.00509001,
+      0.0037824
+     ],
+     "true_with_hands": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "true_with_hands_fixed_1": [
+      -0.01184131,
+      -0.0219029,
+      -0.00177971
+     ],
+     "estimates": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "estimates_fixed_1": [
+      -0.00088596,
+      -0.00534506,
+      0.00357314
+     ]
+    },
+    "net": {
+     "activation_mse": [
+      2.28448696,
+      2.08469363,
+      2.48428028
+     ],
+     "activation_vs_board": [
+      0.02888404,
+      0.0184675,
+      0.03930058
+     ],
+     "direct_switch_net": [
+      0.00605394,
+      -0.01398758,
+      0.02609545
+     ],
+     "activation_switch_net": [
+      0.00467804,
+      -0.01344623,
+      0.02280231
+     ],
+     "true_counts_and_ability": [
+      4.332e-05,
+      -0.00311969,
+      0.00320632
+     ],
+     "true_counts_and_ability_fixed_1": [
+      -0.00976654,
+      -0.02050733,
+      0.00097425
+     ],
+     "true_with_hands": [
+      0.00014936,
+      -0.00534435,
+      0.00564308
+     ],
+     "true_with_hands_fixed_1": [
+      -0.02175476,
+      -0.04275954,
+      -0.00074998
+     ],
+     "estimates": [
+      0.00017878,
+      -0.003422,
+      0.00377956
+     ],
+     "estimates_fixed_1": [
+      -0.00845248,
+      -0.01921458,
+      0.00230961
+     ]
+    }
+   }
+  },
+  "5828": {
+   "model_digest": "6b722a6cec46bb474bcb54131c35b5cf125727dd232e2bf5cff7869f519c5346",
+   "checkpoint_sha256": "4918d1cab006c210b2e19dbb0bfd20e2b279d9d920087e66b39122d17abb7726",
+   "recorded": 1671,
+   "changed": 0,
+   "max_probability_error": 5.661164480197378e-06,
+   "readout_params": {
+    "first": 0.01,
+    "partner_first_private": 10.0,
+    "partner_first_read": 10.0,
+    "partner_first_state": 10.0,
+    "rank2_private": 1.0,
+    "rank2_read": null,
+    "rank2_state": 0.1,
+    "rank2_extra": 100.0,
+    "rank4_private": 1.0,
+    "rank4_read": 10.0,
+    "rank4_state": 1.0,
+    "rank4_extra": 10.0,
+    "any_board": 0.01,
+    "any_aux": 0.01,
+    "any_extra": 1.0,
+    "any_x": 0.1,
+    "any_public": 1.0,
+    "any_private": 1.0,
+    "any_read": 0.01,
+    "any_state": 1.0,
+    "any_hiddenlast": 1.0,
+    "any_cand0": 0.1,
+    "any_cand1": 0.1,
+    "any_cand2": 0.1,
+    "any_cand3": 0.1,
+    "any_cand4": 0.1,
+    "any_cand5": 0.1,
+    "any_cand6": 0.1,
+    "ordinary_board": 0.01,
+    "ordinary_aux": 0.01,
+    "ordinary_extra": 0.01,
+    "ordinary_x": 0.01,
+    "finish_board": 0.01,
+    "finish_aux": 0.01,
+    "finish_extra": 0.01,
+    "finish_x": 0.01,
+    "bomb_only_board": 0.01,
+    "bomb_only_aux": 0.01,
+    "bomb_only_extra": 0.1,
+    "bomb_only_x": 0.1
+   },
+   "readouts": {
+    "archive": {
+     "partner_first_private": [
+      0.00784019,
+      0.00535467,
+      0.01032572
+     ],
+     "partner_first_read": [
+      0.00444899,
+      0.00171027,
+      0.0071877
+     ],
+     "partner_first_state": [
+      0.01203229,
+      0.0084236,
+      0.01564098
+     ],
+     "rank2_private": [
+      0.02656887,
+      0.02542682,
+      0.02771092
+     ],
+     "rank2_read": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rank2_state": [
+      0.02587984,
+      0.02446279,
+      0.0272969
+     ],
+     "rank2_extra": [
+      0.00022158,
+      0.00014681,
+      0.00029635
+     ],
+     "rank4_private": [
+      0.00159151,
+      0.00133663,
+      0.00184639
+     ],
+     "rank4_read": [
+      9.125e-05,
+      3.975e-05,
+      0.00014276
+     ],
+     "rank4_state": [
+      0.00144681,
+      0.0012602,
+      0.00163342
+     ],
+     "rank4_extra": [
+      0.00015311,
+      8.27e-05,
+      0.00022353
+     ],
+     "any_extra": [
+      0.00539862,
+      0.00463023,
+      0.00616702
+     ],
+     "next_opponent_extra": [
+      0.00278792,
+      0.0017642,
+      0.00381164
+     ],
+     "partner_extra": [
+      0.00849808,
+      0.00697507,
+      0.0100211
+     ],
+     "previous_opponent_extra": [
+      0.00454247,
+      0.00333117,
+      0.00575377
+     ],
+     "any_x": [
+      0.00850246,
+      0.00726923,
+      0.00973569
+     ],
+     "who": [
+      0.01609553,
+      -0.00655739,
+      0.03874846
+     ],
+     "any_public": [
+      0.00034834,
+      -0.00011155,
+      0.00080823
+     ],
+     "any_private": [
+      0.00682697,
+      0.00558364,
+      0.0080703
+     ],
+     "any_read": [
+      0.00265463,
+      0.00174337,
+      0.00356588
+     ],
+     "any_state": [
+      0.00742468,
+      0.00626089,
+      0.00858847
+     ],
+     "any_hiddenlast": [
+      0.00374696,
+      0.00290809,
+      0.00458583
+     ],
+     "any_cand0": [
+      0.00834151,
+      0.00716606,
+      0.00951695
+     ],
+     "any_cand1": [
+      0.00833174,
+      0.00715044,
+      0.00951304
+     ],
+     "any_cand2": [
+      0.00830316,
+      0.00711416,
+      0.00949216
+     ],
+     "any_cand3": [
+      0.0082361,
+      0.00703582,
+      0.00943638
+     ],
+     "any_cand4": [
+      0.00831855,
+      0.00710891,
+      0.00952819
+     ],
+     "any_cand5": [
+      0.00835037,
+      0.00712742,
+      0.00957333
+     ],
+     "any_cand6": [
+      0.00829983,
+      0.00706679,
+      0.00953287
+     ],
+     "ordinary_extra": [
+      0.00012061,
+      -0.00038142,
+      0.00062263
+     ],
+     "ordinary_x": [
+      0.00046353,
+      -9.97e-05,
+      0.00102676
+     ],
+     "finish_extra": [
+      0.0033667,
+      0.00233894,
+      0.00439447
+     ],
+     "finish_x": [
+      0.00392497,
+      0.00269656,
+      0.00515338
+     ],
+     "bomb_only_extra": [
+      0.00545416,
+      0.00417009,
+      0.00673824
+     ],
+     "bomb_only_x": [
+      0.00805351,
+      0.00658868,
+      0.00951834
+     ]
+    },
+    "new": {
+     "partner_first_private": [
+      0.0042669,
+      0.0021541,
+      0.0063797
+     ],
+     "partner_first_read": [
+      0.00110269,
+      -0.00172942,
+      0.0039348
+     ],
+     "partner_first_state": [
+      0.00568558,
+      0.0020536,
+      0.00931756
+     ],
+     "rank2_private": [
+      0.02314903,
+      0.02179476,
+      0.02450331
+     ],
+     "rank2_read": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rank2_state": [
+      0.02194457,
+      0.02030834,
+      0.02358081
+     ],
+     "rank2_extra": [
+      0.00016728,
+      0.00010373,
+      0.00023083
+     ],
+     "rank4_private": [
+      0.00110009,
+      0.00083261,
+      0.00136758
+     ],
+     "rank4_read": [
+      0.00015772,
+      9.639e-05,
+      0.00021905
+     ],
+     "rank4_state": [
+      0.00108055,
+      0.00088544,
+      0.00127567
+     ],
+     "rank4_extra": [
+      0.00013075,
+      6.948e-05,
+      0.00019203
+     ],
+     "any_extra": [
+      0.00489088,
+      0.00411334,
+      0.00566842
+     ],
+     "next_opponent_extra": [
+      0.00181568,
+      0.00088228,
+      0.00274907
+     ],
+     "partner_extra": [
+      0.00741415,
+      0.00592356,
+      0.00890474
+     ],
+     "previous_opponent_extra": [
+      0.00481751,
+      0.00361286,
+      0.00602217
+     ],
+     "any_x": [
+      0.00789941,
+      0.00659802,
+      0.00920081
+     ],
+     "who": [
+      0.02607143,
+      0.0063383,
+      0.04580456
+     ],
+     "any_public": [
+      0.00031461,
+      -0.00012491,
+      0.00075412
+     ],
+     "any_private": [
+      0.00562449,
+      0.0041674,
+      0.00708159
+     ],
+     "any_read": [
+      0.00173916,
+      0.00076964,
+      0.00270868
+     ],
+     "any_state": [
+      0.00656835,
+      0.00524489,
+      0.0078918
+     ],
+     "any_hiddenlast": [
+      0.00302792,
+      0.00230852,
+      0.00374732
+     ],
+     "any_cand0": [
+      0.00783733,
+      0.00658314,
+      0.00909152
+     ],
+     "any_cand1": [
+      0.00778395,
+      0.00652042,
+      0.00904748
+     ],
+     "any_cand2": [
+      0.00780641,
+      0.00654442,
+      0.00906841
+     ],
+     "any_cand3": [
+      0.00783361,
+      0.00656959,
+      0.00909763
+     ],
+     "any_cand4": [
+      0.00781772,
+      0.0065509,
+      0.00908453
+     ],
+     "any_cand5": [
+      0.0078182,
+      0.00654369,
+      0.00909271
+     ],
+     "any_cand6": [
+      0.00766691,
+      0.00638978,
+      0.00894404
+     ],
+     "ordinary_extra": [
+      0.00031055,
+      -0.00010972,
+      0.00073081
+     ],
+     "ordinary_x": [
+      0.00078447,
+      0.00027551,
+      0.00129344
+     ],
+     "finish_extra": [
+      0.00278081,
+      0.00171947,
+      0.00384216
+     ],
+     "finish_x": [
+      0.00325461,
+      0.0020008,
+      0.00450843
+     ],
+     "bomb_only_extra": [
+      0.00607728,
+      0.00491242,
+      0.00724213
+     ],
+     "bomb_only_x": [
+      0.00887188,
+      0.00752642,
+      0.01021735
+     ]
+    }
+   },
+   "intervention": {
+    "next_opponent": {
+     "archive": {
+      "n": 2806,
+      "target_flips": 8,
+      "shuffled_flips_of_48": 458,
+      "diff_pp": [
+       -0.05494179,
+       -0.21321846,
+       0.10333488
+      ],
+      "axis_benefit": [
+       0.00499787,
+       0.00228917,
+       0.00770657
+      ]
+     },
+     "new": {
+      "n": 3977,
+      "target_flips": 10,
+      "shuffled_flips_of_48": 623,
+      "diff_pp": [
+       -0.0749099,
+       -0.20786484,
+       0.05804505
+      ],
+      "axis_benefit": [
+       0.00271464,
+       1.29e-05,
+       0.00541637
+      ]
+     }
+    },
+    "next_opponent_extra": {
+     "archive": {
+      "n": 2806,
+      "target_flips": 4,
+      "shuffled_flips_of_48": 337,
+      "diff_pp": [
+       -0.10765621,
+       -0.24627383,
+       0.0309614
+      ],
+      "axis_benefit": [
+       0.00022642,
+       -0.00181315,
+       0.00226598
+      ]
+     },
+     "new": {
+      "n": 3977,
+      "target_flips": 8,
+      "shuffled_flips_of_48": 533,
+      "diff_pp": [
+       -0.07805297,
+       -0.20895501,
+       0.05284907
+      ],
+      "axis_benefit": [
+       -0.0014477,
+       -0.00333351,
+       0.00043812
+      ]
+     }
+    },
+    "partner": {
+     "archive": {
+      "n": 2768,
+      "target_flips": 4,
+      "shuffled_flips_of_48": 288,
+      "diff_pp": [
+       -0.07225434,
+       -0.20858792,
+       0.06407925
+      ],
+      "axis_benefit": [
+       0.00906576,
+       0.00628777,
+       0.01184375
+      ]
+     },
+     "new": {
+      "n": 3869,
+      "target_flips": 5,
+      "shuffled_flips_of_48": 507,
+      "diff_pp": [
+       -0.143771,
+       -0.2482424,
+       -0.0392996
+      ],
+      "axis_benefit": [
+       0.00771302,
+       0.00514945,
+       0.01027659
+      ]
+     }
+    },
+    "partner_extra": {
+     "archive": {
+      "n": 2768,
+      "target_flips": 5,
+      "shuffled_flips_of_48": 290,
+      "diff_pp": [
+       -0.03763247,
+       -0.16883865,
+       0.09357372
+      ],
+      "axis_benefit": [
+       0.00778177,
+       0.00516313,
+       0.01040041
+      ]
+     },
+     "new": {
+      "n": 3869,
+      "target_flips": 6,
+      "shuffled_flips_of_48": 513,
+      "diff_pp": [
+       -0.12115534,
+       -0.22452645,
+       -0.01778423
+      ],
+      "axis_benefit": [
+       0.00712783,
+       0.00471833,
+       0.00953733
+      ]
+     }
+    },
+    "previous_opponent": {
+     "archive": {
+      "n": 2842,
+      "target_flips": 2,
+      "shuffled_flips_of_48": 263,
+      "diff_pp": [
+       -0.12241966,
+       -0.23341289,
+       -0.01142642
+      ],
+      "axis_benefit": [
+       0.00519851,
+       0.00260189,
+       0.00779513
+      ]
+     },
+     "new": {
+      "n": 3952,
+      "target_flips": 7,
+      "shuffled_flips_of_48": 608,
+      "diff_pp": [
+       -0.14338731,
+       -0.25191334,
+       -0.03486129
+      ],
+      "axis_benefit": [
+       0.00623375,
+       0.00380946,
+       0.00865804
+      ]
+     }
+    },
+    "previous_opponent_extra": {
+     "archive": {
+      "n": 2842,
+      "target_flips": 3,
+      "shuffled_flips_of_48": 235,
+      "diff_pp": [
+       -0.06670772,
+       -0.17026845,
+       0.03685302
+      ],
+      "axis_benefit": [
+       0.00319924,
+       0.00096587,
+       0.00543261
+      ]
+     },
+     "new": {
+      "n": 3952,
+      "target_flips": 6,
+      "shuffled_flips_of_48": 526,
+      "diff_pp": [
+       -0.1254639,
+       -0.24263123,
+       -0.00829657
+      ],
+      "axis_benefit": [
+       0.00379945,
+       0.00157912,
+       0.00601977
+      ]
+     }
+    }
+   },
+   "branch": {
+    "params": {
+     "gain_board": 1.0,
+     "gain_activation": 100.0,
+     "gain_direct": 10.0,
+     "gain_true_counts_and_ability": 10.0,
+     "gain_true_with_hands": 10.0,
+     "gain_estimates": 10.0,
+     "loss_board": 10.0,
+     "loss_activation": 1.0,
+     "loss_direct": 1.0,
+     "loss_true_counts_and_ability": 100.0,
+     "loss_true_with_hands": 100.0,
+     "loss_estimates": 10.0,
+     "net_board": 10.0,
+     "net_activation": 100.0,
+     "net_direct": 10.0,
+     "net_true_counts_and_ability": 10.0,
+     "net_true_with_hands": 10.0,
+     "net_estimates": 1.0
+    },
+    "held": 3634,
+    "matches": 384,
+    "gain": {
+     "activation_mse": [
+      0.68377615,
+      0.5900216,
+      0.7775307
+     ],
+     "activation_vs_board": [
+      -6.522e-05,
+      -0.00070606,
+      0.00057562
+     ],
+     "true_counts_and_ability": [
+      0.00062167,
+      -0.00065345,
+      0.00189678
+     ],
+     "true_counts_and_ability_fixed_1": [
+      -0.00281076,
+      -0.00666402,
+      0.00104251
+     ],
+     "true_with_hands": [
+      0.00078296,
+      -0.00136311,
+      0.00292904
+     ],
+     "true_with_hands_fixed_1": [
+      -0.00841259,
+      -0.01528181,
+      -0.00154337
+     ],
+     "estimates": [
+      0.00095143,
+      -0.00049702,
+      0.00239988
+     ],
+     "estimates_fixed_1": [
+      -0.00106359,
+      -0.00444841,
+      0.00232124
+     ]
+    },
+    "loss": {
+     "activation_mse": [
+      1.2526952,
+      1.12728144,
+      1.37810897
+     ],
+     "activation_vs_board": [
+      0.02404081,
+      0.00683114,
+      0.04125048
+     ],
+     "true_counts_and_ability": [
+      0.00084626,
+      0.00043244,
+      0.00126008
+     ],
+     "true_counts_and_ability_fixed_1": [
+      0.0038672,
+      -0.00269989,
+      0.0104343
+     ],
+     "true_with_hands": [
+      0.00169957,
+      0.000779,
+      0.00262014
+     ],
+     "true_with_hands_fixed_1": [
+      -0.00873959,
+      -0.01992359,
+      0.00244441
+     ],
+     "estimates": [
+      0.00459473,
+      0.00146839,
+      0.00772106
+     ],
+     "estimates_fixed_1": [
+      0.00438191,
+      -0.0024241,
+      0.01118792
+     ]
+    },
+    "net": {
+     "activation_mse": [
+      2.32012976,
+      2.11718245,
+      2.52307707
+     ],
+     "activation_vs_board": [
+      0.01680285,
+      0.00731011,
+      0.0262956
+     ],
+     "direct_switch_net": [
+      -0.00605394,
+      -0.02152037,
+      0.0094125
+     ],
+     "activation_switch_net": [
+      0.00027518,
+      -0.01331232,
+      0.01386267
+     ],
+     "true_counts_and_ability": [
+      0.00095123,
+      -0.00262155,
+      0.004524
+     ],
+     "true_counts_and_ability_fixed_1": [
+      -0.00888703,
+      -0.02041385,
+      0.00263979
+     ],
+     "true_with_hands": [
+      0.00085775,
+      -0.00492359,
+      0.00663909
+     ],
+     "true_with_hands_fixed_1": [
+      -0.02273046,
+      -0.04440159,
+      -0.00105933
+     ],
+     "estimates": [
+      -0.00455006,
+      -0.01623442,
+      0.00713431
+     ],
+     "estimates_fixed_1": [
+      -0.00455006,
+      -0.01623442,
+      0.00713431
+     ]
+    }
+   }
+  }
+ },
+ "groups": {
+  "0": {
+   "points": 911,
+   "matches": 96
+  },
+  "1": {
+   "points": 900,
+   "matches": 96
+  },
+  "2": {
+   "points": 913,
+   "matches": 96
+  },
+  "3": {
+   "points": 913,
+   "matches": 96
+  },
+  "4": {
+   "points": 910,
+   "matches": 96
+  },
+  "5": {
+   "points": 880,
+   "matches": 96
+  },
+  "6": {
+   "points": 926,
+   "matches": 96
+  },
+  "7": {
+   "points": 918,
+   "matches": 96
+  },
+  "8": {
+   "points": 1671,
+   "matches": 128
+  },
+  "9": {
+   "points": 1726,
+   "matches": 128
+  },
+  "10": {
+   "points": 1766,
+   "matches": 128
+  }
+ },
+ "sample_final_minus_middle": {
+  "archive": {
+   "partner_first_private": [
+    0.00157651,
+    0.0004608,
+    0.00269221
+   ],
+   "partner_first_read": [
+    -0.00094292,
+    -0.00289503,
+    0.0010092
+   ],
+   "partner_first_state": [
+    0.00221652,
+    0.00046952,
+    0.00396351
+   ],
+   "rank2_private": [
+    0.00045384,
+    0.00011423,
+    0.00079344
+   ],
+   "rank2_read": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rank2_state": [
+    -0.00047977,
+    -0.00089421,
+    -6.532e-05
+   ],
+   "rank2_extra": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rank4_private": [
+    0.00012757,
+    -6.43e-06,
+    0.00026157
+   ],
+   "rank4_read": [
+    4.46e-06,
+    -3.017e-05,
+    3.91e-05
+   ],
+   "rank4_state": [
+    -0.00019334,
+    -0.00029542,
+    -9.125e-05
+   ],
+   "rank4_extra": [
+    -9.2e-06,
+    -2.505e-05,
+    6.65e-06
+   ],
+   "any_extra": [
+    0.00029024,
+    -0.00047994,
+    0.00106042
+   ],
+   "next_opponent_extra": [
+    -0.00022512,
+    -0.00143998,
+    0.00098974
+   ],
+   "partner_extra": [
+    0.00059629,
+    -0.00084836,
+    0.00204094
+   ],
+   "previous_opponent_extra": [
+    0.00050964,
+    -0.00077891,
+    0.0017982
+   ],
+   "any_x": [
+    0.00078067,
+    -5.202e-05,
+    0.00161336
+   ],
+   "who": [
+    0.00519211,
+    -0.01290518,
+    0.02328939
+   ],
+   "any_public": [
+    0.00013412,
+    -0.00010863,
+    0.00037688
+   ],
+   "any_private": [
+    -0.00046423,
+    -0.00121469,
+    0.00028622
+   ],
+   "any_read": [
+    0.00020042,
+    -0.00034047,
+    0.00074132
+   ],
+   "any_state": [
+    -0.00024172,
+    -0.00099742,
+    0.00051398
+   ],
+   "any_hiddenlast": [
+    0.0006717,
+    -8.136e-05,
+    0.00142475
+   ],
+   "any_cand0": [
+    0.00056722,
+    -0.00019945,
+    0.0013339
+   ],
+   "any_cand1": [
+    0.00058598,
+    -0.00018714,
+    0.0013591
+   ],
+   "any_cand2": [
+    0.00066937,
+    -0.00010406,
+    0.00144279
+   ],
+   "any_cand3": [
+    0.00062389,
+    -0.00014933,
+    0.00139712
+   ],
+   "any_cand4": [
+    0.00059434,
+    -0.00019794,
+    0.00138662
+   ],
+   "any_cand5": [
+    0.00062152,
+    -0.00019929,
+    0.00144234
+   ],
+   "any_cand6": [
+    0.0006702,
+    -0.00015298,
+    0.00149339
+   ],
+   "ordinary_extra": [
+    0.0001996,
+    -0.00011084,
+    0.00051005
+   ],
+   "ordinary_x": [
+    0.00056454,
+    7.754e-05,
+    0.00105154
+   ],
+   "finish_extra": [
+    -0.00012065,
+    -0.00037443,
+    0.00013314
+   ],
+   "finish_x": [
+    -0.00016314,
+    -0.00044216,
+    0.00011587
+   ],
+   "bomb_only_extra": [
+    -0.00035748,
+    -0.00123535,
+    0.00052039
+   ],
+   "bomb_only_x": [
+    -0.0001014,
+    -0.00104978,
+    0.00084698
+   ]
+  },
+  "new": {
+   "partner_first_private": [
+    0.00072441,
+    -0.00042602,
+    0.00187484
+   ],
+   "partner_first_read": [
+    -0.00015295,
+    -0.00226543,
+    0.00195953
+   ],
+   "partner_first_state": [
+    0.00190093,
+    0.00020447,
+    0.00359738
+   ],
+   "rank2_private": [
+    0.00046011,
+    0.00015271,
+    0.0007675
+   ],
+   "rank2_read": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rank2_state": [
+    8.457e-05,
+    -0.00028042,
+    0.00044957
+   ],
+   "rank2_extra": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rank4_private": [
+    9.594e-05,
+    -1.458e-05,
+    0.00020646
+   ],
+   "rank4_read": [
+    4.193e-05,
+    5.8e-07,
+    8.328e-05
+   ],
+   "rank4_state": [
+    -3.056e-05,
+    -0.00011943,
+    5.831e-05
+   ],
+   "rank4_extra": [
+    -1.244e-05,
+    -2.55e-05,
+    6.3e-07
+   ],
+   "any_extra": [
+    0.00170059,
+    0.00093084,
+    0.00247034
+   ],
+   "next_opponent_extra": [
+    0.0015669,
+    0.00034768,
+    0.00278613
+   ],
+   "partner_extra": [
+    0.00219777,
+    0.00085528,
+    0.00354025
+   ],
+   "previous_opponent_extra": [
+    0.00113675,
+    -0.00022032,
+    0.00249382
+   ],
+   "any_x": [
+    0.00158307,
+    0.00071962,
+    0.00244652
+   ],
+   "who": [
+    -0.00892857,
+    -0.02382998,
+    0.00597283
+   ],
+   "any_public": [
+    -1.35e-05,
+    -0.00022534,
+    0.00019835
+   ],
+   "any_private": [
+    -0.00023427,
+    -0.00096894,
+    0.00050041
+   ],
+   "any_read": [
+    1.846e-05,
+    -0.00053984,
+    0.00057676
+   ],
+   "any_state": [
+    0.00082458,
+    2.602e-05,
+    0.00162314
+   ],
+   "any_hiddenlast": [
+    0.00022719,
+    -0.00038981,
+    0.00084419
+   ],
+   "any_cand0": [
+    0.00095132,
+    0.00011119,
+    0.00179146
+   ],
+   "any_cand1": [
+    0.00099645,
+    0.00014913,
+    0.00184377
+   ],
+   "any_cand2": [
+    0.00110788,
+    0.00027937,
+    0.00193639
+   ],
+   "any_cand3": [
+    0.00115396,
+    0.0003159,
+    0.00199202
+   ],
+   "any_cand4": [
+    0.00127461,
+    0.00042562,
+    0.0021236
+   ],
+   "any_cand5": [
+    0.00165096,
+    0.00079529,
+    0.00250664
+   ],
+   "any_cand6": [
+    0.00155283,
+    0.00068448,
+    0.00242117
+   ],
+   "ordinary_extra": [
+    4.759e-05,
+    -0.00025898,
+    0.00035416
+   ],
+   "ordinary_x": [
+    0.00026877,
+    -0.00015816,
+    0.0006957
+   ],
+   "finish_extra": [
+    0.00020518,
+    -5.39e-05,
+    0.00046426
+   ],
+   "finish_x": [
+    0.00020606,
+    -5.886e-05,
+    0.00047098
+   ],
+   "bomb_only_extra": [
+    0.00086742,
+    5.45e-06,
+    0.00172938
+   ],
+   "bomb_only_x": [
+    0.00089357,
+    -3.469e-05,
+    0.00182184
+   ]
+  }
+ }
+}

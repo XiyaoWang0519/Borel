@@ -1,0 +1,136 @@
+{
+  "seed": 20261004,
+  "deals": 600,
+  "seats": [
+    "bot",
+    "greedy",
+    "bot",
+    "greedy"
+  ],
+  "checkpoint_id": "98b489f5c529b4f0bc8ebcef8c291aab4a2be23cfa899a0a991aa21c0752c882",
+  "judge_sha256": "636b4670d7ec139fc6f1d935779805578a0e344a982a5647027bd5945980ed5b",
+  "engine_source_digest": "2dc636ab06cbb36f47fd16d96b9301d89baa2b7ad8233354c494113b72473da6",
+  "npz_sha256": "828fa0c589a7fad70cf3ca62e7a144f361022ef5ee8c5fa550ad8dabb21619bf",
+  "exact_actor_tensor_matches": 84,
+  "old_schedule_reconstructed": {
+    "0/2": {
+      "none": 100,
+      "double": 200,
+      "double_resisted": 33
+    },
+    "1/3": {
+      "single": 200,
+      "double": 100,
+      "double_resisted": 23,
+      "single_resisted": 9
+    }
+  },
+  "old_archived_counts": {
+    "decisions": 55611,
+    "resist": 65,
+    "agree_same": 22126
+  },
+  "old_archived_wins": 558,
+  "old_archived_net_levels": 1432,
+  "schedule_only_bound": {
+    "changed": 200,
+    "fixed": 400,
+    "fixed_wins": 330,
+    "fixed_net_levels": 666,
+    "max_wins": 530,
+    "max_net_levels": 1266
+  },
+  "balanced": {
+    "history": "botzone",
+    "deal": "fresh each game, same shuffle seeds",
+    "openings": {
+      "0/2": {
+        "none": 100,
+        "double": 100,
+        "single": 100,
+        "single_resisted": 2,
+        "double_resisted": 20
+      },
+      "1/3": {
+        "single": 100,
+        "none": 100,
+        "double": 100,
+        "double_resisted": 23,
+        "single_resisted": 3
+      }
+    },
+    "resisted_counts_are_subsets": true,
+    "decisions": 60171,
+    "resistance": 48,
+    "multi_candidate_play_same": 22286,
+    "multi_candidate_play_different": 0,
+    "illegal": 0,
+    "notes": {},
+    "wins": 487,
+    "win_rate": 0.8116666666666666,
+    "mean_levels": 1.5983333333333334,
+    "ci95": {
+      "method": "percentile, resample deals within opening x seats",
+      "draws": 10000,
+      "seed": 20261226,
+      "mean_levels": [
+        1.4383333333333332,
+        1.755
+      ],
+      "win_rate": [
+        0.78,
+        0.8433333333333334
+      ]
+    },
+    "level_counts": {
+      "none_0/2": {
+        "-3": 7,
+        "-2": 1,
+        "-1": 5,
+        "1": 17,
+        "2": 10,
+        "3": 60
+      },
+      "single_1/3": {
+        "-3": 10,
+        "-2": 5,
+        "-1": 6,
+        "1": 15,
+        "2": 21,
+        "3": 43
+      },
+      "double_0/2": {
+        "-3": 10,
+        "-2": 3,
+        "-1": 7,
+        "1": 14,
+        "2": 8,
+        "3": 58
+      },
+      "none_1/3": {
+        "-3": 10,
+        "-2": 4,
+        "-1": 8,
+        "1": 13,
+        "2": 11,
+        "3": 54
+      },
+      "single_0/2": {
+        "-3": 8,
+        "-2": 8,
+        "-1": 5,
+        "1": 19,
+        "2": 12,
+        "3": 48
+      },
+      "double_1/3": {
+        "-3": 6,
+        "-2": 3,
+        "-1": 7,
+        "1": 13,
+        "2": 19,
+        "3": 52
+      }
+    }
+  }
+}

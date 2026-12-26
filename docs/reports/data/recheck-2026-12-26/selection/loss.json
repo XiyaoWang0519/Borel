@@ -1,0 +1,65 @@
+{
+  "stage0_cf_sha256": "bb5b74be2285dccc848bb2f24221230823694ac5047cbdee7e1d7bb685de6850",
+  "untested_gradient_beta_0_and_0.5": {
+    "pg": [
+      0.0,
+      0.06666666269302368
+    ],
+    "neurd": [
+      0.0,
+      0.06666666269302368
+    ]
+  },
+  "neurd_t_loss_slope_beta_0.5": [
+    [
+      0,
+      0.0,
+      -0.6666666865348816
+    ],
+    [
+      10,
+      -4.513217449188232,
+      -0.416689395904541
+    ],
+    [
+      100,
+      -42.01323699951172,
+      -0.4166666865348816
+    ]
+  ],
+  "u6448": {
+    "sha256": "f4e1c8d4f07312ac487c4a19af7ded7a8e821ae56e1d9d7e1c64c2e3dc25e4af",
+    "deals_with_roots": 256,
+    "roots": 913,
+    "nonconstant_returns": 588,
+    "negative_slope_roots": 585,
+    "share_of_all_roots": [
+      0.6407447973713034,
+      0.6019484650915381,
+      0.6801828609172489
+    ]
+  },
+  "u36000": {
+    "sha256": "3148cab3569c12c40778f2e1edb72498a4341f931a77d2a4d16f46739a111d3e",
+    "deals_with_roots": 256,
+    "roots": 907,
+    "nonconstant_returns": 556,
+    "negative_slope_roots": 550,
+    "share_of_all_roots": [
+      0.6063947078280044,
+      0.5673281202808124,
+      0.6439769881414318
+    ]
+  },
+  "regenerated": {
+    "collection_sha256": "5830fc9899fe4560ab0299c7500c49f2f31a8c6932bf54ce6cf95d026e6c0297",
+    "h2h_sha256": "ddec6b266682b4f5f9456890bff33ad170e44ef65875a623ac2f2d388f1418ed",
+    "collection_h2h_shared_hands": 0,
+    "smoke_summary_sha256": "ff4aec91762b3ec6dec67f23678eb989f840a5fbc7963afb59dda7d2f1e76a26",
+    "smoke_h2h_common_prefix": 16,
+    "pg_mean_without_prefix_bounds": [
+      -0.14633534136546184,
+      -0.12223895582329317
+    ]
+  }
+}

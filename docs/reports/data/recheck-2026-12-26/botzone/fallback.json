@@ -1,0 +1,38 @@
+{
+  "judge_sha256": "49a7346ddc0a06ebd8922e582d535fbc6fb5418ddea16b023a5f3384fc9b6fd9",
+  "old_unintended_resistance": {
+    "single": [
+      "8"
+    ],
+    "double": [
+      "3",
+      "8",
+      "9",
+      "Q",
+      "K"
+    ]
+  },
+  "matrix_seed": "20261022 + 17 * level_index + len(mode), then constrain cards",
+  "levels": "23456789TJQKA",
+  "full_games": 91,
+  "by_mode": {
+    "none": 13,
+    "single": 13,
+    "double": 13,
+    "double-tie": 13,
+    "anti-single": 13,
+    "anti-double-split": 13,
+    "anti-double-both": 13
+  },
+  "full_game_errors": 0,
+  "independent_hand_seed": "81000 + level_index",
+  "hands": 1300,
+  "tribute_and_return_checks": 2600,
+  "exchange_errors": 0,
+  "saved_single_reply_substitutions": {
+    "games": 60,
+    "deal": 60,
+    "play": 1281,
+    "errors": 0
+  }
+}

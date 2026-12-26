@@ -1,0 +1,135 @@
+{
+  "pilot_only": "Sketch u36000, fixed epoch 4, common shuffle, no selection",
+  "stage0_cf_sha256": "bb5b74be2285dccc848bb2f24221230823694ac5047cbdee7e1d7bb685de6850",
+  "checkpoint_sha256": "789419b6b6eacc10aae1282e32dbe6a54ef872c3f262897a0e50b6376c7d8d84",
+  "torch": "2.16.0+cpu",
+  "seed": 2026122601,
+  "train_val_test": [
+    48,
+    6,
+    6
+  ],
+  "branches": 223,
+  "decisions": 8428,
+  "top1_return_agreement": 1.0,
+  "base_val_entropy": 0.6275241374969482,
+  "duplicate_seed": 2026122611,
+  "duplicate_sha256": "cfaf35a6663207b931160da569b550a762e2767df3134296f0113ded7942b056",
+  "deals": 32,
+  "pg_lr": 0.0002,
+  "by_beta": {
+    "0.05": {
+      "val_kl": 0.015118571929633617,
+      "val_entropy": 0.6643297672271729,
+      "would_pass_strict": true,
+      "test_old_subset_dv_cf": [
+        0.027874865181123216,
+        -0.004870566384245952,
+        0.060620296746492386
+      ],
+      "test_old_subset_dv_greedy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "levels_vs_base": [
+        0.0,
+        -0.3125,
+        0.296875
+      ],
+      "level_difference_per_pair": [
+        0,
+        0,
+        0,
+        -4,
+        -1,
+        -5,
+        3,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        2,
+        1,
+        0,
+        0,
+        2,
+        -4,
+        0,
+        0,
+        0,
+        2,
+        0,
+        1,
+        0,
+        -2
+      ]
+    },
+    "0.2": {
+      "val_kl": 0.015494716353714466,
+      "val_entropy": 0.6706998348236084,
+      "would_pass_strict": true,
+      "test_old_subset_dv_cf": [
+        0.02430598740465939,
+        -0.006284378624210755,
+        0.054896353433529534
+      ],
+      "test_old_subset_dv_greedy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "levels_vs_base": [
+        -0.015625,
+        -0.34375,
+        0.296875
+      ],
+      "level_difference_per_pair": [
+        0,
+        0,
+        0,
+        -4,
+        -1,
+        -5,
+        3,
+        4,
+        0,
+        -4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        2,
+        1,
+        0,
+        0,
+        2,
+        1,
+        0,
+        0,
+        0,
+        2,
+        0,
+        1,
+        0,
+        -4
+      ]
+    }
+  },
+  "paired_levels_beta_0.2_minus_0.05": [
+    -0.015625,
+    -0.21875,
+    0.203125
+  ]
+}

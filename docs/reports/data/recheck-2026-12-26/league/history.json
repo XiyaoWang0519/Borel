@@ -1,0 +1,336 @@
+{
+  "bootstrap_intervals": "reported, no per-deal archive in these files",
+  "b8": {
+    "source": "33c51c8aef0355451db36087dadc04cdca93536f",
+    "league": {
+      "actor_processes": 0,
+      "fast_rollout": true,
+      "num_threads": 16,
+      "torch_threads": 8,
+      "matches": 1009155,
+      "updates": 5220,
+      "decisions": 684187648,
+      "elapsed_seconds": 21601.048,
+      "snapshot_temperature_pairs": 104,
+      "pairs_with_games_visible": 41
+    },
+    "frozen": {
+      "actor_processes": 0,
+      "fast_rollout": true,
+      "num_threads": 16,
+      "torch_threads": 8,
+      "matches": 1943374,
+      "updates": 8266,
+      "decisions": 1083359232,
+      "elapsed_seconds": 21600.585
+    },
+    "fixed_entries": {
+      "m1": 60999,
+      "b6-dmc": 129294,
+      "sampled-style": 44025,
+      "greedy": 43751,
+      "styled:bomb-happy": 44005,
+      "styled:bomb-shy": 44013,
+      "styled:high-lead": 44326,
+      "styled:low-lead": 44079
+    },
+    "snapshots": {
+      "versions_visible": 35,
+      "max_version": 5000,
+      "visible_matches_min": 525447,
+      "from_u3000_min": 220912,
+      "inferred_matches_by_subtraction": 554663
+    },
+    "g3": {
+      "original_m1_difference": -0.175,
+      "direct": {
+        "seed": 20260923,
+        "mean": 0.08665,
+        "ci": [
+          0.06134500000000001,
+          0.11025249999999999
+        ],
+        "deals": 10000,
+        "match": {
+          "matches": 1000,
+          "wins": 552,
+          "wilson_95_ci": [
+            0.5210376917018592,
+            0.5825643254156431
+          ]
+        }
+      },
+      "suite_seed": 20260924,
+      "deals_per_opponent": 4000,
+      "suite": {
+        "greedy": {
+          "training_matches": 43751,
+          "inferred_leg_totals": [
+            17367,
+            16025
+          ],
+          "difference": 0.16775,
+          "reported_ci95": [
+            0.1282,
+            0.2068
+          ]
+        },
+        "styled:bomb-happy": {
+          "training_matches": 44005,
+          "inferred_leg_totals": [
+            13229,
+            12757
+          ],
+          "difference": 0.059,
+          "reported_ci95": [
+            0.0115,
+            0.1049
+          ]
+        },
+        "styled:bomb-shy": {
+          "training_matches": 44013,
+          "inferred_leg_totals": [
+            18336,
+            17055
+          ],
+          "difference": 0.160125,
+          "reported_ci95": [
+            0.1244,
+            0.1968
+          ]
+        },
+        "styled:high-lead": {
+          "training_matches": 44326,
+          "inferred_leg_totals": [
+            22941,
+            22481
+          ],
+          "difference": 0.0575,
+          "reported_ci95": [
+            0.0356,
+            0.0785
+          ]
+        },
+        "styled:low-lead": {
+          "training_matches": 44079,
+          "inferred_leg_totals": [
+            21044,
+            19668
+          ],
+          "difference": 0.172,
+          "reported_ci95": [
+            0.1462,
+            0.2011
+          ]
+        }
+      },
+      "training_matches": 220174,
+      "numerical_clauses": true,
+      "valid_holdout": false,
+      "partner_minus_midpoint_descriptive_only": {
+        "greedy": 0.1999,
+        "styled:bomb-happy": 0.069,
+        "styled:bomb-shy": 0.18325,
+        "styled:high-lead": 0.11755,
+        "styled:low-lead": 0.20825,
+        "m1": 0.03695,
+        "frozen": -0.0161,
+        "ppo-a": 0.0094
+      }
+    },
+    "bench_actor_processes": {
+      "0": {
+        "updates": 6,
+        "snapshots": 0.0,
+        "fast_rollout": true,
+        "wall_seconds": 16.14027,
+        "decisions_per_second": 48724.834
+      },
+      "4": {
+        "updates": 6,
+        "snapshots": 0.0,
+        "fast_rollout": true,
+        "wall_seconds": 12.253185,
+        "decisions_per_second": 64181.842
+      },
+      "8": {
+        "updates": 6,
+        "snapshots": 0.0,
+        "fast_rollout": true,
+        "wall_seconds": 15.398344,
+        "decisions_per_second": 51072.505
+      }
+    }
+  },
+  "b11": {
+    "source": "a18b2d4",
+    "jobs": {
+      "main": {
+        "actor_processes": 0,
+        "fast_rollout": true,
+        "num_threads": 4,
+        "torch_threads": 4,
+        "matches": 225256,
+        "updates": 1262,
+        "decisions": 165289984,
+        "elapsed_seconds": 10800.387,
+        "snapshot_temperature_pairs": 24,
+        "pairs_with_games_visible": 24
+      },
+      "control": {
+        "actor_processes": 0,
+        "fast_rollout": true,
+        "num_threads": 4,
+        "torch_threads": 4,
+        "matches": 246000,
+        "updates": 1349,
+        "decisions": 176816128,
+        "elapsed_seconds": 10801.238,
+        "snapshot_temperature_pairs": 26,
+        "pairs_with_games_visible": 26
+      },
+      "exploiter": {
+        "actor_processes": 0,
+        "fast_rollout": true,
+        "num_threads": 4,
+        "torch_threads": 4,
+        "matches": 339230,
+        "updates": 2071,
+        "decisions": 271394816,
+        "elapsed_seconds": 10801.017
+      },
+      "eval-main": {
+        "actor_processes": 0,
+        "fast_rollout": true,
+        "num_threads": 24,
+        "torch_threads": 4,
+        "matches": 321767,
+        "updates": 1532,
+        "decisions": 200673280,
+        "elapsed_seconds": 6000.107
+      },
+      "eval-control": {
+        "actor_processes": 0,
+        "fast_rollout": true,
+        "num_threads": 24,
+        "torch_threads": 4,
+        "matches": 311298,
+        "updates": 1505,
+        "decisions": 197246976,
+        "elapsed_seconds": 6001.027
+      }
+    },
+    "import_columns": [
+      "update",
+      "completed_matches",
+      "learner_wins"
+    ],
+    "imports": {
+      "import:exploiter-0001-u000000400.pt": {
+        "first": [
+          360,
+          5,
+          3
+        ],
+        "last": [
+          1224,
+          13279,
+          6118
+        ],
+        "last_win_rate": 0.46072746
+      },
+      "import:exploiter-0002-u000000800.pt": {
+        "first": [
+          606,
+          1,
+          1
+        ],
+        "last": [
+          1262,
+          9262,
+          4298
+        ],
+        "last_win_rate": 0.46404664
+      },
+      "import:exploiter-0003-u000001200.pt": {
+        "first": [
+          829,
+          1,
+          1
+        ],
+        "last": [
+          1262,
+          5898,
+          2731
+        ],
+        "last_win_rate": 0.46303832
+      },
+      "import:exploiter-0004-u000001600.pt": {
+        "first": [
+          1030,
+          1,
+          1
+        ],
+        "last": [
+          1262,
+          2953,
+          1375
+        ],
+        "last_win_rate": 0.46562817
+      },
+      "import:exploiter-0005-u000002000.pt": {
+        "first": [
+          1233,
+          3,
+          2
+        ],
+        "last": [
+          1262,
+          306,
+          122
+        ],
+        "last_win_rate": 0.39869281
+      }
+    },
+    "gain_difference": {
+      "500": {
+        "seed": 20260925,
+        "deals": 1000,
+        "mean": -0.0925,
+        "ci95": [
+          -0.23,
+          0.0385
+        ]
+      },
+      "1000": {
+        "seed": 20260925,
+        "deals": 1000,
+        "mean": 0.066,
+        "ci95": [
+          -0.074,
+          0.20752499999999985
+        ]
+      },
+      "1500": {
+        "seed": 20260925,
+        "deals": 4000,
+        "mean": -0.045125,
+        "ci95": [
+          -0.11575937499999998,
+          0.023037499999999794
+        ]
+      }
+    },
+    "guard": {
+      "seed": 20260926,
+      "deals": 10000,
+      "mean": 0.00505,
+      "ci95": [
+        -0.0189,
+        0.029701249999999995
+      ]
+    },
+    "primary_met": false,
+    "guard_met": true
+  }
+}

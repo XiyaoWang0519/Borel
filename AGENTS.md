@@ -36,7 +36,7 @@ not in two independent copies. Updated December 26, 2026.
 
 **GuanZero** is the project and rules engine; **Borel** is the model family
 (named after Émile Borel). Tiers follow a mathematical ladder: **Borel 1
-Sketch** (lightweight, 6.9M policy, finished Nov 30 `u36000`), **Borel 1
+Sketch** (lightweight, 6.9M policy, started Nov 30 and finished Dec 5 `u36000`), **Borel 1
 Lemma** (workhorse, 43.3M total, old codename `B+`), and **Borel 1 Theorem**
 (flagship, 92.2M total, old codename `C`). Internal directory, module, run-id and
 CLI flag names stay unchanged for compatibility. In conversation and in

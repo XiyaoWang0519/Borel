@@ -1,0 +1,63 @@
+{
+  "september": {
+    "duplicate": {
+      "excluded_deals": 2,
+      "deals": 4000,
+      "pair_replies_missing": 0,
+      "all_deal_mean_bounds": [
+        -2.065125,
+        -2.062125
+      ]
+    },
+    "v1t-calibration": {
+      "excluded_deals": 10,
+      "deals": 1000,
+      "pair_replies_missing": 1,
+      "all_deal_mean_bounds": [
+        -0.5085,
+        -0.4485
+      ]
+    }
+  },
+  "separate_600_round_verification_low": 8,
+  "trace_sha256": "a79f8bc5cca125010631af53f8f5debc1fa4298b26dd9c480f02a566cad4cea9",
+  "checkpoint_id": "c2ccfcf4a7cc02dda8307c3654ccc5a1847fc570006863188eab312182654cac",
+  "danlm_sha256": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+  "archived_full_set_deals": 4000,
+  "archived_full_set_mean": -0.055875,
+  "archived_full_set_ci95": [
+    -0.09125937499999998,
+    -0.01836562500000005
+  ],
+  "archived_full_set_round_wins": 3891,
+  "trace_legs_checked": 2000,
+  "physical_plays": {
+    "Single_remaining": 41,
+    "Single_out": 4
+  },
+  "proven_low_by_reply_one_based_line_step": [
+    [
+      80,
+      45
+    ],
+    [
+      1357,
+      34
+    ],
+    [
+      1788,
+      97
+    ]
+  ],
+  "selected_legs_matching_all_seats_cards_types": 45,
+  "old_inputs_replay_low": {
+    "Single_remaining": 11,
+    "Single_out": 1
+  },
+  "total_low": 12,
+  "low_per_1000_legs": 6.0,
+  "paired_bootstrap95_per_1000_legs": [
+    3.0,
+    9.5
+  ]
+}

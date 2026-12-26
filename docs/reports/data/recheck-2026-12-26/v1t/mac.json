@@ -1,0 +1,43 @@
+{
+  "system": "Darwin",
+  "machine": "arm64",
+  "python": "3.12.12",
+  "numpy": "2.5.3",
+  "onnxruntime": "1.30.0",
+  "model_sha256": "38f56622bc791235465daa0a1b948ab80275f0c773cb5239e25fce948998c444",
+  "fixture_sha256": "17c7d7c1287de47855f49f6aeec5de2bcccc65862d295e89239e0d11a46eb3d6",
+  "native": {
+    "scored_rows": 9101,
+    "wrong_choice": 0,
+    "decisions": 290,
+    "max_abs_error": 0
+  },
+  "first_decision_max_abs_error_native_vs_unfused": 0.03555399,
+  "scores_f32le_sha256": {
+    "native": {
+      "none": "92b017f0b9b6f447645b3f8ad33356f264c3ea406f683c78260bbe50cad09c06",
+      "single": "4bfb746a3ff316d6a6efdac9fd68b515b3b5d67238c60a045cb3d98deb0be208",
+      "double": "af1d1aef04411f2098f47473680f7ede7669f7ca4ffac8f6b50d16af6c4bcc5e",
+      "anti": "c10e3f5ca7c4f5ac21d8202a8dcbcc1d8bc368eae345f60cc8d1e96c392355fa"
+    },
+    "off": {
+      "none": "8102b53ab11cd1a97a53cecb30da4b5296269c3ae4682d10573892ed24ba2c92",
+      "single": "1c71071667d196bc26f82cd02b063589b02dab00b75611fd90ee9bddc816b9b9",
+      "double": "25ca97b076423bd4279d3e526ef9712e92a04988eb3c27266342ded629b32780",
+      "anti": "61ae7144c484d0a3446adf4f6748b29b560c563f33a80142e219dec252f21007"
+    },
+    "unsigned_off": {
+      "none": "8102b53ab11cd1a97a53cecb30da4b5296269c3ae4682d10573892ed24ba2c92",
+      "single": "1c71071667d196bc26f82cd02b063589b02dab00b75611fd90ee9bddc816b9b9",
+      "double": "25ca97b076423bd4279d3e526ef9712e92a04988eb3c27266342ded629b32780",
+      "anti": "61ae7144c484d0a3446adf4f6748b29b560c563f33a80142e219dec252f21007"
+    },
+    "precision": {
+      "none": "92b017f0b9b6f447645b3f8ad33356f264c3ea406f683c78260bbe50cad09c06",
+      "single": "4bfb746a3ff316d6a6efdac9fd68b515b3b5d67238c60a045cb3d98deb0be208",
+      "double": "af1d1aef04411f2098f47473680f7ede7669f7ca4ffac8f6b50d16af6c4bcc5e",
+      "anti": "c10e3f5ca7c4f5ac21d8202a8dcbcc1d8bc368eae345f60cc8d1e96c392355fa"
+    }
+  },
+  "control": "off disables graph optimization. unsigned_off also shifts INT8 weights and their zero points by 128. precision enables session.x64quantprecision on the default optimized graph."
+}

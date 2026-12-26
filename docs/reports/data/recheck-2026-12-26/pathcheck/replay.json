@@ -1,0 +1,90 @@
+{
+  "archive": {
+    "checkpoint_id": "e7514b1a9aded9a2dc50efb5cd4b6adb5dfd8334ecdd12460fe063cb8bd69d3a",
+    "policy_id": "1746b28dbdb7198b6d3f26c71291d9f276c913ee89f41f1c4dd2c23519ebc48d",
+    "checkpoint_sha256": "152c4131333c4dbd0f9c03f8e41b0379dfaf82c95b1ce37fd39c6d3661ad7e21",
+    "danlm_weights_sha256": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+    "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+    "seed": 2026111001,
+    "tribute_fraction": 0.5,
+    "deals": 4000,
+    "raw_shards": [
+      {
+        "sha256": "b8063fbbe385f183090014a9a0a35db270c06a79d3b1e289889d1a7566d88646",
+        "offset": 3200,
+        "deals": 800,
+        "local_index": 320,
+        "engine": "2dc636ab06cbb36f47fd16d96b9301d89baa2b7ad8233354c494113b72473da6"
+      },
+      {
+        "sha256": "68902bef3a216bbfd423e72663b5fb53d20b831bb2b9d9e38d9dee1a897f2a52",
+        "offset": 3333,
+        "deals": 667,
+        "local_index": 187,
+        "engine": "aeb2f156308489f70e69599494237d63f508f707315463f5f304ac80ef2da594"
+      }
+    ],
+    "different_length_fields": [
+      "deal",
+      "leg",
+      "reward",
+      "dec17",
+      "dec19"
+    ],
+    "different_lengths": [
+      [
+        3520,
+        1,
+        1,
+        76,
+        81
+      ]
+    ],
+    "source_sha256": [
+      "4c3856277b2e028c7798d3ee349169b8242c706c800643160511ccb8b19b695e",
+      "b4910ec4166966f0dfce951099c4bd905ec1b33e17d6ed6c98c278aad1a946ab"
+    ]
+  },
+  "replay_checkpoint_sha256": "bb430033f477c21c612e54ccc7649ab2d6e29c187e3f250c2b11707cf163f6be",
+  "note": "Same policy and model digests, repackaged checkpoint. No historical traces in the reports.",
+  "step_unit": "One-based, including exchanges and forced actions. gd card IDs, seats from zero.",
+  "torch": "2.16.0+cpu",
+  "mkl_cbwr": null,
+  "greedy": {
+    "reward": 1,
+    "decisions": 76,
+    "trace_sha256": "b31b5324aafb1f87eca4d3cb8f8038d02ccaa68be63b311b137156a5fd8fe5ad",
+    "closest": {
+      "step": 56,
+      "player": "DanLM",
+      "gap": 7.152557373046875e-07,
+      "seat": 2,
+      "action": [
+        "Single",
+        [
+          4
+        ],
+        1
+      ],
+      "other": [
+        "Single",
+        [
+          39
+        ],
+        8
+      ],
+      "scores": [
+        -1.7708673477172852,
+        -1.7708680629730225
+      ]
+    },
+    "next_gap": 0.009877204895019531
+  },
+  "first_changed_step": 56,
+  "shared_prefix_sha256": "9a75102999a030b484dd01ad64aa14db3dfc414e1f0abf472900feb3cffc48c7",
+  "runner_up_then_greedy": {
+    "reward": 1,
+    "decisions": 81,
+    "trace_sha256": "8f630aff4bb00f8a4b52d4aefd0456fdcfe12052c8e5d431dea46d249d1100e3"
+  }
+}

@@ -1,0 +1,176 @@
+{
+  "fixture_sha256": "9b89e2133a531a12e2d4485e4de4b147f48d687e1ac943b49c7f7195f50ec2dd",
+  "engine_digest": "2dc636ab06cbb36f47fd16d96b9301d89baa2b7ad8233354c494113b72473da6",
+  "scope": "Only the two prefixes are observed. Terminal order and rest cards constrain synthetic suffixes. The disconnected gameResult is excluded.",
+  "prefixes": [
+    {
+      "play_steps": 12,
+      "exchange_steps": 0,
+      "transfers": [],
+      "first_leader": 1,
+      "logged_legal": 912,
+      "engine_extras": [],
+      "remaining_at_cut": [
+        17,
+        17,
+        18,
+        18
+      ],
+      "reported_order": [
+        0,
+        3,
+        1,
+        2
+      ],
+      "conditional_levels": [
+        "3",
+        "2"
+      ],
+      "synthetic_suffixes": [
+        {
+          "seed": 13,
+          "steps": 153,
+          "order": [
+            0,
+            3,
+            1,
+            2
+          ],
+          "gain": 1,
+          "post_levels": [
+            "3",
+            "2"
+          ],
+          "suffix_sha256": "01f94ce8fbe766b6ab16ad9c606f07938e352e3c60be8a0a1c2687edd5414497"
+        },
+        {
+          "seed": 4,
+          "steps": 159,
+          "order": [
+            0,
+            1,
+            3,
+            2
+          ],
+          "gain": 1,
+          "post_levels": [
+            "3",
+            "2"
+          ],
+          "suffix_sha256": "524dfda959402ea96dce52aca1cb9d6703630bda735be8593087422f7d659cfd"
+        }
+      ]
+    },
+    {
+      "play_steps": 10,
+      "exchange_steps": 2,
+      "transfers": [
+        [
+          2,
+          0,
+          "HR",
+          "tribute"
+        ],
+        [
+          0,
+          2,
+          "H5",
+          "back"
+        ]
+      ],
+      "first_leader": 2,
+      "logged_legal": 1432,
+      "engine_extras": [
+        {
+          "play": 1,
+          "straight_also_flush": 1
+        },
+        {
+          "play": 1,
+          "straight_also_flush": 3
+        },
+        {
+          "play": 1,
+          "straight_also_flush": 4
+        },
+        {
+          "play": 1,
+          "straight_also_flush": 5
+        },
+        {
+          "play": 1,
+          "straight_also_flush": 7
+        },
+        {
+          "play": 1,
+          "straight_also_flush": 8
+        }
+      ],
+      "remaining_at_cut": [
+        21,
+        26,
+        22,
+        18
+      ],
+      "reported_order": [
+        0,
+        1,
+        3,
+        2
+      ],
+      "conditional_levels": [
+        "4",
+        "2"
+      ],
+      "synthetic_suffixes": [
+        {
+          "seed": 2,
+          "steps": 221,
+          "order": [
+            0,
+            1,
+            3,
+            2
+          ],
+          "gain": 1,
+          "post_levels": [
+            "4",
+            "2"
+          ],
+          "suffix_sha256": "ad473c97bf53cf97966318829d1345d9341e69468a88909f0e9c07b5e0e1febf"
+        },
+        {
+          "seed": 8,
+          "steps": 192,
+          "order": [
+            0,
+            3,
+            1,
+            2
+          ],
+          "gain": 1,
+          "post_levels": [
+            "4",
+            "2"
+          ],
+          "suffix_sha256": "2c3459a9dca09b81add89fc478e204547f83558fa6a04ffdeaae69ef2416490f"
+        }
+      ]
+    }
+  ],
+  "rejected_mutations": [
+    "line 2 seat: acting seat",
+    "line 3 hand: hand",
+    "line 5 chosen_index: choice",
+    "line 14 order: order",
+    "line 14 level: round level",
+    "line 14 rest_cards: rest cards",
+    "line 15 team_levels: team levels",
+    "line 15 owner_seat: owner",
+    "line 15 first_leader: leader",
+    "line 17 result: exchange",
+    "line 19 result: exchange",
+    "line 17 event: unexpected event"
+  ],
+  "swapped_second_and_third_consistent_with_prefixes": true
+}
