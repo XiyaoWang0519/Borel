@@ -58,7 +58,7 @@ finish_segment() {
         kill "$telemetry" 2>/dev/null || true
         wait "$telemetry" || true
     fi
-    if [[ -n $mps ]]; then echo quit | timeout 30 nvidia-cuda-mps-control || rc=5; fi
+    if [[ -n $mps ]]; then echo quit | timeout -k 5 30 nvidia-cuda-mps-control || rc=5; fi
     echo "final sync starting $(date -Ins)"
     gz_stop_sync
     # Allow the same two attempts on failure, with one full pass on success.
@@ -79,7 +79,7 @@ trap finish_segment EXIT
 trap stop_segment USR1 TERM INT
 
 probe_device() {
-    timeout 60 "$PY" - "$1" "${2:-}" <<'PY'
+    timeout -k 5 60 "$PY" - "$1" "${2:-}" <<'PY'
 import os
 import subprocess
 import sys
@@ -160,7 +160,9 @@ if (( ranks > gpus )); then
     mps=1
     probe_device "$gpus" "$preset"
 fi
-nvidia-smi -i "$GZ_ALLOWED_GPU_UUIDS" \
+# No runtime limit. On TERM from finish_segment, GNU timeout gives the
+# sampler two seconds to exit before killing it so it cannot block the copy.
+timeout -k 2 0 nvidia-smi -i "$GZ_ALLOWED_GPU_UUIDS" \
     --query-gpu=timestamp,index,memory.used,memory.total,utilization.gpu,power.draw,clocks.sm \
     --format=csv,noheader,nounits --loop-ms=500 > "$R/telemetry.csv" &
 telemetry=$!

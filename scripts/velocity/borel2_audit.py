@@ -7,12 +7,24 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 from pathlib import Path
 
 from scripts.borel2_live import DEALS, point
 
 PERIOD = 124
+
+# Independent receipt for the approved two-card, eight-rank continuation.
+# Keep the offline audit usable without torch, gd or the launcher's defaults.
+FORMAL_TF32 = frozenset({
+    "checkpoint_copy", "checkpoint_overlap", "ddp_fused_local_sum",
+    "grid_review_shared", "learner_grid_init_partials", "learner_prefetch",
+    "learner_reuse_labels", "learner_review_partials", "rollout_adaptive_trim",
+    "rollout_compact_context", "rollout_host_bytes",
+})
+HEALTH = ("entropy", "approx_kl", "value_loss", "policy_loss", "actor_grad_norm",
+          "critic_grad_norm", "encoder_grad_norm")
 
 
 def _read(path: Path):
@@ -24,8 +36,31 @@ def _require(ok: bool, message: str) -> None:
         raise ValueError(message)
 
 
+def _check_health(row: dict, path: Path) -> None:
+    bad = []
+    for key in HEALTH:
+        value = row.get(key)
+        if (type(value) not in (float, int) or not math.isfinite(value)
+                or (key.endswith("_grad_norm") and value <= 0)):
+            bad.append(key)
+    _require(not bad, f"invalid metrics {bad} in {path} at {row['update']}")
+
+
 def _logs(train: Path, start: int, end: int, identity: dict) -> int:
     # The recovered segment has extra metrics after the last durable update.
+    segment = _read(train / "segment.json")
+    flags = segment["runtime"]
+    enabled = {k for k, v in flags.items() if v}
+    _require(segment["preset"] == "l40s-tf32" and enabled == FORMAL_TF32
+             and _read(train / "start.json")["mps"] is True,
+             f"unexpected MPS or runtime preset in {train}, changed flags {sorted(enabled ^ FORMAL_TF32)}")
+    baseline = _read(train / "manifest.json")
+    config = baseline["config"]
+    _require(config["num_envs"] == 128 and config["steps_per_update"] == 64
+             and config["tf32"] is True and baseline["float32_precision"]["effective"] == "tf32",
+             f"unexpected table count, rollout or precision in {train}")
+    mismatch = [k for k, v in flags.items() if config.get(k, False) is not v]
+    _require(not mismatch, f"runtime settings differ from manifest in {train}: {mismatch}")
     totals = [0] * (end - start)
     global_samples = []
     for rank in range(8):
@@ -35,14 +70,25 @@ def _logs(train: Path, start: int, end: int, identity: dict) -> int:
         _require(manifest["source"]["source_sha256"] == identity["source"]
                  and manifest["engine_digest"] == identity["engine"]
                  and manifest["lineage"] == identity["lineage"], f"identity mismatch in {path}")
+        _require(manifest["config"] == config
+                 and manifest["float32_precision"] == baseline["float32_precision"]
+                 and manifest["distributed"]["world_size"] == 8, f"rank settings differ in {path}")
         with path.open("rb") as stream:
             for i in range(len(totals)):
                 row = json.loads(next(stream, b"null"))
                 _require(row is not None and row["update"] == start + i + 1
                          and row["minibatches"] > 0 and row["update_samples"] > 0,
                          f"missing learning step in {path} at {start + i + 1}")
+                _check_health(row, path)
+                _require(row["float32_precision"] == "tf32" and row["step_decisions"] == 8192
+                         and row["global_decisions"] == row["update"] * 65536
+                         and row["critic_seat_lookup_misses"] == 0,
+                         f"unexpected training layout or seat lookup in {path} at {row['update']}")
                 if not rank:
                     global_samples.append(row["global_update_samples"])
+                else:
+                    _require(row["global_update_samples"] == global_samples[i],
+                             f"wrong global sample count in {path} at {row['update']}")
                 totals[i] += row["update_samples"]
     _require(totals == global_samples, f"rank totals differ in {train}")
     return sum(totals)

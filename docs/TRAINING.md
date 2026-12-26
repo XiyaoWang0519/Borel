@@ -191,6 +191,22 @@ Module maps: [train/README.md](../train/README.md), [eval/README.md](../eval/REA
 | `python -m eval.botzone.export`, `python -m eval.botzone.pack`, `python -m eval.botzone.judge` | Botzone weights, upload package, local referee |
 | `python -m play.server`, `play/share.sh` | Play against a checkpoint in the browser |
 
+### Interpreting a resume after the December 26 review
+
+Ordinary training flags do not override the recipe in a checkpoint. A
+conflicting explicit value now emits a warning. Use allowed overrides such as
+`--resume-set num_envs=64` only for the intended experiment. Verify the
+manifest and confirm that `step_decisions` equals the requested tables times
+the rollout length. The formal recipe below has not changed.
+
+In the revised trainer a positive-update restart uses separate fields for
+update and rank in the deal seed, including rank zero and a single worker.
+The same restart remains reproducible but deals differ from the earlier code.
+Fresh starts retain their seeds. For old checkpoints the participation totals
+begin at `global_snapshot_counts_since_update`. Use the global step counters
+for historical opponents, never the sum of per-rank cumulative counts across
+restarts. The source transition checks still apply.
+
 ## 3. The live recipe
 
 Borel 2 uses the [grid and teaching configuration](../train/README.md#borel-2-reference-training)
@@ -678,7 +694,13 @@ frozen copies. Editing this checkout does not deploy a replacement.
 
 For offline inspection run `python -m scripts.velocity.borel2_audit RUN_DIRECTORY`
 from the repository root. This reads the local journal, checks eight ranks
-through each reviewed checkpoint and replays the protection rules. For a planned
+through each reviewed checkpoint and replays the protection rules. For each
+reviewed continuation after u13 it also requires the two-card TF32 preset,
+MPS, 128 tables per rank, consistent manifests, and finite training metrics
+with positive gradient norms. See [the recorded flags](reports/data/recheck-2026-12-26/receipt/flags.csv).
+This offline check does not monitor a live job or change its stop conditions.
+
+For a planned
 trainer upgrade, pin both source digests in `chain/source-after-<parent>.json`
 under `previous_source_sha256` and `source_sha256`. The next reviewed segment
 must record the same change at its starting update. The rules engine and
@@ -1095,8 +1117,11 @@ rental watchdog are retired. The [final results](reports/borel1-finals-2026-12-2
 and revision `62ea0a3` preserve the old procedure. For Borel 2 use the
 [formal handoff](#formal-run-handoff). Models with round summaries need
 `pure_arena` for these Linux runs.
-The Mac lockstep evaluation above stays the reference when the two disagree: DanLM's engine lets a lone wild card be declared at
-another rank, ours plays it at the level rank. `pure_verify.py` (the decision-for-decision check) runs only on a Mac.
+The Mac lockstep evaluation above stays the reference when the two disagree.
+Check the actual rules used for historical evaluations. House and Botzone now
+allow a lone wild card to declare another ordinary rank. The OGD profile
+restricts it to the level rank. `pure_verify.py` (the decision-for-decision
+check) runs only on a Mac.
 
 ### Head to head, and pairing
 

@@ -5,12 +5,54 @@ import pytest
 
 from scripts import check_docs
 from scripts.borel2_live import DEALS, SEED, STEP, WEIGHTS
-from scripts.velocity.borel2_audit import _chain, audit, protected_updates
+from scripts.velocity.borel2_audit import FORMAL_TF32, _chain, _check_health, _logs, audit, protected_updates
 
 
 def write(path, value):
     path.parent.mkdir(exist_ok=True, parents=True)
     path.write_text(json.dumps(value))
+
+
+def _formal_row(update):
+    return dict(update=update, minibatches=1, update_samples=1, global_update_samples=8,
+                float32_precision="tf32", step_decisions=8192, global_decisions=65536 * update,
+                critic_seat_lookup_misses=0, entropy=1, approx_kl=.05, value_loss=1, policy_loss=-.1,
+                actor_grad_norm=.1, critic_grad_norm=.2, encoder_grad_norm=.3)
+
+
+def _manifest(rank, source):
+    return dict(source=dict(source_sha256=source), lineage="formal", engine_digest="engine",
+                distributed=dict(world_size=8, rank=rank), float32_precision=dict(effective="tf32"),
+                config=dict.fromkeys(FORMAL_TF32, True) | dict(num_envs=128, steps_per_update=64, tf32=True))
+
+
+def test_health_does_not_drop_spiking_rows(tmp_path):
+    row = _formal_row(20)
+    row.update(approx_kl=201, actor_grad_norm=0, critic_grad_norm=None, entropy=float("nan"))
+    del row["encoder_grad_norm"]
+    with pytest.raises(ValueError, match="entropy.*actor_grad_norm.*critic_grad_norm.*encoder_grad_norm.*20"):
+        _check_health(row, tmp_path)
+    with pytest.raises(ValueError, match="approx_kl"):
+        _check_health(_formal_row(21) | {"approx_kl": float("inf")}, tmp_path)
+
+
+def test_preset_checks_both_intent_and_manifest(tmp_path):
+    flags = dict.fromkeys(FORMAL_TF32, True)
+    write(tmp_path / "start.json", {"mps": True})
+    write(tmp_path / "segment.json", dict(preset="l40s-tf32", runtime=flags))
+    manifest = _manifest(0, "src")
+    manifest["config"]["learner_prefetch"] = False
+    write(tmp_path / "manifest.json", manifest)
+    with pytest.raises(ValueError, match="learner_prefetch"):
+        _logs(tmp_path, 13, 14, {})
+    flags["learner_prefetch"] = False
+    write(tmp_path / "segment.json", dict(preset="l40s-tf32", runtime=flags))
+    with pytest.raises(ValueError, match="preset.*learner_prefetch"):
+        _logs(tmp_path, 13, 14, {})
+    write(tmp_path / "start.json", {"mps": False})
+    write(tmp_path / "segment.json", dict(preset="l40s-tf32", runtime=dict.fromkeys(FORMAL_TF32, True)))
+    with pytest.raises(ValueError, match="MPS"):
+        _logs(tmp_path, 13, 14, {})
 
 
 @pytest.mark.parametrize("timed", [False, True])
@@ -23,18 +65,18 @@ def test_offline_handoff_and_incomplete_rank(tmp_path, timed):
     write(chain / "state.json", dict(job=3, parent=2, start=end, digest=digest))
     job = chain / "borel2-2"
     train = job / "train"
-    write(train / "start.json", dict(update=13, seed=3, checkpoint_sha256="old"))
+    write(train / "start.json", dict(update=13, seed=3, checkpoint_sha256="old", mps=True))
     write(train / "segment.json", dict(started_update=13, complete=not timed, interrupted=timed,
                                        stop=13 + 10**9 if timed else end, returncode=0,
+                                       preset="l40s-tf32", runtime=dict.fromkeys(FORMAL_TF32, True),
                                        marks=[[end, 1]], source="src"))
     if timed:
         (job / "time-stop.log").write_text("2")
         write(job / "paired.json", {})
     for rank in range(8):
         path = (train if not rank else train / f"rank-{rank}") / "metrics.jsonl"
-        write(path.with_name("manifest.json"), dict(source=dict(source_sha256="src"), lineage="formal",
-                                                   engine_digest="engine", distributed=dict(world_size=8, rank=rank)))
-        write(path, dict(update=end, minibatches=1, update_samples=1, global_update_samples=8))
+        write(path.with_name("manifest.json"), _manifest(rank, "src"))
+        write(path, _formal_row(end))
     write(job / "review.json", dict(account="2|COMPLETED|0:0|", files=1, digest=digest,
                                     samples=8, done=end))
     (job / "verified.sha256").write_text(f"{digest}  train/latest.pt\n")
@@ -76,18 +118,17 @@ def test_source_handoff_requires_both_receipts_and_matching_ranks(tmp_path):
         folder = chain / f"borel2-{job}"
         train = folder / "train"
         end = 12 + job
-        write(train / "start.json", dict(update=end - 1, seed=3, checkpoint_sha256=digest))
+        write(train / "start.json", dict(update=end - 1, seed=3, checkpoint_sha256=digest, mps=True))
         write(train / "segment.json", dict(started_update=end - 1, complete=True, interrupted=False,
-                                           stop=end, returncode=0, marks=[[end, 1]], source=source))
+                                           stop=end, returncode=0, preset="l40s-tf32", runtime=dict.fromkeys(FORMAL_TF32, True),
+                                       marks=[[end, 1]], source=source))
         write(folder / "review.json", dict(account=f"{job}|COMPLETED|0:0|", files=1,
                                            digest=digest, samples=8, done=end))
         (folder / "verified.sha256").write_text(f"{digest}  train/latest.pt\n")
         for rank in range(8):
             path = train if not rank else train / f"rank-{rank}"
-            write(path / "manifest.json", dict(source=dict(source_sha256=source), lineage="formal",
-                                               engine_digest="engine", distributed=dict(world_size=8, rank=rank)))
-            write(path / "metrics.jsonl", dict(update=end, minibatches=1, update_samples=1,
-                                               global_update_samples=8))
+            write(path / "manifest.json", _manifest(rank, source))
+            write(path / "metrics.jsonl", _formal_row(end))
     with pytest.raises(ValueError, match="identity mismatch"):
         _chain(tmp_path, state)
     receipt = dict(previous_source_sha256="old", source_sha256="new")

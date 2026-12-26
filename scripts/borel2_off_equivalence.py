@@ -49,8 +49,40 @@ CONFIGS["live_full"] = dict(
     private_rank_width=32, private_rank_heads=4, candidate_rank_readout=True,
     private_obs_mode="full", candidate_afterstate=True, hidden_norm=True, negative_slope=0.01,
     snapshot_greedy=True, learner_chosen_response=True)
-# Metrics that measure time or name the source tree, not training.
-CLOCK = ("seconds", "per_sec", "elapsed", "cuda_", "phase", "source", "float32_precision")
+WEIGHTS = ("initial_actor", "initial_critic", "actor", "critic")
+
+
+def _metrics(record: dict) -> dict:
+    """Keep effective precision, memory and counters, even inside timed sections."""
+    return {k: _metrics(v) if isinstance(v, dict) else v for k, v in record.items()
+            if k not in ("seconds", "source", "source_sha256")
+            and not str(k).endswith(("_seconds", "_per_sec"))}
+
+
+def _freeze(value):
+    """Detach the current values, including CPU weights that will change in place."""
+    import numpy as np
+    import torch
+
+    if isinstance(value, torch.Tensor):
+        return value.detach().cpu().numpy().copy()
+    if isinstance(value, np.ndarray):
+        return value.copy()
+    if isinstance(value, dict):
+        return {k: _freeze(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_freeze(v) for v in value)
+    return value
+
+
+def _population(state: dict, lineage: str) -> dict:
+    """Verify every lineage reference before removing the random run suffix."""
+    pool = _freeze(state)
+    for record in [pool, *(s["metadata"] for s in pool["snapshots"].values())]:
+        if record["lineage"] != lineage:
+            raise ValueError("population does not belong to this run")
+        record["lineage"] = lineage.rsplit("-", 1)[0]
+    return pool
 
 
 def dump(args: argparse.Namespace) -> int:
@@ -73,6 +105,10 @@ def dump(args: argparse.Namespace) -> int:
         kwargs = {**CONFIGS[name], **overrides}
         trainer = HistoryTrainer(HistoryPPOConfig(**kwargs), Path(args.run_dir) / name,
                                  device=args.device)
+        initial_actor = _freeze(trainer.actor.state_dict())
+        initial_critic = _freeze(trainer.critic.state_dict())
+        initial_precision = trainer.precision_record()
+        initial_population = _population(trainer.population.state_dict(), trainer.lineage)
         rows: list[dict] = []
         original = trainer.learn
 
@@ -87,16 +123,17 @@ def dump(args: argparse.Namespace) -> int:
         trainer.learn = learn
         lines = []
         for _ in range(int(kwargs["updates"])):
-            line = trainer.update()
-            lines.append({k: v for k, v in line.items() if not any(c in k for c in CLOCK)})
+            lines.append(_metrics(trainer.update()))
         payload = trainer.payload()
-        progress = {k: v for k, v in payload["progress"].items() if "seconds" not in k}
         out[name] = dict(
-            actor={k: v.detach().cpu().numpy().copy() for k, v in trainer.actor.state_dict().items()},
-            critic={k: v.detach().cpu().numpy().copy() for k, v in trainer.critic.state_dict().items()},
+            initial_actor=initial_actor, initial_critic=initial_critic,
+            actor=_freeze(trainer.actor.state_dict()), critic=_freeze(trainer.critic.state_dict()),
+            initial_precision=initial_precision, float32_precision=payload["float32_precision"],
+            initial_population=initial_population,
+            population=_population(payload["population"], trainer.lineage),
             rows=rows, lines=json.loads(json.dumps(lines, default=str)),
-            config=payload["config"], model_config=payload["model_config"], progress=progress,
-            population_keys=sorted(payload["population"]), payload_keys=sorted(payload),
+            config=payload["config"], model_config=payload["model_config"],
+            progress=_metrics(payload["progress"]), payload_keys=sorted(payload),
             sampler=trainer.generator.get_state().cpu().numpy().copy(),
             rng=trainer.rng.bit_generator.state)
     with open(args.output, "wb") as handle:
@@ -107,8 +144,18 @@ def dump(args: argparse.Namespace) -> int:
 
 def differences(a: dict, b: dict) -> list:
     """Every difference between two dumps' runs (empty: bit for bit the same)."""
+    import numpy as np
+
     def identical(x, y):
-        return x.shape == y.shape and x.dtype == y.dtype and x.tobytes() == y.tobytes()
+        if type(x) is not type(y):
+            return False
+        if isinstance(x, np.ndarray):
+            return x.shape == y.shape and x.dtype == y.dtype and x.tobytes() == y.tobytes()
+        if isinstance(x, dict):
+            return x.keys() == y.keys() and all(identical(x[k], y[k]) for k in x)
+        if isinstance(x, (list, tuple)):
+            return len(x) == len(y) and all(identical(u, v) for u, v in zip(x, y))
+        return x == y
 
     problems: list = []
     for name in sorted(set(a) | set(b)):
@@ -116,7 +163,10 @@ def differences(a: dict, b: dict) -> list:
             problems.append((name, "missing"))
             continue
         x, y = a[name], b[name]
-        for part in ("actor", "critic"):
+        for part in WEIGHTS:
+            if part not in x or part not in y:
+                problems.append((name, part, "missing, regenerate both dumps"))
+                continue
             if x[part].keys() != y[part].keys():
                 problems.append((name, part, "parameter names"))
             for key in x[part].keys() & y[part].keys():
@@ -131,11 +181,15 @@ def differences(a: dict, b: dict) -> list:
         if len(x["lines"]) != len(y["lines"]):
             problems.append((name, "metric count"))
         for i, (l, m) in enumerate(zip(x["lines"], y["lines"])):
-            if l != m:
+            if "float32_precision" not in l or "float32_precision" not in m:
+                problems.append((name, "metrics", i, "missing float32_precision"))
+            if not identical(l, m):
                 problems.append((name, "metrics", i,
-                                 sorted(k for k in set(l) | set(m) if l.get(k) != m.get(k))))
-        for key in ("config", "model_config", "progress", "population_keys", "payload_keys", "rng"):
-            if x[key] != y[key]:
+                                 sorted(k for k in set(l) | set(m)
+                                        if k not in l or k not in m or not identical(l[k], m[k]))))
+        for key in ("config", "model_config", "progress", "initial_population", "population",
+                    "initial_precision", "float32_precision", "payload_keys", "rng"):
+            if key not in x or key not in y or not identical(x[key], y[key]):
                 problems.append((name, key))
         if not identical(x["sampler"], y["sampler"]):
             problems.append((name, "sampler"))
@@ -161,8 +215,8 @@ def largest_gaps(a: dict, b: dict) -> dict:
     out = {}
     for name in sorted(set(a) & set(b)):
         x, y = a[name], b[name]
-        weights = [gap(x[part][k], y[part][k]) for part in ("actor", "critic")
-                   for k in x[part].keys() & y[part].keys()]
+        weights = [gap(x[part][k], y[part][k]) for part in WEIGHTS
+                   for k in x.get(part, {}).keys() & y.get(part, {}).keys()]
         rows = [gap(r[k], s[k]) for r, s in zip(x["rows"], y["rows"]) for k in r.keys() & s.keys()]
         out[name] = {"weights": max(weights, default=0.0), "rows": max(rows, default=0.0)}
     return out

@@ -322,6 +322,62 @@ gz_sync_back
     assert (r_home / "late.json").read_text() == "{}"
 
 
+@pytest.mark.parametrize(("failed_pass", "prior", "expected"), [(1, 0, 4), (2, 0, 4), (2, 7, 7)])
+def test_exit_reports_a_failed_final_copy(tmp_path: Path, failed_pass: int, prior: int, expected: int) -> None:
+    r, _, env = _run_dirs(tmp_path)
+    (r / ".gz-sync-status").write_text("ok previous pass\n")
+    body = """
+calls=0
+timeout() {
+    calls=$((calls + 1))
+    if (( calls == failed_pass )); then return 23; fi
+}
+trap gz_on_exit EXIT
+exit "$prior"
+"""
+    proc = _run_lib(body, dict(env, prior=str(prior), failed_pass=str(failed_pass)))
+    assert proc.returncode == expected, proc.stderr
+    assert "final sync" in proc.stderr and "rc=23" in proc.stderr
+    assert (r / ".gz-sync-status").read_text().startswith("failing final")
+
+
+def test_explicit_final_sync_returns_failure_and_exit_retries(tmp_path: Path) -> None:
+    r, r_home, env = _run_dirs(tmp_path)
+    (r / "late.json").write_text("{}")
+    proc = _run_lib("""
+trap gz_on_exit EXIT
+timeout() { return 23; }
+gz_final_sync || echo "failed=$?"
+unset -f timeout
+""", env)
+    assert proc.stdout.strip() == "failed=4"
+    assert proc.returncode == 0, proc.stderr
+    assert (r_home / "late.json").read_text() == "{}"
+    assert (r / ".gz-sync-status").read_text().startswith("ok ")
+
+
+def test_successful_final_copy_does_not_clear_periodic_failure(tmp_path: Path) -> None:
+    r, r_home, env = _run_dirs(tmp_path)
+    (r / ".gz-sync-failed").write_text("periodic failure\n")
+    (r / "latest.pt").write_bytes(b"ckpt")
+    proc = _run_lib("trap gz_on_exit EXIT\nexit 0", env)
+    assert proc.returncode == 4, proc.stderr
+    assert "periodic failure" in proc.stderr
+    assert (r_home / "latest.pt").read_bytes() == b"ckpt"
+
+
+def test_sync_loop_returns_failure_even_if_term_cannot_be_delivered(tmp_path: Path) -> None:
+    r, _, env = _run_dirs(tmp_path)
+    proc = _run_lib("""
+GZ_SHM_SYNC_SECS=0 GZ_SHM_SYNC_MAX_FAILS=1 GZ_JOB_SHELL_PID=123
+timeout() { return 23; }
+kill() { return 1; }
+gz_sync_loop
+""", env)
+    assert proc.returncode == 4, proc.stderr
+    assert (r / ".gz-sync-failed").is_file()
+
+
 def test_persistent_sync_failure_stops_the_job(tmp_path: Path) -> None:
     r, _, env = _run_dirs(tmp_path)
     blocker = tmp_path / "not-a-dir"

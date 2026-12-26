@@ -34,16 +34,29 @@ Helpers that SLURM job scripts use to run from node-local memory (`/dev/shm`) in
 network storage. Tested by `tests/test_velocity_scripts.py` (Linux only). Operating
 guide: [docs/TRAINING.md](../docs/TRAINING.md).
 
+The shared exit hook for staged runs stops the periodic writer and copies
+both logs and checkpoints. If either pass fails, an otherwise successful job
+exits 4. An earlier trainer error keeps its exit code. Persistent periodic
+failure still exits 4 even if the final copy succeeds.
+
+The Borel 2 wrapper keeps its own final copy, retry and verification. A GPU
+sampler that ignores TERM gets two seconds to exit before a forced stop.
 The Borel 2 monitor reads trainer output on one background thread. Its main
 thread checks for pending stop signals even while the trainer is silent.
 A graceful stop still requires the trainer to save a complete checkpoint
 and the wrapper to verify the copy.
 
+When resuming `train.history_ppo` or `train.history_ddp`, the saved recipe
+wins except for `--updates` and allowed `--resume-set` changes. For example,
+use `--resume-set num_envs=64` to run 64 tables per rank. A conflicting
+ordinary flag such as `--num-envs 64` prints a warning with the effective
+value on stderr once, on rank zero. Confirm the settings in `manifest.json`.
+
 | File | What it does | Invoke |
 |---|---|---|
 | `velocity/gz_job_env.sh` | Single entry point for a job: staged Python, source and run directory, periodic sync, guards | `source` it after setting `GZ` (and `RUN` for training); inputs and outputs are in its header |
 | `velocity/gz_job_lib.sh` | Functions shared by `gz_job_env.sh` and `build_shm_env.sh`. GPU detection retries an empty allocation twice, sleeping only between attempts | sourced only |
-| `velocity/borel2_audit.py` | Read local handoff receipts, eight-rank logs, standard curve points and protected updates offline | `python -m scripts.velocity.borel2_audit RUN_DIRECTORY` |
+| `velocity/borel2_audit.py` | Check local handoffs, the approved TF32 switches and MPS, eight-rank settings, learning metrics, curve points and protected updates offline | `python -m scripts.velocity.borel2_audit RUN_DIRECTORY` |
 | `velocity/borel2_stage.py` | Package a clean Borel 2 revision and the Slurm entry point, with checksums | `python -m scripts.velocity.borel2_stage NEW_DIRECTORY` |
 | `velocity/borel2.sh` | One finite L40S allocation with health checks, local staging, a live MPS probe for shared cards and a verified final copy | Submit from the staged directory with optional `--preset l40s`. See [the operating guide](../docs/TRAINING.md#borel-2-on-velocity) |
 | `velocity/borel2_run.py` | Check the full training recipe, validate a resume and record trainer wall time | Called by `borel2.sh`. Use `--check-only` locally. After a four-match recovery, keep `--resume-four-matches` on every resume (eight matches per step, no cross-batch balancing). Use `--preset l40s` for IEEE FP32 or `--preset l40s-tf32` for TF32, with 1, 2 or 4 ranks on one card and 2, 4 or 8 on two. |

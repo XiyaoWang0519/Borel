@@ -239,7 +239,7 @@ def test_probe_checks_the_mps_clients_visible_processors(monkeypatch, preset, sm
 @pytest.mark.skipif(sys.platform != "linux", reason="Velocity wrapper requires GNU userland")
 @pytest.mark.parametrize("mode", [
     "fresh", "resume", "ecc", "invalid", "parallel", "bad_copy", "bad_serial", "interrupt", "thread_interrupt",
-    "one_retry", "failed_sync", "sync_marker", "tf32",
+    "one_retry", "failed_sync", "sync_marker", "tf32", "stalled_telemetry",
 ])
 def test_slurm_script_stages_and_forwards_preset(tmp_path, monkeypatch, capsys, mode):
     """Exercise the actual wrapper, substituting only host and GPU dependencies."""
@@ -290,6 +290,19 @@ mkdir "$R/train"
 echo saved >"$R/train/latest.pt"
 """,
     }
+    if mode == "stalled_telemetry":
+        stub["nvidia-smi"] = """#!/bin/sh
+case "$*" in
+    *--loop-ms*)
+        trap '' TERM
+        touch "$GZ/telemetry-ready"
+        sleep 6
+        touch "$GZ/waited-for-telemetry"
+        ;;
+    *) echo 0 ;;
+esac
+"""
+        stub["monitor"] += 'while [ ! -f "$GZ/telemetry-ready" ]; do sleep 0.05; done\n'
     interrupted = mode in ("interrupt", "thread_interrupt")
     if interrupted:
         # Keep signals inside the mock job's isolated session.
@@ -391,6 +404,7 @@ raise SystemExit(8)
         assert not (tmp_path / "argv").exists()
         return
     assert proc.returncode == 0, (proc.stdout, proc.stderr)
+    assert not (tmp_path / "waited-for-telemetry").exists()
     readers = min(4, len(os.sched_getaffinity(0))) if mode == "parallel" else 1
     assert f"verified 1 checkpoint pairs with {readers} readers" in proc.stdout
     args = (tmp_path / "argv").read_text().splitlines()

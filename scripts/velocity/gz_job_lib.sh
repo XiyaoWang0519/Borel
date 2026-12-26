@@ -237,7 +237,7 @@ gz_sync_loop() {
       echo "gz_job_env FATAL: checkpoints are not reaching $R_HOME; stopping job (TERM to pid $GZ_JOB_SHELL_PID)." \
         "Local copy kept in $R" >&2
       kill -TERM "$GZ_JOB_SHELL_PID" 2>/dev/null || true
-      return 0
+      return 4
     fi
   done
 }
@@ -265,15 +265,29 @@ gz_stop_sync() {
 # call so late writes such as jobs.log still reach /home).
 gz_final_sync() {
   gz_stop_sync
-  gz_sync_back || true
+  [ "${GZ_SYNC_ENABLED:-0}" = 1 ] || return 0
+  local rc=0
+  gz_sync_back || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "gz_job_env ERROR: final sync $R -> $R_HOME failed (rc=$rc). Local copy kept in $R" >&2
+  fi
+  # Keep the monitor's failure count and reason even if this last copy worked.
+  if [ -f "$R/.gz-sync-failed" ]; then
+    echo "gz_job_env FATAL: job stopped because syncing $R to $R_HOME failed: $(cat "$R/.gz-sync-failed")" >&2
+    return 4
+  fi
+  if [ "$rc" -ne 0 ]; then
+    echo "failing final rc=$rc at $(date -u +%FT%TZ)" > "$R/.gz-sync-status" || true
+    return 4
+  fi
+  echo "ok $(date -u +%FT%TZ) final" > "$R/.gz-sync-status" || return 4
 }
 
 gz_on_exit() {
   local rc=$?
-  gz_final_sync
-  if [ "${GZ_SYNC_ENABLED:-0}" = 1 ] && [ -f "$R/.gz-sync-failed" ]; then
-    echo "gz_job_env FATAL: job stopped because syncing $R to $R_HOME failed: $(cat "$R/.gz-sync-failed")" >&2
-    exit 4
+  if ! gz_final_sync; then
+    # Surface a failed copy without masking a separate trainer error.
+    if [ "$rc" -eq 0 ] || [ -f "$R/.gz-sync-failed" ]; then rc=4; fi
   fi
   exit "$rc"
 }
