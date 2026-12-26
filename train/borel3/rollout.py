@@ -1,6 +1,7 @@
 """On-policy self-play in complete rounds, with a separate branch sampler."""
 from __future__ import annotations
 
+from contextlib import closing
 from dataclasses import dataclass, field
 
 import gd
@@ -13,6 +14,7 @@ from train.borel3.auxiliary import Pair
 from train.borel3.batched import RoundView, encode_rounds, prior_rounds
 from train.borel3.model import Borel3Actor, choose
 from train.borel3.play import PlayRows, Table, continuation, decision_inputs, play_rows
+from train.common.async_env import lane_count, ordered_banks
 from train.common.buffer import MatchEventStore, SequenceRolloutBuffer
 from train.history_transfers import download_tensors, upload_arrays
 from train.rollout_targets import hidden_counts
@@ -74,7 +76,7 @@ def pick_actions(logits: np.ndarray, rng: np.random.Generator) -> tuple[int, int
 
 def _batched_play(actor: Borel3Actor, host: PlayRows, tables: list[Table], ids: list[int],
                   past: torch.Tensor, depths: list[int], sampler: torch.Generator,
-                  early_exit: bool = False
+                  early_exit: bool = False, pinned: bool | None = None
                   ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Share the base pass across thinking depths. Sample in reference group order."""
     views = [RoundView.current(t.stream, int(s), int(r), t.stream.prefix)
@@ -94,7 +96,8 @@ def _batched_play(actor: Borel3Actor, host: PlayRows, tables: list[Table], ids: 
             plan[k + 1] = np.flatnonzero(np.asarray(depths) > k)
     obs, cand, offsets, rows, sampled, prev, visible, *active = upload_arrays(
         (host.obs, host.cand, host.offsets, np.repeat(np.arange(len(tables)), counts),
-         np.asarray(depths), 4 * np.asarray(ids) + host.seat, valid, *plan.values()), live.device)
+         np.asarray(depths), 4 * np.asarray(ids) + host.seat, valid, *plan.values()), live.device,
+        pinned=pinned)
     if past.size(1):
         summaries = past.index_select(0, prev).unsqueeze(2).expand(-1, -1, live.size(2), -1)
         live = torch.cat((summaries, live), 1)
@@ -121,7 +124,8 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
             depth: int, sampler: torch.Generator, rng: np.random.Generator,
             branch_rng: np.random.Generator, branch_points: int,
             branch_depth: int, finish_share: float, fast: bool = False,
-            early_exit: bool = False, plan_branches: bool = False) -> Rollout:
+            early_exit: bool = False, plan_branches: bool = False,
+            rollout_lanes: int = 1, rollout_async_env: bool = False) -> Rollout:
     """One complete round per table. Depth zero selects an independent uniform draw."""
     result = Rollout()
     roots: list[Root] = []
@@ -135,75 +139,82 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
         views = [RoundView.current(t.stream, s, int(t.state.round_index), t.stream.prefix)
                  for t in tables for s in range(4)]
         past = prior_rounds(actor.history, views)
-    active = list(range(len(tables)))
-    while active:
-        groups: dict[int, list[tuple[int, list[gd.Action]]]] = {}
-        for i in active:
-            table = tables[i]
-            actions = table.pending(engine)
-            if not actions:
-                settled = engine.end_round(table.state)
-                result.buffer.finish_round(i, table.stream.match_id, int(settled.round_index),
-                                           settled.seat_return)
-                continue
-            k = depth or int(rng.choice(DEPTHS))
-            groups.setdefault(k, []).append((i, actions))
-        active = []
-        if fast and groups:
-            depths = [k for k, group in groups.items() for _ in group]
-            groups = {0: [item for group in groups.values() for item in group]}
-        for k, group in groups.items():
-            ids = [i for i, _ in group]
-            batch = [tables[i] for i in ids]
-            legal = [moves for _, moves in group]
-            count = len(group)
-            if fast:
-                host = play_rows(engine, batch, legal)
-                picks, logp, logits = _batched_play(actor, host, batch, ids, past, depths,
-                                                     sampler, early_exit)
-                result.reasoning_rows += sum(depths) if early_exit else count * max(depths)
-            else:
-                depths = [k] * count
-                result.reasoning_rows += count * k
-                inputs = decision_inputs(engine, batch, legal, device)
-                out = actor(inputs, k, caches=[t.cache for t in batch])
-                choices, chosen_logp = choose(out, inputs.offsets, greedy=False, generator=sampler)
-                picks, logp = choices.cpu().numpy(), chosen_logp.cpu().numpy()
-                logits = out.logits
-                host = PlayRows(inputs.obs.cpu().numpy(), inputs.cand.cpu().numpy(),
-                                inputs.offsets.cpu().numpy(), inputs.seat.cpu().numpy(),
-                                inputs.round_index.cpu().numpy())
-            offsets, seats = host.offsets, host.seat
-            first = len(result.buffer)
-            # The buffer keeps the full flat candidate encodings in
-            # engine order and stores the local choice and the *actual* logp.
-            result.buffer.add_step(
-                keep=np.ones(count, bool), env_id=np.array(ids),
-                match_id=np.array([t.stream.match_id for t in batch]),
-                round_index=host.rounds, seat=seats,
-                phase=np.full(count, int(gd.Phase.Play)), obs=host.obs,
-                hidden=np.stack([hidden_counts(t.state, int(seats[j]))
-                                 for j, t in enumerate(batch)]),
-                cand=host.cand, offsets=offsets, chosen=picks,
-                logp=logp, prefix=np.array([t.stream.prefix for t in batch]), version=version)
-            result.depths.extend(depths)
-            for j, table in enumerate(batch):
-                # Uniform reservoir over every decision with a real choice.
-                result.eligible += 1
-                if branch_points:
-                    slot = (len(roots) if len(roots) < capacity
-                            else int(branch_rng.integers(result.eligible)))
-                    if slot < capacity:
-                        scores = logits[offsets[j]:offsets[j + 1]]
-                        if isinstance(scores, torch.Tensor):
-                            scores = scores.cpu().numpy()
-                        root = Root(first + j, table.record(), scores.copy())
-                        if slot == len(roots):
-                            roots.append(root)
-                        else:
-                            roots[slot] = root
-                table.play(engine, legal[j][int(picks[j])])
-            active.extend(ids)
+    # Each lane owns disjoint mutable tables. Keep RNG, settlement, branch
+    # sampling and writes on this thread. VecEnv would auto-start the next
+    # round and lose the checkpoint boundary and serialized branch states.
+    lanes = lane_count(len(tables), rollout_lanes, rollout_async_env)
+
+    def prepare(ids: list[int]) -> list:
+        return [(i, tables[i].pending(engine)) for i in ids]
+
+    with closing(ordered_banks(len(tables), lanes, prepare)) as banks:
+        for active, pending in banks:
+            groups: dict[int, list[tuple[int, list[gd.Action]]]] = {}
+            for i, actions in pending:
+                table = tables[i]
+                if not actions:
+                    settled = engine.end_round(table.state)
+                    result.buffer.finish_round(i, table.stream.match_id, int(settled.round_index),
+                                               settled.seat_return)
+                    continue
+                k = depth or int(rng.choice(DEPTHS))
+                groups.setdefault(k, []).append((i, actions))
+            active.clear()
+            if fast and groups:
+                depths = [k for k, group in groups.items() for _ in group]
+                groups = {0: [item for group in groups.values() for item in group]}
+            for k, group in groups.items():
+                ids = [i for i, _ in group]
+                batch = [tables[i] for i in ids]
+                legal = [moves for _, moves in group]
+                count = len(group)
+                if fast:
+                    host = play_rows(engine, batch, legal)
+                    picks, logp, logits = _batched_play(actor, host, batch, ids, past, depths,
+                                                         sampler, early_exit, True if lanes > 1 else None)
+                    result.reasoning_rows += sum(depths) if early_exit else count * max(depths)
+                else:
+                    depths = [k] * count
+                    result.reasoning_rows += count * k
+                    inputs = decision_inputs(engine, batch, legal, device)
+                    out = actor(inputs, k, caches=[t.cache for t in batch])
+                    choices, chosen_logp = choose(out, inputs.offsets, greedy=False, generator=sampler)
+                    picks, logp = choices.cpu().numpy(), chosen_logp.cpu().numpy()
+                    logits = out.logits
+                    host = PlayRows(inputs.obs.cpu().numpy(), inputs.cand.cpu().numpy(),
+                                    inputs.offsets.cpu().numpy(), inputs.seat.cpu().numpy(),
+                                    inputs.round_index.cpu().numpy())
+                offsets, seats = host.offsets, host.seat
+                first = len(result.buffer)
+                # The buffer keeps the full flat candidate encodings in
+                # engine order and stores the local choice and the *actual* logp.
+                result.buffer.add_step(
+                    keep=np.ones(count, bool), env_id=np.array(ids),
+                    match_id=np.array([t.stream.match_id for t in batch]),
+                    round_index=host.rounds, seat=seats,
+                    phase=np.full(count, int(gd.Phase.Play)), obs=host.obs,
+                    hidden=np.stack([hidden_counts(t.state, int(seats[j]))
+                                     for j, t in enumerate(batch)]),
+                    cand=host.cand, offsets=offsets, chosen=picks,
+                    logp=logp, prefix=np.array([t.stream.prefix for t in batch]), version=version)
+                result.depths.extend(depths)
+                for j, table in enumerate(batch):
+                    # Uniform reservoir over every decision with a real choice.
+                    result.eligible += 1
+                    if branch_points:
+                        slot = (len(roots) if len(roots) < capacity
+                                else int(branch_rng.integers(result.eligible)))
+                        if slot < capacity:
+                            scores = logits[offsets[j]:offsets[j + 1]]
+                            if isinstance(scores, torch.Tensor):
+                                scores = scores.cpu().numpy()
+                            root = Root(first + j, table.record(), scores.copy())
+                            if slot == len(roots):
+                                roots.append(root)
+                            else:
+                                roots[slot] = root
+                    table.play(engine, legal[j][int(picks[j])])
+                active.extend(ids)
 
     # Settle both copies under the same post-choice policy. No branch writes
     # to the main buffer or public history, or consumes its random draws.

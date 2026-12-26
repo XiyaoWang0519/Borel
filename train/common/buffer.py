@@ -247,19 +247,21 @@ class SequenceRolloutBuffer:
         if ((chosen < 0) | (chosen >= counts)).any():
             raise ValueError("chosen index outside the row's candidate set")
         traj = np.empty(rows.size, np.int64)
-        for i in range(rows.size):
-            key = (int(env[i]), int(seats[i]) % 2)
+        keys = zip(env.tolist(), (seats % 2).tolist())
+        for i, (key, game, number) in enumerate(zip(keys, match.tolist(), rnd.tolist())):
             t = self.open.get(key)
             if t is None:
                 t = len(self.trajectories)
-                self.trajectories.append(Trajectory(key[0], key[1], int(match[i]), int(rnd[i])))
+                self.trajectories.append(Trajectory(key[0], key[1], game, number))
                 self.open[key] = t
             record = self.trajectories[t]
-            if record.match != int(match[i]) or record.round != int(rnd[i]):
+            if record.match != game or record.round != number:
                 raise ValueError("finish_round was not called before the next round's decisions")
             record.rows.append(self.n_rows + i)
             traj[i] = t
-        src = ragged_index(offsets[rows], counts)
+        # Every candidate is retained in engine order for an all-learner step.
+        full = rows.size == len(offsets) - 1 and offsets[0] == 0 and offsets[-1] == len(cand)
+        src = slice(None) if full else ragged_index(offsets[rows], counts)
         chunk = {
             "env": env, "match": match, "round": rnd, "seat": seats,
             "version": np.full(rows.size, int(version), np.int64),
@@ -269,7 +271,8 @@ class SequenceRolloutBuffer:
             "obs": feature_rows(np.asarray(obs), rows),
             "hidden": np.asarray(hidden).reshape(len(offsets) - 1, HIDDEN_DIM)[rows]
             .astype(np.uint8, copy=True),
-            "cand": feature_rows(np.asarray(cand), src),
+            "cand": (np.array(cand, dtype=np.uint8, copy=True) if full
+                     else feature_rows(np.asarray(cand), src)),
         }
         if rule_choice is not None:
             rule_choice = np.asarray(rule_choice, np.int64)[rows]
@@ -311,8 +314,11 @@ class SequenceRolloutBuffer:
         if self.data is None:
             self._match_layout = None
             if self.chunks:
-                data = {name: np.concatenate([c[name] for c in self.chunks])
-                        for name in (*ROW_FIELDS, "obs", "hidden", "cand")}
+                fields = (*ROW_FIELDS, "obs", "hidden", "cand")
+                if len(self.chunks) == 1:
+                    data = {name: self.chunks[0][name].copy() for name in fields}
+                else:
+                    data = {name: np.concatenate([c[name] for c in self.chunks]) for name in fields}
                 for name in ("rule_choice", "cand_probs"):
                     present = [chunk[name] for chunk in self.chunks if name in chunk]
                     if present:
@@ -376,24 +382,17 @@ class SequenceRolloutBuffer:
         complete = self._prepare_targets(values)
         if not complete:
             return 0
-        longest = max(len(t.rows) for t in complete)
-        shape = (len(complete), longest)
-        v = np.zeros(shape, np.float32)
-        r = np.zeros(shape, np.float32)
-        d = np.zeros(shape, bool)
-        m = np.zeros(shape, bool)
-        ph = np.full(shape, PLAY_PHASE, np.int64)
-        st = np.full(shape, -1, np.int64)
-        data = self.data
-        for i, t in enumerate(complete):
-            rows = np.asarray(t.rows, np.int64)
-            n = rows.size
-            v[i, :n] = values[rows]
-            r[i, :n] = self.reward[rows]
-            d[i, :n] = self.done[rows]
-            m[i, :n] = True
-            ph[i, :n] = data["phase"][rows]
-            st[i, :n] = data["seat"][rows]
+        lengths = np.fromiter((len(t.rows) for t in complete), np.int64, len(complete))
+        m = np.arange(lengths.max()) < lengths[:, None]
+        # samples is already trajectory-major, matching the mask's C order.
+        rows = self.samples
+        v = np.zeros(m.shape, np.float32)
+        r = np.zeros_like(v)
+        d = np.zeros_like(m)
+        ph = np.full(m.shape, PLAY_PHASE, np.int64)
+        st = np.full(m.shape, -1, np.int64)
+        v[m], r[m], d[m] = values[rows], self.reward[rows], self.done[rows]
+        ph[m], st[m] = self.data["phase"][rows], self.data["seat"][rows]
         # A row continues the previous row's time step when both are exchange
         # rows of the same phase taken by different seats (the two teammates).
         joined = ((ph[:, 1:] == ph[:, :-1]) & np.isin(ph[:, 1:], EXCHANGE_PHASES)
@@ -404,10 +403,8 @@ class SequenceRolloutBuffer:
             adv, ret = compute_gae_simultaneous(v, r, d, steps, gamma, lam, mask=m)
         else:
             adv, ret = compute_gae(v, r, d, gamma, lam, mask=m)
-        for i, t in enumerate(complete):
-            rows = np.asarray(t.rows, np.int64)
-            self.advantage[rows] = adv[i, :rows.size]
-            self.returns[rows] = ret[i, :rows.size]
+        self.advantage[rows] = adv[m]
+        self.returns[rows] = ret[m]
         return int(self.samples.size)
 
     def finalize_vrpo(self, q_chosen: np.ndarray, v_pi: np.ndarray,

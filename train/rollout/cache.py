@@ -127,7 +127,11 @@ def _prefill_learner(rollout: HistoryCollector, stats: CollectStats) -> None:
             if rollout.round_summary
             else None
         )
-        rollout._cache(LEARNER, rollout.actor).prefill(keys, streams, rounds)
+        cache = rollout._cache(LEARNER, rollout.actor)
+        width = 128 if getattr(rollout.env, "num_banks", 1) > 1 else len(keys)
+        for start in range(0, len(keys), width):
+            part = slice(start, start + width)
+            cache.prefill(keys[part], streams[part], rounds[part] if rounds is not None else None)
     mark("learner_prefill", "learner")
 
 

@@ -59,8 +59,12 @@ class TrainConfig:
     fast_learner: bool = False
     early_exit: bool = False
     plan_branches: bool = False
+    rollout_async_env: bool = False
+    rollout_lanes: int = 1
 
     def __post_init__(self) -> None:
+        from train.common.async_env import lane_count
+        lane_count(self.tables, self.rollout_lanes, self.rollout_async_env)
         if self.early_exit and not self.fast:
             raise ValueError("--early-exit requires --fast")
         if self.fast_learner and not self.fast:
@@ -201,7 +205,8 @@ class Trainer:
                           branch_rng=np.random.default_rng([cfg.seed, self.version, 0x4233]),
                           branch_points=cfg.branch_points, branch_depth=cfg.branch_depth,
                           finish_share=cfg.finish_share, fast=cfg.fast, early_exit=cfg.early_exit,
-                          plan_branches=cfg.plan_branches)
+                          plan_branches=cfg.plan_branches, rollout_lanes=cfg.rollout_lanes,
+                          rollout_async_env=cfg.rollout_async_env)
         # Batch the critic once after play, still with the collection weights.
         # Keep these values even when subsequent epochs refresh GAE.
         rollout.buffer.compact()["old_value"] = self._values(rollout)
@@ -380,8 +385,12 @@ class Trainer:
             metrics["value"] = metrics.get("value", 0) + self._critic_backward(rollout) / cfg.epochs
 
     def update(self) -> dict:
+        metrics = self.learn(self.collect())
+        self.advance_tables()
+        return metrics
+
+    def learn(self, rollout: Rollout) -> dict:
         cfg = self.config
-        rollout = self.collect()
         metrics = {}
         for epoch in range(cfg.epochs):
             self._advantages(rollout, epoch)
@@ -397,6 +406,11 @@ class Trainer:
             metrics.update(disagreement_pairs=sum(p.probability is None for p in pairs),
                            first_pairs=sum(all(f.first is not None for f in p.futures) for p in pairs),
                            margin_pairs=sum(p.to_end for p in pairs))
+        return dict(update=self.version, samples=self.samples, rows=len(rollout.buffer),
+                    depths={k: rollout.depths.count(k) for k in DEPTHS},
+                    pairs=len(rollout.pairs), **metrics)
+
+    def advance_tables(self) -> None:
         # The checkpoint boundary is the next deal, before any exchange.
         for i, table in enumerate(self.tables):
             if table.state.winner >= 0:
@@ -404,16 +418,17 @@ class Trainer:
             else:
                 self.engine.begin_round(table.state)
                 table.cache.entries.clear()
-        return dict(update=self.version, samples=self.samples, rows=len(rollout.buffer),
-                    depths={k: rollout.depths.count(k) for k in DEPTHS},
-                    pairs=len(rollout.pairs), **metrics)
 
     def save(self, path: Path | str) -> None:
         if any(t.state.phase in (gd.Phase.RoundEnd, gd.Phase.MatchEnd) for t in self.tables):
             raise ValueError("save after a complete PPO update")
+        config = asdict(self.config)
+        for key in ("rollout_async_env", "rollout_lanes"):
+            if config[key] == getattr(TrainConfig, key):
+                del config[key]
         ckpt.save_checkpoint(path, dict(
             stage=STAGE, token_schema=TOKEN_SCHEMA_VERSION, init="random", teacher=None,
-            run_identity=self.identity, lineage=self.lineage, config=asdict(self.config),
+            run_identity=self.identity, lineage=self.lineage, config=config,
             model_config=asdict(self.actor.config), model=self.actor.state_dict(),
             critic=self.critic.state_dict(), auxiliary=self.aux.state_dict(),
             optimizer=self.optimizer.state_dict(), tables=[t.record() for t in self.tables],

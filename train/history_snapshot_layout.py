@@ -104,22 +104,27 @@ def merged_layout(groups, slots: list[int], prefix: np.ndarray, obs: np.ndarray,
         cand_state_pad[cand_pad] = row_pad[cand_row]
     else:
         cand_state_pad = np.empty(0, np.int64)
-    group_streams = []
-    stream = np.empty(n, np.int64)
-    stream_base = 0
-    for group, (begin, end) in zip(groups, group_rows):
-        size = len(group.rows)
-        if group.one_decision_per_stream:
-            # Collector keys preserve first-row order, so unique keys already
-            # have exactly this stream index; avoid rebuilding their lookup.
-            stream[begin:end] = np.arange(stream_base, stream_base + size, dtype=np.int64)
-        else:
-            keys = zip(env_id[group.rows].tolist(), match_id[group.rows].tolist())
-            local = {key: i for i, key in enumerate(group.keys)}
-            stream[begin:end] = stream_base + np.fromiter(
-                (local[k] for k in keys), dtype=np.int64, count=size)
-        group_streams.append((stream_base, stream_base + len(group.keys)))
-        stream_base += len(group.keys)
+    if all(g.one_decision_per_stream for g in groups):
+        group_streams = group_rows.copy()
+        stream = row_numbers
+        stream_base = n
+    else:
+        group_streams = []
+        stream = np.empty(n, np.int64)
+        stream_base = 0
+        for group, (begin, end) in zip(groups, group_rows):
+            size = len(group.rows)
+            if group.one_decision_per_stream:
+                # Collector keys preserve first-row order, so unique keys already
+                # have exactly this stream index; avoid rebuilding their lookup.
+                stream[begin:end] = np.arange(stream_base, stream_base + size, dtype=np.int64)
+            else:
+                keys = zip(env_id[group.rows].tolist(), match_id[group.rows].tolist())
+                local = {key: i for i, key in enumerate(group.keys)}
+                stream[begin:end] = stream_base + np.fromiter(
+                    (local[k] for k in keys), dtype=np.int64, count=size)
+            group_streams.append((stream_base, stream_base + len(group.keys)))
+            stream_base += len(group.keys)
     local_cand = candidate_numbers - (np.cumsum(row_counts) - row_counts)[cand_row]
     src = offsets[rows][cand_row] + local_cand
     if context_prefix is not None:
@@ -153,6 +158,10 @@ def _slot_layout(slots: Sequence[int]) -> tuple[np.ndarray, int, int]:
 
 def _stream_padding(layout: MergedLayout, slots: Sequence[int]) -> tuple[np.ndarray, int]:
     """Place each public stream within its slot's padded stream block."""
+    if (layout.identity_streams and len(set(slots)) == len(slots)
+            and all(layout.arrays[LAYOUT_FIELDS.index("row_pad")][begin] == slot * layout.rows_per_slot
+                    for (begin, _), slot in zip(layout.group_rows, slots))):
+        return layout.arrays[LAYOUT_FIELDS.index("row_pad")].copy(), layout.rows_per_slot
     stream_slot = np.empty(layout.streams, dtype=np.int64)
     local_idx = np.empty(layout.streams, dtype=np.int64)
     seen: dict[int, int] = {}

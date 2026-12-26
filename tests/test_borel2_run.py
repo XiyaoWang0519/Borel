@@ -25,8 +25,10 @@ def test_performance_switches_preserve_positional_apis():
     assert {"tf32", "microbatch_matches", "balance_candidates"}.isdisjoint(RUNTIME_FLAGS)
     new_flags = RUNTIME_FLAGS - {"learner_cuda_graphs", "rollout_trim_cuda_cache"}
     params = inspect.signature(HistoryPPOConfig).parameters
-    assert {k for k, p in params.items() if p.kind == p.KEYWORD_ONLY} == new_flags
+    assert {k for k, p in params.items() if p.kind == p.KEYWORD_ONLY} == new_flags | {
+        "rollout_async_env", "rollout_lanes"}
     assert all(params[k].default is False for k in new_flags)
+    assert params["rollout_async_env"].default is False and params["rollout_lanes"].default == 1
     assert new_flags.isdisjoint(config_dict(HistoryPPOConfig()))
     before = (
         "env actor store buffer generator device seat_policy record_choices resolve_policy "
