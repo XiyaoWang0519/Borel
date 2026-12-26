@@ -135,12 +135,13 @@ class Future:
     leaders: tuple[int, ...]               # relative to original mover
     counts: tuple[tuple[int, ...], ...]    # at real leads only, in relative order
     gain: float | None                     # absent when cut before settlement
+    first: int | None = None               # first finisher relative to the original mover
 
 
 @dataclass(frozen=True)
 class Pair:
     actions: tuple[int, int]               # local candidate indices
-    probability: float                     # alternative conditional on excluding top
+    probability: float | None              # conditional draw, None for fixed 1 vs 4
     futures: tuple[Future, Future]
     to_end: bool
 
@@ -149,17 +150,18 @@ def _classification(logits: Tensor, targets: Tensor) -> tuple[Tensor, Tensor]:
     """Average over valid entries within an action, then over valid actions."""
     ce = F.cross_entropy(logits.flatten(0, -2), targets.flatten(), reduction="none",
                          ignore_index=-1).reshape(*targets.shape[:2], -1)
-    counts = (targets >= 0).flatten(2).sum(-1)
+    counts = (targets >= 0).reshape_as(ce).sum(-1)
     active = (counts > 0).sum(1)
     return (ce.sum(-1) / counts.clamp_min(1)).sum(1) / active.clamp_min(1), active > 0
 
 
 class FutureHead(nn.Module):
-    def __init__(self, config: Borel3Config) -> None:
+    def __init__(self, config: Borel3Config, *, plan_branches: bool = False) -> None:
         super().__init__()
         self.lead = nn.Linear(config.move_width, HORIZON * 5)
         self.count = nn.Linear(config.move_width, HORIZON * 4 * 28)
         self.value = nn.Linear(config.move_width, 1, bias=False)
+        self.first = nn.Linear(config.move_width, 4) if plan_branches else None
 
     def forward(self, z: Tensor) -> tuple[Tensor, Tensor, Tensor]:
         return (self.lead(z).unflatten(-1, (HORIZON, 5)),
@@ -170,6 +172,7 @@ class FutureHead(nn.Module):
         """One loss per sampled root. z is [roots, two actions, move_width]."""
         lead, count, value = self(z)
         target = torch.full((len(pairs), 2, HORIZON, 5), -1, dtype=torch.long)
+        first = torch.full((len(pairs), 2), -1, dtype=torch.long)
         gain = torch.zeros(len(pairs))
         both = torch.zeros(len(pairs), dtype=torch.bool)
         for i, pair in enumerate(pairs):
@@ -177,8 +180,12 @@ class FutureHead(nn.Module):
                 target[i, j, :len(future.leaders), 0] = torch.tensor(future.leaders)
                 if future.counts:
                     target[i, j, :len(future.counts), 1:] = torch.tensor(future.counts)
+                if future.first is not None:
+                    first[i, j] = future.first
             a, b = pair.futures
-            if a.gain is not None and b.gain is not None:
+            # In planning runs only preselected full pairs teach the margin.
+            # Otherwise short routes would be overrepresented.
+            if (self.first is None or pair.to_end) and a.gain is not None and b.gain is not None:
                 gain[i], both[i] = a.gain - b.gain, True
         target = target.to(z.device)
         lead_ce, has_lead = _classification(lead, target[..., 0])
@@ -186,4 +193,9 @@ class FutureHead(nn.Module):
         both = both.to(z.device)
         error = ((value[:, 0] - value[:, 1] - gain.to(z.device)) / RETURN_SPAN).square()
         terms = has_lead.long() + has_count.long() + both.long()
-        return (lead_ce + count_ce + error * both) / terms.clamp_min(1)
+        loss = lead_ce + count_ce + error * both
+        if self.first is not None:
+            first_ce, has_first = _classification(self.first(z), first.to(z.device))
+            loss = loss + first_ce
+            terms += has_first
+        return loss / terms.clamp_min(1)

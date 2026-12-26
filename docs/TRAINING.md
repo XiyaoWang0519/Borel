@@ -28,7 +28,7 @@ development machine. "(cluster only, not run here)" marks a command this rewrite
 
 ### Borel 3 reference and GPU checks
 
-December 23, 2026. The [reference model](../train/README.md#borel-3-reference)
+December 25, 2026. The [reference model](../train/README.md#borel-3-reference)
 uses its own trainer. Run the focused check with the environment below.
 
 ```sh
@@ -42,7 +42,8 @@ completes one round per table. The default architecture is 64 positions,
 
 ```sh
 "$PY" -m train.borel3.ppo --output .work/b3-check --updates 1 --seed 17 \
-  --width 32 --head-dim 16 --move-width 16 --depth 0 --epochs 1 --finish-share 1
+  --width 32 --head-dim 16 --move-width 16 --depth 0 --epochs 1 \
+  --feedback --plan-branches --branch-points 2
 "$PY" -m train.borel3.ppo --resume .work/b3-check/latest.pt --output .work/b3-next --updates 1
 ```
 
@@ -59,6 +60,28 @@ to omit the count head and its optimizer state. The `rank_count` metric
 is the unweighted cross-entropy averaged over four relative seats and
 15 ranks per decision, including the mover. Natural ranks have classes
 0–8 and each joker has classes 0–2. A wild heart counts at its printed rank.
+
+The planning experiment combines `--depth 0 --feedback --plan-branches`.
+The first two options select mixed depths and one candidate update.
+`--plan-branches` changes only training on continuations. Omit it to
+reproduce the original branch recipe.
+
+- Reserve half the pair budget for disagreements, flipping a coin for the
+  odd slot. Keep the other slots uniform. Screen a random pool of up to four
+  positions per reserved slot in total, comparing greedy depths 1 and 4
+  before continuation. Fill missing pairs with ordinary policy draws.
+  Both lines then use the same `--branch-depth`. Neither choice is a teacher.
+- Keep the three lead and count targets. When nobody has finished and at
+  most 40 cards remain at the root, extend either line still unresolved
+  after the third lead until someone goes out. Predict that seat relative
+  to the mover, including immediate finishes. Preselected full pairs also
+  supply this label earlier in the round. Skip roots with a known first
+  finisher for this target. Only pairs drawn by `--finish-share` contribute
+  a return difference, even when both lines happen to settle early.
+- `disagreement_pairs`, `first_pairs` and `margin_pairs` count selected
+  depth comparisons, pairs with both first finishers labelled and pairs
+  drawn for settlement. They can overlap. The first-finisher classifier
+  shares the existing future loss weight and is absent from the player.
 
 `--fast` enables [batched collection and learning](../train/README.md#borel-3-reference)
 for the 64-position model. Add `--fast-learner` to share public key/value

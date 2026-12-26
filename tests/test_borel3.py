@@ -18,8 +18,9 @@ from train.borel3.auxiliary import (AllocationHead, ENDED, Future, FutureHead, P
 from train.borel3.history import PublicCache
 from train.borel3.inputs import pack_observation, sequence_windows
 from train.borel3.model import Borel3Actor, Borel3Config
-from train.borel3.play import Table, decision_inputs, make_engine
+from train.borel3.play import Table, continuation, decision_inputs, make_engine
 from train.borel3.ppo import Trainer, TrainConfig, load_actor
+from train.borel3.rollout import collect
 from train.common.inputs import StreamBatch
 from train.history_inference import BatchedHistoryCache
 from train.history_learner_graphs import LearnerGraphs
@@ -116,10 +117,11 @@ def test_ragged_chunking_gradients_and_order():
     torch.testing.assert_close(permuted.logits, dense.logits[order])
 
 
+@pytest.mark.parametrize("feedback", [False, True])
 @torch.no_grad()
-def test_private_redeal_public_prefix_cache_rotation_and_summaries():
+def test_private_redeal_public_prefix_cache_rotation_and_summaries(feedback):
     engine, table, _ = position(25)
-    actor = Borel3Actor(SMALL)
+    actor = Borel3Actor(replace(SMALL, feedback=feedback))
     cache = PublicCache()
     # A short public prefix, then additional real decisions.
     for _ in range(5):
@@ -224,6 +226,7 @@ def test_rank_count_disabled_and_early_59_checkpoint(tmp_path):
     trainer.save(path)
     early = ckpt.load_checkpoint(path)
     del early["config"]["rank_count_coef"]
+    del early["config"]["plan_branches"]
     legacy = tmp_path / "legacy.pt"
     ckpt.save_checkpoint(legacy, early)
     restored = Trainer.resume(legacy)
@@ -254,10 +257,101 @@ def test_public_bounds_and_missing_branch_targets():
     assert future.lead.weight.grad.abs().sum() > 0
 
 
-@pytest.mark.parametrize("slots", [64, 59])
-def test_self_play_update_and_resume(tmp_path, slots):
-    model = replace(SMALL, slots=slots)
-    trainer = Trainer(model, TrainConfig(seed=17, depth=0, epochs=1, finish_share=1.))
+def test_first_and_margin_masks():
+    head = FutureHead(SMALL, plan_branches=True)
+    z = torch.randn(3, 2, SMALL.move_width, requires_grad=True)
+    a = Future((ENDED,) * 3, (), 2., first=2)
+    b = replace(a, gain=-1., first=3)
+    pair = Pair((0, 1), None, (a, b), False)
+    unknown = replace(pair, futures=(replace(a, first=None), replace(b, first=None)))
+    loss = head.loss(z, [pair, replace(pair, to_end=True), unknown])
+    # The same early settlement teaches a margin only when chosen in advance.
+    grad = torch.autograd.grad(loss[0], (head.first.weight, head.value.weight, z), retain_graph=True)
+    assert grad[0].abs().sum() > 0 and not grad[1].any() and grad[2][0].abs().sum() > 0
+    assert torch.autograd.grad(loss[1], head.value.weight, retain_graph=True)[0].abs().sum() > 0
+    assert not torch.autograd.grad(loss[2], head.first.weight)[0].any()
+
+
+def endgame():
+    engine = make_engine()
+    table = Table.new(engine, 101)
+    rng = np.random.default_rng(70)
+    while legal := table.pending(engine):
+        if sum(len(table.state.hand(i)) for i in range(4)) <= 40:
+            return engine, table, rng
+        table.play(engine, legal[int(rng.integers(len(legal)))])
+    raise AssertionError("expected an endgame decision")
+
+
+def test_extend_only_unresolved_endgames_to_first():
+    engine, table, rng = endgame()
+    torch.manual_seed(1)
+    actor = Borel3Actor(replace(SMALL, feedback=True))
+    root = table.record()
+    assert table.state.to_move == 1 and table.state.order[0] == -1
+    short = continuation(engine, actor, root, 0, depth=1, to_end=False)
+    planned = continuation(engine, actor, root, 0, depth=1, to_end=False, plan_branches=True)
+    full = continuation(engine, actor, root, 0, depth=1, to_end=True, plan_branches=True)
+    assert all(min(sizes) > 0 for sizes in short.counts) and len(short.counts) == 3
+    assert planned == replace(short, first=3) == replace(full, gain=None)
+    assert full.gain < 0 and table.state.serialize() == root["state"]
+    opening = Table.new(engine, 101).record()
+    assert continuation(engine, actor, opening, 0, depth=1, to_end=False, plan_branches=True).first is None
+    while table.state.order[0] < 0:
+        legal = table.pending(engine)
+        table.play(engine, legal[int(rng.integers(len(legal)))])
+    assert table.pending(engine)
+    assert continuation(engine, actor, table.record(), 0, depth=1, to_end=True, plan_branches=True).first is None
+
+
+def test_disagreement_quota_fallback_and_main_trajectory(monkeypatch):
+    engine, table, _ = endgame()
+    torch.manual_seed(1)
+    actor = Borel3Actor(replace(SMALL, feedback=True))
+    original = actor.exits
+    probes = []
+
+    def exits(inputs, depths, **kwargs):
+        out = original(inputs, depths, **kwargs)
+        if depths == (1, 4):
+            probes.append(True)
+            out[1].logits.zero_()[0] = 1
+            out[4].logits.zero_()[int(disagree)] = 1
+        return out
+
+    def run(points):
+        sampler = torch.Generator().manual_seed(11)
+        copy = Table.restore(table.record())
+        result = collect(engine, actor, [copy], version=0, depth=0, sampler=sampler,
+                         rng=np.random.default_rng(2), branch_rng=np.random.default_rng(3),
+                         branch_points=points, branch_depth=1, finish_share=0., plan_branches=True)
+        return result, sampler.get_state(), copy
+
+    baseline, draws, record = run(0)
+    monkeypatch.setattr(actor, "exits", exits)
+    for disagree in (False, True):
+        probes.clear()
+        result, after, final = run(2)
+        assert len(probes) == (1 if disagree else 4)
+        assert len(result.pairs) == 2
+        fixed = [p.actions for p in result.pairs.values() if p.probability is None]
+        assert fixed == ([(0, 1)] if disagree else [])
+        assert torch.equal(after, draws) and result.depths == baseline.depths
+        # Raw engine structs include padding. Compare the game state and rewards.
+        assert final.state.hash() == record.state.hash()
+        assert [t.reward for t in result.buffer.trajectories] == [
+            t.reward for t in baseline.buffer.trajectories]
+        for left, right in zip(final.stream.arrays(), record.stream.arrays(), strict=True):
+            np.testing.assert_array_equal(left, right)
+        for key in ("chosen", "logp", "prefix"):
+            np.testing.assert_array_equal(result.buffer.compact()[key], baseline.buffer.compact()[key])
+
+
+@pytest.mark.parametrize("slots,planning", [(64, False), (59, False), (64, True)])
+def test_self_play_update_and_resume(tmp_path, slots, planning):
+    model = replace(SMALL, slots=slots, feedback=planning)
+    trainer = Trainer(model, TrainConfig(seed=17, depth=0, epochs=1, finish_share=1.,
+                                         plan_branches=planning))
     initial = trainer.aux["rank_count"].out.weight.detach().clone()
     metrics = trainer.update()
     assert metrics["replay_error"] < 1e-5
@@ -279,7 +373,12 @@ def test_self_play_update_and_resume(tmp_path, slots):
             call()
     other = Trainer.resume(path)
     assert other.actor.config == model
-    assert other.config.rank_count_coef == trainer.config.rank_count_coef
+    assert other.config == trainer.config
+    assert (other.aux["future"].first is not None) == planning
+    if planning:
+        assert metrics["margin_pairs"] == metrics["pairs"]
+        assert 0 <= metrics["first_pairs"] <= metrics["pairs"]
+        assert 0 <= metrics["disagreement_pairs"] <= metrics["pairs"]
     assert torch.equal(other.aux["rank_count"].out.weight, trainer.aux["rank_count"].out.weight)
     assert other.version == 1 and other.lineage == trainer.lineage
     assert other.tables[0].state.round_index == 1

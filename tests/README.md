@@ -34,12 +34,16 @@ For the [Borel 3 CPU reference](../train/README.md#borel-3-reference), run
 [`test_borel3.py`](test_borel3.py). It covers both layouts, the full-size
 forward, ragged attention gradients, privacy, summaries, physical rank labels,
 public count bounds, a small self-play update in each layout, checkpoint
-restore with and without the count head and legacy path rejection.
+restore with and without the count head and legacy path rejection. Planning
+tests cover first-finisher cutoffs, missing targets, disagreement sampling,
+fallback, isolation of the main trajectory and exact resume with planning enabled.
 A clean Python process constructs the Borel 3 trainer and plays an evaluation
 decision without importing the history actor, collector, trainer or snapshot runtime.
 [`test_borel3_fast.py`](test_borel3_fast.py) checks the opt-in 64-position
 batching path, causal reads, shared public gradients, projected history,
 mixed-depth draws, per-cycle active rows, resume and the TF32 device guard.
+It also compares the reference and fast gradients with move feedback and
+planning targets enabled together.
 The early-exit check compares every move score and the sampler state.
 The CUDA-only critic
 replay test checks changed parameters, gradient reset and incomplete chunks.

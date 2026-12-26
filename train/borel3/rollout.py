@@ -33,6 +33,30 @@ class Root:
     row: int
     record: dict
     logits: np.ndarray
+    disagreement: tuple[int, int] | None = None
+
+
+def _prefer_disagreements(engine: gd.Engine, actor: Borel3Actor, roots: list[Root],
+                          limit: int, quota: int, rng: np.random.Generator) -> list[Root]:
+    """Keep uniform slots untouched. Screen only the rest of the reservoir."""
+    rng.shuffle(roots)
+    uniform = max(0, min(limit, len(roots)) - quota)
+    selected = roots[:uniform]
+    fallback = []
+    for root in roots[uniform:]:
+        table = Table.restore(root.record)
+        legal = engine.legal_actions(table.state)
+        inputs = decision_inputs(engine, [table], [legal], actor.history.bos.device)
+        exits = actor.exits(inputs, (1, 4))
+        a, b = (int(exits[k].logits.argmax()) for k in (1, 4))
+        if a == b:
+            fallback.append(root)
+            continue
+        root.disagreement = (a, b)
+        selected.append(root)
+        if len(selected) == limit:
+            break
+    return selected + fallback[:limit - len(selected)]
 
 
 def pick_actions(logits: np.ndarray, rng: np.random.Generator) -> tuple[int, int, float]:
@@ -97,10 +121,13 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
             depth: int, sampler: torch.Generator, rng: np.random.Generator,
             branch_rng: np.random.Generator, branch_points: int,
             branch_depth: int, finish_share: float, fast: bool = False,
-            early_exit: bool = False) -> Rollout:
+            early_exit: bool = False, plan_branches: bool = False) -> Rollout:
     """One complete round per table. Depth zero selects an independent uniform draw."""
     result = Rollout()
     roots: list[Root] = []
+    # Randomize the odd slot so even one pair per update mixes both kinds.
+    quota = (branch_points + int(branch_rng.integers(2))) // 2 if plan_branches else 0
+    capacity = branch_points + 3 * quota  # at most four probes per requested disagreement
     device = actor.history.bos.device
     for i, table in enumerate(tables):
         result.store.streams[i, table.stream.match_id] = table.stream
@@ -164,9 +191,9 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
                 # Uniform reservoir over every decision with a real choice.
                 result.eligible += 1
                 if branch_points:
-                    slot = (len(roots) if len(roots) < branch_points
+                    slot = (len(roots) if len(roots) < capacity
                             else int(branch_rng.integers(result.eligible)))
-                    if slot < branch_points:
+                    if slot < capacity:
                         scores = logits[offsets[j]:offsets[j + 1]]
                         if isinstance(scores, torch.Tensor):
                             scores = scores.cpu().numpy()
@@ -180,10 +207,17 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
 
     # Settle both copies under the same post-choice policy. No branch writes
     # to the main buffer or public history, or consumes its random draws.
+    if quota:
+        roots = _prefer_disagreements(engine, actor, roots, branch_points, quota, branch_rng)
     for root in roots:
-        a, b, probability = pick_actions(root.logits, branch_rng)
+        if root.disagreement is None:
+            a, b, probability = pick_actions(root.logits, branch_rng)
+        else:
+            a, b = root.disagreement
+            probability = None
         to_end = bool(branch_rng.random() < finish_share)
-        left = continuation(engine, actor, root.record, a, depth=branch_depth, to_end=to_end)
-        right = continuation(engine, actor, root.record, b, depth=branch_depth, to_end=to_end)
+        left, right = (continuation(engine, actor, root.record, action, depth=branch_depth,
+                                    to_end=to_end, plan_branches=plan_branches)
+                       for action in (a, b))
         result.pairs[root.row] = Pair((a, b), probability, (left, right), to_end)
     return result

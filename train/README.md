@@ -78,8 +78,11 @@ recipe, engine, public event schema and historical checkpoints are unchanged.
   read only their own round. Four summary queries become visible next round.
   Keep one `PublicCache` per match in inference. Learning re-encodes the raw
   prefixes with gradients. Previous-round memory contains summaries only.
-- [Attention](borel3/attention.py) reads a static full legal list with exact
-  afterstates. Over 512 candidates the board accumulates a running maximum,
+- [Attention](borel3/attention.py) reads the full legal list with exact
+  afterstates. With `--feedback`, all moves read the board once after the
+  four base layers. A single residual projection updates their features
+  for all later cycles. The default keeps the original features fixed.
+  Over 512 candidates the board accumulates a running maximum,
   denominator and weighted sum across blocks. Each move then queries the board.
   `actor.exits(inputs, (1, 2, 4))` returns results after 6, 8 and 12 layers.
   Each cycle updates the current private board. It does not advance game time.
@@ -123,6 +126,12 @@ recipe, engine, public event schema and historical checkpoints are unchanged.
   use independent copies of the same deal, greedy play and a fixed depth.
   At each new lead the labels use the original mover's perspective. Missing
   targets are masked. Branches never change PPO rewards or add PPO rows.
+- The planning experiment uses `--depth 0 --feedback --plan-branches`.
+  The collector reserves about half of its existing pair budget for cases
+  where the greedy choices after one and four cycles differ. Both choices
+  are fixed before play. The future head also learns the relative seat of
+  the first finisher from unresolved endgames and preselected full rounds.
+  Only those full pairs teach the margin. All branch work stays in training.
 - Checkpoints use `borel3_ppo_v1`. The [scalar evaluator](../eval/borel3.py)
   loads only the actor for play. Legacy caches, merged snapshots, actor CUDA graphs
   and the NumPy exporter are unsupported. See [commands and scope](../docs/TRAINING.md#borel-3-reference-and-gpu-checks).

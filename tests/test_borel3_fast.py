@@ -59,11 +59,14 @@ def test_shared_prefixes_and_summary_gradients():
     assert encoder.summary_queries.grad.abs().sum() > 0
 
 
-@pytest.mark.parametrize("fast_learner", [False, True])
-def test_mixed_rollout_and_backward(tmp_path, fast_learner):
-    config = TrainConfig(seed=17, tables=2, depth=0, epochs=1, batch_rows=32)
-    base = Trainer(SMALL, config)
-    fast = Trainer(SMALL, replace(config, fast=True, fast_learner=fast_learner, early_exit=fast_learner))
+@pytest.mark.parametrize("fast_learner,planning", [(False, False), (True, False), (True, True)])
+def test_mixed_rollout_and_backward(tmp_path, fast_learner, planning):
+    config = TrainConfig(seed=17, tables=2, depth=0, epochs=1, batch_rows=32,
+                         plan_branches=planning, branch_points=2 if planning else 1,
+                         finish_share=1. if planning else .1)
+    model = replace(SMALL, feedback=planning)
+    base = Trainer(model, config)
+    fast = Trainer(model, replace(config, fast=True, fast_learner=fast_learner, early_exit=fast_learner))
     left, right = base.collect(), fast.collect()
     assert left.depths == right.depths and set(right.depths) == {1, 2, 4}
     assert torch.equal(base.sampler.get_state(), fast.sampler.get_state())
@@ -80,6 +83,9 @@ def test_mixed_rollout_and_backward(tmp_path, fast_learner):
     base._backward(left, 0, metrics)
     fast._backward(left, 0, other)
     assert other == pytest.approx(metrics, abs=1e-5)
+    if planning:
+        assert fast.actor.feedback.weight.grad.abs().sum() > 0
+        assert fast.aux["future"].first.weight.grad.abs().sum() > 0
     for p, q in zip(base.policy, fast.policy, strict=True):
         torch.testing.assert_close(p.grad, q.grad, atol=1e-6, rtol=1e-4)
     for p, q in zip(base.critic.parameters(), fast.critic.parameters(), strict=True):

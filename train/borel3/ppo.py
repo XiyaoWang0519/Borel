@@ -58,6 +58,7 @@ class TrainConfig:
     tf32: bool = False
     fast_learner: bool = False
     early_exit: bool = False
+    plan_branches: bool = False
 
     def __post_init__(self) -> None:
         if self.early_exit and not self.fast:
@@ -169,8 +170,10 @@ class Trainer:
         self.critic = HistoryCritic(HistoryPolicyConfig(
             critic_seat_identity=True, **RECOMMENDED_RANK_CRITIC)).to(self.device)
         self._replays: dict[tuple[bool, int], CriticReplay] = {}
-        self.aux = nn.ModuleDict(dict(allocation=AllocationHead(model),
-                                      future=FutureHead(model))).to(self.device)
+        self.aux = nn.ModuleDict({
+            "allocation": AllocationHead(model),
+            "future": FutureHead(model, plan_branches=config.plan_branches),
+        }).to(self.device)
         if config.rank_count_coef:
             self.aux["rank_count"] = RankCountHead(model).to(self.device)
         self.policy = [*self.actor.parameters(), *self.aux.parameters()]
@@ -197,7 +200,8 @@ class Trainer:
                           depth=cfg.depth, sampler=self.sampler, rng=self.rng,
                           branch_rng=np.random.default_rng([cfg.seed, self.version, 0x4233]),
                           branch_points=cfg.branch_points, branch_depth=cfg.branch_depth,
-                          finish_share=cfg.finish_share, fast=cfg.fast, early_exit=cfg.early_exit)
+                          finish_share=cfg.finish_share, fast=cfg.fast, early_exit=cfg.early_exit,
+                          plan_branches=cfg.plan_branches)
         # Batch the critic once after play, still with the collection weights.
         # Keep these values even when subsequent epochs refresh GAE.
         rollout.buffer.compact()["old_value"] = self._values(rollout)
@@ -388,6 +392,11 @@ class Trainer:
             self.optimizer.step()
         self.version += 1
         self.samples += len(rollout.buffer)
+        if cfg.plan_branches:
+            pairs = rollout.pairs.values()
+            metrics.update(disagreement_pairs=sum(p.probability is None for p in pairs),
+                           first_pairs=sum(all(f.first is not None for f in p.futures) for p in pairs),
+                           margin_pairs=sum(p.to_end for p in pairs))
         # The checkpoint boundary is the next deal, before any exchange.
         for i, table in enumerate(self.tables):
             if table.state.winner >= 0:
