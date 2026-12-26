@@ -839,6 +839,8 @@ class SnapshotHeads:
             values.update(shared_matrix_capacity=shared.capacity,
                           shared_matrix_bytes=shared.flat.numel() * shared.flat.element_size(),
                           shared_matrix_writes=shared.writes, shared_matrix_allocations=shared.allocations)
+            for phase, seconds in shared.prepare_seconds.items():
+                values[f"shared_{phase}_seconds"] = seconds
         if self.graph_attempts:
             values.update(graph_attempts=self.graph_attempts, graph_replays=self.graph_replays,
                           graph_captures=self.graph_captures)

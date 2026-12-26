@@ -7,6 +7,7 @@ history, observation, assignment or optimizer storage is exchanged here.
 """
 from __future__ import annotations
 
+from time import perf_counter
 from typing import Any, TYPE_CHECKING
 import weakref
 
@@ -96,6 +97,7 @@ class SharedRouter:
         self.slots: dict[Key, int] = {}
         self.seen: dict[int, tuple] = {}
         self.writes = self.allocations = 0
+        self.prepare_seconds: dict[str, float] = {}
 
     def _check(self, population) -> list[Key]:
         live = {}
@@ -159,7 +161,9 @@ class SharedRouter:
             value = values[name]
             if value.dtype != target.dtype or value.shape != target.shape[1:]:
                 raise ValueError("shared projection shape or dtype mismatch")
-            target[slot].copy_(value)
+            # Frozen CPU weights stay immutable through the final device
+            # fence in prepare. Avoid a host wait after every H2D copy.
+            target[slot].copy_(value, non_blocking=True)
         self.writes += 1
 
     def _values(self, actor):
@@ -176,7 +180,9 @@ class SharedRouter:
         r = self.reducer
         # No peer can overwrite a previously exported projection until every
         # consumer is done with its old stream. All devices resize together.
+        start = perf_counter()
         local = self._check(population)
+        checked = perf_counter()
         owned: list[Any] = [None] * r.world_size
         torch.cuda.synchronize(r.device)
         dist.all_gather_object(owned, local)
@@ -184,6 +190,7 @@ class SharedRouter:
                    for group in r.groups.values())
         slots, writers = _plan(self.slots, owned, r.local)
         growing = need > self.capacity
+        planned = perf_counter()
         if growing:
             matrices = self._values(population.actor)
             if not self.full:
@@ -196,6 +203,7 @@ class SharedRouter:
             # A new allocation has no copy of that rank's matrix yet.
             if not self.full and heads is not None and 0 in heads.slots:
                 self._write(self.learner, matrices)
+        allocated = perf_counter()
         if self.full:
             # Dense fallback kernels may read padding. Finish all rank-owned
             # learner writes before releasing any reader, even on other streams.
@@ -215,7 +223,11 @@ class SharedRouter:
                 self._write(slots[key], self._values(population.models[key[0]]))
         self.slots = slots
         torch.cuda.synchronize(r.device)
+        written = perf_counter()
         dist.barrier()
+        self.prepare_seconds = dict(check=checked - start, plan=planned - checked,
+                                    allocate=allocated - planned if growing else 0.,
+                                    write=written - allocated, wait=perf_counter() - written)
 
     def _slot(self, identity: int, actor) -> int:
         if identity == 0:

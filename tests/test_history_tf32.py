@@ -179,3 +179,24 @@ def test_graph_projection_plans_follow_matmul_precision(monkeypatch, tf32):
         assert summary.tf32 is tf32
         for plan in [append.project, *rank.plans.values(), *decoder.plans.values()]:
             assert plan.tf32 is tf32
+
+
+def test_candidate_split_stack_pin(monkeypatch):
+    from types import SimpleNamespace
+    from train import history_candidate_gate as gate
+
+    device = torch.device("cuda")
+    for gpu, pytorch, triton in (
+        ("NVIDIA L40S", "2.11.0+cu128", "3.6.0"),
+        ("Tesla T4", "2.11.0+cu128", "3.6.0"),
+        ("NVIDIA L40S", "2.14.1+cu130", "3.6.0"),
+        ("NVIDIA L40S", "2.11.0+cu128", "3.8.0"),
+    ):
+        monkeypatch.setattr(torch.cuda, "get_device_name", lambda device: gpu)
+        monkeypatch.setattr(torch, "__version__", pytorch)
+        monkeypatch.setattr(gate, "triton", SimpleNamespace(__version__=triton))
+        if (gpu, pytorch, triton) == ("NVIDIA L40S", "2.11.0+cu128", "3.6.0"):
+            gate.require_gate_stack(device, "candidate_split_report")
+        else:
+            with pytest.raises(ValueError, match="candidate_split_report"):
+                gate.require_gate_stack(device, "candidate_split_report")

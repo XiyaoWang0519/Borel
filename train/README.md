@@ -974,6 +974,20 @@ positions are rank-exclusive. All writes finish before collection, and all
 readers release their spans and graphs before a resize. Parameter and buffer
 versions are checked during reuse. KV pools and assignments remain local.
 
+The device leader exports one flat FP32 CUDA allocation per local peer
+at initialization or growth. Each stacked tensor starts on a 256-byte
+boundary. The full Borel 2 recipe has 599 views, or 605 with decoder graph
+queries. Frozen slots have one designated writer per device. A new identity
+requires digest verification and a slot upload, and eviction alone requires
+neither a new handle nor a full reload. Copies request nonblocking transfer
+and all ranks synchronize before reading. Pageable CPU memory may still
+stall transfers. To diagnose startup, inspect the latest preparation times
+in `snapshot_heads`: `shared_check_seconds` (local signatures and new
+digests), `shared_plan_seconds` (device fence, exchange and planning),
+`shared_allocate_seconds` (growth including IPC), `shared_write_seconds`
+(packing, uploads and device fence) and `shared_wait_seconds` (final barrier).
+These exclude subsequent collector slot lookups.
+
 The ordinary per-process `snapshot_heads.bytes` count excludes the shared
 allocation. Count `snapshot_heads.shared_matrix_bytes` once per GPU. The
 corresponding capacity includes reserved learner positions and unused
@@ -1023,6 +1037,11 @@ live grouped collection and replay of the merged graph.
 
 `--candidate-split-report` (resume with `--resume-set candidate_split_report=true`)
 parallelizes the opposite direction on the gated L4 and L40S stack.
+The Velocity `l40s-tf32-fast` preset enables this option. At actor setup
+`require_gate_stack` checks for NVIDIA L40S or L4, PyTorch 2.11.0+cu128
+and Triton 3.6.0. Other preset kernels require L40S specifically. The
+Colab T4 environment (PyTorch 2.14.1+cu130, Triton 3.8.0) fails all three
+checks. A launcher preview cannot validate the installed GPU stack.
 Each 64-candidate tile computes scores independently. One-tile decisions
 finish in the same kernel. Longer decisions update the running maximum,
 denominator and value sum in their original order. The final offset bounds

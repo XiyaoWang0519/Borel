@@ -277,3 +277,54 @@ def test_full_stack_uses_physical_slots_and_invalidates_borrowed_views(monkeypat
     heads.router_graph = object()
     shared.close(heads)
     assert not heads.slots and not heads.by_span and heads.tensors is heads.router_graph is None
+
+
+@torch.no_grad()
+def test_full_recipe_single_export_and_incremental_publish(monkeypatch):
+    from train.history_model import HistoryActor
+    from train.history_snapshot_weights import SnapshotHeads
+
+    cfg = recipe(1, 3, 2).policy_config()
+    learner = HistoryActor(cfg)
+    frozen = HistoryActor(cfg).requires_grad_(False)
+    pop = _population(learner, {1: frozen})
+    reducer = SimpleNamespace(device=torch.device("cpu"), rank=0, local=[0, 1],
+                              groups={0: [0, 1]}, world_size=2, is_leader=True)
+    shared = SharedRouter(reducer, full=True, decoder_graph=True)
+    heads = SnapshotHeads(encoder=True, decoder_graph=True, shared_router=shared, device="cpu")
+    exports = []
+
+    def aligned(size, device):
+        # Emulate cudaMalloc alignment on a CPU allocator with weaker guarantees.
+        storage = torch.zeros(size + 63, device=device)
+        return storage.narrow(0, (-storage.data_ptr() % 256) // 4, size)
+
+    def gather(result, obj):
+        result[:] = [obj, {} if isinstance(obj, dict) else obj]
+
+    monkeypatch.setattr(dist, "barrier", lambda: None)
+    monkeypatch.setattr(dist, "all_gather_object", gather)
+    monkeypatch.setattr(torch.cuda, "synchronize", lambda *_: None)
+    monkeypatch.setattr("train.history_shared_router._ipc_buffer", aligned)
+    monkeypatch.setattr("train.history_shared_router.reduce_tensor", lambda t: exports.append(t.data_ptr()))
+    shared.prepare(pop, heads)
+    assert len(shared.table) == 605
+    assert heads.slot(0, learner) == 0 and heads.slot(1, frozen) == 2
+    addresses = {k: t.data_ptr() for k, t in shared.table.items()}
+    end = shared.flat.data_ptr()
+    for tensor in shared.table.values():
+        assert tensor.untyped_storage().data_ptr() == shared.flat.untyped_storage().data_ptr()
+        assert tensor.data_ptr() % 256 == 0 and tensor.data_ptr() >= end
+        end = tensor.data_ptr() + tensor.numel() * tensor.element_size()
+    assert end <= shared.flat.data_ptr() + shared.flat.nbytes
+    assert shared.writes == 2
+    shared.prepare(pop, heads)
+    assert shared.writes == 2
+    replacement = HistoryActor(cfg).requires_grad_(False)
+    shared.prepare(_population(learner, {2: replacement}), heads)
+    assert shared.writes == 3 and heads.slot(2, replacement) == 2
+    assert exports == [shared.flat.data_ptr()] and shared.allocations == 1
+    assert addresses == {k: t.data_ptr() for k, t in shared.table.items()}
+    assert not heads.stale(0, learner) and not heads.stale(2, replacement)
+    assert all(t[1].count_nonzero() == 0 for t in shared.table.values())
+    assert heads.metrics()["shared_allocate_seconds"] == 0
