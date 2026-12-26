@@ -45,7 +45,6 @@ import numpy as np
 
 from eval.history_policy import HistoryPolicy, apply_and_observe, load_history_policy
 from play.trial import Record, move, player_key
-from play.predictions import projected_hands
 from train.public_history import PublicStream
 
 HUMAN = 0
@@ -399,6 +398,7 @@ class Game:
             return self.insight_cache[1]
         import torch
 
+        from play.predictions import projected_hands
         from train.common.segments import segment_log_softmax
 
         st = self.state

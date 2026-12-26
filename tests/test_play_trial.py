@@ -3,6 +3,7 @@ import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
+from unittest.mock import Mock
 
 import gd
 import pytest
@@ -104,6 +105,51 @@ def test_same_partner_both_arms_and_private_review(trial, tmp_path, monkeypatch,
     record["engine"] = "changed"
     with pytest.raises(ValueError, match="engine"):
         replay(record)
+
+
+def test_marked_replay_reads_one_prefix_and_preserves_each_view(tmp_path, monkeypatch, capsys):
+    from play.trial import Record, main, move, replay
+
+    record = Record(tmp_path, "player", ["partner", "a", "b"], 1, 571)
+    engine, state = PlayServer.new_engine(), gd.MatchState()
+    engine.new_match(state, record.data["seed"])
+    for index in range(1, 13):
+        action = engine.legal_actions(state)[engine.greedy(state)]
+        record.data["actions"].append([index, state.to_move, move(action)])
+        engine.apply(state, action)
+    marks = [i for i, seat, _ in record.data["actions"] if seat]
+    record.data["marks"] = [marks[-1], marks[1], marks[0], marks[1]]
+    # A saved prefix suffices. A broken tail must only affect a full verification.
+    record.data["actions"].append([13, -1, []])
+    record.save()
+    expected = [dict(file=record.path.name, **replay(record.data, i)) for i in record.data["marks"]]
+    monkeypatch.setattr("sys.argv", ["play.trial", str(record.path), "--marks"])
+    create = Mock(wraps=PlayServer.new_engine)
+    monkeypatch.setattr(PlayServer, "new_engine", create)
+    main()
+    assert [json.loads(line) for line in capsys.readouterr().out.splitlines()] == expected
+    create.assert_called_once_with()
+    with pytest.raises(ValueError, match="wrong seat"):
+        replay(record.data)
+    record.data["actions"].pop()
+    record.data["marks"].append(123)
+    record.save()
+    with pytest.raises(ValueError, match="missing event"):
+        main()
+    record.data["marks"] = None
+    record.save()
+    with pytest.raises(ValueError, match="invalid marks"):
+        main()
+
+
+def test_replay_does_not_import_model_runtime():
+    from tests.support.isolated import run_isolated
+
+    run_isolated("""
+        from play.trial import replay, engine_digest
+        record = dict(version=1, engine=engine_digest(), seed=123, actions=[], rounds=[], marks=[])
+        assert replay(record) == dict(rounds=0, actions=0, marks=[])
+    """, blocked_packages={"torch"}, blocked_modules=set())
 
 
 def test_capacity_replacement_and_expiration(trial):
