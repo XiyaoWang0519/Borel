@@ -2,7 +2,7 @@
 
 Shared instructions for Codex and Claude Code. Codex reads this file directly;
 Claude Code imports it from `CLAUDE.md`. Maintain project instructions here,
-not in two independent copies. Updated December 16, 2026.
+not in two independent copies. Updated December 26, 2026.
 
 ## Start here
 
@@ -18,6 +18,19 @@ not in two independent copies. Updated December 16, 2026.
    `git status --short`, before changing behavior. Reports establish what was
    measured at that time; they do not prove current implementation or a
    running job's state.
+
+## Keeping checkouts in sync
+
+- Before editing, check `git status -sb` and fetch the upstream. On a clean
+  `main` that is only behind, fast-forward with `git merge --ff-only @{u}`
+  when no running task needs the checkout to stay fixed.
+- Prefer a separate worktree for concurrent changes. Preserve other people's
+  and agents' edits, staged files and commits. Never force-push, reset or
+  stash someone else's work to make synchronization succeed.
+- After the checks below pass, commit completed changes in focused batches
+  and push the task branch to its remote. Review the outgoing commits and
+  include only this task's work. Respect review-only, local-only and other
+  owner instructions. If synchronization is blocked, report what remains.
 
 ## Current model route and authority
 
