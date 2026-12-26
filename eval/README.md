@@ -67,6 +67,11 @@ done
 "$PY" -m eval.paired .work/theorem-pairs.json .work/lemma-pairs.json
 ```
 
+To compare existing JSON reports, run `python -m eval.paired A.json B.json`
+from the repository root with NumPy installed. To generate new ladder reports,
+build the `gd` extension and set up the evaluation environment first.
+The shared scoring functions live in [pair_stats.py](pair_stats.py).
+
 For a release decision repeat with `--partner danlm --opponents guandan-rl sketch.pt`
 and `--partner guandan-rl --opponents danlm sketch.pt`. Use the same seeds and
 save each lineup separately. Combine them in the same order on both sides.
