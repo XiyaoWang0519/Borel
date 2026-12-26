@@ -7,11 +7,16 @@ Run from the repo root. The script builds the extension and caps BLAS threads.
 ```sh
 ./scripts/check.sh                       # local checks, two pytest workers
 ./scripts/check.sh --full                # optional, to reproduce the full suite locally
-PY=.work/external/danlm-venv/bin/python
-"$PY" -m pytest -q tests/test_history_population.py   # example outside the local list
+./scripts/check.sh --pytest tests/test_history_population.py  # targeted iteration
 ```
 
-Both modes run all C++ unit tests, the independent Python oracle, both fuzz
+The `--pytest` command builds only this checkout's Python extension and runs
+the named tests without parallel workers by default. Give a path or node ID
+first, then any additional paths or pytest filters. A linked Git worktree can
+use the primary checkout's environment even when its own `.work/` is empty.
+An explicit `PY`, an activated environment and local environments take priority.
+
+The local and full modes run all C++ unit tests, the independent Python oracle, both fuzz
 drivers and the documentation check. The [local list](../scripts/check.sh)
 covers rules and legal moves, privacy, history caches, training and resume,
 Borel 2, export and play. It runs 2,000 rounds per fuzz driver.
