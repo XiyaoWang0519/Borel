@@ -9,6 +9,7 @@ import torch
 from torch import Tensor
 from torch.nn import functional as F
 
+from train.common import precision
 from train.history_activation import activate
 from train.history_candidate_router import feedback_attention, report_attention, require_router_triton
 from train.history_snapshot_layout import _pad
@@ -141,7 +142,7 @@ def _merged_candidate_router(
     def board_linear(x_b: Tensor, name: str) -> Tensor:
         w = tensors[f"cr.{name}.weight"].transpose(-2, -1)
         b = tensors[f"cr.{name}.bias"].unsqueeze(1)
-        return torch.baddbmm(b, x_b, w)
+        return precision.baddbmm(b, x_b, w)
 
     def board_norm(x_b: Tensor, name: str) -> Tensor:
         w = tensors[f"cr.{name}.weight"]
@@ -166,20 +167,20 @@ def _merged_candidate_router(
         if len(buckets) == 1 and buckets[0].single:
             slot = buckets[0].slots[0]
             lo, hi = buckets[0].slices[0]
-            return torch.addmm(b_all[slot], x_c[lo:hi], w_all[slot].t())
+            return precision.addmm(b_all[slot], x_c[lo:hi], w_all[slot].t())
         out = x_c.new_empty((total_cands, out_dim))
         in_dim = x_c.shape[-1]
         for bk in buckets:
             if bk.single:
                 slot = bk.slots[0]
                 lo, hi = bk.slices[0]
-                out[lo:hi] = torch.addmm(b_all[slot], x_c[lo:hi], w_all[slot].t())
+                out[lo:hi] = precision.addmm(b_all[slot], x_c[lo:hi], w_all[slot].t())
             else:
                 assert bk.slot_tensor is not None and bk.src is not None and bk.dst is not None
                 B = len(bk.slots)
                 buf = x_c.new_zeros((B * bk.width, in_dim))
                 buf.index_copy_(0, bk.dst, x_c.index_select(0, bk.src))
-                y = torch.baddbmm(b_all[bk.slot_tensor, None, :], buf.view(B, bk.width, in_dim),
+                y = precision.baddbmm(b_all[bk.slot_tensor, None, :], buf.view(B, bk.width, in_dim),
                                   w_all[bk.slot_tensor].transpose(-2, -1))
                 out.index_copy_(0, bk.src, y.flatten(0, 1).index_select(0, bk.dst))
         return out
@@ -188,28 +189,31 @@ def _merged_candidate_router(
         w0_all, b0_all = tensors[f"cr.{first}.weight"], tensors[f"cr.{first}.bias"]
         w1_all, b1_all = tensors[f"cr.{second}.weight"], tensors[f"cr.{second}.bias"]
         out_dim = b1_all.shape[-1]
+        if precision.current().fp8_ffn and "cand_ffn" in first:
+            return precision.group_ffn(x_c, slots_seq, layout.group_cands, slope,
+                                       w0_all, b0_all, w1_all, b1_all)
         if len(buckets) == 1 and buckets[0].single:
             slot = buckets[0].slots[0]
             lo, hi = buckets[0].slices[0]
-            h = activate(torch.addmm(b0_all[slot], x_c[lo:hi], w0_all[slot].t()), slope)
-            return torch.addmm(b1_all[slot], h, w1_all[slot].t())
+            h = activate(precision.addmm(b0_all[slot], x_c[lo:hi], w0_all[slot].t()), slope)
+            return precision.addmm(b1_all[slot], h, w1_all[slot].t())
         out = x_c.new_empty((total_cands, out_dim))
         in_dim = x_c.shape[-1]
         for bk in buckets:
             if bk.single:
                 slot = bk.slots[0]
                 lo, hi = bk.slices[0]
-                h = activate(torch.addmm(b0_all[slot], x_c[lo:hi], w0_all[slot].t()), slope)
-                out[lo:hi] = torch.addmm(b1_all[slot], h, w1_all[slot].t())
+                h = activate(precision.addmm(b0_all[slot], x_c[lo:hi], w0_all[slot].t()), slope)
+                out[lo:hi] = precision.addmm(b1_all[slot], h, w1_all[slot].t())
             else:
                 assert bk.slot_tensor is not None and bk.src is not None and bk.dst is not None
                 B = len(bk.slots)
                 buf = x_c.new_zeros((B * bk.width, in_dim))
                 buf.index_copy_(0, bk.dst, x_c.index_select(0, bk.src))
-                h = activate(torch.baddbmm(b0_all[bk.slot_tensor, None, :],
+                h = activate(precision.baddbmm(b0_all[bk.slot_tensor, None, :],
                                            buf.view(B, bk.width, in_dim),
                                            w0_all[bk.slot_tensor].transpose(-2, -1)), slope)
-                y = torch.baddbmm(b1_all[bk.slot_tensor, None, :], h,
+                y = precision.baddbmm(b1_all[bk.slot_tensor, None, :], h,
                                   w1_all[bk.slot_tensor].transpose(-2, -1))
                 out.index_copy_(0, bk.src, y.flatten(0, 1).index_select(0, bk.dst))
         return out
@@ -221,9 +225,9 @@ def _merged_candidate_router(
     if len(buckets) == 1 and buckets[0].single:
         slot = buckets[0].slots[0]
         lo, hi = buckets[0].slices[0]
-        h = activate(torch.addmm(a0_b[slot, 0], actions[lo:hi], a0_w[slot]), slope)
-        h = activate(torch.addmm(a1_b[slot, 0], h, a1_w[slot]), slope)
-        cand_proj = torch.addmm(ci_b[slot], h, ci_w[slot].t())
+        h = activate(precision.addmm(a0_b[slot, 0], actions[lo:hi], a0_w[slot]), slope)
+        h = activate(precision.addmm(a1_b[slot, 0], h, a1_w[slot]), slope)
+        cand_proj = precision.addmm(ci_b[slot], h, ci_w[slot].t())
     else:
         cand_proj = actions.new_empty((total_cands, D))
         in_dim = actions.shape[-1]
@@ -231,18 +235,18 @@ def _merged_candidate_router(
             if bk.single:
                 slot = bk.slots[0]
                 lo, hi = bk.slices[0]
-                h = activate(torch.addmm(a0_b[slot, 0], actions[lo:hi], a0_w[slot]), slope)
-                h = activate(torch.addmm(a1_b[slot, 0], h, a1_w[slot]), slope)
-                cand_proj[lo:hi] = torch.addmm(ci_b[slot], h, ci_w[slot].t())
+                h = activate(precision.addmm(a0_b[slot, 0], actions[lo:hi], a0_w[slot]), slope)
+                h = activate(precision.addmm(a1_b[slot, 0], h, a1_w[slot]), slope)
+                cand_proj[lo:hi] = precision.addmm(ci_b[slot], h, ci_w[slot].t())
             else:
                 assert bk.slot_tensor is not None and bk.src is not None and bk.dst is not None
                 B = len(bk.slots)
                 buf = actions.new_zeros((B * bk.width, in_dim))
                 buf.index_copy_(0, bk.dst, actions.index_select(0, bk.src))
-                h = activate(torch.baddbmm(a0_b[bk.slot_tensor], buf.view(B, bk.width, in_dim),
+                h = activate(precision.baddbmm(a0_b[bk.slot_tensor], buf.view(B, bk.width, in_dim),
                                            a0_w[bk.slot_tensor]), slope)
-                h = activate(torch.baddbmm(a1_b[bk.slot_tensor], h, a1_w[bk.slot_tensor]), slope)
-                y = torch.baddbmm(ci_b[bk.slot_tensor, None, :], h,
+                h = activate(precision.baddbmm(a1_b[bk.slot_tensor], h, a1_w[bk.slot_tensor]), slope)
+                y = precision.baddbmm(ci_b[bk.slot_tensor, None, :], h,
                                   ci_w[bk.slot_tensor].transpose(-2, -1))
                 cand_proj.index_copy_(0, bk.src, y.flatten(0, 1).index_select(0, bk.dst))
 

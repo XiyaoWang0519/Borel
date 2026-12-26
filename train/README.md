@@ -38,6 +38,40 @@ Each trainer owns its sampling, loss weights, advantage normalization and
 checkpoint format. Keep the Borel 3 path independent
 of the history actor, collector, trainer and snapshot runtime.
 
+## Experimental precision modes
+
+Borel 2 and Borel 3 share [projection dispatch](common/precision.py) and
+[tiled private attention](common/masked_attention.py). All three options
+default to off. Borel 2 accepts e.g. `--resume-set amp_bf16=true`. Borel 3
+accepts the same CLI switches on resume, including `--no-amp-bf16`.
+The existing source and engine checks still apply. Checkpoints contain FP32
+weights and optimizer state. Evaluation loads the ordinary FP32 modules.
+
+- `--amp-bf16` uses BF16 operands on large projections (both widths at least
+  192), including the structured critic, rank and grid projections, router
+  and Borel 3 backbone. CUDA projects into FP32, CPU rounds the product to
+  BF16 before returning FP32. Bias, residuals, normalization, scalar heads,
+  policy reductions, losses and parameter gradients stay FP32. No global
+  autocast. With the corresponding Borel 2 kernels enabled, the router,
+  grouped projections and fused candidate hidden projection use BF16 inputs.
+- `--fast-masked-attention` uses online softmax in CUDA Triton for supported
+  private queries. It can run with FP32 or BF16 input products. Backward
+  recomputes probabilities and sums key and value gradients with FP32 atomic
+  adds, so replay is not bitwise deterministic. The Borel 2 decoder retains
+  its learned relative bias and its gradient. Borel 3 reads contiguous move
+  spans with group sizes in the kernel. The default CUDA gradient path keeps
+  the math SDPA workaround for the October 14 failure.
+- `--fp8-ffn` targets the candidate FFN and Borel 3 large FFNs on SM89+
+  with E4M3 row scaling and FP32 straight-through gradients. The startup
+  probe falls back to the selected projection mode on unsupported devices.
+  Merged collection uses per-policy FFN calls and bypasses grouped graph
+  replay for this mode. Narrow layers and final scalar heads remain FP32.
+
+The trainer scopes these switches across collection and learning. For a
+standalone model, call `precision.prepare(mode, actor, critic)` once and use
+`with precision.scope(mode)` for both passes. Use the [GPU gate](../bench/README.md#precision-gate)
+before considering a training run. Playing strength and speed require separate checks.
+
 ## How a history PPO update runs
 
 1. [HistoryTrainer](history_ppo.py) collects decisions, records the cache

@@ -13,6 +13,7 @@ import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
+from train.common import precision
 from train.history_activation import activate, activation_module, check_slope, module_slope
 
 TRITON_MAX_SLOTS = 64
@@ -111,15 +112,15 @@ def _module_layer(module: nn.Module) -> _Layer:
                                  fuse_grad=module.fused_hidden_grad)
         if name == "kv_proj_x":
             k, v = module.k_proj_x, module.v_proj_x
-            return F.linear(x, torch.cat((k.weight, v.weight), dim=0),
+            return precision.linear(x, torch.cat((k.weight, v.weight), dim=0),
                             torch.cat((k.bias, v.bias), dim=0))
         if name == "qkv_proj_sa":
             q, k, v = module.q_proj_sa, module.k_proj_sa, module.v_proj_sa
-            return F.linear(x, torch.cat((q.weight, k.weight, v.weight), dim=0),
+            return precision.linear(x, torch.cat((q.weight, k.weight, v.weight), dim=0),
                             torch.cat((q.bias, k.bias, v.bias), dim=0))
         if name == "kv_proj_b":
             k, v = module.k_proj_b, module.v_proj_b
-            return F.linear(x, torch.cat((k.weight, v.weight), dim=0),
+            return precision.linear(x, torch.cat((k.weight, v.weight), dim=0),
                             torch.cat((k.bias, v.bias), dim=0))
         if name.startswith(("q_norm_", "k_norm_")) and (
                 module.parallel_head_norm or module.fast_head_grad or module.fast_head_stats):
@@ -134,7 +135,7 @@ def _parameter_layer(params: dict[str, Tensor], prefix: str, eps: float,
                      negative_slope: float) -> _Layer:
     def apply(name: str, x: Tensor) -> Tensor:
         if name == "kv_proj_x":
-            return F.linear(
+            return precision.linear(
                 x,
                 torch.cat((params[prefix + "k_proj_x.weight"],
                            params[prefix + "v_proj_x.weight"]), dim=0),
@@ -142,7 +143,7 @@ def _parameter_layer(params: dict[str, Tensor], prefix: str, eps: float,
                            params[prefix + "v_proj_x.bias"]), dim=0),
             )
         if name == "qkv_proj_sa":
-            return F.linear(
+            return precision.linear(
                 x,
                 torch.cat((params[prefix + "q_proj_sa.weight"],
                            params[prefix + "k_proj_sa.weight"],
@@ -152,7 +153,7 @@ def _parameter_layer(params: dict[str, Tensor], prefix: str, eps: float,
                            params[prefix + "v_proj_sa.bias"]), dim=0),
             )
         if name == "kv_proj_b":
-            return F.linear(
+            return precision.linear(
                 x,
                 torch.cat((params[prefix + "k_proj_b.weight"],
                            params[prefix + "v_proj_b.weight"]), dim=0),
@@ -161,13 +162,14 @@ def _parameter_layer(params: dict[str, Tensor], prefix: str, eps: float,
             )
         key = prefix + name
         if name in ("board_ffn", "cand_ffn", "score_head"):
-            hidden = F.linear(x, params[key + ".0.weight"], params[key + ".0.bias"])
-            return F.linear(activate(hidden, negative_slope),
-                            params[key + ".2.weight"], params[key + ".2.bias"])
+            hidden = precision.linear(x, params[key + ".0.weight"], params[key + ".0.bias"],
+                                      ffn=name == "cand_ffn")
+            return precision.linear(activate(hidden, negative_slope),
+                                      params[key + ".2.weight"], params[key + ".2.bias"], ffn=name == "cand_ffn")
         weight, bias = params[key + ".weight"], params[key + ".bias"]
         if weight.ndim == 1:
             return F.layer_norm(x, weight.shape, weight, bias, eps)
-        return F.linear(x, weight, bias)
+        return precision.linear(x, weight, bias)
     return apply
 
 

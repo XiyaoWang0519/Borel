@@ -15,6 +15,7 @@ import gd
 import numpy as np
 import torch
 
+from train.common import precision
 from train import history_exploration as exploration
 from train import history_losses as losses
 from train import history_reporting as reporting
@@ -82,7 +83,10 @@ class HistoryLearner:
         self.device = device
         self.STAT_KEYS = HistoryLearner.STAT_KEYS + borel2_stat_keys(config)
         self.actor = runtime.configure_actor(actor, critic, config, device)
-        self.learner_graphs = self.make_learner_graphs()
+        self.precision = precision.resolve(config, device)
+        precision.prepare(self.precision, actor, critic)
+        with precision.scope(self.precision):
+            self.learner_graphs = self.make_learner_graphs()
         self.microbatches = 0
         self.critic = critic.to(device).train()
         self.actor_optimizer, self.critic_optimizer = make_optimizers(
@@ -112,6 +116,7 @@ class HistoryLearner:
         return inputs if seats is None else (*inputs, seats)
 
     @torch.no_grad()
+    @precision.trainer_precision
     def refresh_values(self, chunk: int = 1024) -> np.ndarray:
         """Current critic value of completed rows, and zero for unfinished rows."""
         data = self.buffer.compact()
@@ -124,6 +129,7 @@ class HistoryLearner:
         return values
 
     @torch.no_grad()
+    @precision.trainer_precision
     def refresh_vrpo_values(self, chunk: int = 1024) -> tuple[np.ndarray, np.ndarray]:
         """Current ``(Q(s, a_chosen), V^pi(s))`` on completed rows, zero elsewhere."""
         from train.q_critic import expected_value
@@ -150,6 +156,7 @@ class HistoryLearner:
             q_chosen[rows] = q_flat[picks].float().cpu().numpy()
         return q_chosen, v_pi
 
+    @precision.trainer_precision
     def recompute_log_probs(self, rows: np.ndarray, streams=None
                             ) -> tuple[torch.Tensor, torch.Tensor]:
         """Current-actor log-probability of each stored row's chosen candidate
@@ -227,6 +234,7 @@ class HistoryLearner:
                                            width=cfg.width, round_summary=summary)
         return PreparedInputs(rows, batch, None if all_play else play)
 
+    @precision.trainer_precision
     def minibatch_loss(self, rows: np.ndarray, *, graphs: LearnerGraphs | None = None,
                        branch_pairs_per_row: float | None = None,
                        value_backward_scale: float | None = None,
@@ -503,6 +511,7 @@ class HistoryLearner:
                 self.advantage_moments = None
         return combined
 
+    @precision.trainer_precision
     def backward_minibatch(self, rows: np.ndarray | None, totals: np.ndarray | None = None, *,
                            prepared: PreparedInputs | None = None
                            ) -> dict[str, torch.Tensor] | None:
@@ -518,6 +527,7 @@ class HistoryLearner:
         """Whether learning runs collectives, so every step happens on every rank."""
         return False
 
+    @precision.trainer_precision
     def learn(self) -> dict[str, Any]:
         if not self.config.learner_reuse_labels or self.config.epochs < 2:
             return self._learn()

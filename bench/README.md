@@ -30,6 +30,32 @@ One-off tools whose results are in reports (`candidate_router`, `history_gradien
 `history_page_pool`, `history_public_events`, `history_stack`, `round_summary_probe`,
 `tf32_check`) were removed on December 9, 2026; restore one from commit `d18381a` if needed.
 
+## Precision gate
+
+From the repository root with a matching engine build and CUDA PyTorch
+environment, use a fresh model or supply a full Borel 2 checkpoint.
+
+```sh
+export PYTHONPATH=python:oracle:.
+python -m bench.precision_gate --model borel2 --output b2.json
+python -m bench.precision_gate --checkpoint "$CKPT" --output b2-checkpoint.json
+python -m bench.precision_gate --model borel3 --depth 4 --output b3.json
+```
+
+Each arm starts from the same weights, engine decisions and legal lists.
+The script compares FP32, TF32, BF16, BF16 with tiled attention, then the
+last mode with FP8 FFNs. Check the effective flags for fallback. The
+synchronized times and peak allocated bytes cover one fixed PPO minibatch
+through Adam with synthetic advantages and returns, excluding self-play,
+auxiliary heads and distributed communication. Replay compares a greedy
+actor call to the differentiable pass. The stress check uses an independent
+double-precision math SDPA reference for boolean and learned masks.
+The diagnostic exits nonzero on a nonfinite result or excessive VJP error,
+replay error, p99 TV or gradient drift. Thresholds are engineering defaults.
+Flip rates are descriptive. A null non-tie rate means there were no reference
+gaps of at least 0.001. CPU smoke checks can use `--device cpu --small
+--rows 3 --steps 1 --warmup 0` and do not validate the GPU paths.
+
 ## Borel 3 paired GPU check
 
 Use one CUDA device. `reference` and `fast16` use the same limits (16 rows,

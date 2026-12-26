@@ -9,6 +9,7 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 from torch.utils.checkpoint import checkpoint
 
+from train.common import precision
 from train.history_attention import private_sdpa
 
 
@@ -141,6 +142,13 @@ class Layer(nn.Module):
             memory = torch.cat((self.kv(state), history), dim=1)
         else:
             memory = self.kv(self.norm(torch.cat((x, history), dim=1)))
+        mode = precision.current()
+        if mode.fast_masked_attention and q.is_cuda and q.size(-1) <= 128:
+            from train.common.masked_attention import ragged
+            # Subsets keep original flat offsets, even after early exits.
+            starts = layout.blocks[0][0][:, 0]
+            answer = ragged(q, memory, moves, visible, starts, layout.counts, balance, mode.amp_bf16)
+            return self._finish(x, answer)
         board = x.new_zeros(x.shape[:2])
         past = x.new_zeros(visible.shape)
         candidates = x.new_zeros(len(x), 1)

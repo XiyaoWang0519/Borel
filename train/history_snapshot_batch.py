@@ -44,10 +44,12 @@ import torch
 from torch import Tensor
 from torch.nn import functional as F
 
+from train.common import precision
 from train.history_activation import activate
 from train.history_candidate_router import report_attention as report_attention
 from train.history_candidate_router import require_router_triton
 from train.history_candidates import afterstate_features, candidate_context
+from train.history_attention import private_sdpa
 from train.history_decoder import (
     MAX_SUMMARY_ROUND,
     REL_SEAT_BUCKETS,
@@ -107,7 +109,7 @@ from train.history_snapshot_weights import (
 
 def _linear(x: Tensor, heads: SnapshotHeads, name: str, slots: int) -> Tensor:
     tensors = heads.by_span[slots]
-    return torch.baddbmm(tensors[f"{name}_b"], x, tensors[f"{name}_w"])
+    return precision.baddbmm(tensors[f"{name}_b"], x, tensors[f"{name}_w"])
 
 
 def _norm(x: Tensor, heads: SnapshotHeads, name: str, slots: int, eps: float) -> Tensor:
@@ -275,7 +277,7 @@ def _merged_decode_states(
         if decoder_kv is not None:
             k_streams, v_streams = decoder_kv[idx]
         elif compact:
-            kv = torch.baddbmm(tensors[f"d{idx}_kv_b"][stream_slots], memory,
+            kv = precision.baddbmm(tensors[f"d{idx}_kv_b"][stream_slots], memory,
                                tensors[f"d{idx}_kv_w"][stream_slots])
             k_raw, v_raw = kv.view(layout.streams, seq_len, 2, heads_n, depth).unbind(2)
             k_streams = torch.addcmul(tensors[f"d{idx}_kn_b"][stream_slots, None],
@@ -308,7 +310,7 @@ def _merged_decode_states(
         mask = torch.where(has_any, attn_bias, 0.0)
         if q_r.dtype != mask.dtype:
             mask = mask.to(q_r.dtype)
-        out = F.scaled_dot_product_attention(q_r, k_own, v_own, attn_mask=mask, dropout_p=0.0)
+        out = private_sdpa(q_r, k_own, v_own, attn_mask=mask)
         out = out * has_any.to(out.dtype)
         out_rows = out.transpose(1, 2).reshape(rows, k_slots, width)
         attended = _pad(out_rows, row_pad, S * M).view(S, M * k_slots, width)
@@ -335,7 +337,7 @@ def _merged_rank_addon(heads: SnapshotHeads, layout: MergedLayout, fields: dict[
     tensors = heads.by_span[layout.slots]
     S, M = layout.slots, layout.rows_per_slot
     row_pad, cand_row = fields["row_pad"], fields["cand_row"]
-    projected = torch.baddbmm(tensors["rr.proj_b"], rank_tokens.reshape(S, -1, rank_tokens.shape[-1]),
+    projected = precision.baddbmm(tensors["rr.proj_b"], rank_tokens.reshape(S, -1, rank_tokens.shape[-1]),
                               tensors["rr.proj_w"])
     projected = projected.view(S * M, rank_tokens.shape[2], -1)
     top_idx, w, has_cards = extract_cand_rank_weights(cand)
@@ -361,7 +363,7 @@ def _merged_grid_kv(heads, layout, fields, memory, group_slots, grouped):
         pad, width = _resolve_stream_pad(layout, group_slots, fields, memory.device)
         seq_len = memory.shape[1]
         padded = _pad(memory, pad, layout.slots * width).view(layout.slots, width * seq_len, -1)
-        packed = torch.baddbmm(b, padded, w).view(layout.slots * width, seq_len, -1)[pad]
+        packed = precision.baddbmm(b, padded, w).view(layout.slots * width, seq_len, -1)[pad]
     return packed.chunk(2, -1)
 
 
@@ -608,7 +610,7 @@ def merged_log_probs(
                 raise ValueError("belief grid K/V and seat positions must match the merged layout")
             pad = fields["row_pad"]
             grid_ranks = rank_tokens.flatten(0, 1).index_select(0, pad)
-            if grouped_graph:
+            if grouped_graph and not precision.current().fp8_ffn:
                 from train.history_grouped_graph import replay_grouped
                 logits = replay_grouped(heads, layout, group_slots, fields, state, grid_ranks,
                                         grid_kv, pos_seat, grid_review_four_warps, tiled_feedback,
@@ -675,7 +677,7 @@ def merged_log_probs(
     action_width = cfg.action_width
     if factor_scorer_input:
         u0_w = tensors["u0_w"]
-        dec_h = torch.baddbmm(tensors["u0_b"], state, u0_w[:, :state_width])
+        dec_h = precision.baddbmm(tensors["u0_b"], state, u0_w[:, :state_width])
         if cfg.candidate_context:
             # Per decision, over its own candidates only (padding is never read).
             flat = actions.reshape(S * Cm, -1)[fields["cand_pad"]]
