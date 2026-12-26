@@ -151,9 +151,8 @@ class _RouterGraph:
                 shared=self.review_shared)
             return state, ranks, exchange
 
-        cards = fields["cand"].float()
-        extra = afterstate_features(fields["obs"], cards, fields["cand_row"])
-        actions = torch.cat((cards, extra), dim=-1)
+        actions = afterstate_features(fields["obs"], fields["cand"], fields["cand_row"],
+                                      include_action=True)
         return _grouped_body(params, cfg, eps, fields, self.state[:n], actions, None,
                              row_slot, self.offsets[:n + 1], plans, cand, prepare, self.tiled_feedback,
                              score_terms=self.score_terms[:capacity], readout=readout,

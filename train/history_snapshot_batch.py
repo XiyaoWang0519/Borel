@@ -594,8 +594,9 @@ def merged_log_probs(
         cand_float = fields["cand"].float()
         if not cfg.candidate_afterstate:
             return cand_float, cand_float
-        extra = afterstate_features(fields["obs"], cand_float, fields["cand_row"])
-        return cand_float, torch.cat((cand_float, extra), dim=-1)
+        actions = afterstate_features(fields["obs"], cand_float, fields["cand_row"],
+                                      include_action=True)
+        return cand_float, actions
     if cfg.candidate_router_rounds > 0:
         prepare_grid = exchange = None
         if cfg.grid_layers:

@@ -13,7 +13,7 @@ import torch
 
 from tests.support.models import SMALL_TRUNK, TRUNK_HEADS
 import tests.support.snapshots as snapshot_batch
-from tests.helpers import DEVICES
+from tests.helpers import DEVICES, assert_bits
 from train.history_candidates import (
     ACT_WILDS,
     AFTERSTATE_DIM,
@@ -96,6 +96,26 @@ def test_afterstate_features_are_the_remaining_hand(tmp_path):
     passes = np.flatnonzero(played.sum(-1) == 0)
     assert len(passes) > 0
     np.testing.assert_array_equal(features[passes, :HAND_DIM], obs[rows[passes], :HAND_DIM])
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_packed_actions_keep_the_exact_candidate_and_afterstate_columns(tmp_path, device):
+    data = _collected(tmp_path / "plain").buffer.compact()
+    obs = torch.as_tensor(data["obs"], device=device)
+    cand = torch.as_tensor(data["cand"], device=device)
+    rows = torch.as_tensor(np.repeat(np.arange(len(obs)), data["cand_count"]), device=device)
+    expected = torch.cat((cand.float(), afterstate_features(obs, cand, rows)), dim=1)
+    for dtype in (torch.uint8, torch.float32):
+        actions = cand.to(dtype, copy=True).requires_grad_(dtype == torch.float32)
+        visible = obs.to(dtype, copy=True)
+        packed = afterstate_features(visible, actions, rows, include_action=True)
+        assert packed.is_contiguous()
+        assert_bits(packed, expected)
+        assert_bits(visible, obs.to(dtype))
+        assert_bits(actions, cand.to(actions.dtype))
+        if actions.requires_grad:
+            packed.sum().backward()
+            assert_bits(actions.grad, torch.ones_like(actions))
 
 
 def test_afterstate_reads_only_the_own_hand_and_the_candidate(tmp_path):

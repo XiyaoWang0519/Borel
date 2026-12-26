@@ -81,8 +81,7 @@ class Borel3Actor(nn.Module):
                projected: bool = False, boards: list[Tensor] | None = None) -> dict[int, Exit]:
         """Common private pass. Mixed rollout reads one selected exit per row."""
         x = self.board(obs)
-        after = afterstate_features(obs, cand, rows)
-        moves = self.move(torch.cat((cand.float(), after), dim=1))
+        moves = self.move(afterstate_features(obs, cand, rows, include_action=True))
         kv = self.move_kv(moves)
         dense = None
         if projected and layout.flat is not None:

@@ -508,13 +508,12 @@ class HistoryActor(nn.Module):
     def candidate_features(self, cand: Tensor, rows: Tensor, obs: Tensor | None) -> Tensor:
         """Action-tower input of every candidate: the candidate itself and, with
         ``candidate_afterstate``, the hand it leaves (needs the decisions' ``obs``)."""
-        features = cand.float()
         if not self.config.candidate_afterstate:
-            return features
+            return cand.float()
         if obs is None:
             raise ValueError("candidate_afterstate scores a candidate with the hand it leaves: "
                              "pass the decisions' observations (obs=inputs.obs)")
-        return torch.cat((features, afterstate_features(obs, features, rows)), dim=-1)
+        return afterstate_features(obs, cand, rows, include_action=True)
 
     def candidate_outputs(self, state: Tensor, cand: Tensor, offsets: Tensor,
                           *, predict: bool = False, rows: Tensor | None = None,
