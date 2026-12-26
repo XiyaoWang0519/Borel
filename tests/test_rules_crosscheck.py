@@ -59,7 +59,7 @@ def test_interpret_matches_oracle(seed):
 @pytest.mark.parametrize("seed", [1])
 def test_best_readings_matches_oracle(seed):
     rng = random.Random(seed)
-    for _ in range(N_MULTISETS // 10):
+    for _ in range(N_MULTISETS):
         level = rng.randrange(13)
         cs = _random_multiset(rng, rng.randint(1, 10))
         assert gd.best_readings(cs, level) == g.best_readings(cs, level), (
@@ -71,22 +71,66 @@ def test_interpret_rejects_oversized():
 
 
 def test_beats_matches_oracle_on_every_reading_pair():
-    """Collect the readings the oracle produces on a sample, then cross every
-    pair through both beats() implementations."""
-    rng = random.Random(2)
-    readings = set()
-    for _ in range(4000):
-        level = rng.randrange(13)
-        cs = _random_multiset(rng, rng.randint(1, 10))
-        readings |= g.interpret(cs, level)
-    readings.add((g.PASS, 0))
-    readings = sorted(readings, key=repr)
-    for cand in readings:
-        assert gd.beats(cand, None) == g.beats(cand, None), cand
-        for top in readings:
-            if top[0] == g.PASS:
-                continue
+    """All 193 non-pass comparison keys, plus pass / leading."""
+    widths = {
+        g.SINGLE: 15, g.PAIR: 15, g.TRIPLE: 13, g.FULL_HOUSE: 13,
+        g.STRAIGHT: len(g.STRAIGHT_WINDOWS), g.TUBE: len(g.TUBE_WINDOWS),
+        g.PLATE: len(g.PLATE_WINDOWS), g.STRAIGHT_FLUSH: len(g.STRAIGHT_WINDOWS),
+        g.JOKER_BOMB: 1,
+    }
+    readings = [(kind, k) for kind, width in widths.items() for k in range(width)]
+    readings.extend((g.BOMB, (size, rank)) for size in range(4, 11) for rank in range(13))
+    assert len(readings) == len(set(readings)) == 193
+    for cand in [*readings, (g.PASS, 0)]:
+        for top in [None, *readings]:
             assert gd.beats(cand, top) == g.beats(cand, top), (cand, top)
+
+
+def _full_houses(cards, level):
+    engine, state, deal = gd.Engine(), gd.MatchState(), gd.DealSpec()
+    deal.hands = [cards, [1], [5], [9]]
+    deal.level = level
+    deal.team_levels = [level, 5]
+    deal.owner = deal.leader = 0
+    engine.set_deal(state, deal)
+    return [a for a in engine.legal_actions(state) if a.type == g.FULL_HOUSE]
+
+
+def test_full_house_tuple_abstract_ids():
+    for level in (0, 5, 12):
+        ids = set()
+        for rank in range(13):
+            for pair in range(15):
+                if rank == pair:
+                    continue
+                cards = [4 * rank + suit for suit in (0, 2, 3)]
+                cards += [4 * pair, 4 * pair + 3] if pair < 13 else [52 + pair - 13] * 2
+                action, = _full_houses(cards, level)
+                index = gd.abstract_id(action.as_tuple(), level=level)
+                assert index == gd.abstract_id(action)
+                ids.add(index)
+        assert ids == set(range(44, 226))
+
+
+@pytest.mark.parametrize("cards", ["S2 D2 S3 D3 H7", "S2 C2 D2 H7 H7", "S2 C2 H7 SB SB"])
+def test_full_house_tuple_with_wilds(cards):
+    actions = _full_houses(gd.cards(cards), 5)
+    assert actions
+    for action in actions:
+        assert gd.abstract_id(action.as_tuple(), 5) == action.abstract_id
+
+
+def test_abstract_id_rejects_incomplete_readings():
+    action = (g.FULL_HOUSE, 0, tuple(gd.cards("S2 H2 D2 S3 D3")))
+    assert gd.abstract_id(action, 1) != gd.abstract_id(action, 12)
+    with pytest.raises(ValueError, match="level"):
+        gd.abstract_id(action)
+    with pytest.raises(ValueError, match="FullHouse"):
+        gd.abstract_id(action[:2], 12)
+    with pytest.raises(ValueError, match="FullHouse"):
+        gd.abstract_id((g.FULL_HOUSE, 7, action[2]), 0)
+    with pytest.raises(ValueError, match="suit"):
+        gd.abstract_id((g.STRAIGHT_FLUSH, 0))
 
 
 def test_section_12_vectors_through_bindings():

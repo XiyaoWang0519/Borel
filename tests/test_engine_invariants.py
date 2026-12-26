@@ -140,7 +140,7 @@ def test_end_of_round_matches_oracle():
     seats = [0, 1, 2, 3]
     reset_rules = gd.RuleConfig.house()
     reset_rules.a_fail_limit = 3
-    for _ in range(7000):
+    for _ in range(20000):
         levels = [rng.randrange(13), rng.randrange(13)]
         fails = [rng.randrange(4), rng.randrange(4)]
         owner = rng.choice([None, 0, 1])

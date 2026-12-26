@@ -23,7 +23,7 @@ gd.best_readings(cards: Sequence[int], level: int) -> set[tuple[str, int | tuple
 gd.beats(cand: tuple[str, key], top: tuple[str, key] | None) -> bool
 gd.legal_actions(hand: Sequence[int], level: int,
                  top: tuple[str, key] | None) -> set[tuple[str, key, tuple[int, ...]]]
-gd.abstract_id(action_or_reading) -> int
+gd.abstract_id(action, level=None) -> int
 gd.abstract_action_count() -> int            # 393
 gd.tribute_choices(hand, level) -> set[int]
 gd.back_tribute_choices(hand, level) -> set[int]
@@ -35,6 +35,13 @@ gd.end_of_round(levels, fails, owner, round_level, order,
                 rules=gd.RuleConfig.house())
     -> (levels, fails, next_owner, match_winner)     # owner and winner may be None
 ```
+
+Pass a `gd.Action` to `abstract_id` whenever available. A full-house tuple
+needs all five cards and the round level, as in
+`gd.abstract_id(action.as_tuple(), level=12)`. The key alone omits the
+pair's power. A straight-flush tuple likewise needs the cards for its suit.
+Insufficient information raises `ValueError` instead of returning another
+action's ID.
 
 `legal_actions`, `is_legal`, `tribute_choices` and `back_tribute_choices` always
 use the `house` rules; `legal_actions` uses the default `ActionConfig()`. Its
@@ -82,6 +89,16 @@ candidate list is in [MOVEGEN_SPEC.md](MOVEGEN_SPEC.md).
 | `serialize()`, `MatchState.deserialize(blob)` | Raw bytes of this build, checked by length only ([contract](STATE_SPEC.md#hashing-and-serialization)) |
 | `determinize_uniform(observer, seed)` | Copy with the unseen cards reshuffled among the other seats, consistent with public information |
 | `determinize_weighted(observer, seed, weights)` | The same with 162 weights, `weights[(r - 1) * 54 + card]` for the seat `r` places after the observer |
+
+Both samplers run in the play phase. They reserve publicly known copies
+and respect the maximum power a payer could have kept, excluding wilds.
+Paying a red joker rules out keeping another. An anti-tribute fixes both
+red jokers until played. The uniform sampler gives equal probability to
+each compatible permutation of the remaining copies. The weighted sampler
+deals restricted copies first, weighting a seat by its compatible placements
+times its card weight, then draws by card weight among seats with room.
+Zero weights cannot force an impossible deal. These constraints describe
+the built-in rule profiles. A `MatchState` does not store custom rule overrides.
 
 | `Engine` | What |
 |---|---|

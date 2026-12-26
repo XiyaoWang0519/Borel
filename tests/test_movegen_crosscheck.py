@@ -91,7 +91,7 @@ def test_lead_and_follow_shape():
 
 def test_tribute_choices_match_oracle():
     rng = random.Random(11)
-    for _ in range(1700):
+    for _ in range(5000):
         level = rng.randrange(13)
         # A real payer holds 27 cards; a hand of nothing but wild cards is not
         # reachable and the oracle does not define it.

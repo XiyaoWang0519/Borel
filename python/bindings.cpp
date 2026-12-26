@@ -423,15 +423,30 @@ PYBIND11_MODULE(_gd_core, m) {
     return beats(c, action_from_reading(top));
   }, py::arg("cand"), py::arg("top"));
 
-  m.def("abstract_id", [](const py::object& obj) {
+  m.def("abstract_id", [](const py::object& obj, std::optional<int> level) {
     if (py::isinstance<Action>(obj)) return abstract_id(obj.cast<const Action&>());
     const auto t = obj.cast<py::tuple>();
+    if (t.size() != 2 && t.size() != 3)
+      throw py::value_error("expected (type, key) or (type, key, cards)");
     Action a = action_from_reading(py::make_tuple(t[0], t[1]));
-    if (t.size() > 2) {
-      for (const auto& c : t[2].cast<py::tuple>()) a.cards.add(static_cast<CardId>(c.cast<int>()));
+    if (t.size() == 3) a.cards = hand_from(t[2].cast<std::vector<int>>());
+    if (a.type == Type::FullHouse) {
+      // The tuple drops the pair's power. Even a natural pair can be the
+      // level rank. Use the generator's canonical pair for two wilds too.
+      if (!level || a.cards.size() != 5)
+        throw py::value_error("FullHouse needs a gd.Action or five cards and level");
+      require_range(*level, 0, 12, "level");
+      std::vector<Action> moves;
+      generate_moves(a.cards, *level, Action{}, ActionConfig{}, RuleConfig::house(), moves);
+      for (const Action& move : moves)
+        if (move.type == a.type && move.key == a.key && move.cards == a.cards)
+          return abstract_id(move);
+      throw py::value_error("invalid FullHouse for this level");
     }
+    if (a.type == Type::StraightFlush && a.cards.size() != 5)
+      throw py::value_error("StraightFlush needs five cards to determine the suit");
     return abstract_id(a);
-  }, py::arg("action"));
+  }, py::arg("action"), py::arg("level") = py::none());
 
   // ---- move generation ----------------------------------------------------
   m.def("can_beat_labels", [](py::array_t<float, py::array::c_style | py::array::forcecast> cand,

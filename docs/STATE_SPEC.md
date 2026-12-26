@@ -128,8 +128,9 @@ previous finishing order leads.
 
 Decision order inside the phase, so that the batch interface stays uniform:
 both tribute decisions first, in payer order, then both back-tribute decisions
-in receiver order. Tribute cards move together after the last payer chose; each
-back-tribute card moves when it is chosen. With `return_from_original_hand` a
+in receiver order. Tribute cards move together once all payers have chosen.
+Returns also move together once all receivers have chosen. Pending choices
+are hidden from the other participants. With `return_from_original_hand` a
 receiver cannot return the card it just received. Record every movement in
 `tribute_moves`, which is public and feeds the observation's tribute block and
 the known holdings below.

@@ -11,8 +11,9 @@ namespace gd {
 // Clone a play state and shuffle residual unseen cards into other seats.
 // The sampler reads only the observer's hand and public state from `source`:
 // played cards, hand sizes, and public tribute/anti-tribute records. It never
-// reads the identities of another seat's current cards. This is a uniform
-// shuffle of residual copies, not a calibrated posterior over legal hands.
+// reads the identities of another seat's current cards. Each permutation of
+// the residual copies satisfying the public constraints is equally likely.
+// The sampler does not infer a policy from the play history.
 MatchState determinize_uniform(const MatchState& source, int observer, uint64_t seed);
 
 // Per-card seat weights for the weighted sampler: weights[r - 1][card] is the
@@ -22,12 +23,11 @@ MatchState determinize_uniform(const MatchState& source, int observer, uint64_t 
 using SeatWeights = std::array<std::array<float, kNumCardIds>, 3>;
 
 // Like determinize_uniform (same public constraints, same information
-// boundary), but the residual copies are dealt one by one in a seeded random
-// order, each to a seat drawn in proportion to its weight for that card among
-// the seats that still have room. Seats with no weight left fall back to a
-// uniform draw over the seats with room, so every sample is a legal deal.
-// Weights must be finite and nonnegative. With equal weights this is a
-// uniform sample (though not the same one as determinize_uniform for a seed).
+// boundary). For tribute-restricted copies, multiply each seat's weight by
+// the number of compatible placements starting there. Then deal unrestricted
+// copies in random order by weight among seats with room. With no positive
+// weight on a feasible seat, ignore the weights for that copy. Weights must
+// be finite and nonnegative. Equal weights give a uniform sample.
 MatchState determinize_weighted(const MatchState& source, int observer, uint64_t seed,
                                 const SeatWeights& weights);
 

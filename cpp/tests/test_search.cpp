@@ -1,5 +1,6 @@
 #include "test_util.h"
 
+#include <algorithm>
 #include <array>
 #include <stdexcept>
 #include <vector>
@@ -20,7 +21,137 @@ void check_conservation(const gd::MatchState& state) {
   }
 }
 
+// Audit counterexample: Python random.Random(7) shuffling two adjacent copies
+// of each face, 27 cards per seat. Replay from a full legal deal.
+gd::DealSpec tribute_deal() {
+  gd::DealSpec d;
+  d.hands = {
+    gd::Hand::from_string("S2 S2 H3 D3 S4 D4 S5 S5 H5 S6 D6 H7 D7 S8 S9 H9 HT HJ DJ DQ DQ SK HK CK HA CA HR"),
+    gd::Hand::from_string("H2 H2 C4 C4 C5 D5 S6 H6 H7 C7 S8 H8 C8 S9 H9 C9 C9 D9 D9 ST HT CJ CQ SK DK DA HR"),
+    gd::Hand::from_string("C2 C3 S4 H4 D4 H6 C6 C6 D6 S7 C7 CT DT SJ CJ DJ SQ HQ CQ HK DK SA HA CA DA SB SB"),
+    gd::Hand::from_string("C2 D2 D2 S3 S3 H3 C3 D3 H4 H5 C5 D5 S7 D7 H8 C8 D8 D8 ST CT DT SJ HJ SQ HQ CK SA")
+  };
+  d.has_prev = true;
+  d.prev_order = {0, 1, 2, 3};
+  return d;
+}
+
+gd::MatchState greedy_steps(const gd::DealSpec& d, int steps) {
+  gd::Engine engine;
+  gd::MatchState state;
+  engine.set_deal(state, d);
+  uint64_t rng = 0;
+  for (int i = 0; i < steps; ++i) {
+    std::vector<gd::Action> actions;
+    engine.legal_actions(state, actions);
+    engine.apply(state, actions.at(gd::greedy_bot(state, actions, rng)));
+  }
+  CHECK(state.round.phase == gd::Phase::Play);
+  return state;
+}
+
 }  // namespace
+
+TEST("a payer of a natural level card cannot have kept a joker in a legal endgame") {
+  const auto state = greedy_steps(tribute_deal(), 74);
+  CHECK_EQ(state.round.tribute_moves[0].card, gd::card_from_string("C2"));
+  CHECK_EQ(state.round.tribute_moves[1].card, gd::card_from_string("S8"));
+  CHECK_EQ(state.round.to_move, 1);
+  CHECK_EQ(state.round.hands[0].size() + state.round.hands[2].size() + state.round.hands[3].size(), 8);
+  gd::SeatWeights biased{};
+  biased[1][gd::kRJ] = 1;  // Only seat 3 has positive weight for the unseen red joker.
+  auto alternate = state;
+  // Swap two unseen cards without changing the public history.
+  const auto king = gd::card_from_string("CK"), ten = gd::card_from_string("ST");
+  alternate.round.hands[0].remove(king);
+  alternate.round.hands[3].remove(ten);
+  alternate.round.hands[0].add(ten);
+  alternate.round.hands[3].add(king);
+  alternate.round.held_red_joker.fill(false);
+  for (int seed = 0; seed < 20; ++seed) {
+    auto uniform = gd::determinize_uniform(state, 1, seed);
+    auto weighted = gd::determinize_weighted(state, 1, seed, biased);
+    CHECK(uniform.round.hands == gd::determinize_uniform(alternate, 1, seed).round.hands);
+    CHECK(weighted.round.hands == gd::determinize_weighted(alternate, 1, seed, biased).round.hands);
+    for (const auto& world : {uniform, weighted}) {
+      check_conservation(world);
+      CHECK(world.round.held_red_joker == alternate.round.held_red_joker);
+      CHECK_EQ(world.round.hands[0].count(gd::kRJ), 1);
+      CHECK_EQ(world.round.hands[3].count(gd::kRJ), 0);
+      CHECK_EQ(world.round.hands[3].count(gd::kBJ), 0);
+    }
+  }
+}
+
+TEST("a lowest-card return constrains the returner even when beliefs favour lower cards") {
+  gd::DealSpec d;
+  d.has_prev = true;
+  d.prev_order = {0, 1, 2, 3};
+  for (int i = 0; i < gd::kDeckSize; ++i)
+    d.hands[3 - i / gd::kHandSize].add(static_cast<gd::CardId>(i / 2));
+  const auto state = greedy_steps(d, 2);
+  CHECK_EQ(state.round.tribute_moves[1].card, gd::card_from_string("SQ"));
+  const int minimum = gd::power(gd::rank_of(state.round.tribute_moves[1].card), d.level);
+  gd::SeatWeights biased{};
+  biased[1].fill(1);
+  for (const auto& world : {gd::determinize_uniform(state, 2, 37),
+                            gd::determinize_weighted(state, 2, 37, biased)}) {
+    check_conservation(world);
+    for (auto c : world.round.hands[0].to_vector())
+      CHECK(gd::power(gd::rank_of(c), d.level) >= minimum);
+  }
+}
+
+TEST("double tribute excludes a second red and higher naturals but permits kept wilds") {
+  auto d = tribute_deal();
+  d.prev_order = {0, 2, 1, 3};
+  d.level = gd::rank_of(gd::card_from_string("S4"));
+  const auto state = greedy_steps(d, 4);
+  CHECK_EQ(state.round.tribute_moves[0].card, gd::kRJ);
+  CHECK_EQ(state.round.tribute_moves[1].card, gd::card_from_string("SA"));
+  gd::SeatWeights biased{};
+  biased[0].fill(1);
+  bool saw_wild = false;
+  for (int seed = 0; seed < 32; ++seed) {
+    for (const auto& world : {gd::determinize_uniform(state, 2, seed),
+                              gd::determinize_weighted(state, 2, seed, biased)}) {
+      check_conservation(world);
+      CHECK_EQ(world.round.hands[0].count(gd::kRJ), 2);
+      for (auto c : world.round.hands[3].to_vector()) {
+        if (c == gd::wild_id(d.level)) saw_wild = true;
+        else CHECK(gd::power(gd::rank_of(c), d.level) < gd::power(d.level, d.level));
+      }
+    }
+  }
+  CHECK(saw_wild);
+}
+
+TEST("a Botzone wild tribute requires a natural level card even under contrary weights") {
+  auto d = tribute_deal();
+  d.level = gd::rank_of(gd::card_from_string("S8"));
+  gd::MatchState state;
+  gd::Engine engine(gd::RuleConfig::botzone());
+  engine.set_deal(state, d);
+  for (const auto* text : {"H8", "S2"}) {
+    std::vector<gd::Action> actions;
+    engine.legal_actions(state, actions);
+    const auto card = gd::Hand::from_string(text);
+    auto chosen = std::find_if(actions.begin(), actions.end(),
+                               [&](const auto& a) { return a.cards == card; });
+    CHECK(chosen != actions.end());
+    if (chosen == actions.end()) return;
+    engine.apply(state, *chosen);
+  }
+  gd::SeatWeights biased{};
+  biased[0].fill(1);
+  for (int seed = 0; seed < 16; ++seed) {
+    for (const auto& world : {gd::determinize_uniform(state, 1, seed),
+                              gd::determinize_weighted(state, 1, seed, biased)}) {
+      check_conservation(world);
+      CHECK(gd::make_view(world.round.hands[3], d.level).rank_count[d.level] > 0);
+    }
+  }
+}
 
 TEST("uniform determinization conserves public counts and ignores true hidden cards") {
   gd::Engine engine;
