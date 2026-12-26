@@ -214,3 +214,46 @@ def test_audit_gradient_and_optimum():
     np.testing.assert_allclose(gram, (scores @ scores.T).numpy(), atol=1e-7)
     factors = np.array([[.2, 1., 0.], [.4, 0., 1.]])
     np.testing.assert_allclose(optimal(factors.T @ factors), [.2, .4])
+
+
+@pytest.mark.parametrize("deep", [False, True])
+def test_batched_q_audit(tmp_path, monkeypatch, deep):
+    import json
+    from eval import q_cv_audit as audit
+
+    original_fit = audit.fit
+    def check_fit(runner, args):
+        critic, reference, stats = original_fit(runner, args)
+        for p, base in zip(reference.rank_encoder.parameters(), runner.critic.rank_encoder.parameters()):
+            assert torch.equal(p, base)
+        if deep:
+            assert any(not torch.equal(p, base) for p, base in zip(
+                critic.rank_encoder.layers[-1].parameters(), reference.rank_encoder.layers[-1].parameters()))
+        return critic, reference, stats
+
+    monkeypatch.setattr(audit, "fit", check_fit)
+    path = tmp_path / "audit.json"
+    flags = ["--audit-deep-q", "--fit-unfreeze-last-block"] if deep else []
+    audit.main(["--tiny", "--fit-rounds", "4", "--fit-epochs", "5", "--fit-batch-size", "64",
+                "--fit-val-rounds", "2", "--rollout-batch", "3", "--calibration", "2",
+                "--test", "4", "--pairs", "1", "--reruns", "2", "--output", str(path), *flags])
+    result = json.loads(path.read_text())
+    for key in ("pred_gap_mean", "true_gap_mean", "gap_scale_ratio", "gap_pearson_r",
+                "gap_sign_acc", "action_gap_spearman", "unclamped_alpha_future",
+                "unclamped_alpha_current", "future_only_optimal_alpha", "future_only_clamped_alpha",
+                "future_only_d", "future_only_d_interval95", "fit_train_mse_start",
+                "fit_train_mse_end", "fit_val_mse_best", "fit_delta_std"):
+        assert np.isfinite(result[key]).all(), key
+    history = result["fit_val_history"]
+    assert len(history) == 5
+    best = min(history, key=lambda row: row["mse"])
+    assert result["fit_selected_epoch"] == best["epoch"]
+    assert result["fit_val_mse_best"] == best["mse"]
+    gaps = np.asarray(result["ranking"])[:, 0] - np.asarray(result["ranking"])[:, 1]
+    np.testing.assert_allclose([result["pred_gap_mean"], result["true_gap_mean"]],
+                               np.abs(gaps).mean(axis=0))
+    gram = np.mean(result["test_grams"], axis=0)
+    a = np.clip(result["future_only_optimal_alpha"], 0, 1)
+    assert result["future_only_clamped_alpha"] == a
+    assert result["future_only_d"] == pytest.approx((2*a*gram[0, 1] - a*a*gram[1, 1]) / gram[0, 0])
+    assert len(result["future_only_d_interval95"]) == 2

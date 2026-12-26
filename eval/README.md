@@ -297,8 +297,18 @@ export PYTHONPATH=python:oracle:. OMP_NUM_THREADS=1
 python -m eval.q_cv_audit --tiny --fit-rounds 2 --calibration 2 --test 3 \
   --pairs 2 --reruns 2 --cost 0.05
 python -m eval.q_cv_audit --checkpoint "$CKPT" --device cuda --fit-rounds 512 \
+  --fit-epochs 25 --lr 3e-3 --fit-val-rounds 64 --rollout-batch 32 \
   --calibration 128 --test 256 --pairs 4 --reruns 8 --cost "$COST" --output audit.json
 ```
+
+The default fits the training head for one epoch with shuffled AdamW batches
+of 512 decisions and weight decay 1e-4. With validation deals (default 0),
+the audit records MSE and residual standard deviation after each epoch and
+restores the lowest-MSE epoch before calibration. Training end metrics use
+the restored weights. For a capacity comparison repeat with
+`--audit-deep-q --lr 1e-3`. Optionally add `--fit-unfreeze-last-block` to
+adapt the last rank layer for Q while retaining the original V for targets
+and gradient measurements. Neither option changes training checkpoints.
 
 Set `COST` to the fractional change in wall time per learner sample from
 matched runs. The default 0 assumes free controls, and 0.05 above is a
@@ -308,6 +318,11 @@ The 95% percentile interval resamples test deals with the fitted head and
 coefficients held fixed. `d` uses the calibration optimum with future weight
 in [0,1]. `bounded_d` also clips the fitted current coefficient to [0,1].
 `unit_future_only_d` sets future weight 1 and current weight 0.
+`future_only_d` and its interval use the future-only calibration coefficient
+clipped to [0,1]. The unclamped joint coefficients are diagnostics only.
+Gap means use absolute differences, the scale ratio divides the rerun mean
+by the predicted mean, and sign accuracy excludes rerun gaps at or below
+0.2 levels in magnitude. Rerun estimates include sampling noise.
 The two rank correlations compare estimated advantages and within-state
 action differences with independent multi-rollout estimates. Ties or
 constant rankings can make these undefined (`null`).

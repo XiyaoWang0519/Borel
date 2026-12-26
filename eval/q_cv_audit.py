@@ -9,6 +9,8 @@ raw on-policy gradients before PPO normalization, clipping or optimizer steps.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterator
+from copy import deepcopy
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -22,6 +24,7 @@ from eval.duplicate import make_deal
 from eval.q_offline import Branch, Rerunner, spearman_corr, truth_reruns
 from train.common.buffer import compute_gae
 from train.common.critic import HistoryCritic
+from train.history_candidates import afterstate_features
 from train.q_control_variate import centered, future_trace
 from train.rerun import branch_inputs
 from train.rollout_targets import team_return
@@ -42,42 +45,111 @@ def tiny_runner(seed: int, device: str) -> Rerunner:
         return Rerunner(str(path), device)
 
 
-def play(runner: Rerunner, seed: int, split: int, i: int) -> Branch:
-    rng = random.Random(f"{seed}/{split}/{i}")
-    b = runner.new_round(make_deal(rng), (False,) * 4, np.random.default_rng([seed, split, i]),
-                         record=True, point_rng=rng, point_rate=float(split != 0))
-    runner.run([b])
-    return b
+def rounds(runner: Rerunner, args: argparse.Namespace, split: int, count: int) -> Iterator[list[Branch]]:
+    """Keep random streams per deal, independent of rollout batch boundaries."""
+    for start in range(0, count, args.rollout_batch):
+        branches = []
+        for i in range(start, min(start + args.rollout_batch, count)):
+            rng = random.Random(f"{args.seed}/{split}/{i}")
+            branches.append(runner.new_round(
+                make_deal(rng), (False,) * 4, np.random.default_rng([args.seed, split, i]),
+                record=True, point_rng=rng, point_rate=float(split in (1, 2))))
+        runner.run(branches)
+        yield branches
 
 
-def fit(runner: Rerunner, args: argparse.Namespace) -> HistoryCritic:
+@torch.no_grad()
+def fit_data(runner: Rerunner, args: argparse.Namespace, reference: HistoryCritic,
+             split: int, count: int) -> tuple[torch.Tensor, ...]:
+    """Cache target minus frozen V, chosen afterstates and the Q encoder inputs."""
+    chunks = []
+    for branches in rounds(runner, args, split, count):
+        rows = [r for b in branches for r in b.rows]
+        target = torch.tensor([team_return(b.result, r["seat"]) for b in branches for r in b.rows],
+                              device=runner.device)
+        obs, hidden = [torch.as_tensor(np.stack([r[k] for r in rows]), device=runner.device)
+                       for k in ("obs", "hidden")]
+        actions = torch.as_tensor(np.stack([r["cand"][r["chosen"]] for r in rows]),
+                                  device=runner.device)
+        for part in torch.arange(len(rows), device=runner.device).split(args.fit_batch_size):
+            x, h = obs[part], hidden[part]
+            feature = reference.features(x, h)
+            v = reference.head(feature).flatten()
+            after = afterstate_features(x, actions[part], torch.arange(len(x), device=x.device),
+                                        include_action=True)
+            inputs = (x, h) if args.fit_unfreeze_last_block else (feature,)
+            chunks.append((target[part] - v, after, *inputs))
+    return tuple(torch.cat(parts) for parts in zip(*chunks))
+
+
+def fit(runner: Rerunner, args: argparse.Namespace) -> tuple[HistoryCritic, HistoryCritic, dict]:
     base = runner.critic
     if not base.is_structured or base.config.vrpo:
         raise ValueError("a structured V checkpoint is required")
     critic = HistoryCritic(replace(base.config, q_cv=True))
     critic.rank_encoder.load_state_dict(base.rank_encoder.state_dict())
     critic.head.load_state_dict(base.head.state_dict())
-    critic.to(runner.device).eval()
-    optimizer = torch.optim.Adam(critic.cv_head.parameters(), lr=args.lr)
-    for i in range(args.fit_rounds):
-        b = play(runner, args.seed, 0, i)
-        obs, hidden = [torch.as_tensor(np.stack([r[k] for r in b.rows]), device=runner.device)
-                       for k in ("obs", "hidden")]
-        actions = torch.as_tensor(np.stack([r["cand"][r["chosen"]] for r in b.rows]),
-                                  device=runner.device)
-        target = torch.tensor([team_return(b.result, r["seat"]) for r in b.rows], device=runner.device)
+    if args.audit_deep_q:
+        n, w = critic.cv_head[0].in_features, critic.feature_width
+        critic.cv_head = torch.nn.Sequential(
+            torch.nn.LayerNorm(n), torch.nn.Linear(n, 2*w), torch.nn.SiLU(),
+            torch.nn.Linear(2*w, w), torch.nn.SiLU(), torch.nn.Linear(w, 1))
+        for layer in critic.cv_head:
+            if isinstance(layer, torch.nn.Linear):
+                torch.nn.init.normal_(layer.weight, std=.02)
+                torch.nn.init.zeros_(layer.bias)
+    critic.to(runner.device).eval().requires_grad_(False)
+    critic.cv_head.requires_grad_(True)
+    reference = critic
+    if args.fit_unfreeze_last_block:
+        reference = deepcopy(base).to(runner.device).requires_grad_(False)
+        critic.rank_encoder.layers[-1].requires_grad_(True)
+    params = [p for p in critic.parameters() if p.requires_grad]
+    optimizer = torch.optim.AdamW(params, lr=args.lr, weight_decay=args.fit_weight_decay)
+    train = fit_data(runner, args, reference, 0, args.fit_rounds)
+    val = fit_data(runner, args, reference, 3, args.fit_val_rounds) if args.fit_val_rounds else None
+
+    def predict(data, idx):
+        # cv_delta detaches the state in training. Here the optional last block needs gradients.
+        feature = (critic.features(data[2][idx], data[3][idx]) if args.fit_unfreeze_last_block
+                   else data[2][idx])
+        return critic.cv_head(torch.cat((feature, data[1][idx]), -1)).flatten()
+
+    @torch.no_grad()
+    def metrics(data):
+        delta = torch.cat([predict(data, slice(i, i + args.fit_batch_size))
+                           for i in range(0, len(data[0]), args.fit_batch_size)])
+        return float((delta - data[0]).square().mean()), float(delta.std(unbiased=False))
+
+    start, _ = metrics(train)
+    best, history = None, []
+    generator = torch.Generator(device=runner.device).manual_seed(args.seed)
+    for epoch in range(1, args.fit_epochs + 1):
+        order = torch.randperm(len(train[0]), generator=generator, device=runner.device)
+        for idx in order.split(args.fit_batch_size):
+            optimizer.zero_grad(set_to_none=True)
+            loss = (predict(train, idx) - train[0][idx]).square().mean()
+            loss.backward()
+            optimizer.step()
+        if val is not None:
+            mse, std = metrics(val)
+            history.append(dict(epoch=epoch, mse=mse, delta_std=std))
+            if best is None or mse < best["mse"]:
+                best = history[-1]
+                saved = [p.detach().clone() for p in params]
+    if best is not None:
         with torch.no_grad():
-            feature = critic.features(obs, hidden)
-            v = critic.head(feature).flatten()
-        delta = critic.cv_delta(feature, obs, actions, torch.arange(len(obs), device=runner.device))
-        optimizer.zero_grad()
-        (v + delta - target).square().mean().backward()
-        optimizer.step()
-    return critic
+            for p, value in zip(params, saved):
+                p.copy_(value)
+    end, std = metrics(train)
+    return critic, reference, dict(fit_train_mse_start=start, fit_train_mse_end=end,
+                                   fit_delta_std=std, fit_val_history=history,
+                                   fit_val_mse_best=best["mse"] if best else None,
+                                   fit_selected_epoch=best["epoch"] if best else args.fit_epochs)
 
 
 @torch.no_grad()
-def controls(critic: HistoryCritic, b: Branch, lam: float) -> np.ndarray:
+def controls(critic: HistoryCritic, reference: HistoryCritic, b: Branch, lam: float) -> np.ndarray:
     """Root GAE, future trace, root residual in the mover's perspective."""
     device = next(critic.parameters()).device
     obs, hidden = [torch.as_tensor(np.stack([r[k] for r in b.rows]), device=device)
@@ -91,7 +163,8 @@ def controls(critic: HistoryCritic, b: Branch, lam: float) -> np.ndarray:
     delta = critic.cv_delta(features, obs, cand, rows)
     picks = counts.cumsum() - counts + [r["chosen"] for r in b.rows]
     d = centered(delta, probs, rows, len(obs)).cpu().numpy()[picks]
-    v = critic.head(features).flatten().cpu().numpy()[seats % 2 == seats[0] % 2]
+    baseline = features if reference is critic else reference.features(obs, hidden)
+    v = reference.head(baseline).flatten().cpu().numpy()[seats % 2 == seats[0] % 2]
     reward = np.zeros_like(v)
     reward[-1] = team_return(b.result, seats[0])
     done = np.zeros(len(v), bool)
@@ -112,8 +185,7 @@ def gradient_gram(actor: torch.nn.Module, logp: torch.Tensor, actions: list[int]
 
 
 def measure(runner: Rerunner, critic: HistoryCritic, args: argparse.Namespace,
-            split: int, i: int) -> tuple[np.ndarray, list[tuple[float, float]]]:
-    original = play(runner, args.seed, split, i)
+            split: int, i: int, original: Branch, reference: HistoryCritic) -> tuple[np.ndarray, list[tuple[float, float]]]:
     rng = random.Random(f"point/{args.seed}/{split}/{i}")
     point = rng.choice(original.points)
     seed = [args.seed, split, i]
@@ -128,7 +200,7 @@ def measure(runner: Rerunner, critic: HistoryCritic, args: argparse.Namespace,
     for j in range(0, len(trials), 2):
         pair = trials[j:j+2]
         actions = [b.rows[0]["chosen"] for b in pair]
-        weights = np.stack([controls(critic, b, args.lam) for b in pair])
+        weights = np.stack([controls(critic, reference, b, args.lam) for b in pair])
         weights[1] *= -1
         scores = gradient_gram(runner.actor, logp, actions)
         gram += weights.T @ scores @ weights / (2 * args.pairs)
@@ -149,10 +221,14 @@ def measure(runner: Rerunner, critic: HistoryCritic, args: argparse.Namespace,
     return gram, ranking
 
 
+def unconstrained(gram: np.ndarray) -> np.ndarray:
+    return np.linalg.lstsq(gram[1:, 1:], gram[1:, 0], rcond=1e-10)[0]
+
+
 def optimal(gram: np.ndarray) -> np.ndarray:
     """Joint least squares with future coefficient constrained to [0,1]."""
     matrix, rhs = gram[1:, 1:], gram[1:, 0]
-    alpha = np.linalg.lstsq(matrix, rhs, rcond=1e-10)[0]
+    alpha = unconstrained(gram)
     alpha[0] = np.clip(alpha[0], 0, 1)
     if matrix[1, 1] > 0:
         alpha[1] = (rhs[1] - matrix[1, 0] * alpha[0]) / matrix[1, 1]
@@ -167,6 +243,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--seed", type=int, default=73)
     parser.add_argument("--fit-rounds", type=int, default=8)
+    parser.add_argument("--fit-epochs", type=int, default=1)
+    parser.add_argument("--fit-batch-size", type=int, default=512)
+    parser.add_argument("--fit-weight-decay", type=float, default=1e-4)
+    parser.add_argument("--fit-val-rounds", type=int, default=0)
+    parser.add_argument("--rollout-batch", type=int, default=32)
+    parser.add_argument("--audit-deep-q", action="store_true")
+    parser.add_argument("--fit-unfreeze-last-block", action="store_true")
     parser.add_argument("--calibration", type=int, default=4)
     parser.add_argument("--test", type=int, default=8)
     parser.add_argument("--pairs", type=int, default=2)
@@ -180,13 +263,25 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("need positive split sizes, positive pairs and at least two reruns")
     if not 0 <= args.lam <= 1 or not np.isfinite(args.cost) or args.cost <= -1:
         parser.error("lambda must be in [0,1] and fractional overhead must exceed -1")
+    if min(args.fit_epochs, args.fit_batch_size, args.rollout_batch) < 1 or args.fit_val_rounds < 0:
+        parser.error("epochs and batch sizes must be positive and validation rounds nonnegative")
+    if not np.isfinite(args.fit_weight_decay) or args.fit_weight_decay < 0:
+        parser.error("weight decay must be finite and nonnegative")
     torch.manual_seed(args.seed)
     runner = tiny_runner(args.seed, args.device) if args.tiny else Rerunner(args.checkpoint, args.device)
-    critic = fit(runner, args)
-    calibration = np.mean([measure(runner, critic, args, 1, i)[0]
-                           for i in range(args.calibration)], axis=0)
+    critic, reference, stats = fit(runner, args)
+
+    def evaluate(split, count):
+        deals = (b for batch in rounds(runner, args, split, count) for b in batch)
+        return [measure(runner, critic, args, split, i, b, reference) for i, b in enumerate(deals)]
+
+    calibration = np.mean([g for g, _ in evaluate(1, args.calibration)], axis=0)
+    raw = unconstrained(calibration)
+    solo = calibration[0, 1] / calibration[1, 1] if calibration[1, 1] > 0 else 0.
+    clipped = float(np.clip(solo, 0, 1))
+    solo_weights = np.array([1., -clipped, 0.])
     alpha = optimal(calibration)
-    tests = [measure(runner, critic, args, 2, i) for i in range(args.test)]
+    tests = evaluate(2, args.test)
     gram = np.mean([g for g, _ in tests], axis=0)
     weights = np.r_[1., -alpha]
     if gram[0, 0] <= 0:
@@ -203,13 +298,33 @@ def main(argv: list[str] | None = None) -> None:
     draws = rng.integers(len(tests), size=(1000, len(tests)))
     bootstrap = sample[draws].mean(axis=1)
     valid = bootstrap[:, 0, 0] > 0
-    reductions = 1 - (weights @ bootstrap[valid] @ weights) / bootstrap[valid, 0, 0]
+
+    def interval(w):
+        reductions = 1 - (w @ bootstrap[valid] @ w) / bootstrap[valid, 0, 0]
+        return np.quantile(reductions, [.025, .975]).tolist()
+
     values = np.array([r for _, r in tests])
     rho = spearman_corr(*values.reshape(-1, 2).T)
     gaps = values[:, 0] - values[:, 1]
     order = spearman_corr(*gaps.T)
-    result = dict(checkpoint=args.checkpoint or "tiny", lr=args.lr,
-                  d_interval95=np.quantile(reductions, [.025, .975]).tolist(),
+    pred, truth = gaps.T
+    pred_mean, true_mean = np.abs(gaps).mean(axis=0)
+    mask = np.abs(truth) > .2
+    result = dict(**stats, fit_epochs=args.fit_epochs, fit_batch_size=args.fit_batch_size,
+                  fit_weight_decay=args.fit_weight_decay, fit_val_rounds=args.fit_val_rounds,
+                  rollout_batch=args.rollout_batch, audit_deep_q=args.audit_deep_q,
+                  fit_unfreeze_last_block=args.fit_unfreeze_last_block,
+                  pred_gap_mean=pred_mean, true_gap_mean=true_mean,
+                  gap_scale_ratio=true_mean / max(pred_mean, 1e-12),
+                  gap_pearson_r=float(np.corrcoef(pred, truth)[0, 1]) if np.isfinite(order) else None,
+                  gap_sign_acc=float(np.mean(np.sign(pred[mask]) == np.sign(truth[mask])))
+                  if mask.any() else None,
+                  unclamped_alpha_future=float(raw[0]), unclamped_alpha_current=float(raw[1]),
+                  future_only_optimal_alpha=float(solo), future_only_clamped_alpha=clipped,
+                  future_only_d=1 - float(solo_weights @ gram @ solo_weights / gram[0, 0]),
+                  future_only_d_interval95=interval(solo_weights),
+                  checkpoint=args.checkpoint or "tiny", lr=args.lr,
+                  d_interval95=interval(weights),
                   bounded_d=bounded_d, unit_future_only_d=future_d,
                   seed=args.seed, fit_rounds=args.fit_rounds, calibration=args.calibration,
                   test=args.test, pairs=args.pairs, reruns=args.reruns, lam=args.lam,
