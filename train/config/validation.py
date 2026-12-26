@@ -8,7 +8,7 @@ from dataclasses import fields
 import math
 import numbers
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 from train.config.architecture import check_architecture, parse_aux_heads
 from train.config.options import ARCHIVE_FILTERS, TRIBUTE_POLICIES, WILD_USAGES
@@ -19,12 +19,27 @@ if TYPE_CHECKING:
     from train.history_rollout import HistoryCollector
 
 
+def validate_updates(cfg: Any) -> None:
+    if (cfg.optimizer not in ("adam", "muon") or cfg.muon_ns_steps < 1
+            or not 0 <= cfg.muon_momentum < 1
+            or any(not math.isfinite(x) or x < 0 for x in (cfg.muon_lr, cfg.muon_weight_decay))
+            or min(cfg.actor_epochs, cfg.critic_epochs, cfg.critic_replay_updates,
+                   cfg.paired_branch_points) < 0):
+        raise ValueError("invalid optimizer or epoch/replay settings")
+
+
 def check_run(c: HistoryPPOConfig) -> None:
     for f in fields(c):
         value = getattr(c, f.name)
         if (isinstance(value, numbers.Real) and not isinstance(value, (bool, int))
                 and not math.isfinite(value)):  # Real also covers NumPy scalars
             raise ValueError(f"{f.name} must be finite")
+    validate_updates(c)
+    actor, critic = c.actor_epochs or c.epochs, c.critic_epochs or c.epochs
+    if c.learner_adam_graph and (c.optimizer == "muon" or actor > critic):
+        raise ValueError("Muon and actor-only updates require eager optimizer steps")
+    if (c.vrpo or c.ddp_shared_adam) and (c.critic_replay_updates or critic > actor):
+        raise ValueError("critic-only rows require a state-value critic and unshared optimizer state")
     check_architecture(c)
     _check_training_kernels(c)
     _check_router_and_grid(c)

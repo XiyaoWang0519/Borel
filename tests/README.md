@@ -237,3 +237,8 @@ All names are `tests/<name>`.
 | `test_engine_digest.py`, `test_cpu_budget.py`, `test_node_local.py`, `test_velocity_scripts.py`, `test_velocity_dynamic_gpu.py` | Engine digest, CPU planning, cluster staging guards, dynamic 1/2/3-GPU SLURM planner |
 
 `test_borel2_live.py` checks the README curve schedule, score identity, and four SVG variants.
+
+[Optimizer and epoch checks](test_muon_and_asymmetric_ppo.py) cover the
+hybrid partition, checkpoint state, critic-only updates, replay and two Gloo
+ranks. [Paired branch checks](test_paired_branch.py) compare the expected
+score with an exact stochastic game gradient and run both self-play paths.

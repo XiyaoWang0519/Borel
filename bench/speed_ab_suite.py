@@ -1,0 +1,157 @@
+"""Paired cold starts for algorithm experiments. Use torchrun for multiple GPUs."""
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict, replace
+import gc
+import json
+import os
+from pathlib import Path
+import statistics
+import time
+
+import torch
+import torch.distributed as dist
+
+from infra.history_artifacts import engine_digest, source_identity
+from train.history_config import HistoryPPOConfig, config_dict
+
+ARMS = {
+    "baseline": {},
+    "a1c2": dict(actor_epochs=1, critic_epochs=2),
+    "a1c3": dict(actor_epochs=1, critic_epochs=3),
+    "muon": dict(optimizer="muon"),
+    "replay": dict(critic_replay_updates=2),
+    "paired": dict(paired_branch_points=4),
+}
+METRICS = ("approx_kl", "explained_variance", "actor_grad_norm", "critic_grad_norm",
+           "paired_branch_seconds", "paired_branch_points", "paired_branch_var_ratio")
+
+
+def build(args, arm: str, rank: int, world: int, device: torch.device):
+    switches = ARMS[arm]
+    if arm == "paired":
+        switches = dict(paired_branch_points=args.paired_branch_points)
+    smoke = device.type == "cpu"
+    if args.model == "borel3":
+        from train.borel3.ppo import Borel3Config, TrainConfig, Trainer
+        model = Borel3Config(width=32, head_dim=16, move_width=16) if smoke else Borel3Config()
+        cfg = TrainConfig(seed=args.seed + rank, tables=args.tables or (1 if smoke else 16),
+                          fast=not smoke, fast_learner=not smoke, **switches)
+        trainer = Trainer(model, cfg, str(device))
+        trainer.diagnostics = True
+        return trainer, asdict(model)
+    from train.history_ddp import HistoryDDPTrainer
+    total = args.updates + args.warmup
+    if smoke:
+        cfg = HistoryPPOConfig(seed=args.seed, updates=total, width=32, layers=1, heads=4,
+                               num_envs=args.tables or 4, steps_per_update=90, num_threads=1,
+                               minibatch_matches=4, ddp_global_minibatch=world > 1)
+    else:
+        from scripts.velocity.borel2_run import recipe
+        cfg = replace(recipe(args.seed, total, world), microbatch_matches=4, balance_candidates=False)
+        if args.tables:
+            cfg = replace(cfg, num_envs=args.tables)
+    cfg = replace(cfg, **switches)
+    root = args.output / arm / f"rank-{rank}"
+    trainer = HistoryDDPTrainer(cfg, root, str(device), rank=rank, world_size=world,
+                                ddp_backend=args.ddp_backend)
+    return trainer, asdict(cfg.policy_config())
+
+
+def measure(args, arm: str, rank: int, world: int, device: torch.device) -> dict:
+    gc.collect()
+    cuda = device.type == "cuda"
+    if cuda:
+        torch.cuda.empty_cache()
+    trainer, model = build(args, arm, rank, world, device)
+    for _ in range(args.warmup):
+        trainer.update()
+    if cuda:
+        torch.cuda.synchronize(device)
+        torch.cuda.reset_peak_memory_stats(device)
+    if world > 1:
+        dist.barrier()
+    start = time.perf_counter()
+    rows = []
+    for _ in range(args.updates):
+        line = trainer.update()
+        rows.append(dict(samples=line.get("rows", line.get("update_samples")),
+                         **{k: line.get(k) for k in METRICS}))
+    if cuda:
+        torch.cuda.synchronize(device)
+    elapsed = time.perf_counter() - start
+    result = dict(rank=rank, seed=trainer.config.seed, wall_seconds=elapsed, updates=rows,
+                  vram_peak_bytes=torch.cuda.max_memory_allocated(device) if cuda else 0,
+                  device=torch.cuda.get_device_name(device) if cuda else "cpu")
+    if args.model == "borel2":
+        trainer.close_reducer()
+    ranks = [result]
+    if world > 1:
+        ranks = [None] * world
+        dist.all_gather_object(ranks, result)
+    elapsed = max(r["wall_seconds"] for r in ranks)
+    all_rows = [row for r in ranks for row in r["updates"]]
+    samples = sum(row["samples"] for row in all_rows)
+    summary = {}
+    for key in METRICS:
+        values = [row[key] for row in all_rows if row[key] is not None]
+        summary[key] = statistics.fmean(values) if values else None
+    return dict(arm=arm, wall_seconds=elapsed, samples=samples, samples_per_hour=3600 * samples / elapsed,
+                vram_peak_bytes=max(r["vram_peak_bytes"] for r in ranks), **summary,
+                config=config_dict(trainer.config), architecture=model, ranks=ranks)
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--model", choices=("borel2", "borel3"), required=True)
+    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument("--ddp-backend", choices=("gloo", "ipc"), default="gloo")
+    parser.add_argument("--seed", type=int, default=3)
+    parser.add_argument("--tables", type=int)
+    parser.add_argument("--warmup", type=int, default=2)
+    parser.add_argument("--updates", type=int, default=3)
+    parser.add_argument("--paired-branch-points", type=int, default=4)
+    parser.add_argument("--arms", nargs="+", choices=ARMS, default=list(ARMS))
+    args = parser.parse_args(argv)
+    if (args.warmup < 0 or args.updates < 1 or args.seed < 0 or args.paired_branch_points < 1
+            or (args.tables is not None and args.tables < 1)):
+        parser.error("invalid seed, budget or update count")
+    if args.ddp_backend == "ipc" and (args.model != "borel2" or args.device != "cuda"):
+        parser.error("IPC is a Borel 2 CUDA backend")
+    torch.set_num_threads(1)
+    rank, world = int(os.getenv("RANK", 0)), int(os.getenv("WORLD_SIZE", 1))
+    device = torch.device(args.device)
+    if args.device == "cuda":
+        device = torch.device("cuda", int(os.getenv("LOCAL_RANK", 0)))
+        torch.cuda.set_device(device)
+    if world > 1:
+        dist.init_process_group("gloo")
+    try:
+        if rank == 0:
+            args.output.mkdir(parents=True, exist_ok=False)
+        if world > 1:
+            dist.barrier()
+        mode = "ddp" if args.model == "borel2" else "independent_seeds"
+        receipt = dict(model=args.model, seed=args.seed, warmup=args.warmup, updates=args.updates,
+                       world_size=world, mode=mode, smoke=device.type == "cpu", torch=torch.__version__,
+                       source=source_identity(), engine_digest=engine_digest(),
+                       ddp_backend=args.ddp_backend if args.model == "borel2" else None,
+                       action_set="full_face_multisets_v2", arms=[])
+        for arm in dict.fromkeys(["baseline", *args.arms]):
+            row = measure(args, arm, rank, world, device)
+            receipt["arms"].append(row)
+            base = receipt["arms"][0]["samples_per_hour"]
+            row["throughput_ratio"] = row["samples_per_hour"] / base if base else None
+            if rank == 0:
+                path = args.output / "receipt.json"
+                path.write_text(json.dumps(receipt, indent=2, allow_nan=False) + "\n")
+                print(arm, row["samples_per_hour"], flush=True)
+    finally:
+        if world > 1:
+            dist.destroy_process_group()
+
+
+if __name__ == "__main__":
+    main()

@@ -67,6 +67,8 @@ def load_resume(path: str | Path, updates: int,
         actor, critic = with_negative_slope(actor, critic, config.negative_slope)
     architecture = config.policy_config()
     extended = actor.config != architecture
+    if extended and config.optimizer == "muon":
+        raise ValueError("Muon resume requires the original parameter partition")
     if extended:
         # Only auxiliary heads may be added on resume (extend_actor checks).
         actor = extend_actor(actor, architecture)

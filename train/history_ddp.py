@@ -222,12 +222,25 @@ class HistoryDDPTrainer(HistoryTrainer):
         params = self.parameters_all()
         if self.ddp_backend == "ipc":
             return self.shared_reducer.average_gradients(params, real)
-        flat = torch.cat([(p.grad if (real and p.grad is not None) else torch.zeros_like(p)).reshape(-1)
+        return self._gloo_average(params, int(real))
+
+    def reduce_critic(self, rows: int) -> int:
+        """Reduce only the critic, including padding and unequally sized replay shards."""
+        if self.world_size == 1:
+            return rows
+        weight = rows if self.config.ddp_global_minibatch else int(rows > 0)
+        return self._gloo_average(list(self.critic.parameters()), weight)
+
+    @staticmethod
+    def _gloo_average(params: list[torch.nn.Parameter], weight: int) -> int:
+        flat = torch.cat([(p.grad if (weight and p.grad is not None) else torch.zeros_like(p)).reshape(-1)
                           for p in params] + [torch.ones(1, dtype=params[0].dtype, device=params[0].device)
-                                              * float(real)])
+                                              * float(bool(weight))])
         # Reduced on a host copy: gloo on CUDA tensors is not relied upon, so
         # several ranks can share one GPU.
         host = flat.cpu()
+        if weight > 1:
+            host.mul_(weight)
         dist.all_reduce(host)
         count = int(round(float(host[-1])))
         if count == 0:

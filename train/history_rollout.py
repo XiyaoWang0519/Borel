@@ -200,6 +200,7 @@ class HistoryCollector:
         # Branch learning: ``observe(collector, rows, first_buffer_row)`` sees every
         # step's rows before env.step (train.history_branch.BranchSampler); None is off.
         self.branch_sampler = None
+        self.paired = None
         # Online VRPO: store every learner row's full candidate probability table.
         self.store_cand_probs = False
 
@@ -399,6 +400,8 @@ class HistoryCollector:
             self._prune_caches()
             self._assignments_changed = False
         mark("metadata_and_assignment")
+        if self.paired is not None:
+            self.paired.select(self, rows)
         plan = planning.plan_step(self, rows)
         mark("input_indexing")
         # All groups' decision inputs are known before inference. One aligned

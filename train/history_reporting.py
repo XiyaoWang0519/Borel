@@ -237,7 +237,9 @@ def update_metrics(trainer: HistoryTrainer, collected: CollectStats, stats: dict
         "decisions_per_sec": collected.decisions / max(collect_seconds, 1e-9),
         "collect_seconds": collect_seconds, "learn_seconds": learn_seconds,
         "learn_decisions_per_sec": stats["update_samples"] / max(learn_seconds, 1e-9),
-        "learn_exposures_per_sec": stats["update_samples"] * trainer.config.epochs / max(learn_seconds, 1e-9),
+        "learn_exposures_per_sec": (stats["update_samples"] * (trainer.config.actor_epochs
+                                                               or trainer.config.epochs)
+                                    / max(learn_seconds, 1e-9)),
         "learner_collect_decisions_per_sec": collected.learner_rows / max(collect_seconds, 1e-9),
         "mean_prefix": collected.mean_prefix, "max_prefix": collected.prefix_max,
         # The decoder reads previous summaries and the current round.

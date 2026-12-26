@@ -1,4 +1,4 @@
-"""Adam construction and checkpoint restore for history PPO."""
+"""Adam and hybrid Muon construction and checkpoint restore for history PPO."""
 from __future__ import annotations
 
 import copy
@@ -14,12 +14,16 @@ if TYPE_CHECKING:
 def make_optimizers(
     actor: torch.nn.Module, critic: torch.nn.Module, config: HistoryPPOConfig,
     device: torch.device,
-) -> tuple[torch.optim.Adam, torch.optim.Adam]:
+) -> tuple[torch.optim.Optimizer, torch.optim.Optimizer]:
     """Construct the actor and critic optimizers in parameter registration order."""
     critic_lr = config.critic_lr if config.critic_lr is not None else config.lr
     if config.fused_adam and device.type != "cuda":
         raise ValueError("fused_adam requires a CUDA training device")
     fused = True if config.fused_adam else None
+    if config.optimizer == "muon":
+        from train.common.muon import HybridMuonAdam
+        return (HybridMuonAdam(actor, config.lr, config, fused),
+                HybridMuonAdam(critic, critic_lr, config, fused))
     actor_optimizer = torch.optim.Adam(actor.parameters(), lr=config.lr, fused=fused)
     critic_optimizer = torch.optim.Adam(critic.parameters(), lr=critic_lr, fused=fused)
     return actor_optimizer, critic_optimizer
@@ -55,7 +59,7 @@ def _own_optimizer_state(optimizer: torch.optim.Optimizer) -> None:
                 state[key] = value.clone()
 
 
-def _restore_adam(optimizer: torch.optim.Adam, saved: dict[str, Any]) -> None:
+def _restore_adam(optimizer: torch.optim.Optimizer, saved: dict[str, Any]) -> None:
     """Resume the saved moments and counters with the requested Adam implementation."""
     # load_state_dict restores group options too. Select the current setting
     # before loading so that Adam places fused step counters with their parameters.

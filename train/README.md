@@ -1156,3 +1156,39 @@ for these shapes. Run `tests/test_history_parallel_norm.py` when changing the
 GPU stack. The training operation supports first-order gradients. It is
 installed before optional learner graph capture. Other shapes, no-grad
 inference, snapshot evaluation and exported players use the original paths.
+
+## Opt-in optimizer and learning experiments
+
+Both trainer CLIs accept these cold-start options. Defaults leave the saved
+configuration unchanged. The checkpoint owns the optimizer and schedule on
+resume. Borel 2 still starts fresh tables on resume.
+
+- `--optimizer muon` selects [hybrid Muon/Adam](common/muon.py) for hidden
+  linear projections. Other parameters retain Adam. `--muon-lr 0` inherits
+  each optimizer's Adam rate. The polar update uses a factor of
+  `0.2 * sqrt(max(rows, columns))`. Defaults are `--muon-momentum 0.95`,
+  `--muon-ns-steps 5` and `--muon-weight-decay 0`. Muon needs eager optimizer
+  steps and an unchanged partition on resume.
+- `--actor-epochs` and `--critic-epochs` each inherit `--epochs` at zero.
+  Borel 2 reuses the final joint minibatch order and fixed returns for
+  additional critic passes. Borel 3 refreshes returns as in its usual epochs.
+  `--critic-replay-updates K` adds one value step per previous update, oldest
+  first, after the current passes. [Replay](common/critic_updates.py) retains
+  only completed CPU rows and starts empty on resume. The critic affects
+  later advantages. No old policy rows enter PPO. Borel 2 critic-only steps
+  require a state-value critic and unshared optimizer state. They reduce only
+  critic gradients via Gloo, including with IPC for joint steps.
+- `--paired-branch-points B` adds [paired policy gradients](paired_branch.py)
+  at the first B learner choices with at most 40 cards left per rank.
+  Selection precedes sampling and never replaces earlier roots. Borel 2 may
+  extend the collection to finish selected rounds with the same weights.
+  Borel 3 keeps the original root depth and resamples later random depths.
+  The second trajectory uses a separate random stream. Both draws may agree.
+  The loss is summed over roots and divided by the fixed budget, once before
+  the first policy step. Unbiasedness applies to the score estimate at each
+  selected root under the collecting policy, before clipping. PPO and the
+  choice of endgames still determine the overall training objective.
+  `paired_branch_seconds` includes selection, extra settlement and the paired
+  backward. `paired_branch_var_ratio` compares sample variances across roots
+  for the first legal logit's gradient against one-draw REINFORCE. It is null
+  when the denominator vanishes. This projection can be noisy at low budgets.
