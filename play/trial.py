@@ -65,6 +65,15 @@ class Record:
 
 def replay(record: dict, event: int | None = None) -> dict:
     """Reconstruct a flagged decision from the acting seat or verify the complete saved prefix."""
+    return _replay(record, None if event is None else [event])[0]
+
+
+def _replay(record: dict, events: list[int] | None) -> list[dict]:
+    """Read the required prefix once, retaining only the requested views in caller order."""
+    if events == []:
+        return []
+    if events is not None and any(type(i) is not int or i < 0 for i in events):
+        raise ValueError("invalid event index")
     from play.server import PlayServer, RANKS
 
     if record["version"] != 1 or record["engine"] != engine_digest():
@@ -72,6 +81,8 @@ def replay(record: dict, event: int | None = None) -> dict:
     engine, state = PlayServer.new_engine(), gd.MatchState()
     engine.new_match(state, record["seed"])
     rounds, trick = [], []
+    pending = set(events or [])
+    views = {}
     for index, seat, saved in record["actions"]:
         if state.phase == gd.Phase.RoundEnd:
             engine.begin_round(state)
@@ -83,21 +94,24 @@ def replay(record: dict, event: int | None = None) -> dict:
             if state.top_is_open:
                 trick.clear()
             cards = [gd.card_str(c) for c in action.cards]
-            if index == event:
+            if index in pending:
                 model = record["models"][0 if seat == 2 else record["arm"] + 1] if seat else None
-                return dict(event=index, seat=seat, model=model,
-                            round=len(rounds) + 1, level=RANKS[state.level],
-                            counts=[len(state.hand(s)) for s in range(4)], trick=trick,
-                            hand=[gd.card_str(c) for c in state.hand(seat)],
-                            play=action.type, key=action.key, cards=cards)
+                views[index] = dict(event=index, seat=seat, model=model,
+                                    round=len(rounds) + 1, level=RANKS[state.level],
+                                    counts=[len(state.hand(s)) for s in range(4)], trick=trick.copy(),
+                                    hand=[gd.card_str(c) for c in state.hand(seat)],
+                                    play=action.type, key=action.key, cards=cards)
+                pending.remove(index)
+                if not pending:
+                    return [views[i] for i in events]
             trick.append(dict(seat=seat, play=action.type, key=action.key, cards=cards))
         engine.apply(state, action)
         if state.phase == gd.Phase.RoundEnd:
             result = engine.end_round(state)
             rounds.append([result.winning_team, result.gain, result.match_winner])
-    if event is not None or rounds != record["rounds"]:
+    if pending or rounds != record["rounds"]:
         raise ValueError("missing event or mismatched round results")
-    return dict(rounds=len(rounds), actions=len(record["actions"]), marks=record["marks"])
+    return [dict(rounds=len(rounds), actions=len(record["actions"]), marks=record["marks"])]
 
 
 def summarize(records: Iterable[dict]) -> dict:
@@ -147,8 +161,11 @@ def main() -> None:
         paths = sorted(args.path.glob("*.json")) if args.path.is_dir() else [args.path]
         for path in paths:
             record = json.loads(path.read_text())
-            for event in record["marks"]:
-                print(json.dumps(dict(file=path.name, **replay(record, event)), ensure_ascii=False))
+            marks = record["marks"]
+            if not isinstance(marks, list):
+                raise ValueError("invalid marks")
+            for view in _replay(record, marks):
+                print(json.dumps(dict(file=path.name, **view), ensure_ascii=False))
         return
     if args.path.is_dir():
         if args.event is not None:

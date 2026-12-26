@@ -125,6 +125,9 @@ directory for each model lineup and engine version.
 ```
 
 The summary shows starts, completed first rounds and full matches separately.
+Replay inspection uses the engine without loading PyTorch. `--marks` walks
+each match once up to the last requested decision and preserves the order of
+the saved marks. Pass just the file path to verify the whole saved prefix.
 Each browser counts equally within an arm. The paired difference subtracts
 the human win rate against B from that against A for browsers finishing both.
 A positive difference favors B. A browser is a proxy for a person. Voluntary
