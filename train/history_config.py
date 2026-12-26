@@ -201,6 +201,14 @@ class HistoryPPOConfig:
     critic_rank_heads: int = _opt(
         8, "attention heads of the 16-slot rank-field critic",
         policy="critic_rank_layers", quiet=True)
+    q_cv: bool = _opt(False, "frozen structured afterstate Q control variate",
+                      policy=True, quiet=True)
+    q_cv_frozen_lag: int = _opt(1, "use the previous completed update's critic", quiet=True)
+    q_cv_alpha_future: float = _opt(1.0, "fixed future residual coefficient", quiet=True)
+    q_cv_alpha_current: float = _opt(0.0, "unclipped current-action control coefficient", quiet=True)
+    q_cv_auto_alpha: bool = _opt(False, "use held-out previous update calibration", quiet=True)
+    snapshot_static_aux_weight: float = _opt(1.0, "multiplier on scheduled static supervision", quiet=True)
+    snapshot_static_aux: bool = _opt(False, "train belief/count heads on snapshot play", quiet=True)
     vrpo: bool = _opt(
         False, "online VRPO / Q-boosting (train/q_boost.py): add a candidate Q-head to the "
                "critic, store learner candidate probabilities and back up over both teams' "

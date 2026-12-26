@@ -280,6 +280,38 @@ See the [V1T reference checks](../tests/README.md#v1t-reference-checks).
 | `ogd_adapter/__init__.py`, `ogd_adapter/bridge.py`, `ogd_adapter/normalize.py` | OpenGuanDan simulator adapter: locate the clone, map its actions to ours | clone at `OGD_ROOT` (required, no default); `normalize.py` is pure Python |
 | `ogd_adapter/probe_rules.py` | Regenerate the [rule probes](../docs/ogd_parity_probes.md) with the required `--output` | clone and Java jar |
 
+## Frozen Q variance audit
+
+Run from the repository root with the training interpreter. Use the full
+Borel 2 checkpoint or a slim checkpoint retaining its structured V critic.
+The audit fits a fresh residual head with terminal round returns. It uses
+all four sampling seats and the same candidate order as `q_offline`.
+Each evaluation deal supplies one random decision and independent pairs
+of continuations. The actor gradient is taken through every participating
+parameter. Within a pair the expectation term of the current-action control
+is constant and cancels. The result estimates conditional variance, averaged
+over sampled states. It excludes between-state variance and PPO transforms.
+
+```sh
+export PYTHONPATH=python:oracle:. OMP_NUM_THREADS=1
+python -m eval.q_cv_audit --tiny --fit-rounds 2 --calibration 2 --test 3 \
+  --pairs 2 --reruns 2 --cost 0.05
+python -m eval.q_cv_audit --checkpoint "$CKPT" --device cuda --fit-rounds 512 \
+  --calibration 128 --test 256 --pairs 4 --reruns 8 --cost "$COST" --output audit.json
+```
+
+Set `COST` to the fractional change in wall time per learner sample from
+matched runs. The default 0 assumes free controls, and 0.05 above is a
+hypothetical smoke input. `cost_ratio` is (1 + cost) times the held-out
+variance ratio. Values below 1 favor the controls under that assumption.
+The 95% percentile interval resamples test deals with the fitted head and
+coefficients held fixed. `d` uses the calibration optimum with future weight
+in [0,1]. `bounded_d` also clips the fitted current coefficient to [0,1].
+`unit_future_only_d` sets future weight 1 and current weight 0.
+The two rank correlations compare estimated advantages and within-state
+action differences with independent multi-rollout estimates. Ties or
+constant rankings can make these undefined (`null`).
+
 ## Diagnostics and one-off studies
 
 `q_offline compare` with `--train` requires `--val` for early stopping. Use disjoint
@@ -295,6 +327,7 @@ requires values for seats that have no candidate distribution on that turn.
 |---|---|
 | `tribute.py` | `--checkpoint` compares learned and heuristic exchanges for the same history checkpoint on matched deals. Reports the partner single-tribute subgroup separately |
 | `probes.py` | Small scripted legal-play scenarios used by `arena.py` |
+| `q_cv_audit.py` | Frozen Q audit on a structured V checkpoint. Separate deals for fitting, calibration and test. Measures conditional full-actor gradient variance at sampled decisions and ranks legal actions against independent reruns. |
 | `q_offline.py` | Offline check of Q-boosting and critic architectures against GAE on one checkpoint: `check` (reruns from a stored state change only the later draws; both teams' returns and the critic have the right sign), `collect` (rounds plus rerun truth points), `fit` (Q critic, flat MLP or structured), `evaluate` (estimators against the truth), `compare` (old vs fresh MLP vs 16-slot structured Critic and multiple GAE lambdas on the same data, reporting within-state variance, regression slope on rerun means, and Spearman/Pearson correlations with deal-level bootstrap intervals). Port of the October scripts removed in `53f0030`; see [the critic topic](../docs/topics/critic-and-advantage.md) |
 | `rerun.py` | Checkpoint loading and CLI for the [in-memory runner](../train/rerun.py). Borel 2 reruns with a model and a move rule (`sample` or `greedy`) per seat. Each checkpoint is loaded once and decisions are batched per model. `record` plays matches and stores start points (full state, public stream, seat identities and rules, candidates, probabilities, original choice and later draws); `check` replays each point with its original draws; `expand` forces each candidate once and plays all seats greedily to the round end (`greedy_*` fields: the mover's team net levels and the difference to the highest-scored candidate); `resample` forces one candidate and follows the recorded seat rules K times (`resample_*` fields). With one model in all seats it makes `q_offline.Rerunner`'s choices. `SeatRerunner(prepare=False)` uses the given actors as they are (no device move or mode switch); the trainer's branch learning (`train/history_branch.py`) runs its branches this way. Plan: [brief, section 4](../docs/reports/borel2-components-brief-2026-12-16.md) |
 | `exploration_audit.py` | Borel 2 exploration audit on top of `rerun.py`, four subcommands writing JSON with checkpoint identities, seed, arguments and source identity. `distribution`: top probability, mass outside the top three and the rank of sampled draws, by lead/follow, candidate count, own cards left and a seat near finishing, raw and with suit variants merged. `cost`: drawn candidate against the highest-scored one, both continued greedily, for hesitant, confident and random sampling points. `symmetry`: seat rotations and permutations of spades, clubs and diamonds, with self-checks (legal positions, one-to-one candidates, the inverse restores the round; exits 1 on a failed check). `critic`: critic value against the team round return by cards left (bias, MSE, calibration slope). Intervals resample whole deals. Plan: [brief, section 5](../docs/reports/borel2-components-brief-2026-12-16.md) |

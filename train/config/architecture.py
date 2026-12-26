@@ -82,5 +82,7 @@ def check_architecture(c: Any) -> None:
             raise ValueError("critic_rank_width and critic_rank_heads must be positive")
         if c.critic_rank_width % c.critic_rank_heads:
             raise ValueError("critic_rank_width must be divisible by critic_rank_heads")
+    if c.q_cv and (not c.critic_rank_layers or c.vrpo):
+        raise ValueError("q_cv requires a structured value critic without VRPO")
     if c.vrpo and c.vrpo_q_width < 1:
         raise ValueError("vrpo_q_width must be positive")

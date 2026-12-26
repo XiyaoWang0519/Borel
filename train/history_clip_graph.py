@@ -8,6 +8,15 @@ import torch
 from train.history_gradients import ActorGradientClipper
 
 
+def clip_critic(params: tuple[torch.nn.Parameter, ...], limit: float, q_params: int) -> torch.Tensor:
+    """The appended Q head must never change the V update through its norm."""
+    if not q_params:
+        return torch.nn.utils.clip_grad_norm_(params, limit)
+    v = torch.nn.utils.clip_grad_norm_(params[:-q_params], limit)
+    q = torch.nn.utils.clip_grad_norm_(params[-q_params:], limit)
+    return torch.hypot(v, q)
+
+
 class GradientClipGraph:
     """Never capture the host-side finite check or any optimizer call.
 
@@ -17,9 +26,10 @@ class GradientClipGraph:
     """
 
     def __init__(self, actor: ActorGradientClipper, critic: Iterable[torch.nn.Parameter],
-                 max_norm: float, *, fixed_grads: bool) -> None:
+                 max_norm: float, *, fixed_grads: bool, q_params: int = 0) -> None:
         self.actor = actor
         self.critic = tuple(critic)
+        self.q_params = q_params
         self.params = actor.parameters + self.critic
         self.max_norm = max_norm
         self.fixed = fixed_grads
@@ -32,7 +42,7 @@ class GradientClipGraph:
 
     def _eager(self):
         actor, encoder = self.actor(self.max_norm)
-        critic = torch.nn.utils.clip_grad_norm_(self.critic, self.max_norm)
+        critic = clip_critic(self.critic, self.max_norm, self.q_params)
         return actor, critic, encoder
 
     def _prepare(self, grads: list[torch.Tensor | None]) -> bool:

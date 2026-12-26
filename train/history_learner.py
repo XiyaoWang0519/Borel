@@ -39,6 +39,12 @@ def borel2_stat_keys(config: HistoryPPOConfig) -> tuple[str, ...]:
     """Statistics of the Borel 2 options that are on (none when all are off)."""
     heads = config.policy_config().aux_head_names
     keys: tuple[str, ...] = ()
+    if config.q_cv:
+        keys += ("q_cv_loss",)
+        if config.q_cv_alpha_current:
+            keys += ("q_cv_current_loss",)
+    if config.snapshot_static_aux:
+        keys += tuple(f"snapshot_{name}_loss" for name in ("belief", "rank_count") if name in heads)
     if config.critic_teaching:
         keys += ("teaching_loss", "teaching_coefficient")
     if "rank_count" in heads:
@@ -315,7 +321,11 @@ class HistoryLearner:
             samples = self.buffer.finalize_vrpo(q_chosen, v_pi, cfg.gamma, cfg.gae_lambda)
         else:
             v_pi = None
-            values = self.refresh_values()
+            if cfg.q_cv:
+                from train.q_control_variate import frozen_values
+                values = frozen_values(self)
+            else:
+                values = self.refresh_values()
             samples = self.buffer.finalize(values, cfg.gamma, cfg.gae_lambda)
         stats: dict[str, Any] = {"update_samples": samples, "minibatches": 0, "microbatches": 0}
         stats.update({key: None for key in self.STAT_KEYS})
@@ -323,6 +333,13 @@ class HistoryLearner:
                       "explained_variance": None})
         if cfg.vrpo:
             stats["vrpo_q_v_abs_diff"] = None
+        if cfg.q_cv:
+            from train.q_control_variate import correct
+            stats.update(correct(self))
+        if cfg.snapshot_static_aux:
+            static = self.collector.static_buffer
+            static.samples = static.completed_rows()
+            self.static_matches = static.match_groups() if len(static.samples) else {}
         if cfg.critic_calibration:
             stats["critic_calibration"] = self.critic_calibration(v_pi if cfg.vrpo else values)
         if cfg.tribute_policy == "learned":
@@ -485,11 +502,14 @@ class HistoryLearner:
         count = steps = 0
         from train.history_gradients import ActorGradientClipper
         clip_actor = ActorGradientClipper(self.actor.parameters(), self.actor.stream.parameters())
+        from train.history_clip_graph import clip_critic
+        critic_params = tuple(self.critic.parameters())
+        q_params = len(tuple(self.critic.cv_head.parameters())) if cfg.q_cv else 0
         clip_graph = None
         fixed = getattr(self, "shared_reducer", None) is not None
         if cfg.learner_clip_graph:
             from train.history_clip_graph import GradientClipGraph
-            clip_graph = GradientClipGraph(clip_actor, self.critic.parameters(), cfg.grad_clip,
+            clip_graph = GradientClipGraph(clip_actor, critic_params, cfg.grad_clip, q_params=q_params,
                                            fixed_grads=fixed)
         adam_graph = None
         shared_adam = getattr(self, "shared_adam", None)
@@ -522,7 +542,7 @@ class HistoryLearner:
                     actor, critic, encoder = clip_graph()
                 else:
                     actor, encoder = clip_actor(cfg.grad_clip)
-                    critic = torch.nn.utils.clip_grad_norm_(self.critic.parameters(), cfg.grad_clip)
+                    critic = clip_critic(critic_params, cfg.grad_clip, q_params)
                 present = [key for key in keys if terms is not None and key in terms]
                 # clip_grad_norm_ returns a CPU zero when a module has no gradient.
                 host = torch.stack([value.detach().to(self.device, torch.float32) for value in

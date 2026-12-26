@@ -307,6 +307,16 @@ def _check_branches_and_vrpo(c: HistoryPPOConfig, aux_heads: tuple[str, ...]) ->
         if c.rollout_joint_learner:
             raise ValueError("branch learning needs the learner's own actor call; "
                              "rollout_joint_learner is not supported")
+    if c.q_cv_frozen_lag != 1:
+        raise ValueError("q_cv_frozen_lag only supports 1")
+    if not c.q_cv and (c.q_cv_auto_alpha or c.q_cv_alpha_current or c.q_cv_alpha_future != 1):
+        raise ValueError("Q calibration and coefficients require q_cv")
+    if c.q_cv and (not c.snapshot_greedy or c.tribute_policy != "heuristic" or c.wild_usage != "all"):
+        raise ValueError("q_cv requires --snapshot-greedy, heuristic tribute and all wild usages")
+    if c.snapshot_static_aux_weight < 0:
+        raise ValueError("snapshot_static_aux_weight must be nonnegative")
+    if c.snapshot_static_aux and not {"belief", "rank_count"}.intersection(aux_heads):
+        raise ValueError("snapshot_static_aux needs belief or rank_count")
     if c.vrpo:
         if not c.snapshot_greedy:
             raise ValueError("vrpo requires --snapshot-greedy")

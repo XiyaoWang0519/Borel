@@ -676,6 +676,36 @@ mean of candidate Q values weighted by the stored behavior probabilities. MSE an
 are bucketed by own hand size (`20-27`, `10-19`, `4-9`, `1-3`) and aggregated across DDP ranks
 in `HistoryDDPTrainer.extend_metrics`.
 
+### Frozen Q control variates and snapshot labels
+
+For a fresh lineage, add `--q-cv --snapshot-greedy --critic-rank-layers 4`
+to a full-action heuristic-tribute run. Teaching and joint learner rollout
+work with this option. The V network, targets and two-seat GAE stay in place.
+The Q residual reads the detached pooled critic state and the complete
+action plus remaining-hand features. It starts at zero, regresses executed
+actions on the original GAE returns, and has separate gradient clipping.
+The actor and public caches never see Q inputs or private labels.
+
+[`q_control_variate.py`](q_control_variate.py) freezes predictions from the
+previous completed update before any minibatch (`--q-cv-frozen-lag 1`, the
+only supported lag). It centers Q over every legal action using the stored
+learner distribution. Greedy seats contribute zero. Each team's future
+trace decays only when that team acts. `--q-cv-alpha-future` defaults to 1.
+`--q-cv-auto-alpha` applies the previous update's pooled covariance estimate
+clipped to [0, 1], initially zero, saved in progress. Metrics distinguish
+`q_cv_alpha` applied now from `q_cv_optimal_alpha` estimated now.
+`--q-cv-alpha-current` adds a separate unclipped score control, default 0.
+Zero conditional expectation concerns raw on-policy controls. Batch
+normalization, clipping and repeated PPO epochs do not preserve a general
+unbiased policy-gradient guarantee.
+
+`--snapshot-static-aux` replays snapshot Play observations against their
+original public prefixes in a separate buffer. Only enabled belief and
+rank_count heads receive their hidden-hand labels. The loss multiplier is
+the scheduled auxiliary coefficient times `--snapshot-static-aux-weight`
+(default 1, set to 0 for an isolation check). These rows never enter PPO,
+value targets or next-event, response and lead supervision.
+
 ### Online VRPO / Q-boosting (`--vrpo`)
 
 Borel 2 component 6b (default off, fresh lineages only). Adds a zero-initialised candidate

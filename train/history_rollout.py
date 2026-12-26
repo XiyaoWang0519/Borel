@@ -201,6 +201,7 @@ class HistoryCollector:
         # step's rows before env.step (train.history_branch.BranchSampler); None is off.
         self.branch_sampler = None
         # Online VRPO: store every learner row's full candidate probability table.
+        self.static_buffer: SequenceRolloutBuffer | None = None
         self.store_cand_probs = False
 
     def assignment(self, env_id: int, match_id: int) -> np.ndarray:
@@ -329,6 +330,8 @@ class HistoryCollector:
             self.store.ingest(self.env.drain_public_actions())
         results = self.env.drain_finished_rounds()
         self.buffer.finish_rounds(results)
+        if self.static_buffer is not None:
+            self.static_buffer.finish_rounds(results)
         for r in results:
             self.results.append(r)
             stats.rounds += 1
@@ -366,6 +369,17 @@ class HistoryCollector:
     def _store(self, r: StepRows, stats: CollectStats) -> None:
         if ((r.choices < 0) | (r.choices >= r.counts)).any():
             raise ValueError("a choice lies outside its candidate list")
+        if self.static_buffer is not None:
+            # One zero-width placeholder per row reuses the public-prefix packer.
+            # No snapshot actions, probabilities or candidate features are retained.
+            n = len(r.seat)
+            self.static_buffer.add_step(
+                keep=(r.identities != LEARNER) & (r.phase == PLAY_PHASE),
+                env_id=r.env_id, match_id=r.match_id, round_index=r.round_index,
+                seat=r.seat, phase=r.phase, obs=r.obs, hidden=r.hidden,
+                cand=np.empty((n, 0), np.uint8), offsets=np.arange(n + 1),
+                chosen=np.zeros(n, np.int64), logp=np.zeros(n, np.float32),
+                prefix=r.prefix, version=self.version)
         stored = self.buffer.add_step(
             keep=r.acting, env_id=r.env_id, match_id=r.match_id, round_index=r.round_index,
             seat=r.seat, phase=r.phase, obs=r.obs, hidden=r.hidden, cand=r.cand,
