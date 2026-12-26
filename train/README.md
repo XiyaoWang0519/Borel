@@ -14,6 +14,71 @@ Modules are called by path from cluster job scripts and local evaluation kits, s
 not rename or move them. See also [eval/](../eval/README.md),
 [tests/](../tests/README.md) and [docs/TRAINING.md](../docs/TRAINING.md).
 
+## Experimental rollout lanes
+
+Both trainers default to one synchronous lane. Set `--rollout-lanes K` to
+split the **process total** (`--num-envs` for history PPO, `--tables` for
+Borel 3) evenly over K lanes of at most 128 tables. `--rollout-async-env`
+alone selects two lanes. These switches change sampling groups and RNG
+order, so they are excluded from the fixed-recipe launcher. The architecture,
+legal candidate sets and public input boundary stay unchanged.
+
+[AsyncVecEnv](common/async_env.py) visits banks in order with globally unique
+table IDs. One process owns one actor, optimizer pair, snapshot table and
+replay buffer. Each bank owns a native pool of `--num-threads` threads.
+After enqueuing CUDA inference the collector submits the preceding bank's
+choices before downloading the current choices. The last advance finishes
+before learning. Decision uploads use pinned staging on CUDA. The bindings
+hold the GIL, so native steps can overlap queued kernels but can stall
+Python. The 128-row limit alone cannot guarantee graph replay. Candidate,
+slot and history limits still apply. Call `trainer.collector.close()` in
+a finally block when using the Python API. The CLIs handle cleanup.
+
+Borel 3 uses ordered prefetch of the existing Table objects so each table
+stops at round end and retains its branch state. Its fast path also pins
+decision uploads. For example, add `--tables 32 --fast --rollout-lanes 2`
+to a fresh Borel 3 command. The saved run restores the lane count.
+
+[run_pipeline](async_pipeline.py) takes two fresh trainers of the same
+family and config, plus an update count. The producer owns ongoing games.
+The learner receives detached public streams and the original behavior
+log probabilities. A single future bounds collection to one update ahead.
+The fresh batches use policy versions 0, 0, 1, 2, and so on. An unfinished
+history trajectory can also contain older rows, as in synchronous PPO.
+Publishing occurs only when both devices finish. This benchmark changes
+policy lag and emits no resumable checkpoint.
+
+### Two L40S benchmark
+
+Run in Bash on an approved allocation with the engine built, `PY` pointing
+to its Python interpreter and `OUT` a fresh node-local directory. Start
+the eight-rank baseline with the site's CUDA MPS service available.
+Each arm requests 65,536 decisions per update, 64 matches per full global
+minibatch and at most four matches per backward pass. Short final batches,
+match grouping and the number of completed learner rows can differ.
+Candidate balancing requires the full minibatch to fit, so omit it in
+all arms. The full Borel 2 network and all legal actions remain enabled.
+
+```bash
+export PYTHONPATH=python:oracle:. OMP_NUM_THREADS=1 CUDA_VISIBLE_DEVICES=0,1
+mapfile -t recipe < <("$PY" -c 'from scripts.velocity.borel2_run import RECIPE; print(*(v for v in RECIPE if v != "--balance-candidates"), sep="\n")')
+base=("${recipe[@]}" --seed 629 --updates 8 --microbatch-matches 4 --rollout-host-bytes
+      --rollout-grouped-graph --rollout-rank-graph --rollout-reserve-slots)
+ddp=(--device cuda --spread-gpus --ddp-backend ipc --ddp-global-minibatch)
+"$PY" -m train.history_ddp "${base[@]}" "${ddp[@]}" --world-size 8 --output "$OUT/ddp"
+"$PY" -m train.history_ddp "${base[@]}" "${ddp[@]}" --world-size 2 --output "$OUT/lanes" \
+  --rollout-lanes 4 --num-envs 512 --minibatch-matches 32
+"$PY" -m train.async_pipeline "${base[@]}" --device cuda:1 --rollout-device cuda:0 \
+  --output "$OUT/lag" --rollout-lanes 8 --num-envs 1024 --minibatch-matches 64
+```
+
+Compare end-to-end wall time and completed learner samples over the same
+update count. Include pipeline fill, drain and weight publication. For
+separate graph diagnostics add `--profile-collection` to a DDP run.
+Synchronized profiling changes overlap and must be excluded from speed
+measurements. GPU memory fit, replay coverage and throughput require a
+device run.
+
 ## Shared training code
 
 Use these modules directly when adding a model or evaluator. The history

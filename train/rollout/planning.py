@@ -61,6 +61,7 @@ class StepRows:
     effective_prefix: np.ndarray | None = None  # length of the compact round context
     top_log_probs: np.ndarray | None = None  # branch points: learner rows' two best [n, 2]
     cand_probs: np.ndarray | None = None  # VRPO: learner rows' full candidate probabilities [sum_k]
+    streams: list[PublicStream] | None = None
 
 
 @dataclass
@@ -117,11 +118,12 @@ def read_rows(rollout: HistoryCollector, batch: gd.DecisionBatch) -> StepRows:
     cfg = rollout.actor.config
     if rollout.round_summary:
         rows.effective_prefix = np.empty(n, np.int64)
-    for i in range(n):
-        env, match = int(rows.env_id[i]), int(rows.match_id[i])
-        seats = rollout.assignment(env, match)
-        rows.identities[i] = seats[rows.seat[i]]
+    rows.streams = []
+    for i, (env, match, seat) in enumerate(zip(
+            rows.env_id.tolist(), rows.match_id.tolist(), rows.seat.tolist())):
+        rows.identities[i] = rollout.assignment(env, match)[seat]
         stream = rollout.store.stream(env, match)
+        rows.streams.append(stream)
         rows.prefix[i] = stream.prefix
         if rollout.round_summary:
             rnd = int(rows.round_index[i])
@@ -178,11 +180,22 @@ def plan_step(rollout: HistoryCollector, r: StepRows) -> StepPlan:
     in upload order, and the merged snapshot layout if that path is on."""
     plan = StepPlan()
     play = r.policy
-    for identity in np.unique(r.identities[play]):
-        rows = np.flatnonzero((r.identities == identity) & play)
+    selected = np.flatnonzero(play)
+    identities = r.identities[selected]
+    if len(selected) and np.all(identities == identities[0]):
+        grouped = [(identities[0], selected)]
+    else:
+        order = np.argsort(identities, kind="stable")
+        starts = np.flatnonzero(np.diff(identities[order])) + 1
+        grouped = [(r.identities[rows[0]], rows) for rows in np.split(selected[order], starts)
+                   if len(rows)]
+    for identity, rows in grouped:
         keys = list(zip(r.env_id[rows].tolist(), r.match_id[rows].tolist()))
         unique = list(dict.fromkeys(keys))
-        streams = [rollout.store.stream(*k) for k in unique]
+        if r.streams is not None and len(unique) == len(keys):
+            streams = [r.streams[i] for i in rows.tolist()]
+        else:
+            streams = [rollout.store.stream(*k) for k in unique]
         group = PolicyBatch(
             int(identity), rows, unique, streams, len(keys) == len(unique), int(r.counts[rows].max())
         )

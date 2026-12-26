@@ -40,7 +40,6 @@ import time
 from typing import Any
 import uuid
 
-import gd
 import torch
 
 from train.common import precision
@@ -48,6 +47,7 @@ from train import history_exploration as exploration
 from train import history_reporting as reporting
 from train import history_runtime as runtime
 from train.ckpt import copy_checkpoint
+from train.common.async_env import make_env
 from train.common.buffer import MatchEventStore, SequenceRolloutBuffer
 from train.history_branch import run_branches
 from train.history_checkpoint_writer import periodic_checkpoints
@@ -146,10 +146,7 @@ class HistoryTrainer(HistoryLearner):
             del state
             gc.collect()
         self.session_first_update = int(self.progress["updates"])
-        self.env = gd.VecEnv(num_envs=config.num_envs, num_threads=config.num_threads,
-                             seed=config.seed + 1000 * self.progress["updates"],
-                             actions=config.action_config(),
-                             log_public_actions=True, log_env_limit=config.num_envs)
+        self.env = make_env(config, config.seed + 1000 * self.progress["updates"])
         self.store = MatchEventStore()
         self.buffer = SequenceRolloutBuffer()
         self.rollout_snapshots: dict[int, Any] = {}
@@ -461,7 +458,10 @@ def main(argv: list[str] | None = None) -> int:
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    run_profiled(trainer)
+    try:
+        run_profiled(trainer)
+    finally:
+        trainer.collector.close()
     return 0
 
 

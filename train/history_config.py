@@ -217,6 +217,10 @@ class HistoryPPOConfig:
                 "'card_counter_tribute' (card_counter plus the public tribute exchanges and "
                 "known tribute holdings)", policy=True, choices=_PRIVATE_OBS_MODES)
     # ---- rollout ----
+    rollout_async_env: bool = _opt(False, "prefetch the next bank (two banks by default)",
+                                   resume=True, quiet=True, kw_only=True)
+    rollout_lanes: int = _opt(1, "split num_envs across asynchronous lanes of up to 128 rows",
+                              resume=True, quiet=True, kw_only=True)
     num_envs: int = _opt(16, resume=True)
     num_threads: int = _opt(1, resume=True)
     steps_per_update: int = _opt(64)

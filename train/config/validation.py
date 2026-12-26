@@ -25,6 +25,9 @@ def check_run(c: HistoryPPOConfig) -> None:
         if (isinstance(value, numbers.Real) and not isinstance(value, (bool, int))
                 and not math.isfinite(value)):  # Real also covers NumPy scalars
             raise ValueError(f"{f.name} must be finite")
+    from train.common.async_env import lane_count
+    if lane_count(c.num_envs, c.rollout_lanes, c.rollout_async_env) > 1 and c.wild_usage != "all":
+        raise ValueError("asynchronous rollout requires full wild usage")
     check_architecture(c)
     _check_training_kernels(c)
     _check_router_and_grid(c)

@@ -15,6 +15,7 @@ import numpy as np
 import torch
 
 # Preserve the rollout API for the history learner, evaluators and diagnostics.
+from train.common.async_env import AsyncVecEnv
 from train.common.buffer import (  # noqa: F401
     EXCHANGE_PHASES, HIDDEN_DIM, PLAY_PHASE, ROW_FIELDS, TRAINING_FIELDS,
     MatchEventStore, SequenceRolloutBuffer, TrainingBatch, Trajectory,
@@ -403,9 +404,14 @@ class HistoryCollector:
         mark("input_indexing")
         # All groups' decision inputs are known before inference. One aligned
         # upload preserves group/row order without a transfer per field.
-        uploaded = upload_arrays(plan.host_fields, self.device)
+        if isinstance(self.env, AsyncVecEnv):
+            uploaded = upload_arrays(plan.host_fields, self.device, pinned=True)
+        else:
+            uploaded = upload_arrays(plan.host_fields, self.device)
         mark("decision_upload")
         pending = inference.infer(self, plan, uploaded, rows.prefix, rows.round_index, stats, mark)
+        if isinstance(self.env, AsyncVecEnv):
+            self.env.dispatch()
         self._apply_downloads(pending, rows, stats)
         mark("decision_download")
         first_row = len(self.buffer)
@@ -417,7 +423,10 @@ class HistoryCollector:
         if self.branch_sampler is not None:
             self.branch_sampler.observe(self, rows, first_row)
             mark("branch_points")
-        self.env.step(rows.choices)
+        if isinstance(self.env, AsyncVecEnv):
+            self.env.step(rows.choices, defer=self.device.type == "cuda")
+        else:
+            self.env.step(rows.choices)
         mark("env_step")
         stats.steps += 1
         stats.decisions += len(rows.choices)
@@ -429,7 +438,19 @@ class HistoryCollector:
             self.version = int(version)
         self.results.clear()
         stats = CollectStats()
-        begin_collection(self, stats)
-        for _ in range(int(steps)):
-            self.step(stats)
+        banks = self.env.num_banks if isinstance(self.env, AsyncVecEnv) else 1
+        try:
+            begin_collection(self, stats)
+            for _ in range(int(steps) * banks):
+                self.step(stats)
+            if isinstance(self.env, AsyncVecEnv):
+                self.env.flush()
+                stats.steps //= banks
+        except BaseException:
+            self.close()
+            raise
         return stats
+
+    def close(self) -> None:
+        if isinstance(self.env, AsyncVecEnv):
+            self.env.close()

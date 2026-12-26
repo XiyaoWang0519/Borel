@@ -42,7 +42,6 @@ import sys
 import time
 from typing import Any
 
-import gd
 import numpy as np
 import torch
 import torch.distributed as dist
@@ -50,6 +49,7 @@ import torch.multiprocessing as mp
 
 from infra.node_local import require_node_local
 from train import history_ppo
+from train.common.async_env import make_env
 from train.history_checkpoint_writer import periodic_checkpoints
 from train.history_config import (HistoryPPOConfig, add_config_argument,
                                   build_parser as base_parser, config_from_args,
@@ -123,10 +123,7 @@ class HistoryDDPTrainer(HistoryTrainer):
             self.rng = np.random.default_rng(config.seed + offset)
             self.generator.manual_seed(config.seed + offset)
             self.population.rng = np.random.default_rng(config.seed + 17 + offset)
-            self.env = gd.VecEnv(num_envs=config.num_envs, num_threads=config.num_threads,
-                                 seed=config.seed + 1000 * updates + RANK_ENV_STRIDE * self.rank,
-                                 actions=config.action_config(),
-                                 log_public_actions=True, log_env_limit=config.num_envs)
+            self.env = make_env(config, config.seed + 1000 * updates + RANK_ENV_STRIDE * self.rank)
             self.store.__init__()
             self.buffer.__init__()
             self.collector = self.make_collector()
@@ -474,7 +471,10 @@ def _rank_main(rank: int, world: int, port: int, argv: list[str]) -> None:
             trainer.stop_requested = True
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGINT, stop)
-        history_ppo.run_profiled(trainer, rank)
+        try:
+            history_ppo.run_profiled(trainer, rank)
+        finally:
+            trainer.collector.close()
         trainer.close_reducer()
     finally:
         dist.destroy_process_group()
