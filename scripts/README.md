@@ -37,7 +37,7 @@ guide: [docs/TRAINING.md](../docs/TRAINING.md).
 | File | What it does | Invoke |
 |---|---|---|
 | `velocity/gz_job_env.sh` | Single entry point for a job: staged Python, source and run directory, periodic sync, guards | `source` it after setting `GZ` (and `RUN` for training); inputs and outputs are in its header |
-| `velocity/gz_job_lib.sh` | Functions shared by `gz_job_env.sh` and `build_shm_env.sh` | sourced only |
+| `velocity/gz_job_lib.sh` | Functions shared by `gz_job_env.sh` and `build_shm_env.sh`. GPU detection retries an empty allocation twice, sleeping only between attempts | sourced only |
 | `velocity/borel2_audit.py` | Read local handoff receipts, eight-rank logs, standard curve points and protected updates offline | `python -m scripts.velocity.borel2_audit RUN_DIRECTORY` |
 | `velocity/borel2_stage.py` | Package a clean Borel 2 revision and the Slurm entry point, with checksums | `python -m scripts.velocity.borel2_stage NEW_DIRECTORY` |
 | `velocity/borel2.sh` | One finite L40S allocation with health checks, local staging, a live MPS probe for shared cards and a verified final copy | Submit from the staged directory with optional `--preset l40s`. See [the operating guide](../docs/TRAINING.md#borel-2-on-velocity) |
@@ -45,7 +45,7 @@ guide: [docs/TRAINING.md](../docs/TRAINING.md).
 | `velocity/borel2_verify.py` | Compare both checkpoint trees after final sync and atomically publish `verified.sha256` only on a complete match | `borel2.sh` uses one reader by default. Pass `--parallel-verify` to the wrapper for up to four simultaneous reads within the allocated CPU count. |
 | `velocity/build_shm_env.sh` | Builds the node-local environment or source tree | `build_shm_env.sh env` or `build_shm_env.sh src ARCHIVE\|DIR NAME` |
 | `velocity/shm_stage.sh` | Compatibility name for older kits; sources `gz_job_env.sh` | sourced only |
-| `velocity/dynamic_gpu.py` | Dynamic 1/2/3-GPU SLURM planner (`layout`, `plan-next`, `check-upgrade`, `adjust-queue`); stdlib only | called by `train-auto.sbatch` and login-node cron |
+| `velocity/dynamic_gpu.py` | Dynamic 1/2/3-GPU SLURM planner (`layout`, `plan-next`, `check-upgrade`, `adjust-queue`). Without `--current-job`, `plan-next` uses node resources alone | called by `train-auto.sbatch` and login-node cron |
 | `velocity/requirements-velocity.txt` | Pinned package set of the cluster environment | read by `build_shm_env.sh` |
 
 New kits resolve the Python environment with `build_shm_env.sh env --print-path`.

@@ -172,9 +172,13 @@ def test_scontrol_failure_falls_back_to_slurm_env(tmp_path: Path) -> None:
 
 def test_squeue_failure_is_fatal(tmp_path: Path) -> None:
     bin_dir = _stub_bin(tmp_path, _job("gpu:l40s:1(IDX:2)", 1), None)
+    trace = tmp_path / "retry.log"
+    _write_exe(bin_dir / "squeue", f"#!/bin/sh\necho query >> '{trace}'\nexit 1\n")
+    _write_exe(bin_dir / "sleep", f"#!/bin/sh\necho sleep >> '{trace}'\n")
     proc = _run_lib(SHOW_GPUS, JOB_ENV, bin_dir)
     assert proc.returncode == 2
     assert "cannot tell the GPU allocation" in proc.stderr
+    assert trace.read_text().split() == ["query", "sleep", "query", "sleep", "query"]
 
 
 def _run_dirs(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:

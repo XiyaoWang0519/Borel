@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
+from unittest.mock import Mock
 
 
 _SPEC = importlib.util.spec_from_file_location(
@@ -68,6 +69,19 @@ def test_profiles_respect_velocity_2880_gpu_min_cap():
     assert dg.PROFILES[1].world_size * dg.PROFILES[1].num_envs == 1024
     assert dg.PROFILES[1].world_size * dg.PROFILES[1].minibatch_matches == 64
     assert dg.PROFILES[1].microbatch_matches == 8
+
+
+def test_plan_next_queries_queue_only_for_current_job(monkeypatch, capsys):
+    monkeypatch.setattr(dg, "query_node", lambda name: _node(free_gpus=1, free_cpus=16))
+    queue = Mock(return_value=[_job("100")])
+    monkeypatch.setattr(dg, "query_squeue", queue)
+    args = ["plan-next", "--node", "test"]
+    assert dg.main(args) == 0
+    queue.assert_not_called()
+    assert "NEXT_GPUS=1\n" in capsys.readouterr().out
+    assert dg.main([*args, "--current-job", "100"]) == 0
+    queue.assert_called_once_with()
+    assert "NEXT_GPUS=2\n" in capsys.readouterr().out
 
 
 def test_plan_next_slice_selects_3_2_or_1_gpus():
