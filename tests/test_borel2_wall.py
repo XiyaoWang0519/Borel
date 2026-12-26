@@ -1,6 +1,7 @@
 """Accounting tests for full-process Borel 2 comparisons."""
 import json
 
+import numpy as np
 import pytest
 
 from bench import borel2_wall as wall
@@ -8,6 +9,21 @@ from bench import borel2_wall as wall
 
 def _write(path, data):
     path.write_text(json.dumps(data))
+
+
+def test_circular_resampling_preserves_draws_and_rng_across_pairs():
+    # The last block wraps and is truncated. The last batch is partial too.
+    n, block, draws = 53, 7, 2501
+    raw = np.random.default_rng(17).random((n, 2, 3))
+    reference = np.random.default_rng(91)
+    starts = reference.integers(n, size=(draws, 8))
+    ix = ((starts[..., None] + np.arange(block)) % n).reshape(draws, -1)[:, :n]
+    expected = np.concatenate((raw.sum(axis=0, keepdims=True), raw[ix].sum(axis=1)))
+
+    rng = np.random.default_rng(91)
+    actual = wall._paired_totals(raw, block, draws, rng)
+    assert actual.tobytes() == expected.tobytes()
+    assert rng.bit_generator.state == reference.bit_generator.state
 
 
 def test_replay_audit_cannot_be_used_for_timing(tmp_path):

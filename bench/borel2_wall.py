@@ -210,6 +210,24 @@ def _aggregate(totals: np.ndarray, gpus: int) -> Json:
                 card_hours_per_100m=1e8 * gpus * seconds / (3600 * samples))
 
 
+def _paired_totals(raw: np.ndarray, block: int, draws: int, rng: np.random.Generator) -> np.ndarray:
+    """Observed totals followed by paired circular block resamples, in RNG order."""
+    n = len(raw)
+    _check(n >= block, "block longer than measurement")
+    totals = np.empty((draws + 1, *raw.shape[1:]))
+    totals[0] = raw.sum(axis=0)
+    # Each selected update gathers six float64 values. Limit that copy to
+    # 3 MiB or one full draw, without splitting any sum across batches.
+    batch = max(1, 65_536 // n)
+    offsets = np.arange(block)
+    for start in range(1, draws + 1, batch):
+        out = totals[start:start + batch]
+        starts = rng.integers(n, size=(len(out), (n + block - 1) // block))
+        ix = ((starts[..., None] + offsets) % n).reshape(len(out), -1)[:, :n]
+        out[:] = raw[ix].sum(axis=1)
+    return totals
+
+
 def compare(pairs: list[tuple[Segment, Segment]], block: int = 4, draws: int = 10000,
             seed: int = 20261220) -> Json:
     """Resample circular blocks in lockstep within each fixed checkpoint pair."""
@@ -233,12 +251,8 @@ def compare(pairs: list[tuple[Segment, Segment]], block: int = 4, draws: int = 1
                 complete = False
             else:
                 whole[side] += [receipt[k] for k in ("seconds", "samples", "decisions")]
-        n = len(base.counts)
-        _check(n >= block, "block longer than measurement")
-        starts = rng.integers(n, size=(draws, (n + block - 1) // block))
-        ix = ((starts[..., None] + np.arange(block)) % n).reshape(draws, -1)[:, :n]
         raw = np.stack((base.counts, opt.counts), axis=1)
-        stats = np.concatenate((raw.sum(axis=0, keepdims=True), raw[ix].sum(axis=1)))
+        stats = _paired_totals(raw, block, draws, rng)
         pooled += stats
         same_trace = all(all(a[k] == b[k] for k in TRAJECTORY)
                          for left, right in zip(base.rows, opt.rows, strict=True)

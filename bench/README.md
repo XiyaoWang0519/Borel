@@ -145,8 +145,9 @@ final checkpoint, staging, sync and scheduler wait separately. Count each
 global learner row once regardless of PPO epochs. Phase maxima can come from
 different ranks, and summing rank memory peaks can overstate device usage.
 Use external telemetry to verify the device peak. The paired interval samples
-circular blocks of four consecutive updates within each observed start. It
-does not estimate variation over unseen checkpoints. Equality of selected
+circular blocks of four consecutive updates within each observed start.
+Draws run in small batches with the same seed order and paired updates. The
+interval does not estimate variation over unseen checkpoints. Equality of selected
 metrics is a regression signal only. Check actual weights and Adam state for
 a claim of exact replay.
 
