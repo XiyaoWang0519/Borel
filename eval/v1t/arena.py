@@ -26,10 +26,12 @@ from typing import Any
 
 import numpy as np
 
+from eval.danlm.results import collect_chunks
 from eval.danlm.rounds import (deal_from_json, deal_to_json, generate_deals,
                                has_tribute as has_tribute, play_leg as play_leg,
                                tribute_kind as tribute_kind)
 from eval.duplicate import bootstrap_interval
+from eval.inputs import EvaluationFile
 from eval.v1t.player import V1TModel, V1TPlayer, default_model_path
 
 _WORKER: dict[str, Any] = {}
@@ -45,7 +47,7 @@ def _init_worker(checkpoint: str, model: str | None, torch_threads: int) -> None
     _WORKER["v1t"] = V1TPlayer(V1TModel(model))
 
 
-def _run_deals(job: list[dict]) -> list[dict]:
+def _run_deals(job: list[dict]) -> tuple[dict, list[dict]]:
     policy, v1t = _WORKER["policy"], _WORKER["v1t"]
     out = []
     for item in job:
@@ -54,7 +56,8 @@ def _run_deals(job: list[dict]) -> list[dict]:
         for seats in (("ours", "v1t", "ours", "v1t"), ("v1t", "ours", "v1t", "ours")):
             legs.append(play_leg(deal, seats, policy, v1t, random.Random(item["seed"])))
         out.append({"id": item["id"], "legs": legs})
-    return out
+    return {"checkpoint_name": policy.name, "checkpoint_id": getattr(policy, "checkpoint_id", None),
+            "policy_id": getattr(policy, "policy_id", None)}, out
 
 
 def run(checkpoint: str, deals: int, seed: int, workers: int, tribute_fraction: float = 0.5,
@@ -70,10 +73,12 @@ def run(checkpoint: str, deals: int, seed: int, workers: int, tribute_fraction: 
             deal.team_levels = [level, level]
     items = [{"id": i, "deal": deal_to_json(deal), "seed": seed + i} for i, deal in enumerate(deal_specs)]
     jobs = [items[i:i + chunk] for i in range(0, len(items), chunk)]
+    checkpoint_file = EvaluationFile(Path(checkpoint))
+    model_file = EvaluationFile(Path(model) if model else default_model_path())
     started = time.monotonic()
     if workers <= 1:
         _init_worker(checkpoint, model, torch_threads)
-        results = [r for job in jobs for r in _run_deals(job)]
+        identity, results = collect_chunks(map(_run_deals, jobs))
     else:
         from concurrent.futures import ProcessPoolExecutor
         import multiprocessing
@@ -81,7 +86,7 @@ def run(checkpoint: str, deals: int, seed: int, workers: int, tribute_fraction: 
         context = multiprocessing.get_context("spawn")
         with ProcessPoolExecutor(workers, mp_context=context, initializer=_init_worker,
                                  initargs=(checkpoint, model, torch_threads)) as pool:
-            results = [r for group in pool.map(_run_deals, jobs) for r in group]
+            identity, results = collect_chunks(pool.map(_run_deals, jobs))
     elapsed = time.monotonic() - started
     results.sort(key=lambda r: r["id"])
     per_deal, wins, by_tribute = [], 0, {}
@@ -94,17 +99,10 @@ def run(checkpoint: str, deals: int, seed: int, workers: int, tribute_fraction: 
         wins += int(a["order"][0] % 2 == 0) + int(b["order"][0] % 2 == 1)
         declared += a["v1t_declared_wild"] + b["v1t_declared_wild"]
         decisions += a["decisions"] + b["decisions"]
-    from eval.policies import load_policy
-    from infra.history_artifacts import sha256
-
-    policy = load_policy(checkpoint)
-    model_path = Path(model) if model else default_model_path()
     return {
         "mode": "duplicate", "referee": "gd (house rules)", "opponent": "danzero-v1t (eval.v1t)",
-        "checkpoint": checkpoint, "checkpoint_name": policy.name,
-        "checkpoint_id": getattr(policy, "checkpoint_id", None),
-        "checkpoint_sha256": sha256(Path(checkpoint)),
-        "v1t_model": str(model_path), "v1t_model_sha256": sha256(model_path),
+        "checkpoint": checkpoint, **identity, "checkpoint_sha256": checkpoint_file.digest(),
+        "v1t_model": str(model_file.path), "v1t_model_sha256": model_file.digest(),
         "deals": deals, "seed": seed, "tribute_fraction": tribute_fraction, "level": level,
         "workers": workers, "elapsed_seconds": elapsed, "decisions": decisions,
         "scored_deals": len(per_deal),

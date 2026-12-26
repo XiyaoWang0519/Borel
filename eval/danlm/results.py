@@ -1,9 +1,25 @@
 """Duplicate round evidence shared by both referees, shards and paired comparisons."""
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 import numpy as np
 
 from eval.duplicate import bootstrap_interval
+
+
+def collect_chunks(chunks: Iterable[tuple[dict, list[dict]]]) -> tuple[dict, list[dict]]:
+    """Use the identity of the policy that played each chunk, without loading it again."""
+    identity = None
+    records = []
+    for policy, rows in chunks:
+        if identity is not None and policy != identity:
+            raise ValueError("evaluation workers used different policies")
+        identity = policy
+        records.extend(rows)
+    if identity is None:
+        raise ValueError("no evaluation chunks")
+    return identity, records
 
 
 def checked_rows(report: dict) -> list[dict]:

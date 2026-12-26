@@ -13,7 +13,10 @@ return (the only decision that changed). The Q and choice checks need DanLM v1's
 from __future__ import annotations
 
 from pathlib import Path
+import random
 import sys
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import gd
 import numpy as np
@@ -157,6 +160,70 @@ def test_network_shapes_and_seat_remap():
     assert not np.allclose(model(tokens[:1] + tokens, 2, hand, legal), q)
     with pytest.raises(ValueError, match="exceed"):
         model([pure.PLAYER] * 33, 0, hand, legal)
+
+
+@pytest.mark.parametrize("opponent", ["danlm", "v1t"])
+def test_round_reuses_referee_actions_and_matches_standalone_player(opponent):
+    from eval.danlm.rounds import deal_from_json, play_round
+    from eval.policies import RandomPolicy
+    from eval.v1t.player import V1TPlayer
+
+    deal = deal_from_json(next(r["deal"] for r in ROUNDS if r["tribute"] == "double"))
+    seats = ("ours", opponent, "ours", opponent)
+    player = (pure.DanLMPlayer(ZeroModel()) if opponent == "danlm" else
+              V1TPlayer(lambda rows: np.zeros(len(rows), np.float32)))
+    player.engine_full = Mock(wraps=player.engine_full)
+    standalone = SimpleNamespace(begin_round=player.begin_round, start_match=player.start_match,
+                                 observe=player.observe, decide=player.decide)
+    expected = play_round(deal, seats, RandomPolicy(), standalone, random.Random(115))
+    assert player.engine_full.legal_actions.call_count == player.decisions > 0
+    player.engine_full.reset_mock()
+    assert play_round(deal, seats, RandomPolicy(), player, random.Random(115)) == expected
+    player.engine_full.legal_actions.assert_not_called()
+
+    class CustomPlayer(type(player)):
+        def decide(self, state):
+            self.used_override = True
+            return super().decide(state)
+
+    custom = CustomPlayer(player.model)
+    custom.used_override = False
+    assert play_round(deal, seats, RandomPolicy(), custom, random.Random(115)) == expected
+    assert custom.used_override
+
+
+@pytest.mark.parametrize("opponent", ["danlm", "v1t"])
+def test_arena_uses_worker_identity_once_across_chunks(opponent, tmp_path, monkeypatch):
+    from eval import policies
+    from eval.danlm import pure_arena
+    from eval.v1t import arena
+
+    checkpoint, model = tmp_path / "checkpoint", tmp_path / "opponent"
+    checkpoint.write_bytes(b"checkpoint")
+    model.write_bytes(b"opponent")
+    policy = policies.RandomPolicy()
+    policy.checkpoint_id, policy.policy_id = "weights", "config"
+    loader = Mock(return_value=policy)
+    monkeypatch.setattr(policies, "load_policy", loader)
+    if opponent == "danlm":
+        monkeypatch.setattr(pure_arena, "_WORKER", {})
+        monkeypatch.setattr(pure_arena, "PureDanLM", lambda path: ZeroModel())
+        report = pure_arena.run_duplicate(str(checkpoint), 2, 11, weights=str(model), chunk=1)
+    else:
+        monkeypatch.setattr(arena, "_WORKER", {})
+        monkeypatch.setattr(arena, "V1TModel", lambda path: lambda rows: np.zeros(len(rows), np.float32))
+        report = arena.run(str(checkpoint), 2, 11, workers=1, model=str(model), chunk=1)
+    loader.assert_called_once_with(str(checkpoint))
+    assert report["policy_id"] == "config"
+    assert report["checkpoint_name"] == "random" and report["checkpoint_id"] == "weights"
+    assert report["round_legs"] == 4
+
+
+def test_arena_rejects_mixed_worker_identities():
+    from eval.danlm.results import collect_chunks
+
+    with pytest.raises(ValueError, match="different policies"):
+        collect_chunks([({"policy_id": "a"}, [{}]), ({"policy_id": "b"}, [{}])])
 
 
 def test_arena_report_shards_and_compare(tmp_path: Path):

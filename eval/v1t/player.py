@@ -37,7 +37,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 import gd
 import numpy as np
@@ -103,6 +103,10 @@ class V1TPlayer(FullModePlayer):
         self.model = V1TModel(model) if model is None or isinstance(model, (str, os.PathLike)) else model
 
     def decide(self, state: gd.MatchState) -> Decision:
+        return self.decide_from_actions(state, self.engine_full.legal_actions(state))
+
+    def decide_from_actions(self, state: gd.MatchState, actions: Sequence[gd.Action]) -> Decision:
+        """Score the referee's complete full-mode legal list in its original order."""
         record = self._record()
         seat = int(state.to_move)
         level = record.level
@@ -111,7 +115,6 @@ class V1TPlayer(FullModePlayer):
         hand = hand_ours_to_theirs(hand_ours)
         phase = state.phase
         if phase in (gd.Phase.Tribute, gd.Phase.BackTribute):
-            actions = self.engine_full.legal_actions(state)
             cards, plays = tribute_plays(actions)
             if phase == gd.Phase.Tribute:
                 receiver = None if record.is_double else record.prev_order[0]
@@ -133,7 +136,6 @@ class V1TPlayer(FullModePlayer):
                             legal_cards=cards)
         if phase != gd.Phase.Play:
             raise ValueError(f"no decision in phase {phase}")
-        actions = self.engine_full.legal_actions(state)
         leading = not any(a.is_pass for a in actions)
         legal = danlm_legal_plays(actions, hand_ours, level, None if leading else record.top)
         state_row = enc.play_state(seat, hand, record.played, record.visible_trick(),

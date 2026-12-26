@@ -67,6 +67,10 @@ def play_round(deal: gd.DealSpec, seats: tuple[str, str, str, str], policy,
     kind = tribute_kind(deal, state)
     opponent.begin_round(deal, state)
     opponent.start_match()
+    # Only opt in on the class that defines the fast path. An inherited
+    # method could bypass a subclass override of decide(state).
+    decide_from_actions = (opponent.decide_from_actions
+                           if "decide_from_actions" in vars(type(opponent)) else None)
     listeners = [opponent]
     if needs_history(policy):
         policy.start_match()
@@ -89,7 +93,8 @@ def play_round(deal: gd.DealSpec, seats: tuple[str, str, str, str], policy,
             if len(actions) == 1:
                 action = actions[0]
             else:
-                decision = opponent.decide(state)
+                decision = (decide_from_actions(state, actions) if decide_from_actions is not None
+                            else opponent.decide(state))
                 action, declared = decision.action, declared + int(decision.declared)
         apply_and_observe(engine_full, state, action, listeners)
         decisions += 1

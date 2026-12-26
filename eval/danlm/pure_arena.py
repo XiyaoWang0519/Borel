@@ -33,7 +33,7 @@ from typing import Any
 import numpy as np
 
 from eval.danlm.pure import DanLMPlayer, PureDanLM, default_weights_path
-from eval.danlm.results import checked_rows, score_duplicate, summarize
+from eval.danlm.results import checked_rows, collect_chunks, score_duplicate, summarize
 from eval.danlm.rounds import deal_from_json, deal_to_json, generate_deals, play_leg as play_leg, play_round
 from eval.duplicate import bootstrap_interval, deal_set_sha256
 
@@ -51,7 +51,7 @@ def _init_worker(checkpoint: str, weights: str | None, torch_threads: int) -> No
     _WORKER["danlm"] = DanLMPlayer(PureDanLM(weights))
 
 
-def _run_deals(job: list[dict]) -> list[dict]:
+def _run_deals(job: list[dict]) -> tuple[dict, list[dict]]:
     """Both legs of each deal, as ``eval.danlm.arena`` leg records."""
     policy, danlm = _WORKER["policy"], _WORKER["danlm"]
     out = []
@@ -64,7 +64,8 @@ def _run_deals(job: list[dict]) -> list[dict]:
                         "finish_order": r["order"], "rewards": r["returns"],
                         "decisions": r["decisions"], "tribute": r["tribute"], "failure": None,
                         "divergences": {"counts": counts, "samples": {}}})
-    return out
+    return {"checkpoint_name": policy.name, "checkpoint_id": getattr(policy, "checkpoint_id", None),
+            "policy_id": getattr(policy, "policy_id", None)}, out
 
 
 def run_duplicate(checkpoint: str, deals: int, seed: int, workers: int = 1,
@@ -72,7 +73,6 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, workers: int = 1,
                   deal_offset: int = 0, torch_threads: int = 1, chunk: int = 4,
                   bootstrap_samples: int = 2000) -> dict:
     from eval.inputs import danlm_inputs
-    from eval.policies import load_policy
     from infra.history_artifacts import engine_digest, source_identity
 
     if deals < 1 or deal_offset < 0:
@@ -85,7 +85,7 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, workers: int = 1,
     started = time.monotonic()
     if workers <= 1:
         _init_worker(checkpoint, weights, torch_threads)
-        records = [r for job in jobs for r in _run_deals(job)]
+        identity, records = collect_chunks(map(_run_deals, jobs))
     else:
         from concurrent.futures import ProcessPoolExecutor
         import multiprocessing
@@ -93,13 +93,11 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, workers: int = 1,
         context = multiprocessing.get_context("spawn")
         with ProcessPoolExecutor(workers, mp_context=context, initializer=_init_worker,
                                  initargs=(checkpoint, weights, torch_threads)) as pool:
-            records = [r for group in pool.map(_run_deals, jobs) for r in group]
+            identity, records = collect_chunks(pool.map(_run_deals, jobs))
     elapsed = time.monotonic() - started
-    policy = load_policy(checkpoint)
     declared = sum(r["divergences"]["counts"].get("danlm_declared_wild", 0) for r in records)
-    summary = {"mode": "duplicate", "checkpoint": checkpoint, "checkpoint_name": policy.name,
-               "checkpoint_id": getattr(policy, "checkpoint_id", None),
-               "policy_id": getattr(policy, "policy_id", None), "engine_digest": engine_digest(),
+    summary = {"mode": "duplicate", "checkpoint": checkpoint, **identity,
+               "engine_digest": engine_digest(),
                **{key: file.digest() for key, file in files.items()},
                "danlm": "DanLM v1 weights run by eval.danlm.pure",
                "referee": "gd (house rules)",
