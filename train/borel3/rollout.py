@@ -4,6 +4,8 @@ from __future__ import annotations
 from contextlib import closing
 from dataclasses import dataclass, field
 
+from time import perf_counter
+
 import gd
 import numpy as np
 import torch
@@ -13,7 +15,7 @@ from train.borel3.attention import Candidates
 from train.borel3.auxiliary import Pair
 from train.borel3.batched import RoundView, encode_rounds, prior_rounds
 from train.borel3.model import Borel3Actor, choose
-from train.borel3.play import PlayRows, Table, continuation, decision_inputs, play_rows
+from train.borel3.play import ENDGAME_CARDS, PlayRows, Table, continuation, decision_inputs, play_rows
 from train.common.async_env import lane_count, ordered_banks
 from train.common.buffer import MatchEventStore, SequenceRolloutBuffer
 from train.history_transfers import download_tensors, upload_arrays
@@ -26,6 +28,8 @@ class Rollout:
     store: MatchEventStore = field(default_factory=MatchEventStore)
     depths: list[int] = field(default_factory=list)
     pairs: dict[int, Pair] = field(default_factory=dict)
+    paired_roots: dict[int, dict] = field(default_factory=dict)
+    paired_seconds: float = 0.0
     eligible: int = 0
     reasoning_rows: int = 0
 
@@ -125,7 +129,8 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
             branch_rng: np.random.Generator, branch_points: int,
             branch_depth: int, finish_share: float, fast: bool = False,
             early_exit: bool = False, plan_branches: bool = False,
-            rollout_lanes: int = 1, rollout_async_env: bool = False) -> Rollout:
+            rollout_lanes: int = 1, rollout_async_env: bool = False,
+            paired_branch_points: int = 0) -> Rollout:
     """One complete round per table. Depth zero selects an independent uniform draw."""
     result = Rollout()
     roots: list[Root] = []
@@ -168,6 +173,14 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
                 batch = [tables[i] for i in ids]
                 legal = [moves for _, moves in group]
                 count = len(group)
+                if len(result.paired_roots) < paired_branch_points:
+                    start = perf_counter()
+                    for j, table in enumerate(batch):
+                        if sum(len(table.state.hand(s)) for s in range(4)) <= ENDGAME_CARDS:
+                            result.paired_roots[len(result.buffer) + j] = table.record()
+                            if len(result.paired_roots) == paired_branch_points:
+                                break
+                    result.paired_seconds += perf_counter() - start
                 if fast:
                     host = play_rows(engine, batch, legal)
                     picks, logp, logits = _batched_play(actor, host, batch, ids, past, depths,

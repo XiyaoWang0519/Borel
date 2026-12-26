@@ -241,3 +241,26 @@ use revision `62ea0a3` with its own extension and
 `PYTHONPATH=python:oracle:. python -m bench.history_input_indexing --output after.json`.
 For current collection timings use `--profile-collection`. The snapshot slot
 regression tests remain part of the suite.
+
+## Same-seed optimizer and epoch comparisons
+
+[speed_ab_suite.py](speed_ab_suite.py) starts each arm from the same seed.
+It measures whole updates after warmup, excluding construction and checkpoint
+writes. Each fresh directory receives a JSON receipt with per-rank rows,
+mean available diagnostics, maximum allocated bytes and aggregate fresh
+samples per wall hour. The baseline always runs first. Use at least two
+warmup updates to fill short replay. Different policies can visit different
+positions. These timings do not measure playing strength.
+
+CPU smoke uses small networks. CUDA uses the full Borel 2 recipe with four
+matches per microbatch and candidate balancing off, or the 64-position,
+384-wide Borel 3 model. Borel 2 uses synchronized ranks. Borel 3 runs
+independent paired seeds (base seed plus rank) under torchrun. All arms keep
+full legal lists. Run only on approved compute with the repository Python paths.
+
+```sh
+python -m bench.speed_ab_suite --model borel2 --output smoke2 --warmup 0 --updates 1
+torchrun --standalone --nproc-per-node=2 -m bench.speed_ab_suite --device cuda --model borel2 --ddp-backend ipc --output dual2 --warmup 3 --updates 10
+python -m bench.speed_ab_suite --device cuda --model borel2 --tables 16 --output single2 --warmup 3 --updates 10
+python -m bench.speed_ab_suite --device cuda --model borel3 --tables 4 --output single3 --warmup 3 --updates 10
+```

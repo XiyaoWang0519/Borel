@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 import json
 import math
 from pathlib import Path
@@ -27,6 +27,8 @@ from train.borel3.model import Borel3Actor, Borel3Config
 from train.borel3.play import Table, make_engine
 from train.borel3.rollout import Rollout, collect
 from train.common.critic import HistoryCritic
+from train.common.critic_updates import CriticHistory, backward_rows
+from train.history_config import config_dict
 from train.common.inputs import candidate_slices
 from train.common.segments import segment_entropy
 from train.history_critic import RECOMMENDED_RANK_CRITIC
@@ -60,15 +62,27 @@ class TrainConfig:
     fast_learner: bool = False
     early_exit: bool = False
     plan_branches: bool = False
-    amp_bf16: bool = False
-    fast_masked_attention: bool = False
-    fp8_ffn: bool = False
-    rollout_async_env: bool = False
-    rollout_lanes: int = 1
+    amp_bf16: bool = field(default=False, metadata={"quiet": True})
+    fast_masked_attention: bool = field(default=False, metadata={"quiet": True})
+    fp8_ffn: bool = field(default=False, metadata={"quiet": True})
+    rollout_async_env: bool = field(default=False, metadata={"quiet": True})
+    rollout_lanes: int = field(default=1, metadata={"quiet": True})
+
+    paired_branch_points: int = field(default=0, metadata={"quiet": True})
+    optimizer: str = field(default="adam", metadata={"quiet": True})
+    muon_lr: float = field(default=0.0, metadata={"quiet": True})
+    muon_momentum: float = field(default=0.95, metadata={"quiet": True})
+    muon_ns_steps: int = field(default=5, metadata={"quiet": True})
+    muon_weight_decay: float = field(default=0.0, metadata={"quiet": True})
+    actor_epochs: int = field(default=0, metadata={"quiet": True})
+    critic_epochs: int = field(default=0, metadata={"quiet": True})
+    critic_replay_updates: int = field(default=0, metadata={"quiet": True})
 
     def __post_init__(self) -> None:
         from train.common.async_env import lane_count
         lane_count(self.tables, self.rollout_lanes, self.rollout_async_env)
+        from train.config.validation import validate_updates
+        validate_updates(self)
         if self.early_exit and not self.fast:
             raise ValueError("--early-exit requires --fast")
         if self.fast_learner and not self.fast:
@@ -80,7 +94,7 @@ class TrainConfig:
             raise ValueError("invalid self-play or batch size")
         if not 0 <= self.finish_share <= 1 or not 0 <= self.gae_lambda <= 1:
             raise ValueError("finish_share and gae_lambda must be probabilities")
-        if (not all(math.isfinite(x) for x in asdict(self).values())
+        if (not all(math.isfinite(x) for x in asdict(self).values() if not isinstance(x, str))
                 or min(self.allocation_coef, self.future_coef, self.rank_count_coef, self.entropy) < 0
                 or min(self.lr, self.clip, self.grad_clip) <= 0):
             raise ValueError("invalid PPO coefficient")
@@ -187,7 +201,14 @@ class Trainer:
         self.precision = precision.resolve(config, self.device)
         precision.prepare(self.precision, self.actor, self.critic)
         self.policy = [*self.actor.parameters(), *self.aux.parameters()]
-        self.optimizer = torch.optim.Adam([*self.policy, *self.critic.parameters()], lr=config.lr)
+        self._fit_value = True
+        self.critic_history = CriticHistory(maxlen=config.critic_replay_updates)
+        if config.optimizer == "muon":
+            from train.common.muon import HybridMuonAdam
+            modules = nn.ModuleDict(dict(actor=self.actor, aux=self.aux, critic=self.critic))
+            self.optimizer = HybridMuonAdam(modules, config.lr, config, self.device.type == "cuda")
+        else:
+            self.optimizer = torch.optim.Adam([*self.policy, *self.critic.parameters()], lr=config.lr)
         self.engine = make_engine()
         self.tables = [self._new_table(0) for _ in range(config.tables)]
 
@@ -213,7 +234,7 @@ class Trainer:
                           branch_points=cfg.branch_points, branch_depth=cfg.branch_depth,
                           finish_share=cfg.finish_share, fast=cfg.fast, early_exit=cfg.early_exit,
                           plan_branches=cfg.plan_branches, rollout_lanes=cfg.rollout_lanes,
-                          rollout_async_env=cfg.rollout_async_env)
+                          rollout_async_env=cfg.rollout_async_env, paired_branch_points=cfg.paired_branch_points)
         # Batch the critic once after play, still with the collection weights.
         # Keep these values even when subsequent epochs refresh GAE.
         rollout.buffer.compact()["old_value"] = self._values(rollout)
@@ -341,7 +362,9 @@ class Trainer:
         policy = -torch.minimum(ratio * adv, ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * adv)
         entropy = segment_entropy(logp, candidate_rows, len(rows))
         loss = dict(policy=policy.sum() / len(buffer), entropy=entropy.sum() / len(buffer))
-        if history is None:
+        if getattr(self, "diagnostics", False):
+            loss["approx_kl"] = (ratio.detach() - 1 - difference.detach()).sum() / len(buffer)
+        if history is None and self._fit_value:
             value = self.critic(obs, hidden)
             loss["value"] = (value - fields["returns"]).square().sum() / len(buffer)
         if boards is None:
@@ -389,11 +412,13 @@ class Trainer:
                         if epoch == 0:
                             metrics[name] = max(metrics.get(name, 0), float(value))
                     else:
-                        metrics[name] = metrics.get(name, 0) + float(value.detach()) / cfg.epochs
+                        epochs = cfg.critic_epochs if name == "value" else cfg.actor_epochs
+                        metrics[name] = metrics.get(name, 0) + float(value.detach()) / (epochs or cfg.epochs)
             if history is not None:
                 history.backward()
-        if cfg.fast:
-            metrics["value"] = metrics.get("value", 0) + self._critic_backward(rollout) / cfg.epochs
+        if cfg.fast and self._fit_value:
+            metrics["value"] = metrics.get("value", 0) + self._critic_backward(rollout) / (
+                cfg.critic_epochs or cfg.epochs)
 
     @precision.trainer_precision
     def update(self) -> dict:
@@ -401,16 +426,45 @@ class Trainer:
         self.advance_tables()
         return metrics
 
+    @precision.trainer_precision
     def learn(self, rollout: Rollout) -> dict:
         cfg = self.config
         metrics = {}
-        for epoch in range(cfg.epochs):
+        actor_epochs = cfg.actor_epochs or cfg.epochs
+        critic_epochs = cfg.critic_epochs or cfg.epochs
+        diagnostics = getattr(self, "diagnostics", False)
+        for epoch in range(max(actor_epochs, critic_epochs)):
             self._advantages(rollout, epoch)
+            if diagnostics and not epoch:
+                target = rollout.buffer.returns
+                residual = target - rollout.buffer.compact()["old_value"]
+                metrics["explained_variance"] = float(1 - residual.var() / max(target.var(), 1e-12))
             self.optimizer.zero_grad(set_to_none=True)
-            self._backward(rollout, epoch, metrics)
-            for params in (self.policy, self.critic.parameters()):
-                nn.utils.clip_grad_norm_(params, cfg.grad_clip, error_if_nonfinite=True)
+            self._fit_value = epoch < critic_epochs
+            if not epoch and cfg.paired_branch_points:
+                from train.paired_branch import borel3_backward
+                borel3_backward(self, rollout, metrics)
+            if epoch < actor_epochs:
+                self._backward(rollout, epoch, metrics)
+                norm = nn.utils.clip_grad_norm_(self.policy, cfg.grad_clip, error_if_nonfinite=True)
+                if diagnostics:
+                    metrics["actor_grad_norm"] = float(norm)
+            else:
+                metrics["value"] += self._critic_backward(rollout) / critic_epochs
+            if self._fit_value:
+                norm = nn.utils.clip_grad_norm_(self.critic.parameters(), cfg.grad_clip,
+                                                error_if_nonfinite=True)
+                if diagnostics:
+                    metrics["critic_grad_norm"] = float(norm)
             self.optimizer.step()
+        # No actor gradients survive zero_grad(None). Both optimizers skip those parameters.
+        for batch in self.critic_history:
+            self.optimizer.zero_grad(set_to_none=True)
+            backward_rows(self.critic, batch, self.device, chunk=cfg.batch_rows)
+            nn.utils.clip_grad_norm_(self.critic.parameters(), cfg.grad_clip, error_if_nonfinite=True)
+            self.optimizer.step()
+        if cfg.critic_replay_updates:
+            self.critic_history.remember(rollout.buffer)
         self.version += 1
         self.samples += len(rollout.buffer)
         if cfg.plan_branches:
@@ -434,13 +488,9 @@ class Trainer:
     def save(self, path: Path | str) -> None:
         if any(t.state.phase in (gd.Phase.RoundEnd, gd.Phase.MatchEnd) for t in self.tables):
             raise ValueError("save after a complete PPO update")
-        config = asdict(self.config)
-        for key in ("rollout_async_env", "rollout_lanes", *precision.FLAGS):
-            if config[key] == getattr(TrainConfig, key):
-                del config[key]
         ckpt.save_checkpoint(path, dict(
             stage=STAGE, token_schema=TOKEN_SCHEMA_VERSION, init="random", teacher=None,
-            run_identity=self.identity, lineage=self.lineage, config=config,
+            run_identity=self.identity, lineage=self.lineage, config=config_dict(self.config),
             model_config=asdict(self.actor.config), model=self.actor.state_dict(),
             critic=self.critic.state_dict(), auxiliary=self.aux.state_dict(),
             optimizer=self.optimizer.state_dict(), tables=[t.record() for t in self.tables],
@@ -490,7 +540,8 @@ def main(argv: list[str] | None = None) -> None:
             if isinstance(default, bool):
                 parser.add_argument(arg, action=argparse.BooleanOptionalAction)
             else:
-                parser.add_argument(arg, type=type(default), help=f"default {default}")
+                choices = ("adam", "muon") if name == "optimizer" else None
+                parser.add_argument(arg, type=type(default), choices=choices, help=f"default {default}")
     args = parser.parse_args(argv)
     if min(args.threads, args.updates) < 1:
         parser.error("threads and updates must be positive")

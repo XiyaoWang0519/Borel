@@ -518,6 +518,16 @@ class HistoryPPOConfig:
     critic_width: int = _opt(256, policy=True)
     critic_layers: int = _opt(3, policy=True)
 
+    optimizer: str = _opt("adam", choices=("adam", "muon"), quiet=True, kw_only=True)
+    muon_lr: float = _opt(0.0, quiet=True, kw_only=True)
+    muon_momentum: float = _opt(0.95, quiet=True, kw_only=True)
+    muon_ns_steps: int = _opt(5, quiet=True, kw_only=True)
+    muon_weight_decay: float = _opt(0.0, quiet=True, kw_only=True)
+    actor_epochs: int = _opt(0, quiet=True, kw_only=True)
+    critic_epochs: int = _opt(0, quiet=True, kw_only=True)
+    critic_replay_updates: int = _opt(0, quiet=True, kw_only=True)
+    paired_branch_points: int = _opt(0, quiet=True, kw_only=True)
+
     def __post_init__(self) -> None:
         check_run(self)
 

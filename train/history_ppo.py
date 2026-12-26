@@ -247,8 +247,16 @@ class HistoryTrainer(HistoryLearner):
         if self.collector.branch_sampler is not None:
             self.collector.branch_sampler.start(self.progress["updates"], getattr(self, "rank", 0))
         with self.collector.frozen_weights():
-            return self.collector.collect(self.config.steps_per_update,
-                                          version=self.progress["updates"])
+            if self.config.paired_branch_points:
+                from train.paired_branch import PairedBranches
+                self.collector.paired = PairedBranches(self)
+            stats = self.collector.collect(self.config.steps_per_update,
+                                           version=self.progress["updates"])
+            if self.collector.paired is not None:
+                paired, self.collector.paired = self.collector.paired, None
+                paired.settle(self.collector, stats)
+                self.paired = paired
+            return stats
 
     def identity_update(self, identity: int) -> int:
         """The update a resident snapshot was taken at (critic seat input)."""
