@@ -67,6 +67,7 @@ class _RankGraph:
         from train.history_grouped_router import _TileProjection
 
         self.grouped = grouped
+        self.tf32 = bool(torch.backends.cuda.matmul.allow_tf32)
         self.deterministic = torch.are_deterministic_algorithms_enabled()
         self.device = obs.device
         self.caller = torch.cuda.current_stream(self.device)
@@ -81,7 +82,7 @@ class _RankGraph:
         start = 0
         for repeat, block in _shapes(grouped):
             end = start + _capacity(repeat, block)
-            self.plans[repeat] = _TileProjection(self.tiles[start:end], block, False, padded=True)
+            self.plans[repeat] = _TileProjection(self.tiles[start:end], block, self.tf32, padded=True)
             start = end
         self.graph = None
 
@@ -159,13 +160,14 @@ def replay_ranks(heads: SnapshotHeads, layout: MergedLayout, slots: Sequence[int
     heads.rank_graph_attempts += 1
     cfg = heads.config
     if (torch.is_grad_enabled() or not obs.is_cuda or obs.dtype != torch.float32
-            or torch.backends.cuda.matmul.allow_tf32 or not _fits(layout, grouped)
+            or not _fits(layout, grouped)
             or (cfg.private_rank_layers, cfg.private_rank_width,
                 cfg.private_rank_heads, cfg.private_hidden) != (4, 192, 8, 1024)):
         return None
     with torch.cuda.device(obs.device):
         graph = heads.rank_graphs.get(grouped)
-        if graph is None or graph.deterministic != torch.are_deterministic_algorithms_enabled():
+        if (graph is None or graph.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
+                or graph.deterministic != torch.are_deterministic_algorithms_enabled()):
             graph = _RankGraph(heads, obs, grouped)
             heads.rank_graphs[grouped] = graph
         try:

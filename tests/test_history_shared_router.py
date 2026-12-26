@@ -36,7 +36,7 @@ def test_shared_router_requires_explicit_grouped_inference():
     enabled = replace(base, rollout_router_columns=True, ddp_shared_router=True)
     assert enabled.policy_config() == base.policy_config()
     with pytest.raises(ValueError, match="ddp_shared_router"):
-        replace(enabled, tf32=True)
+        replace(enabled, rollout_router_columns=False)
 
 
 def test_stable_indices_with_holes_and_disjoint_cards():
@@ -103,7 +103,7 @@ def test_verify_before_sharing_and_detect_changes():
 
 
 @torch.no_grad()
-def _worker(rank, rendezvous, reserve):
+def _worker(rank, rendezvous, reserve, full):
     from train.history_grouped_router import _TileProjection
     from train.history_model import HistoryActor
     from train.history_shared_reduce import SharedGpuReducer
@@ -121,11 +121,22 @@ def _worker(rank, rendezvous, reserve):
 
     def check(heads, expected, pairs):
         for i, (identity, model) in enumerate(pairs):
-            assert heads.slot(identity, model) == expected.slot(identity, model) == i
+            physical = heads.slot(identity, model)
+            assert expected.slot(identity, model) == i
+            assert physical == (shared._slot(identity, model) if full else i)
             mismatch = heads.stale(identity, model)
             assert not mismatch, (rank, identity, shared.capacity, mismatch[:4])
         name = "cr.rounds.0.board_ffn.0"
         key = name + ".weight"
+        if full:
+            assert heads.tensors is shared.table and heads.bytes == 0
+            assert heads.slots[0].index == rank
+            assert heads.slots[1].index == 2
+            for identity, _ in pairs:
+                for k, t in heads.tensors.items():
+                    assert torch.equal(t[heads.slots[identity].index],
+                                       expected.tensors[k][expected.slots[identity].index])
+            return
         assert key not in heads.tensors
         saved = sum(w[0].numel() * w.element_size() for w in shared.table.values())
         assert expected.bytes - heads.bytes == heads.capacity * saved
@@ -161,13 +172,14 @@ def _worker(rank, rendezvous, reserve):
         models = {1: actor(541), 2: actor(542 + rank)}
         pop = _population(learner, models)
         reducer = SharedGpuReducer(1047, device, rank, 2)
-        shared = SharedRouter(reducer, reserve_slots=reserve)
+        shared = SharedRouter(reducer, reserve_slots=reserve, full=full)
         heads = SnapshotHeads(encoder=True, router_columns=True, device=device, shared_router=shared,
                               reserve_slots=reserve)
         ref = SnapshotHeads(encoder=True, router_columns=True, device=device, reserve_slots=reserve)
         pairs = [(2, models[2]), (0, learner), (1, models[1])]
         shared.prepare(pop, heads)
-        assert len(shared.table) == 52 and shared.capacity == (24 if reserve else 8)
+        assert (len(shared.table) > 52 if full else len(shared.table) == 52)
+        assert shared.capacity == (24 if reserve else 8)
         assert len(shared.slots) == 3
         check(heads, ref, pairs)
         dist.barrier()
@@ -179,6 +191,8 @@ def _worker(rank, rendezvous, reserve):
             h.slots.pop(0)
         for p in learner.candidate_router.parameters():
             p.add_(0.25 + rank)
+        if full:
+            shared.prepare(pop, heads)
         check(heads, ref, pairs)
         # Only one local rank acquires more identities. A reservation can
         # keep the original address and the graphs on both ranks.
@@ -192,7 +206,7 @@ def _worker(rank, rendezvous, reserve):
         assert not heads.stale(0, learner)
         check(heads, ref, pairs)
         if rank == 1:
-            assert heads.slot(7, models[1]) == 3
+            assert heads.slot(7, models[1]) == (9 if full else 3)
             assert not heads.stale(7, models[1])
         shared.close(heads)
         assert not shared.table and shared.flat is None and shared.index is None
@@ -202,7 +216,64 @@ def _worker(rank, rendezvous, reserve):
 
 
 @pytest.mark.skipif(sys.platform != "linux" or not torch.cuda.is_available(), reason="Linux CUDA IPC")
-@pytest.mark.parametrize("reserve", [False, True])
-def test_ipc_projection_growth_private_slots_and_graphs(tmp_path, capfd, reserve):
-    torch.multiprocessing.spawn(_worker, args=((tmp_path / "store").as_uri(), reserve), nprocs=2)
+@pytest.mark.parametrize("reserve,full", [(False, False), (True, False), (False, True)])
+def test_ipc_projection_growth_private_slots_and_graphs(tmp_path, capfd, reserve, full):
+    torch.multiprocessing.spawn(_worker, args=((tmp_path / "store").as_uri(), reserve, full), nprocs=2)
     assert "Producer process has been terminated" not in capfd.readouterr().err
+
+
+@torch.no_grad()
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_full_stack_uses_physical_slots_and_invalidates_borrowed_views(monkeypatch, device):
+    from tests.support.grid import config
+    from train.history_model import HistoryActor
+    from train.history_snapshot_weights import SnapshotHeads
+
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("needs CUDA")
+    cfg = config().policy_config()
+    learner = HistoryActor(cfg).to(device)
+    frozen = HistoryActor(cfg).requires_grad_(False)
+    pop = _population(learner, {3: frozen})
+    reducer = SimpleNamespace(device=torch.device(device if device == "cpu" else "cuda:0"),
+                              rank=0, local=[0], groups={0: [0]}, world_size=1, is_leader=True)
+    shared = SharedRouter(reducer, full=True, decoder_graph=True)
+    heads = SnapshotHeads(encoder=True, decoder_graph=True, shared_router=shared, device=device)
+    monkeypatch.setattr(dist, "barrier", lambda: None)
+    monkeypatch.setattr(dist, "all_gather_object", lambda result, obj: result.__setitem__(0, obj))
+    if device == "cpu":
+        monkeypatch.setattr(torch.cuda, "synchronize", lambda *_: None)
+        monkeypatch.setattr(torch.cuda, "ipc_collect", lambda: None)
+        monkeypatch.setattr("train.history_shared_router._ipc_buffer", lambda n, d: torch.zeros(n))
+    shared.prepare(pop, None)
+    assert heads.slot(3, frozen) == 1 and heads.slot(0, learner) == 0
+    assert heads.tensors is shared.table and heads.bytes == 0
+    assert not heads.stale(3, frozen) and not heads.stale(0, learner)
+    assert heads.tensors.keys() == heads._values(frozen).keys()
+    assert all(t.untyped_storage().data_ptr() == shared.flat.data_ptr()
+               for t in heads.by_span[2].values())
+    heads.slots.pop(0)
+    learner.public.weight.add_(1.)
+    with pytest.raises(RuntimeError, match="learner changed"):
+        heads.slot(0, learner)
+    shared.prepare(pop, heads)
+    assert heads.slot(0, learner) == 0 and not heads.stale(0, learner)
+    assert not heads.stale(3, frozen)
+    heads.retain([3])
+    assert heads.tensors is shared.table
+    replacement = HistoryActor(cfg).requires_grad_(False)
+    pop = _population(learner, {3: replacement})
+    shared.prepare(pop, heads)
+    assert 3 not in heads.slots
+    with pytest.raises(RuntimeError, match="unexpected frozen"):
+        heads.slot(3, frozen)
+    frozen = replacement
+    assert heads.slot(3, frozen) == 1 and not heads.stale(3, frozen)
+    frozen.public.weight.add_(1.)
+    with pytest.raises(RuntimeError, match="frozen shared"):
+        shared.prepare(pop, heads)
+    with pytest.raises(RuntimeError, match="unexpected frozen"):
+        heads.slot(3, frozen)
+    heads.router_graph = object()
+    shared.close(heads)
+    assert not heads.slots and not heads.by_span and heads.tensors is heads.router_graph is None

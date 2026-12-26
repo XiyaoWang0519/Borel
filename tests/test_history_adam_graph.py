@@ -11,7 +11,7 @@ from train.history_config import HistoryPPOConfig
 def test_learner_adam_graph_is_opt_in_and_requires_fused_fp32():
     assert not HistoryPPOConfig().learner_adam_graph
     assert HistoryPPOConfig(learner_adam_graph=True, fused_adam=True).learner_adam_graph
-    for fused, tf32 in ((False, False), (True, True)):
+    for fused, tf32 in ((False, False), (False, True)):
         with pytest.raises(ValueError, match="learner_adam_graph"):
             HistoryPPOConfig(learner_adam_graph=True, fused_adam=fused, tf32=tf32)
 
@@ -106,8 +106,7 @@ def test_clip_graph_matches_full_fused_updates_and_rejects_stale_views(device, f
     if device == "cuda" and not torch.cuda.is_available():
         pytest.skip("requires CUDA")
     assert not HistoryPPOConfig().learner_clip_graph
-    with pytest.raises(ValueError, match="learner_clip_graph"):
-        HistoryPPOConfig(learner_clip_graph=True, tf32=True)
+    assert HistoryPPOConfig(learner_clip_graph=True, tf32=True).learner_clip_graph
     a, b = _create(device), _create(device)
     original = ActorGradientClipper(a[0][:3], a[0][:2])
     live = ActorGradientClipper(b[0][:3], b[0][:2])

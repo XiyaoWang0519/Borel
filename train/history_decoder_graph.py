@@ -62,6 +62,7 @@ class _DecoderGraph:
 
         self.device = pool.device
         self.caller = torch.cuda.current_stream(self.device)
+        self.tf32 = bool(torch.backends.cuda.matmul.allow_tf32)
         self.deterministic = torch.are_deterministic_algorithms_enabled()
         self.pool = weakref.ref(pool)
         self.address = pool.data_ptr()
@@ -75,7 +76,7 @@ class _DecoderGraph:
         start = 0
         for repeat, block in _SHAPES:
             end = start + _capacity(repeat, block)
-            self.plans[repeat] = _TileProjection(self.tiles[start:end], block, False, padded=True)
+            self.plans[repeat] = _TileProjection(self.tiles[start:end], block, self.tf32, padded=True)
             start = end
         self.graph = None
 
@@ -185,7 +186,7 @@ def replay_decoder(heads: SnapshotHeads, layout: MergedLayout, slots: Sequence[i
     cfg = heads.config
     n = len(layout.rows)
     if (torch.is_grad_enabled() or not private.is_cuda or private.dtype != torch.float32
-            or torch.backends.cuda.matmul.allow_tf32 or not layout.identity_streams
+            or not layout.identity_streams
             or not 96 <= n <= ROWS or not 2 <= layout.slots <= GROUPS
             or layout.rows_per_slot < 40 or len(slots) > GROUPS
             or not isinstance(kv, PagedDecoderKV) or kv.streams != n
@@ -200,7 +201,8 @@ def replay_decoder(heads: SnapshotHeads, layout: MergedLayout, slots: Sequence[i
     pool = kv.pool.decoder_kv
     with torch.cuda.device(private.device):
         graph = heads.decoder_graph
-        if (graph is None or graph.pool() is not pool or graph.address != pool.data_ptr()
+        if (graph is None or graph.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
+                or graph.pool() is not pool or graph.address != pool.data_ptr()
                 or graph.deterministic != torch.are_deterministic_algorithms_enabled()):
             graph = _DecoderGraph(pool)
             heads.decoder_graph = graph

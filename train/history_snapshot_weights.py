@@ -491,6 +491,16 @@ def _encoder_values(actor: HistoryActor) -> dict[str, Tensor]:
     return values
 
 
+def _stack_values(actor: HistoryActor, *, encoder: bool, decoder_graph: bool) -> dict[str, Tensor]:
+    values = _head_values(actor)
+    if encoder:
+        values.update(_encoder_values(actor))
+    if decoder_graph:
+        from train.history_decoder_graph import pack_queries
+        pack_queries(values, actor.config.private_decoder_layers)
+    return values
+
+
 # Stacked slot capacity grows in steps of SLOT_STEP slots (24 identities: 24 slots,
 # 33: 36), not by doubling, and gives back a tail of SHRINK_SLACK or more unused slots.
 SLOT_STEP = 4
@@ -542,6 +552,9 @@ class SnapshotHeads:
         self.encoder = encoder
         self.router_columns = router_columns
         self.shared_router = shared_router
+        self.shared_stack = shared_router if shared_router is not None and shared_router.full else None
+        if self.shared_stack and (not encoder or decoder_graph != shared_router.decoder_graph):
+            raise ValueError("incompatible shared snapshot layout")
         # Where the stacked copy lives. ``None``: the first written actor's device.
         # An explicit device lets the source actors stay elsewhere (CPU-resident
         # population snapshots): a slot write copies their values over.
@@ -578,6 +591,8 @@ class SnapshotHeads:
 
     @property
     def bytes(self) -> int:
+        if self.shared_stack:
+            return 0  # reported once under shared_matrix_bytes
         return sum(t.numel() * t.element_size() for t in (self.tensors or {}).values())
 
     def _drop_graphs(self) -> None:
@@ -657,6 +672,9 @@ class SnapshotHeads:
 
     def _signature(self, actor: HistoryActor) -> tuple:
         require_history_actor(actor)
+        if self.shared_stack:
+            from train.history_shared_router import _signature
+            return _signature(actor, True)
         signature = head_signature(actor)
         if self.encoder:
             signature += tuple((id(t), t._version, t.data_ptr(), t.dtype, t.device)
@@ -691,13 +709,7 @@ class SnapshotHeads:
                                    f"identities {changed}")
 
     def _values(self, actor: HistoryActor) -> dict[str, Tensor]:
-        values = _head_values(actor)
-        if self.encoder:
-            values.update(_encoder_values(actor))
-        if self.decoder_graph_enabled:
-            from train.history_decoder_graph import pack_queries
-            pack_queries(values, actor.config.private_decoder_layers)
-        return values
+        return _stack_values(actor, encoder=self.encoder, decoder_graph=self.decoder_graph_enabled)
 
     @torch.no_grad()
     def slot(self, identity: int, actor: HistoryActor) -> int:
@@ -721,6 +733,19 @@ class SnapshotHeads:
         if self.config is not None and (actor.config != self.config or eps != self.eps
                                         or actor.output_norm.eps != eps):
             raise ValueError("stacked snapshot heads require one architecture")
+        if self.shared_stack:
+            shared = self.shared_stack
+            index = shared._slot(identity, actor)
+            if self.tensors is None:
+                self.tensors = shared.table
+                self.capacity = shared.capacity
+                self.device = shared.flat.device
+                self._index_spans(self.capacity)
+            self.config, self.eps = actor.config, eps
+            self.slots[int(identity)] = _Slot(index, weakref.ref(actor), signature)
+            if self._interval is not None:
+                self._interval[int(identity)] = weakref.ref(actor)
+            return index
         source = values = self._values(actor)
         if self.shared_router is not None:
             table = self.shared_router.table
@@ -772,7 +797,7 @@ class SnapshotHeads:
         values = self._values(actor)
         differs = []
         for name, value in values.items():
-            if self.shared_router is not None and name in self.shared_router.table:
+            if self.shared_router is not None and not self.shared_stack and name in self.shared_router.table:
                 physical = self.shared_router.index[record.index]
                 stored = self.shared_router.table[name][physical]
             else:
@@ -787,7 +812,7 @@ class SnapshotHeads:
         keep = {int(i) for i in identities}
         for identity in [i for i in self.slots if i not in keep]:
             del self.slots[identity]
-        if self.tensors is None:
+        if self.tensors is None or self.shared_stack:
             return
         # Give back a long unused tail. Slots keep their indices (only slots past
         # the highest live one are cut), and the SHRINK_SLACK hysteresis against

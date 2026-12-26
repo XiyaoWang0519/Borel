@@ -143,7 +143,7 @@ class _TileProjection:
         assert x.shape[-1] == k and w.stride(0) == k * n and b.is_contiguous()
         y = x.new_empty((*x.shape[:-1], n))
         if residual is not None:
-            assert residual.shape == y.shape and residual.is_contiguous() and not self.tf32
+            assert residual.shape == y.shape and residual.is_contiguous()
         if gate is not None or start is not None:
             assert residual is not None and start is not None and gate is not None
             assert start.shape == y.shape and start.is_contiguous()
@@ -296,7 +296,7 @@ def _grouped_body(params, cfg, eps, fields, state, actions, addon, row_slot, off
     def project(plan, x, name, activation=-1., **finish):
         matrix = name + ".weight"
         bias = params[name + ".bias"]
-        if shared_router is not None:
+        if shared_router is not None and not shared_router.full:
             return plan(x, shared_router.table[matrix], bias, activation,
                         weight_slots=shared_router.index, **finish)
         return plan(x, params[matrix], bias, activation, **finish)

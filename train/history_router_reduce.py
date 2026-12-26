@@ -45,7 +45,7 @@ class RouterGradientOverlap:
         self.early, self.late = _partition(actor, params)
         self.order = self.early + self.late
         if any(p.device != reducer.device or p.dtype != torch.float32 for p in self.order):
-            raise ValueError("ddp_overlap_router requires local IEEE FP32 parameters")
+            raise ValueError("ddp_overlap_router requires local FP32 parameters")
         self.width = sum(p.numel() for p in self.early)
         parts = reducer.buffer[:-1].split([p.numel() for p in self.order])
         self.views = [v.view_as(p) for v, p in zip(parts, self.order, strict=True)]
@@ -56,24 +56,27 @@ class RouterGradientOverlap:
         self.counts = dict(early=0, deferred=0, padding=0)
 
     @contextmanager
-    def watch(self) -> Iterator[None]:
-        """Watch one backward with fresh gradients. Never arm on accumulated chunks."""
-        if self.pending is not None or any(p.grad is not None for p in self.early):
+    def watch(self, *, accumulated: bool = False) -> Iterator[None]:
+        """Publish only after every router leaf has accumulated its final contribution."""
+        if self.pending is not None or (not accumulated and any(p.grad is not None for p in self.early)):
             raise RuntimeError("router gradients were not cleared before backward")
         caller = torch.cuda.current_stream(self.reducer.device)
+        remaining = set(self.early)
 
-        def ready(_: nn.Parameter) -> None:
-            # A changed autograd visitation order or unused weight is harmless.
-            # In that case copy the first slice after the full backward instead.
-            if (self.pending is None and torch.cuda.current_stream(self.reducer.device) == caller
-                    and all(p.grad is not None for p in self.early)):
-                self._start(True, "early")
+        def ready(param: nn.Parameter) -> None:
+            # A prior chunk can leave every .grad populated. Only callbacks
+            # from this backward count. Missing or off-stream leaves defer.
+            if torch.cuda.current_stream(self.reducer.device) == caller:
+                remaining.discard(param)
+                if not remaining and self.pending is None:
+                    self._start(True, "early")
 
-        hook = self.early[0].register_post_accumulate_grad_hook(ready)
+        hooks = [p.register_post_accumulate_grad_hook(ready) for p in self.early]
         try:
             yield
         finally:
-            hook.remove()
+            for hook in hooks:
+                hook.remove()
 
     @torch.no_grad()
     def _start(self, real: bool, mode: str) -> None:

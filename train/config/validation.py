@@ -41,16 +41,17 @@ def check_run(c: HistoryPPOConfig) -> None:
 def _check_training_kernels(c: HistoryPPOConfig) -> None:
     if c.teaching_warmup_updates < 0:
         raise ValueError("teaching_warmup_updates must be nonnegative")
-    if c.learner_adam_graph and (not c.fused_adam or c.tf32):
-        raise ValueError("learner_adam_graph requires fused_adam and IEEE FP32")
-    if c.learner_clip_graph and c.tf32:
-        raise ValueError("learner_clip_graph requires IEEE FP32")
+    if c.learner_adam_graph and not c.fused_adam:
+        raise ValueError("learner_adam_graph requires fused_adam")
     if c.ddp_shared_adam and not c.learner_adam_graph:
         raise ValueError("ddp_shared_adam requires learner_adam_graph")
-    if c.ddp_shared_router and (not c.rollout_grouped_router or not c.rollout_joint_learner
-                                   or not c.rollout_router_columns or c.tf32
-                                   or c.candidate_router_width != 384):
-        raise ValueError("ddp_shared_router requires the joint grouped FP32 router with 384-wide columns")
+    if (c.ddp_shared_router or c.ddp_shared_snapshots) and not (
+            c.rollout_grouped_router and c.rollout_joint_learner and c.rollout_router_columns
+            and c.candidate_router_width == 384):
+        raise ValueError("ddp_shared_router / ddp_shared_snapshots require the joint grouped "
+                         "FP32 router with 384-wide columns")
+    if c.ddp_shared_snapshots and not c.batch_snapshot_encoder:
+        raise ValueError("ddp_shared_snapshots requires batch_snapshot_encoder")
     if c.ddp_shared_adam and c.learner_cuda_graphs:
         raise ValueError("ddp_shared_adam changes parameter addresses inside learner_cuda_graphs")
     if (c.learner_head_grad or c.learner_head_stats) and c.tf32:
@@ -58,31 +59,31 @@ def _check_training_kernels(c: HistoryPPOConfig) -> None:
     if c.learner_small_attention and c.tf32:
         raise ValueError("learner_small_attention requires IEEE FP32")
     if c.ddp_overlap_router and (
-            c.tf32 or c.candidate_router_width != 384 or c.candidate_router_rounds != 4
+            c.candidate_router_width != 384 or c.candidate_router_rounds != 4
             or c.learner_cuda_graphs):
-        raise ValueError("ddp_overlap_router needs the four-round 384-wide IEEE FP32 router "
+        raise ValueError("ddp_overlap_router needs the four-round 384-wide FP32 router "
                          "without learner_cuda_graphs")
-    if c.learner_candidate_gate and (c.tf32 or not c.candidate_router_rounds
+    if c.learner_candidate_gate and (not c.candidate_router_rounds
                                         or c.candidate_router_width != 384):
-        raise ValueError("learner_candidate_gate requires the 384-wide IEEE FP32 candidate router")
+        raise ValueError("learner_candidate_gate requires the 384-wide FP32 candidate router")
     if (c.learner_hidden_grad or c.learner_hidden_forward) and (
-            c.tf32 or not c.candidate_router_rounds or c.candidate_router_width != 384
+            not c.candidate_router_rounds or c.candidate_router_width != 384
             or c.negative_slope != .01):
         raise ValueError("learner_hidden_grad and learner_hidden_forward require the 384-wide "
-                         "IEEE FP32 candidate router with negative_slope=0.01")
+                         "FP32 candidate router with negative_slope=0.01")
 
 
 def _check_router_and_grid(c: HistoryPPOConfig) -> None:
     fp32_router = (
-        c.candidate_router_triton and not c.tf32
+        c.candidate_router_triton
         and (c.candidate_router_slots, c.candidate_router_heads, c.candidate_router_width) == (8, 8, 384)
     )
     if c.learner_candidate_partials and not fp32_router:
-        raise ValueError("learner_candidate_partials requires the IEEE FP32 "
+        raise ValueError("learner_candidate_partials requires the FP32 "
                          "Triton router with 8 slots, 8 heads and width 384")
     for option in ("candidate_tiled_feedback", "candidate_split_report"):
         if getattr(c, option) and not (fp32_router and c.rollout_grouped_router):
-            raise ValueError(f"{option} requires the grouped IEEE FP32 "
+            raise ValueError(f"{option} requires the grouped FP32 "
                              "Triton router with 8 slots, 8 heads and width 384")
     if c.learner_grid_init_partials and not (
             c.candidate_router_triton and c.grid_layers and c.grid_width == 128):
@@ -172,38 +173,36 @@ def _check_rollout_cache(c: HistoryPPOConfig) -> None:
 
 def _check_rollout_graphs(c: HistoryPPOConfig) -> None:
     if c.rollout_grouped_tiles and not (
-            not c.tf32 and c.candidate_router_width == 384
+            c.candidate_router_width == 384
             and c.candidate_router_slots == 8):
-        raise ValueError("rollout_grouped_tiles requires 384-wide grouped IEEE FP32 inference")
+        raise ValueError("rollout_grouped_tiles requires 384-wide grouped FP32 inference")
     if c.rollout_router_columns and not (
-            not c.tf32 and c.candidate_router_width == 384
+            c.candidate_router_width == 384
             and c.candidate_router_slots == 8 and c.candidate_router_heads == 8):
-        raise ValueError("rollout_router_columns requires the grouped IEEE FP32 Borel 2 router")
+        raise ValueError("rollout_router_columns requires the grouped FP32 Borel 2 router")
     if c.rollout_summary_graph and not (
-            not c.tf32
-            and c.round_summary_tokens == 4 and c.round_summary_layers == 2
+            c.round_summary_tokens == 4 and c.round_summary_layers == 2
             and c.max_rounds == 16 and c.width == 128 and c.heads == 8
             and c.negative_slope == .01):
-        raise ValueError("rollout_summary_graph needs grouped Borel 2 summaries in IEEE FP32")
+        raise ValueError("rollout_summary_graph needs grouped Borel 2 summaries")
     if c.rollout_summary_pages and not (
             c.private_decoder_layers == 3 and c.grid_layers and c.grid_width == 128):
         raise ValueError("rollout_summary_pages needs the Borel 2 summary graph and decoder pages")
     if c.rollout_decoder_graph and not (
-            not c.tf32
-            and c.private_decoder_layers == 3 and c.private_query_slots == 4
+            c.private_decoder_layers == 3 and c.private_query_slots == 4
             and c.round_summary_tokens == 4 and c.max_rounds == 16
             and c.width == 128 and c.heads == 8 and c.negative_slope == .01
             and c.private_hidden == 1024 and c.trunk_hidden == 2048):
-        raise ValueError("rollout_decoder_graph needs grouped Borel 2 decoder pages in IEEE FP32")
+        raise ValueError("rollout_decoder_graph needs grouped Borel 2 decoder pages")
     if c.rollout_append_graph and not (
             c.rollout_snapshot_decoder_kv_cache
-            and c.grid_layers and not c.tf32):
-        raise ValueError("rollout_append_graph requires grouped paged grid inference in IEEE FP32")
+            and c.grid_layers):
+        raise ValueError("rollout_append_graph requires grouped paged grid inference")
     if c.rollout_rank_graph and not (
-            not c.tf32 and c.private_rank_layers == 4
+            c.private_rank_layers == 4
             and c.private_rank_width == 192 and c.private_rank_heads == 8
             and c.private_hidden == 1024):
-        raise ValueError("rollout_rank_graph needs grouped Borel 2 rank inference in IEEE FP32")
+        raise ValueError("rollout_rank_graph needs grouped Borel 2 rank inference")
     if c.rollout_live_norm and not c.rollout_grouped_graph:
         raise ValueError("rollout_live_norm requires rollout_grouped_graph")
     if c.rollout_fused_residual and not (c.rollout_grouped_graph
@@ -214,10 +213,9 @@ def _check_rollout_graphs(c: HistoryPPOConfig) -> None:
             c.rollout_grouped_graph and c.candidate_rank_readout
             and c.candidate_router_width == 384):
         raise ValueError("rollout_fused_readout requires a grouped graph and 384-wide rank readout")
-    if c.rollout_grouped_graph and not (
-            c.grid_width <= 128 and not c.tf32):
+    if c.rollout_grouped_graph and c.grid_width > 128:
         raise ValueError("rollout_grouped_graph requires rollout_grouped_router, "
-                         "a private decoder, grid width <= 128 and IEEE FP32")
+                         "a private decoder, grid width <= 128")
     if c.rollout_wide_projection and not c.rollout_batched_attention:
         raise ValueError('rollout_wide_projection requires rollout_batched_attention')
 
@@ -236,6 +234,8 @@ def _check_batches_and_ppo(c: HistoryPPOConfig) -> None:
             c.microbatch_candidates <= 0 or 0 < c.microbatch_matches < c.minibatch_matches):
         raise ValueError("balance_candidates needs a positive candidate target and "
                          "room for a full minibatch of matches")
+    if c.microbatch_adaptive and c.microbatch_candidates <= 0:
+        raise ValueError("microbatch_adaptive requires a positive microbatch_candidates budget")
     if c.microbatch_candidates < 0:
         raise ValueError("microbatch_candidates must not be negative")
     if c.microbatch_matches < 0:

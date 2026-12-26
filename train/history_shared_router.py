@@ -1,7 +1,7 @@
-"""Share immutable historical router projections within one device.
+"""Share frozen router projections or the full snapshot stack within one device.
 
-Ranks still build their ordinary local slot and candidate layout. Only matrix
-lookups in the grouped router use the second index. The learner has a distinct
+Router-only mode remaps matrix lookups. Full mode uses physical slots in
+each private layout. The learner has a distinct
 position for each rank and every learner rewrite is local. No KV, activation,
 history, observation, assignment or optimizer storage is exchanged here.
 """
@@ -47,7 +47,10 @@ def _plan(previous: dict[Key, int], owned: list[list[Key]], local: list[int]
     return slots, writers
 
 
-def _signature(model) -> tuple:
+def _signature(model, full: bool = False) -> tuple:
+    if full:
+        return tuple((id(p), p._version, p.data_ptr(), p.dtype, p.device, p.requires_grad)
+                     for p in (*model.parameters(), *model.buffers()))
     return tuple((id(p), p._version, p.data_ptr(), p.dtype, p.device)
                  for p in model.candidate_router.parameters())
 
@@ -58,16 +61,17 @@ def _layout(matrices: dict[str, torch.Tensor], capacity: int,
     offset = 0
     table = {}
     for name, value in sorted(matrices.items()):
-        if value.ndim != 2 or value.dtype != torch.float32:
-            raise ValueError("shared projections require FP32 matrices")
-        n, k = value.shape
-        size = capacity * n * k
+        if value.dtype != torch.float32:
+            raise ValueError("shared projections require FP32 tensors")
+        size = capacity * value.numel()
         if flat is not None:
             data = flat.narrow(0, offset, size)
-            if (n, k) in ((384, 384), (768, 384), (1536, 384), (384, 1536)):
+            if (name.startswith("cr.") and name.endswith(".weight")
+                    and value.shape in ((384, 384), (768, 384), (1536, 384), (384, 1536))):
+                n, k = value.shape
                 table[name] = data.view(capacity, k, n).transpose(1, 2)
             else:
-                table[name] = data.view(capacity, n, k)
+                table[name] = data.view(capacity, *value.shape)
         offset += (size + 63) // 64 * 64
     if not offset or (flat is not None and flat.numel() != offset):
         raise ValueError("invalid shared projection storage")
@@ -77,7 +81,11 @@ def _layout(matrices: dict[str, torch.Tensor], capacity: int,
 class SharedRouter:
     """An IPC allocation and the current rank's private control information."""
 
-    def __init__(self, reducer: SharedGpuReducer, *, reserve_slots: bool = False) -> None:
+    def __init__(self, reducer: SharedGpuReducer, *, reserve_slots: bool = False,
+                 full: bool = False, decoder_graph: bool = False) -> None:
+        self.full = full
+        self.decoder_graph = decoder_graph
+        self.current = None
         self.reducer = reducer
         self.reserve_slots = reserve_slots
         self.learner = reducer.local.index(reducer.rank)
@@ -93,11 +101,11 @@ class SharedRouter:
         live = {}
         for identity, actor in population.models.items():
             sha = population.metadata[identity]["sha256"]
-            signature = _signature(actor)
+            signature = _signature(actor, self.full)
             previous = self.seen.get(identity)
             if previous is None or previous[0]() is not actor:
-                if (identity <= 0 or any(p.device.type != "cpu" or p.requires_grad
-                                        for p in actor.parameters())
+                tensors = (*actor.parameters(), *actor.buffers()) if self.full else actor.parameters()
+                if (identity <= 0 or any(p.device.type != "cpu" or p.requires_grad for p in tensors)
                         or weights_digest(snapshot_weights(actor)) != sha):
                     raise RuntimeError("expected a verified frozen CPU policy")
             elif previous[1:] != (sha, signature):
@@ -111,7 +119,10 @@ class SharedRouter:
             return
         torch.cuda.synchronize(self.reducer.device)
         if heads is not None:
-            heads._drop_graphs()
+            if self.full:
+                heads._invalidate()  # drop every borrowed span before IPC teardown
+            else:
+                heads._drop_graphs()
         self.table.clear()
         if not self.reducer.is_leader:
             self.flat = None
@@ -135,10 +146,11 @@ class SharedRouter:
         if self.flat.device != r.device or self.flat.dtype != torch.float32:
             raise RuntimeError("unexpected device or dtype for shared router")
         _, self.table = _layout(matrices, capacity, self.flat)
-        mapping = torch.zeros(capacity, device=r.device, dtype=torch.int32)
-        if self.index is not None:
-            mapping[:self.capacity].copy_(self.index)
-        self.index = mapping
+        if not self.full:
+            mapping = torch.zeros(capacity, device=r.device, dtype=torch.int32)
+            if self.index is not None:
+                mapping[:self.capacity].copy_(self.index)
+            self.index = mapping
         self.capacity = capacity
         self.allocations += 1
 
@@ -150,10 +162,16 @@ class SharedRouter:
             target[slot].copy_(value)
         self.writes += 1
 
+    def _values(self, actor):
+        from train.history_snapshot_weights import _stack_values, _router_values
+        if self.full:
+            return _stack_values(actor, encoder=True, decoder_graph=self.decoder_graph)
+        return _router_values(actor)
+
     @torch.no_grad()
     def prepare(self, population, heads: SnapshotHeads | None) -> None:
         """Collectively install the resident history before the first decision."""
-        from train.history_snapshot_weights import RESERVED_SLOTS, _router_values
+        from train.history_snapshot_weights import RESERVED_SLOTS
 
         r = self.reducer
         # No peer can overwrite a previously exported projection until every
@@ -167,27 +185,45 @@ class SharedRouter:
         slots, writers = _plan(self.slots, owned, r.local)
         growing = need > self.capacity
         if growing:
-            matrices = _matrices(_router_values(population.actor))
+            matrices = self._values(population.actor)
+            if not self.full:
+                matrices = _matrices(matrices)
             if self.reserve_slots:
                 need = max(need, RESERVED_SLOTS)
             self._allocate(heads, matrices, ((need + 7) // 8) * 8)
             # The collector normally evicts its learner before PPO. Consecutive
             # collections can also keep an unchanged, trusted logical slot.
             # A new allocation has no copy of that rank's matrix yet.
-            if heads is not None and 0 in heads.slots:
+            if not self.full and heads is not None and 0 in heads.slots:
                 self._write(self.learner, matrices)
+        if self.full:
+            # Dense fallback kernels may read padding. Finish all rank-owned
+            # learner writes before releasing any reader, even on other streams.
+            current = _signature(population.actor, True)
+            if growing or heads is None or 0 not in heads.slots or current != self.current:
+                self._write(self.learner, matrices if growing else self._values(population.actor))
+            self.current = current
+            if heads is not None:
+                # A replacement model may reuse an identity with a different
+                # digest. Never let its predecessor hit the local slot cache.
+                for identity, record in list(heads.slots.items()):
+                    if identity and (identity not in population.models
+                                     or record.actor() is not population.models[identity]):
+                        del heads.slots[identity]
         for key, rank in writers.items():
             if rank == r.rank and (growing or key not in self.slots):
-                self._write(slots[key], _router_values(population.models[key[0]]))
+                self._write(slots[key], self._values(population.models[key[0]]))
         self.slots = slots
         torch.cuda.synchronize(r.device)
         dist.barrier()
 
     def _slot(self, identity: int, actor) -> int:
         if identity == 0:
+            if self.full and _signature(actor, True) != self.current:
+                raise RuntimeError("learner changed after shared snapshot preparation")
             return self.learner
         live = self.seen.get(identity)
-        if live is None or live[0]() is not actor or _signature(actor) != live[2]:
+        if live is None or live[0]() is not actor or _signature(actor, self.full) != live[2]:
             raise RuntimeError("unexpected frozen router during collection")
         return self.slots[identity, live[1]]
 
@@ -203,4 +239,5 @@ class SharedRouter:
         self.index = None
         self.slots.clear()
         self.seen.clear()
+        self.current = None
         self.capacity = 0

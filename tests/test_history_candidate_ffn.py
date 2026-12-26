@@ -15,7 +15,7 @@ def test_hidden_switch_and_stack(key):
     assert key not in config_dict(HistoryPPOConfig())
     valid = dict(candidate_router_rounds=4, candidate_router_width=384, negative_slope=.01, **opts)
     assert config_dict(HistoryPPOConfig(**valid))[key]
-    for invalid in (dict(tf32=True), dict(candidate_router_width=256),
+    for invalid in (dict(candidate_router_width=256),
                     dict(candidate_router_rounds=0), dict(negative_slope=.1)):
         with pytest.raises(ValueError, match=key):
             HistoryPPOConfig(**(valid | invalid))
@@ -180,3 +180,20 @@ def test_candidate_ffn_ordinary_paths(cuda, monkeypatch):
     layer.train()
     layer.cand_ffn[1].negative_slope = .02
     _run(layer, x, dy, True)
+
+
+def test_tf32_fused_hidden_forward_and_backward(cuda):
+    from tests.helpers import torch_mode
+
+    if torch.cuda.get_device_name() != "NVIDIA L40S":
+        pytest.skip("forward gate needs L40S")
+    layer, x, dy = _case(8193, cuda)
+    impl.enable_hidden_forward(cuda, layer)
+    impl.enable_hidden_grad(cuda, layer)
+    with torch_mode(tf32=True):
+        actual = _run(layer, x, dy, True)
+        expected = _run(layer, x, dy, False)
+        for a, b in zip(actual, expected, strict=True):
+            assert torch.isfinite(a).all()
+            assert (a - b).norm() <= 0.005 * b.norm()
+        assert impl._activation(x, layer.cand_ffn[0].weight, layer.cand_ffn[0].bias).isfinite().all()

@@ -23,7 +23,7 @@ def test_decoder_graph_requires_the_paged_borel2_recipe():
     flag = parse_resume_overrides(["rollout_decoder_graph=true"])
     chosen = HistoryPPOConfig(**dict(vars(cfg), **flag))
     assert chosen.rollout_decoder_graph and chosen.policy_config() == cfg.policy_config()
-    for values in (dict(tf32=True), dict(trunk_hidden=1536), dict(rollout_grouped_router=False),
+    for values in (dict(trunk_hidden=1536), dict(rollout_grouped_router=False),
                    dict(rollout_snapshot_decoder_kv_cache=False)):
         with pytest.raises(ValueError, match="rollout_decoder_graph"):
             HistoryPPOConfig(**dict(vars(chosen), **values))

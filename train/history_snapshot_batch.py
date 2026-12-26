@@ -494,10 +494,10 @@ def merged_log_probs(
     slope = cfg.negative_slope
     rank_tokens = None
     rank_groups = None
-    if grouped_tiles and (not grouped_router or torch.backends.cuda.matmul.allow_tf32):
-        raise ValueError("grouped_tiles needs IEEE FP32 grouped inference")
-    if heads.router_columns and (not grouped_router or torch.backends.cuda.matmul.allow_tf32):
-        raise ValueError("router_columns needs IEEE FP32 grouped inference")
+    if grouped_tiles and not grouped_router:
+        raise ValueError("grouped_tiles needs FP32 grouped inference")
+    if heads.router_columns and not grouped_router:
+        raise ValueError("router_columns needs FP32 grouped inference")
     if rank_graph and not (grouped_router and cfg.private_rank_layers):
         raise ValueError("rank_graph needs grouped rank inference")
     if short_graph and not grouped_graph:

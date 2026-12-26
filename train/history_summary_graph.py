@@ -33,6 +33,7 @@ class _Summaries:
         self.caller = torch.cuda.current_stream(memory.device)
         self.stream = torch.cuda.Stream(device=memory.device)
         self.pool = torch.cuda.graph_pool_handle()
+        self.tf32 = bool(torch.backends.cuda.matmul.allow_tf32)
         self.deterministic = torch.are_deterministic_algorithms_enabled()
         self.memory = memory.new_zeros(ROWS, length, memory.shape[-1])
         self.lengths = memory.new_zeros(ROWS, dtype=torch.long)
@@ -102,13 +103,14 @@ def replay_summaries(heads: SnapshotHeads, index_host: np.ndarray, span: int, re
     heads.summary_graph_attempts += 1
     cfg = heads.config
     if (not memory.is_cuda or memory.dtype != torch.float32 or torch.is_grad_enabled()
-            or torch.backends.cuda.matmul.allow_tf32 or not _fits(span, repeats, memory.shape[1])
+            or not _fits(span, repeats, memory.shape[1])
             or (cfg.width, cfg.heads, cfg.round_summary_tokens, cfg.round_summary_layers,
                 cfg.max_rounds, cfg.negative_slope) != (128, 8, 4, 2, 16, .01)):
         return None
     with torch.cuda.device(memory.device):
         graph = heads.summary_graph
-        if graph is None or graph.deterministic != torch.are_deterministic_algorithms_enabled():
+        if (graph is None or graph.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
+                or graph.deterministic != torch.are_deterministic_algorithms_enabled()):
             graph = heads.summary_graph = _Summaries(memory)
         try:
             return graph.run(heads, index_host, span, repeats, memory, lengths, seats, rounds)

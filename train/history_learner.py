@@ -230,7 +230,8 @@ class HistoryLearner:
     def minibatch_loss(self, rows: np.ndarray, *, graphs: LearnerGraphs | None = None,
                        branch_pairs_per_row: float | None = None,
                        value_backward_scale: float | None = None,
-                       prepared: PreparedInputs | None = None
+                       prepared: PreparedInputs | None = None,
+                       chunk_weights: dict[str, float] | None = None
                        ) -> dict[str, torch.Tensor]:
         if prepared is None:
             prepared = self._prepare_inputs(rows)
@@ -239,7 +240,7 @@ class HistoryLearner:
             raise RuntimeError("learner prefetch does not match the scheduled rows")
         return losses.minibatch_loss(self, prepared, graphs=graphs,
                                      branch_pairs_per_row=branch_pairs_per_row,
-                                     value_backward_scale=value_backward_scale)
+                                     value_backward_scale=value_backward_scale, chunk_weights=chunk_weights)
 
     def aux_coefficient(self) -> float:
         """This update's auxiliary-loss weight: ``aux_coef`` ramped linearly over
@@ -376,6 +377,66 @@ class HistoryLearner:
             for rows, moments in batches:
                 yield rows, moments, None
 
+    def _chunks(self, rows: np.ndarray) -> list[np.ndarray]:
+        cfg = self.config
+        budget = cfg.microbatch_candidates
+        chunks = self.buffer.match_chunks(rows, cfg.microbatch_matches, budget)
+        if not cfg.microbatch_adaptive:
+            return chunks
+        # Only a single oversized match can exceed the ordinary packing limit.
+        # Keep each decision's complete legal set, even if it alone exceeds it.
+        counts = self.buffer.compact()["cand_count"]
+        result = []
+        for chunk in chunks:
+            sizes = counts[chunk]
+            if sizes.sum() > budget:
+                start = total = 0
+                for i, size in enumerate(sizes):
+                    if i > start and total + size > budget:
+                        result.append(chunk[start:i])
+                        start, total = i, 0
+                    total += size
+                chunk = chunk[start:]
+            result.append(chunk)
+        return result
+
+    def _chunk_weights(self, chunks: list[np.ndarray]) -> list[dict[str, float]]:
+        """Convert row weighting to each auxiliary head's minibatch denominator."""
+        data = self.buffer.compact()
+        heads = self.actor.aux_head_names
+        counts = []
+        # A split match occurs alone. Its longest prefix contains all the
+        # next-token targets, so count them just once, even with tied prefixes.
+        owners = {}
+        for i, rows in enumerate(chunks):
+            play = ~np.isin(data["phase"][rows], EXCHANGE_PHASES)
+            count = dict(lead=int(play.sum()), response=int(play.sum()), next=0)
+            if "next" in heads:
+                keys, index = self.buffer._group_rows(rows)
+                lengths = np.zeros(len(keys), dtype=np.int64)
+                np.maximum.at(lengths, index, data["prefix"][rows])
+                for key, length in zip(keys, lengths):
+                    owners[key] = max(owners.get(key, (0, i)), (int(length), i))
+            if set(heads).intersection(("belief", "rank_count", "can_beat")):
+                hands = data["hidden"][rows].reshape(len(rows), 3, 54).sum(-1)
+                count["belief"] = int(hands.sum())
+                seats = (hands > 0).sum(-1)
+                count["rank_count"] = int(seats.sum())
+                if "can_beat" in heads:
+                    starts = data["cand_start"][rows]
+                    sizes = data["cand_count"][rows]
+                    passes = data["cand"][:, int(gd.ACT_TYPE)]
+                    k = self.config.can_beat_candidates
+                    picked = [min(k, n - (passes[s:s+n] > .5).sum()) for s, n in zip(starts, sizes)]
+                    count["can_beat"] = int(np.dot(seats * play, picked))
+            counts.append(count)
+        for length, i in owners.values():
+            counts[i]["next"] += length
+        total = sum(map(len, chunks))
+        totals = {k: max(1, sum(c[k] for c in counts)) for k in counts[0]}
+        return [{k: n * total / (totals[k] * len(rows)) for k, n in c.items()}
+                for rows, c in zip(chunks, counts)]
+
     def _accumulate_chunks(self, rows: np.ndarray, scale: float = 1.0, *,
                            prepared: PreparedInputs | None = None,
                            branch_pairs_per_row: float | None = None) -> dict[str, torch.Tensor]:
@@ -385,8 +446,8 @@ class HistoryLearner:
         loss = self.minibatch_loss
         if self.learner_graphs is not None:
             loss = partial(loss, graphs=self.learner_graphs)
-        chunks = self.buffer.match_chunks(rows, self.config.microbatch_matches,
-                                          self.config.microbatch_candidates)
+        chunks = self._chunks(rows)
+        overlap = getattr(self, "router_overlap", None)
         if branch_learning(self.config):
             if branch_pairs_per_row is None:
                 branch_pairs_per_row = self.branch_pairs(rows) / len(rows)
@@ -395,12 +456,9 @@ class HistoryLearner:
         if len(chunks) == 1:
             terms = loss(rows, value_backward_scale=scale, prepared=prepared)
             objective = terms["policy_total"] if scale == 1.0 else scale * terms["policy_total"]
-            overlap = getattr(self, "router_overlap", None)
             if overlap is None:
                 objective.backward()
             else:
-                # Only a single complete backward may publish gradients early.
-                # Accumulated chunks take the two reductions after the final one.
                 with overlap.watch():
                     objective.backward()
             self.learn_mark("backward")
@@ -414,12 +472,19 @@ class HistoryLearner:
         total_rows = float(len(rows))
         combined: dict[str, torch.Tensor] = {}
         try:
-            for chunk in chunks:
+            weights = self._chunk_weights(chunks) if self.config.microbatch_adaptive else None
+            for i, chunk in enumerate(chunks):
                 weight = float(len(chunk)) / total_rows
                 chunk_scale = scale * weight
-                terms = loss(chunk, value_backward_scale=chunk_scale, prepared=prepared)
+                terms = loss(chunk, value_backward_scale=chunk_scale, prepared=prepared,
+                             chunk_weights=weights[i] if weights else None)
                 prepared = None
-                (chunk_scale * terms["policy_total"]).backward()
+                objective = chunk_scale * terms["policy_total"]
+                if overlap is not None and i == len(chunks) - 1:
+                    with overlap.watch(accumulated=True):
+                        objective.backward()
+                else:
+                    objective.backward()
                 self.learn_mark("backward")
                 for key, value in terms.items():
                     if key in ("policy_total", "value_total"):
@@ -508,8 +573,7 @@ class HistoryLearner:
                 if following is not None:
                     # Host packing can overlap queued backward kernels. The single
                     # upload is ordered on this stream. Both networks wait for step().
-                    first = self.buffer.match_chunks(following, cfg.microbatch_matches,
-                                                     cfg.microbatch_candidates)[0]
+                    first = self._chunks(following)[0]
                     prepared = self._prepare_inputs(first)
                     mark("batch_and_upload")
                 reduced = self.reduce_gradients(terms is not None)

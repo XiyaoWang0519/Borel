@@ -34,7 +34,7 @@ def test_overlap_is_optional_and_validated():
     assert parse_resume_overrides(["ddp_overlap_router=true"]) == {"ddp_overlap_router": True}
     kwargs = dict(ddp_overlap_router=True, candidate_router_width=384, candidate_router_rounds=4)
     assert HistoryPPOConfig(**kwargs).ddp_overlap_router
-    for bad in (dict(tf32=True), dict(candidate_router_width=192),
+    for bad in (dict(candidate_router_width=192),
                 dict(candidate_router_rounds=2), dict(learner_cuda_graphs=True)):
         with pytest.raises(ValueError, match="ddp_overlap_router"):
             HistoryPPOConfig(**(kwargs | bad))
@@ -88,7 +88,7 @@ def test_mixed_chunks_never_publish_a_partial_gradient(monkeypatch):
         "policy_total": sum(p.sum() * float(rows[0]) for p in params)}
     try:
         t._accumulate_chunks(np.array([1, 1, 7]), scale=2.)
-        assert t.microbatches == 2 and overlap.pending is None
+        assert t.microbatches == 2 and overlap.pending is not None
         assert overlap.average(True) == 1
         assert all(torch.allclose(p.grad, torch.full_like(p, 6.)) for p in params)
         ids = [id(p.grad) for p in params]
@@ -109,7 +109,7 @@ def test_mixed_chunks_never_publish_a_partial_gradient(monkeypatch):
         # Padding contributions must ignore all the previous nonzero gradients.
         assert overlap.average(False) == 0
         assert not torch.count_nonzero(overlap.reducer.buffer)
-        assert overlap.counts == dict(early=1, deferred=1, padding=1)
+        assert overlap.counts == dict(early=2, deferred=0, padding=1)
     finally:
         overlap.close()
 
@@ -147,19 +147,20 @@ def _worker(rank, world, devices, rendezvous):
             # Leave one gradient missing on rank one. No rank can skip a barrier.
             if rank == 1:
                 grads[2] = None
-            for p, g in zip(params, grads):
-                p.grad = g
+            previous = [torch.randn(p.shape, device=device, generator=gen) for p in params]
+            for p, g, initial in zip(params, grads, previous):
+                p.grad = initial.clone() if g is None else initial + g
             assert reducer.average_gradients(params, real) == active
             expected = [p.grad.clone() for p in params] if active else []
             for p in params:
                 p.grad = None
             if real:
-                with overlap.watch():
-                    params[2].grad = grads[2]
-                    params[1].backward(grads[1])
+                for p, initial in zip(params, previous):
+                    p.grad = initial.clone()
+                with overlap.watch(accumulated=True):
+                    torch.autograd.backward([p for p, g in zip(params, grads) if g is not None],
+                                            [g for g in grads if g is not None])
                     assert (overlap.pending is not None) == (rank != 1)
-                    for i in [0, *range(3, len(params))]:
-                        params[i].grad = grads[i]
             assert overlap.average(real) == active
             if active:
                 assert all(torch.equal(p.grad.view(torch.int32), g.view(torch.int32))
@@ -188,3 +189,19 @@ def test_ipc_early_and_deferred_slices_match_single_sum(tmp_path, spread):
     world = 4
     devices = [i % 2 if spread else 0 for i in range(world)]
     mp.spawn(_worker, args=(world, devices, (tmp_path / "rendezvous").as_uri()), nprocs=world)
+
+
+def test_final_chunk_waits_for_each_leaf_even_with_existing_gradients(monkeypatch):
+    actor, params = _models()
+    overlap = _cpu_reducer(monkeypatch, actor, params)
+    try:
+        for p in params:
+            p.grad = torch.ones_like(p)
+        with overlap.watch(accumulated=True):
+            overlap.early[0].sum().backward()
+            assert overlap.pending is None
+        assert overlap.average(True) == 1
+        assert overlap.counts["deferred"] == 1
+        assert torch.all(overlap.early[0].grad == 2) and torch.all(overlap.early[1].grad == 1)
+    finally:
+        overlap.close()

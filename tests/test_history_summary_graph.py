@@ -19,7 +19,7 @@ def test_summary_graph_config_and_bounds():
     flag = parse_resume_overrides(["rollout_summary_graph=true"])
     chosen = HistoryPPOConfig(**dict(vars(cfg), **flag))
     assert chosen.rollout_summary_graph and chosen.policy_config() == cfg.policy_config()
-    for values in (dict(tf32=True), dict(round_summary_layers=1), dict(rollout_grouped_router=False)):
+    for values in (dict(round_summary_layers=1), dict(rollout_grouped_router=False)):
         with pytest.raises(ValueError, match="rollout_summary_graph"):
             HistoryPPOConfig(**dict(vars(chosen), **values))
     for shape in ((1, 1, 65), (16, 2, 128), (8, 4, 107)):

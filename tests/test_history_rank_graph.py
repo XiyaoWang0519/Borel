@@ -22,7 +22,7 @@ def test_rank_graph_is_runtime_only():
     enabled = HistoryPPOConfig(**dict(vars(cfg), rollout_rank_graph=True))
     assert config_dict(enabled)["rollout_rank_graph"]
     assert enabled.policy_config() == cfg.policy_config()
-    for change in (dict(tf32=True), dict(rollout_grouped_router=False), dict(private_rank_width=160)):
+    for change in (dict(rollout_grouped_router=False), dict(private_rank_width=160)):
         with pytest.raises(ValueError, match="rollout_rank_graph"):
             HistoryPPOConfig(**dict(vars(enabled), **change))
 

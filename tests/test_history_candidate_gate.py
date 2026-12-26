@@ -16,8 +16,7 @@ def test_gate_runtime_setting_and_stack():
     with pytest.raises(ValueError, match="384-wide"):
         HistoryPPOConfig(**options)
     cfg = dict(candidate_router_rounds=4, candidate_router_width=384, **options)
-    with pytest.raises(ValueError, match="IEEE"):
-        HistoryPPOConfig(tf32=True, **cfg)
+    assert HistoryPPOConfig(tf32=True, **cfg).learner_candidate_gate
     assert config_dict(HistoryPPOConfig(**cfg))[key] is True
     layer = CandidateBoardRound(384)
     assert not layer.fused_gate

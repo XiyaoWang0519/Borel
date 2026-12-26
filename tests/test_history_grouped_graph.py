@@ -30,7 +30,7 @@ def test_graph_configuration_is_runtime_only():
     assert "rollout_short_graph" not in config_dict(enabled)
     assert config_dict(short)["rollout_short_graph"]
     assert short.policy_config() == base.policy_config()
-    for override in (dict(rollout_grouped_router=False), dict(tf32=True), dict(grid_width=192)):
+    for override in (dict(rollout_grouped_router=False), dict(grid_width=192)):
         with pytest.raises(ValueError, match="rollout_grouped_graph"):
             config(**{**flags, **override}, rollout_grouped_graph=True)
 
@@ -139,7 +139,7 @@ def test_grouped_tile_configuration_is_runtime_only():
     assert "rollout_grouped_tiles" not in config_dict(base)
     assert config_dict(enabled)["rollout_grouped_tiles"]
     assert enabled.policy_config() == base.policy_config()
-    for override in (dict(rollout_grouped_router=False), dict(tf32=True),
+    for override in (dict(rollout_grouped_router=False),
                      dict(candidate_router_width=256)):
         with pytest.raises(ValueError, match="rollout_grouped_tiles"):
             config(**{**flags, **override}, rollout_grouped_tiles=True)
@@ -155,7 +155,7 @@ def test_candidate_tiling_is_runtime_only(name):
     assert name not in config_dict(base)
     assert config_dict(enabled)[name]
     assert enabled.policy_config() == base.policy_config()
-    for override in (dict(rollout_grouped_router=False), dict(tf32=True),
+    for override in (dict(rollout_grouped_router=False),
                      dict(candidate_router_heads=4), dict(candidate_router_width=256)):
         with pytest.raises(ValueError, match=name):
             config(**{**flags, **override, name: True})
@@ -293,6 +293,17 @@ def test_graph_weights_padding_replay_and_fallback(match, grouped_tiles, full, m
             check([3, 1, 2], [0, 2, 5], shared=True, candidates=count, live_norm=True)
         assert heads.router_graph is not recaptured and heads.router_graph.live_norm
         assert heads.router_graph.replays == 4
+    if full and torch.cuda.get_device_capability()[0] >= 8:
+        from tests.helpers import torch_mode
+
+        previous = heads.router_graph
+        with torch_mode(tf32=True):
+            check([3, 1, 2], [0, 2, 5])
+            assert heads.router_graph is not previous and heads.router_graph.tf32
+            check([3, 1, 2], [0, 2, 5], first=1)
+            assert heads.router_graph.replays == 2
+        check([3, 1, 2], [0, 2, 5])
+        assert not heads.router_graph.tf32
     for i in range(6, 12):
         heads.slot(i, actors[0])
     assert heads.router_graph is None
@@ -308,7 +319,7 @@ def test_candidate_partials_do_not_affect_collection_or_checkpoint_layout():
     assert "learner_candidate_partials" not in config_dict(base)
     assert config_dict(enabled)["learner_candidate_partials"]
     assert enabled.policy_config() == base.policy_config()
-    for override in (dict(candidate_router_triton=False), dict(tf32=True),
+    for override in (dict(candidate_router_triton=False),
                      dict(candidate_router_heads=4), dict(candidate_router_width=256)):
         with pytest.raises(ValueError, match="learner_candidate_partials"):
             config(**{**flags, **override}, learner_candidate_partials=True)
@@ -323,7 +334,7 @@ def test_router_columns_only_change_the_grouped_stack():
     assert "rollout_router_columns" not in config_dict(base)
     assert config_dict(enabled)["rollout_router_columns"]
     assert enabled.policy_config() == base.policy_config()
-    for override in (dict(rollout_grouped_router=False), dict(tf32=True),
+    for override in (dict(rollout_grouped_router=False),
                      dict(candidate_router_heads=4), dict(candidate_router_width=256)):
         with pytest.raises(ValueError, match="rollout_router_columns"):
             config(**{**flags, **override}, rollout_router_columns=True)

@@ -31,6 +31,9 @@ def _base_config(**extra) -> HistoryPPOConfig:
 
 
 def test_microbatch_config_and_resume_override():
+    with pytest.raises(ValueError, match="microbatch_adaptive"):
+        _base_config(microbatch_adaptive=True)
+    assert parse_resume_overrides(["microbatch_adaptive=true"]) == {"microbatch_adaptive": True}
     assert parse_resume_overrides(["microbatch_candidates=16000"]) == {"microbatch_candidates": 16000}
     with pytest.raises(ValueError, match="microbatch_candidates"):
         _base_config(microbatch_candidates=-1)
@@ -218,3 +221,36 @@ def test_candidate_balance_preserves_random_tail_and_complete_matches(monkeypatc
     order = np.arange(4)
     assert not balance_full_batches(order, np.array([40, 41, 9, 10]), 2, 20)
     np.testing.assert_array_equal(order, np.arange(4))
+
+
+@pytest.mark.parametrize("summary", [False, True])
+def test_adaptive_preserves_full_minibatch_auxiliary_gradients(tmp_path, summary):
+    from dataclasses import replace
+
+    cfg = _base_config(steps_per_update=80, aux_heads="next,belief,outcome,lead,rank_count,can_beat",
+                       round_summary_tokens=4 if summary else 0)
+    t = HistoryTrainer(cfg, tmp_path)
+    t.collect()
+    t.learn_summary()
+    rows = np.concatenate(list(t.buffer.match_groups().values())[:4])
+    counts = t.buffer.compact()["cand_count"]
+    params = [*t.actor.parameters(), *t.critic.parameters()]
+    ref = t.backward_minibatch(rows)
+    grads = [p.grad.clone() if p.grad is not None else None for p in params]
+    for p in params:
+        p.grad = None
+    budget = int(counts[rows].sum() // 8)
+    t.config = replace(cfg, microbatch_adaptive=True, microbatch_candidates=budget,
+                       microbatch_matches=8)
+    chunks = t._chunks(rows)
+    assert len(chunks) > 4
+    assert np.array_equal(np.concatenate(chunks), rows)
+    assert all(counts[c].sum() <= budget or len(c) == 1 for c in chunks)
+    actual = t.backward_minibatch(rows)
+    for key in ("policy_loss", "value_loss", "aux_loss", "response_loss", "next_loss",
+                "belief_loss", "rank_count_loss", "can_beat_loss", "lead_loss"):
+        torch.testing.assert_close(actual[key], ref[key], atol=1e-5, rtol=1e-5, msg=key)
+    for p, grad in zip(params, grads, strict=True):
+        torch.testing.assert_close(p.grad, grad, atol=1e-4, rtol=1e-4)
+    t.config = replace(t.config, microbatch_candidates=int(counts[rows].sum()))
+    assert t._chunks(rows)[0] is rows

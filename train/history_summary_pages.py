@@ -169,7 +169,7 @@ def prepare_pages(cache: PagedHistoryCache, heads: SnapshotHeads, entries: list[
     heads.summary_page_attempts += 1
     pool, cfg = cache.pool, heads.config
     if (pool.device.type != "cuda" or pool.dtype != torch.float32 or torch.is_grad_enabled()
-            or not heads.encoder or torch.is_autocast_enabled("cuda") or torch.backends.cuda.matmul.allow_tf32
+            or not heads.encoder or torch.is_autocast_enabled("cuda")
             or (pool.page_tokens, pool.width, pool.heads, pool.decoder_layers, pool.grid_width)
             != (64, 128, 8, 3, 128)
             or (cfg.max_rounds, cfg.round_summary_tokens, cfg.round_summary_layers, cfg.negative_slope)
@@ -185,7 +185,8 @@ def prepare_pages(cache: PagedHistoryCache, heads: SnapshotHeads, entries: list[
         if torch.cuda.is_current_stream_capturing():
             return None
         graphs = heads.summary_page_graphs.get(width)
-        if graphs is None or graphs.deterministic != torch.are_deterministic_algorithms_enabled():
+        if (graphs is None or graphs.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
+                or graphs.deterministic != torch.are_deterministic_algorithms_enabled()):
             require_page_stack(pool.device)
             graphs = heads.summary_page_graphs[width] = _PageGraphs(pool.memory, width)
         key = span, repeats

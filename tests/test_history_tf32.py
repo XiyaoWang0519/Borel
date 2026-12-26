@@ -147,3 +147,35 @@ def test_cuda_trainer_effective_tf32(tmp_path):
         configure_float32_precision(True)
         tf32 = (a @ b - exact).abs().max().item()
         assert tf32 > 10 * ieee
+
+
+
+@pytest.mark.parametrize("tf32", [False, True])
+def test_graph_projection_plans_follow_matmul_precision(monkeypatch, tf32):
+    """Build the real plan constructors on CPU without importing CUDA kernels."""
+    import sys
+    from types import SimpleNamespace
+    from tests.helpers import torch_mode
+    from train.history_append_graph import _AppendGraph
+    from train.history_decoder_graph import _DecoderGraph
+    from train.history_rank_graph import _RankGraph
+    from train.history_summary_graph import _Summaries
+
+    def projection(tiles, block, tf32, *, padded):
+        assert padded
+        return SimpleNamespace(tf32=tf32)
+
+    monkeypatch.setitem(sys.modules, "train.history_grouped_router", SimpleNamespace(_TileProjection=projection))
+    monkeypatch.setattr(torch.cuda, "current_stream", lambda device: None)
+    monkeypatch.setattr(torch.cuda, "Stream", lambda device: None)
+    monkeypatch.setattr(torch.cuda, "graph_pool_handle", lambda: None)
+    x = torch.empty(1, 128)
+    pool = SimpleNamespace(memory=x, device=x.device, page_tokens=64, width=128)
+    with torch_mode(tf32=tf32):
+        append = _AppendGraph(pool)
+        rank = _RankGraph(SimpleNamespace(capacity=8), x, True)
+        decoder = _DecoderGraph(x)
+        summary = _Summaries(x)
+        assert summary.tf32 is tf32
+        for plan in [append.project, *rank.plans.values(), *decoder.plans.values()]:
+            assert plan.tf32 is tf32

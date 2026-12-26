@@ -21,7 +21,7 @@ def test_append_graph_is_runtime_only():
     assert "rollout_append_graph" not in config_dict(cfg)
     assert config_dict(enabled)["rollout_append_graph"]
     assert enabled.policy_config() == cfg.policy_config()
-    for key in ("tf32", "rollout_triton_paged_attention", "rollout_grouped_router"):
+    for key in ("rollout_triton_paged_attention", "rollout_grouped_router"):
         with pytest.raises(ValueError, match="rollout_append_graph"):
             HistoryPPOConfig(**{**vars(enabled), key: not getattr(enabled, key)})
 

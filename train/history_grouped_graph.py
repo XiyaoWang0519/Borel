@@ -75,6 +75,7 @@ class _RouterGraph:
             from train.history_candidate_gate import require_gate_stack
             require_gate_stack(state.device, "rollout_fused_residual")
         self.shapes = _WIDE_SHAPES if grouped_tiles else _SHAPES
+        self.tf32 = bool(torch.backends.cuda.matmul.allow_tf32)
         self.deterministic = torch.are_deterministic_algorithms_enabled()
         self.device = state.device
         self.tiles = torch.empty((sum(_capacity(*s) for s in self.shapes), 3),
@@ -129,7 +130,7 @@ class _RouterGraph:
         for repeat, block in self.shapes:
             limit = _capacity(repeat, block)
             plans[repeat, block] = _TileProjection(
-                self.tiles[base:base + limit], block, tf32=False, padded=True,
+                self.tiles[base:base + limit], block, tf32=self.tf32, padded=True,
                 wide_board=self.grouped_tiles and repeat == cfg.candidate_router_slots)
             base += limit
         cand = plans[0, 128 if self.grouped_tiles else 64]
@@ -242,14 +243,15 @@ def replay_grouped(heads: SnapshotHeads, layout: MergedLayout, slots: Sequence[i
     """Return None for layouts handled by the ordinary grouped forward."""
     heads.graph_attempts += 1
     if (torch.is_grad_enabled() or not state.is_cuda or state.dtype != torch.float32
-            or torch.backends.cuda.matmul.allow_tf32 or heads.config.grid_width > 128
+            or heads.config.grid_width > 128
             or not layout.identity_streams or len(slots) > GROUPS
             or not 0 < len(layout.rows) <= ROWS or not 0 < len(fields["cand_row"]) <= CANDIDATES
             or not 0 < positions.size(1) <= LENGTH):
         return None
     with torch.cuda.device(state.device):
         graph = heads.router_graph
-        if (graph is None or graph.four_warps != four_warps
+        if (graph is None or graph.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
+                or graph.four_warps != four_warps
                 or graph.review_shared != review_shared
                 or graph.tiled_feedback != tiled_feedback
                 or graph.split_report != split_report

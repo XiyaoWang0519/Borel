@@ -106,7 +106,7 @@ def critic_loss(learner: HistoryLearner, batch: TrainingBatch,
 
 def minibatch_loss(learner: HistoryLearner, prepared: PreparedInputs, *,
                    graphs: LearnerGraphs | None, branch_pairs_per_row: float | None,
-                   value_backward_scale: float | None) -> dict[str, torch.Tensor]:
+                   value_backward_scale: float | None, chunk_weights: dict[str, float] | None = None) -> dict[str, torch.Tensor]:
     """Compute the same loss terms for eager, prefetched and graph-backed batches."""
     cfg = learner.config
     predict = cfg.response_mode != "none"
@@ -192,6 +192,15 @@ def minibatch_loss(learner: HistoryLearner, prepared: PreparedInputs, *,
         policy_total = surrogate - cfg.entropy * explore["entropy_weighted"]
     else:
         policy_total = surrogate - cfg.entropy * mean_entropy
+    if chunk_weights is not None:
+        for name, factor in chunk_weights.items():
+            stats = response_stats if name == "response" else aux_stats
+            for key in stats:
+                if key.startswith(name + "_") and key != "can_beat_labels_per_row":
+                    stats[key] = stats[key] * factor
+        if heads:
+            aux_stats["aux_loss"] = sum((aux_stats[name + "_loss"] for name in heads
+                                         if name != "branch"), state.new_zeros(()))
     if response_stats:
         policy_total = policy_total + cfg.response_coef * response_stats["response_loss"]
     if aux_stats:

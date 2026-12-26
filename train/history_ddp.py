@@ -107,11 +107,12 @@ class HistoryDDPTrainer(HistoryTrainer):
                     and all(len(peers) > 1 for peers in self.shared_reducer.groups.values())):
                 from train.history_shared_adam import SharedAdam
                 self.shared_adam = SharedAdam(self.shared_reducer)
-            if (self.config.ddp_shared_router
+            if ((self.config.ddp_shared_router or self.config.ddp_shared_snapshots)
                     and all(len(peers) > 1 for peers in self.shared_reducer.groups.values())):
                 from train.history_shared_router import SharedRouter
-                self.shared_router = SharedRouter(self.shared_reducer,
-                                                  reserve_slots=self.config.rollout_reserve_slots)
+                self.shared_router = SharedRouter(
+                    self.shared_reducer, reserve_slots=self.config.rollout_reserve_slots,
+                    full=self.config.ddp_shared_snapshots, decoder_graph=self.config.rollout_decoder_graph)
         self.check_precision()
         config = self.config
         if self.rank:

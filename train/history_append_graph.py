@@ -81,6 +81,7 @@ class _AppendGraph:
         # A pool grows by replacing every storage, even for unchanged weights.
         self.memory = weakref.ref(pool.memory)
         self.caller = torch.cuda.current_stream(pool.device)
+        self.tf32 = bool(torch.backends.cuda.matmul.allow_tf32)
         self.deterministic = torch.are_deterministic_algorithms_enabled()
         self.fields = torch.empty((8, EVENTS), device=pool.device, dtype=torch.long)
         self.tokens = torch.empty((EVENTS, TOKEN_DIM), device=pool.device, dtype=torch.uint8)
@@ -88,7 +89,7 @@ class _AppendGraph:
                                   device=pool.device, dtype=torch.long)
         self.positions = pool.memory.new_zeros(SPAN, pool.width)
         self.tiles = torch.empty((TILES, 3), dtype=torch.int32, device=pool.device)
-        self.project = _TileProjection(self.tiles, BLOCK, False, padded=True)
+        self.project = _TileProjection(self.tiles, BLOCK, self.tf32, padded=True)
         self.graph = None
 
     def _body(self, heads: SnapshotHeads, pool: KVPagePool, layout: PagedAttentionLayout) -> None:
@@ -182,7 +183,7 @@ def replay_append(heads: SnapshotHeads, cache: PagedHistoryCache, slots: list[in
     heads.append_graph_attempts += 1
     pool = cache.pool
     if (pool.device.type != "cuda" or pool.dtype != torch.float32
-            or torch.is_grad_enabled() or torch.backends.cuda.matmul.allow_tf32
+            or torch.is_grad_enabled()
             or cache.attention_backend != "triton" or pool.grid_kv is None
             or len(metadata) != 2 or pool.page_tokens != 64 or span > SPAN or capacity > SPAN
             or len(slots) > STREAMS or max(counts) > QUERY or len(rows) > EVENTS):
@@ -194,7 +195,8 @@ def replay_append(heads: SnapshotHeads, cache: PagedHistoryCache, slots: list[in
                    rows, position, metadata, pool.page_tokens)
     with torch.cuda.device(pool.device):
         graph = heads.append_graph
-        if (graph is None or graph.memory() is not pool.memory
+        if (graph is None or graph.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
+                or graph.memory() is not pool.memory
                 or graph.deterministic != torch.are_deterministic_algorithms_enabled()):
             graph = _AppendGraph(pool)
             heads.append_graph = graph

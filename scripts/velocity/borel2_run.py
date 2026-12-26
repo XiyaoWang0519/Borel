@@ -103,6 +103,16 @@ def l40s_switches(config: HistoryPPOConfig, gpus: int, ranks: int) -> dict[str, 
     return switches([f"{key}=true" for key in sorted(selected)])
 
 
+def fast_tf32_switches(config: HistoryPPOConfig, gpus: int, ranks: int) -> dict[str, bool]:
+    """Keep compatible L40S kernels. Transition saved IEEE settings in one override."""
+    base = replace(config, ddp_shared_snapshots=False, microbatch_adaptive=False)
+    controls = l40s_switches(base, gpus, ranks)
+    controls.update(learner_small_attention=False, microbatch_adaptive=True)
+    if ranks > gpus:
+        controls.update(ddp_shared_router=False, ddp_shared_snapshots=True)
+    return {"tf32": True, **controls}
+
+
 def tf32_switches(config: HistoryPPOConfig, gpus: int, ranks: int) -> dict[str, bool]:
     """Transition from the IEEE preset atomically, including on a full resume."""
     available = l40s_switches(config, gpus, ranks)
@@ -270,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-source-change", action="store_true")
     settings = parser.add_mutually_exclusive_group()
     settings.add_argument("--set", action="append", default=[], metavar="KEY=BOOL")
-    settings.add_argument("--preset", choices=["l40s", "l40s-tf32"],
+    settings.add_argument("--preset", choices=["l40s", "l40s-tf32", "l40s-tf32-fast"],
                           help="select the Borel 2 L40S runtime switches for this process layout")
     parser.add_argument("--check-only", action="store_true")
     args = parser.parse_args(argv)
@@ -283,7 +293,7 @@ def main(argv: list[str] | None = None) -> int:
     if engine_digest() != ENGINE:
         raise ValueError("this recipe was verified on a different rules engine")
     config = recipe(args.seed, args.updates, args.ranks)
-    if args.preset == "l40s-tf32" and not args.resume:
+    if args.preset in ("l40s-tf32", "l40s-tf32-fast") and not args.resume:
         config = replace(config, tf32=True)
     controls = switches(args.set)
     first, prior = 0, 0.
@@ -292,7 +302,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("checkpoint digest mismatch")
         state = load_checkpoint(args.resume, "cpu")
         manifest = json.loads((args.resume.parent / "manifest.json").read_text(encoding="utf-8"))
-        if args.preset == "l40s-tf32" and state["config"].get("tf32") is True:
+        if args.preset in ("l40s-tf32", "l40s-tf32-fast") and state["config"].get("tf32") is True:
             config = replace(config, tf32=True)
         # Accept exactly the original layout or a previous four-match handoff.
         # Never accept a different candidate budget or a different optimizer batch.
@@ -304,6 +314,8 @@ def main(argv: list[str] | None = None) -> int:
         del state
     if args.preset == "l40s":
         controls = l40s_switches(config, args.gpus, args.ranks)
+    elif args.preset == "l40s-tf32-fast":
+        controls = fast_tf32_switches(config, args.gpus, args.ranks)
     elif args.preset == "l40s-tf32":
         controls = tf32_switches(config, args.gpus, args.ranks)
     if args.resume_four_matches:

@@ -150,7 +150,7 @@ For the current training path, see [Borel 2](#borel-2-reference-training). The l
 | `history_ddp.py` | prod | `python -m train.history_ddp`: one trainer per rank, gradients averaged over ranks. All ranks agree on rank 0's lineage before creating the population or writing the first event. At startup and after each update a single Gloo MAX over signed pairs checks the minimum and maximum FP64 sum of each parameter tensor. Nonfinite or unequal sums fail on all ranks |
 | `history_shared_reduce.py` | prod | `--ddp-backend ipc` packs gradients into per-rank CUDA buffers. Leaders sum locally in rank order and use NCCL between cards. Each peer owns one IPC handle per shared allocation. Release borrowed tensors before the owners exit |
 | `history_router_reduce.py` | opt-in | Reduce a complete candidate-router gradient slice while the remaining backward kernels are running |
-| `history_shared_router.py` | opt-in | Device-local storage for identical historical candidate projections, separate current-policy slots and private per-rank layouts |
+| `history_shared_router.py` | opt-in | Device-local storage for identical historical candidate projections or full snapshot stacks, separate current-policy slots and private per-rank layouts |
 | [history_ppo.py](history_ppo.py) | prod | Session, collection and update lifecycle, checkpoint timing and the single-process CLI |
 | [history_learner.py](history_learner.py) | prod | Value refresh, batch scheduling, prefetch, backward and gradient reduction hooks |
 | [history_losses.py](history_losses.py) | prod | Policy clipping, entropy, response and auxiliary losses, critic supervision |
@@ -773,6 +773,18 @@ current events and zero padding. Each call uses the current page assignment.
 Contexts over 1,024 positions and pools with other page sizes use the host path.
 The switch affects neither the page contents nor the learner.
 
+## Adaptive learner microbatches
+
+With a positive candidate budget, `--microbatch-adaptive` keeps normal
+whole-match packing up to `--microbatch-matches` (eight in the Borel 2 recipe).
+A match exceeding the budget splits between decisions. A single decision
+always keeps all actions and can exceed the budget. This bounds candidate
+counts, not total CUDA memory. Prefetch uses the same partition.
+The local minibatch retains its auxiliary loss denominators for play rows,
+unseen cards, active hands, labelled candidate-seat pairs and public tokens.
+Only the chunk containing a split match's longest prefix trains its next-token
+head. This can change gradients versus older chunk-local averaging.
+
 ## Ordered IPC sums
 
 `--ddp-fused-local-sum` (resume with `--resume-set ddp_fused_local_sum=true`)
@@ -785,12 +797,11 @@ The flag has no effect on single-process training or the Gloo backend.
 
 `--ddp-overlap-router` (resume with `--resume-set ddp_overlap_router=true`)
 is a separate experiment for IPC on one or two GPUs, with the four-round
-384-wide IEEE FP32 router. It does not enable the padded learner graphs.
-For a single backward, a temporary parameter hook checks that the entire
-router interval has gradients. A worker waits for the local copy and reduces
-that interval while the main stream finishes backward. An unused parameter,
-a different autograd order or multiple microbatches defer the copy to the
-end of backward. Every rank participates in both sums in the same order,
+384-wide FP32 router. It does not enable the padded learner graphs.
+On the final microbatch, temporary post-accumulation hooks wait for every
+router parameter to receive its final contribution. A worker reduces that
+interval while the main stream finishes backward. Missing or off-stream
+contributions defer publication until backward finishes. Every rank participates in both sums in the same order,
 including padding ranks. The count is carried once in the second sum. Both
 sums finish before the normal per-rank division, clipping and Adam step.
 `router_reductions` counts early, deferred and padding cases cumulatively
@@ -824,6 +835,14 @@ position, local slot map, biases, observations and public caches. The logical
 slot and candidate order is unchanged. Changing the device allocation drops
 the captures that reference it. One process or any device with a single
 rank leaves the collector in its regular mode.
+
+`--ddp-shared-snapshots` extends sharing to the entire frozen stack, including
+the public encoder, summarizer, packed decoder queries, rank biases, grid and
+action tower. It also requires `--batch-snapshot-encoder`. Each rank builds
+its own layout using physical slots keyed by identity and SHA-256. Learner
+positions are rank-exclusive. All writes finish before collection, and all
+readers release their spans and graphs before a resize. Parameter and buffer
+versions are checked during reuse. KV pools and assignments remain local.
 
 The ordinary per-process `snapshot_heads.bytes` count excludes the shared
 allocation. Count `snapshot_heads.shared_matrix_bytes` once per GPU. The
@@ -868,7 +887,7 @@ splits the feedback queries into disjoint groups of 16. The original sorted
 owner array identifies overflow blocks without a new sort, CPU synchronization
 or any change to candidate order. Each candidate still attends to all eight
 slots. Only the query axis is split. Backward retains its original reduction
-order. Requires grouped Triton inference, IEEE FP32, eight heads, eight slots
+order. Requires grouped Triton inference, FP32 weights, eight heads, eight slots
 and width 384. The switch is off by default. It applies to the learner,
 live grouped collection and replay of the merged graph.
 
@@ -902,7 +921,7 @@ the stacked inference copy. A slot rewrite transposes the storage once.
 The grouped Triton kernel already accepts explicit strides. The parameter
 shapes, total weight bytes, optimizer and checkpoint format stay the same.
 The switch applies to both ordinary grouped calls and CUDA replay. It requires
-IEEE FP32 grouped inference with eight slots and eight heads, and defaults
+FP32 grouped inference with eight slots and eight heads, and defaults
 to off. Non-grouped inference cannot use a stack packed this way.
 
 For an eight-slot, 384-wide FP32 grouped router,
@@ -913,7 +932,7 @@ both inside and outside graph capture. This switch changes neither the
 learner nor the order and contents of the candidate rows.
 
 `--rollout-append-graph` applies only to compact public-history appends on
-CUDA. It requires IEEE FP32, the grouped snapshot encoder, Triton paged
+CUDA. It requires FP32 weights, the grouped snapshot encoder, Triton paged
 attention and cached public projections for the decoder and grid. Page
 assignment, round boundaries and summary writes stay outside the graph. A
 fresh page map and new event rows drive each replay. Only live destinations
@@ -926,7 +945,7 @@ span or 32 consecutive slot groups) and all noncompact calls.
 projections on a slot write. Each replay reads the current private state,
 seat, round and prefix, along with indices into the existing public page
 pool. It writes no public cache. Only the standard three-layer, four-query,
-IEEE FP32 Borel 2 decoder and 1024/2048 residual trunk are eligible. The
+FP32 Borel 2 decoder and 1024/2048 residual trunk are eligible. The
 ordinary decoder handles one-slot calls, layouts below 96 or above 128
 decisions, fewer than 40 rows per padded slot, over 32 slots, shared streams
 and contexts over 160 positions. Page-pool or parameter reallocation requires
@@ -935,7 +954,7 @@ new capture. Check `snapshot_heads.decoder_graph_replays` to verify coverage.
 The separate `--rollout-rank-graph` option packs the 16 tokens of each
 private hand into the real row order for the four-layer, 192-wide, eight-head
 Borel 2 rank encoder. It requires `--rollout-grouped-router`, 1,024 private
-outputs and IEEE FP32. Dense and heavily padded calls use separate CUDA
+outputs and FP32 weights. Dense and heavily padded calls use separate CUDA
 graphs. Both read the live weight table, refresh every row and clear private
 scratch after returning real outputs. A resize or invalidation discards both
 graphs. Calls outside 96–128 rows or over 32 groups fall back. The dense
@@ -953,7 +972,7 @@ draws, policy version and cache lifetimes are unchanged. This option is off
 by default.
 
 `--rollout-grouped-graph` (resume with `--resume-set rollout_grouped_graph=true`)
-captures the merged grid and the four candidate rounds on CUDA. Use IEEE FP32,
+captures the merged grid and the four candidate rounds on CUDA. Use FP32 weights,
 `--rollout-grouped-router`, a private decoder and grid width at most 128.
 The graph reads the same stacked weights as the ordinary grouped call. It
 is released before any resize or invalidation. Each replay refreshes the
@@ -1052,7 +1071,7 @@ view uses ordinary clipping for that step. Check `clip_graph_counts`. Both
 the host check for finite gradients and the optimizer run outside this graph.
 
 `--learner-adam-graph` (resume with `--resume-set learner_adam_graph=true`)
-requires `--fused-adam` on CUDA and IEEE FP32. After the first real step of
+requires `--fused-adam` on CUDA with FP32 parameters. After the first real step of
 each update, capture both optimizer calls once on a side stream. Each replay
 follows the usual reduction, clipping, statistics read and finite check.
 Optimizer state, step counters and parameters stay at stable addresses from
@@ -1113,7 +1132,12 @@ order. Other layouts, small batches, inference and the board use ordinary operat
 
 ## Candidate feed-forward activations and gradients
 
-`--learner-hidden-grad` fuses the IEEE FP32 multiplication by the second
+The fused projections and grouped rollout graphs follow the CUDA matmul
+setting. Changing precision invalidates captured graphs. With `--tf32`,
+Triton rounds both projection operands to TF32 and accumulates in FP32.
+IEEE remains the default. Recheck numerical agreement on the target GPU.
+
+`--learner-hidden-grad` fuses the FP32 multiplication by the second
 weight matrix during backpropagation with the derivative of the in-place
 LeakyReLU. Each candidate saves one write and one read of 1,536 floats.
 The forward uses PyTorch by default. The independent L40S-only option

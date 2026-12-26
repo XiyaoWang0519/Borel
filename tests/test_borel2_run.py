@@ -492,3 +492,19 @@ def test_four_match_resume_transition_and_next_handoff(tmp_path, monkeypatch):
     state["config"]["microbatch_candidates"] = 18000
     with pytest.raises(ValueError, match="recipe mismatch"):
         run.main([*flags, str(tmp_path / "bad"), *source, "--resume-four-matches", "--check-only"])
+
+
+@pytest.mark.parametrize("gpus,ranks", [(1, 1), (1, 4), (2, 2), (2, 8)])
+def test_fast_tf32_preset_preserves_recipe(gpus, ranks):
+    base = run.recipe(42, 12, ranks)
+    ieee = replace(base, **run.l40s_switches(base, gpus, ranks))
+    flags = run.fast_tf32_switches(ieee, gpus, ranks)
+    fast = replace(ieee, **flags)
+    assert fast.policy_config() == base.policy_config()
+    assert fast.tf32 and fast.microbatch_adaptive and not fast.learner_small_attention
+    assert fast.ddp_shared_snapshots == (ranks > gpus)
+    assert fast.ddp_overlap_router == (ranks > 1)
+    assert fast.learner_hidden_forward and fast.learner_hidden_grad and fast.rollout_summary_pages
+    assert run.fast_tf32_switches(fast, gpus, ranks) == flags
+    assert replace(fast, rollout_grouped_tiles=True).rollout_grouped_tiles
+    assert replace(ieee, learner_small_attention=False, tf32=True).tf32

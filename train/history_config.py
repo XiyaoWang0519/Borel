@@ -363,7 +363,7 @@ class HistoryPPOConfig:
     rollout_live_norm: bool = _runtime_switch(
         "skip LayerNorm blocks beyond the actual candidate count in the grouped graph", collector=True)
     rollout_grouped_tiles: bool = _runtime_switch(
-        "wider IEEE FP32 grouped board and candidate projection tiles", collector=True)
+        "wider FP32 grouped board and candidate projection tiles", collector=True)
     rollout_router_columns: bool = _runtime_switch(
         "store grouped 384-wide router projections with contiguous output columns", collector=True)
     rollout_summary_graph: bool = _runtime_switch(
@@ -371,7 +371,7 @@ class HistoryPPOConfig:
     rollout_summary_pages: bool = _runtime_switch(
         "read and store completed public rounds directly in the L40S page cache", collector=True)
     rollout_decoder_graph: bool = _runtime_switch(
-        "compact the private decoder and trunk into a grouped IEEE FP32 CUDA graph", collector=True)
+        "compact the private decoder and trunk into a grouped FP32 CUDA graph", collector=True)
     rollout_rank_graph: bool = _runtime_switch(
         "CUDA graphs for the Borel 2 merged private rank encoder during collection", collector=True)
     rollout_early_ranks: bool = _runtime_switch(
@@ -403,9 +403,11 @@ class HistoryPPOConfig:
         False, "swap whole matches between full, shuffled minibatches above the candidate "
                "target. Changes step membership, preserving every sample and step count",
         resume=True)
+    microbatch_adaptive: bool = _runtime_switch(
+        "split oversized matches at decision boundaries and normalize auxiliary losses per minibatch")
     microbatch_candidates: int = _opt(
-        0, "target maximum number of legal candidates per learner microbatch. Keep whole "
-           "matches, even one above the target. 0 disables the target", resume=True)
+        0, "target maximum legal candidates per learner microbatch. Keep whole matches "
+           "unless --microbatch-adaptive is set. 0 disables the target", resume=True)
     microbatch_matches: int = _opt(
         0, "split each minibatch into match microbatches of at most this size to bound "
            "learner memory while keeping the same global minibatch and optimizer step "
@@ -457,6 +459,8 @@ class HistoryPPOConfig:
         "during the rest of backward (one or two GPUs)")
     ddp_shared_adam: bool = _runtime_switch(
         "apply a single synchronized Adam update per GPU with multiple IPC ranks")
+    ddp_shared_snapshots: bool = _runtime_switch(
+        "share the full frozen snapshot stack between IPC ranks on each GPU")
     ddp_shared_router: bool = _runtime_switch(
         "share immutable grouped router matrices across IPC ranks on the same GPU")
     ddp_coordinated_trim: bool = _runtime_switch(
