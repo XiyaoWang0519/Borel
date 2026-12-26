@@ -250,16 +250,21 @@ def test_sync_loop_copies_per_rank_logs_every_nth_pass(tmp_path: Path) -> None:
     (r / "segments" / "s1" / "rank-1" / "metrics.jsonl").write_text("r\n")
     env["GZ_SHM_SYNC_RANK_LOGS_EVERY"] = "3"
     body = """
-GZ_SHM_SYNC_SECS=1
-gz_start_sync
-for _ in $(seq 150); do [ -f "$R_HOME/segments/s1/rank-1/metrics.jsonl" ] && break; sleep 0.1; done
-sleep 0.5   # the file appears while the full pass is still copying; let that pass log its result line
-kill "$GZ_SYNC_PID"; wait "$GZ_SYNC_PID" 2>/dev/null || true
+GZ_SHM_SYNC_SECS=0
+# The file appears during the first rsync. Wait for both copies to finish.
+log="$R/../passes.log"
+gz_start_sync 2>"$log"
+for _ in $(seq 300); do
+    grep -q ' sync .* rc=0 .* full$' "$log" && break
+    sleep 0.05
+done
+gz_stop_sync
+cat "$log" >&2
 """
     proc = _run_lib(body, env, timeout=60)
     assert proc.returncode == 0, proc.stderr
-    modes = [line.rsplit(" ", 1)[-1] for line in proc.stderr.splitlines() if " sync " in line and " rc=" in line]
-    assert modes[:3] == ["light", "light", "full"], proc.stderr
+    passes = re.findall(r" sync .* rc=(\d+) .* (\w+)$", proc.stderr, re.MULTILINE)
+    assert passes[:3] == [("0", "light"), ("0", "light"), ("0", "full")], proc.stderr
     assert (r_home / "segments" / "s1" / "rank-1" / "metrics.jsonl").read_text() == "r\n"
 
 

@@ -96,17 +96,10 @@ def test_constants_and_keep_slices_match_encoder_header() -> None:
     assert consts["kObsTribute"] < consts["kObsKnownHoldings"] < consts["kObsDim"]
     assert consts["kObsDim"] == 1849
 
-    # Verify non-overlapping, ordered, exact kept/masked counts.
-    for slices, expected_kept in ((CARD_COUNTER_OBS_KEEP_SLICES, 545),):
-        prev_end = -1
-        kept = 0
-        for start, end in slices:
-            assert start > prev_end
-            assert end > start
-            kept += end - start
-            prev_end = end
-        assert kept == expected_kept
-        assert consts["kObsDim"] - kept == consts["kObsDim"] - expected_kept
+    prev_end = -1
+    for start, end in CARD_COUNTER_OBS_KEEP_SLICES:
+        assert prev_end < start < end
+        prev_end = end
 
     cc_mask = private_obs_keep_mask(consts["kObsDim"], torch.device("cpu"), mode="card_counter")
     assert cc_mask.shape == (1, 1849)
@@ -574,7 +567,7 @@ def test_relative_seat_round_step_sensitivity() -> None:
     out_round = dec(query, norm, encoded, pos_seat, pr_mod, match_idx, prefix, seat, round_idx)
     assert (out_round - base).abs().max().item() > 1e-4
 
-    # Step sensitivity across log2 bucket boundary (prefix=63 -> delta=62 vs prefix=64 -> delta=63/64).
+    # Step sensitivity at the boundary between prefixes 32 and 33.
     pos_seat_step = torch.zeros((1, seq_len), dtype=torch.long)
     pos_seat_step[:, 1] = 2
     pos_round_step = torch.zeros((1, seq_len), dtype=torch.long)

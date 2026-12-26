@@ -17,12 +17,8 @@ PHASES = {"env_pending", "events_and_rounds", "metadata_and_assignment", "input_
           "decision_download", "buffer_and_counters", "env_step"}
 
 
-def player(seed):
-    return tiny_actor(seed)
-
-
 def test_profile_leaves_rows_choices_and_streams_unchanged():
-    policies = {i: player(17 + i) for i in (0, 1, 2)}
+    policies = {i: tiny_actor(17 + i) for i in (0, 1, 2)}
     runs = []
     for profile in (False, True):
         collector = rollout.HistoryCollector(

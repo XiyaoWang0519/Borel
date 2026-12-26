@@ -1,31 +1,15 @@
 """Shared advantage semantics: terminal boundaries, padding and explicit bootstrap."""
-from pathlib import Path
-import subprocess
-import sys
-
 import numpy as np
 
+from tests.support.isolated import run_isolated
 from train.advantages import compute_gae
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_advantage_module_does_not_import_a_training_runtime():
-    script = """
-import importlib.abc
-import sys
-sys.path.insert(0, sys.argv[1])
-class NoRuntime(importlib.abc.MetaPathFinder):
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname.split('.')[0] in {'torch', 'gd'}:
-            raise RuntimeError(f'advantage estimation imported {fullname}')
-sys.meta_path.insert(0, NoRuntime())
-from train.advantages import compute_gae
-assert compute_gae([1.], [3.], [True])[1].tolist() == [3.]
-"""
-    done = subprocess.run([sys.executable, '-I', '-c', script, str(ROOT)],
-                          capture_output=True, text=True, timeout=30)
-    assert done.returncode == 0, done.stderr
+    run_isolated("""
+        from train.advantages import compute_gae
+        assert compute_gae([1.], [3.], [True])[1].tolist() == [3.]
+    """, blocked_packages={"torch", "gd"}, blocked_modules=set())
 
 
 def test_bootstrap_broadcasts_over_batch_axes_and_stops_at_terminal():

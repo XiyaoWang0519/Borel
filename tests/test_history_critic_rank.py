@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import socket
-import sys
 from pathlib import Path
 
 import gd
@@ -18,7 +17,7 @@ from train.history_critic import (
     CRITIC_JOKER_FEATURES, CRITIC_NAT_FEATURES, RECOMMENDED_RANK_CRITIC,
     critic_rank_features, hidden_card_planes,
 )
-from train.history_ddp import HistoryDDPTrainer
+from train.history_ddp import HistoryDDPTrainer, rank_output
 from train.history_model import (
     HistoryCritic, HistoryPolicyConfig, config_record, count_parameters,
     fresh_player, load_history_checkpoint, with_negative_slope,
@@ -108,8 +107,7 @@ def test_rank_critic_features_lossless_and_actor_blind_to_hidden(tmp_path) -> No
 
 
 def test_rank_critic_train_resume_slim_q_offline_and_audit(tmp_path) -> None:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-    import make_slim
+    from scripts import make_slim
     from eval import exploration_audit, q_offline
     from train.q_critic import QCritic
 
@@ -291,12 +289,10 @@ def _ddp_rank_worker(rank: int, world: int, port: int, out_dir: str) -> None:
         torch.set_num_threads(1)
         cfg = _small_rank_critic_cfg(updates=2, critic_calibration=True, num_envs=2,
                                      steps_per_update=60, minibatch_matches=1)
-        out = Path(out_dir) if rank == 0 else Path(out_dir) / f"rank-{rank}"
-        trainer = HistoryDDPTrainer(cfg, out, device="cpu", rank=rank, world_size=world)
-        line = trainer.update()
-        if rank == 0:
-            (Path(out_dir) / "line0.json").write_text(json.dumps(line, default=str))
-        trainer.update()
+        trainer = HistoryDDPTrainer(cfg, rank_output(out_dir, rank), device="cpu",
+                                    rank=rank, world_size=world)
+        # Use the launcher's final save and synchronization before rank teardown.
+        trainer.run()
     finally:
         dist.destroy_process_group()
 
@@ -319,6 +315,14 @@ def test_rank_critic_and_calibration_ddp(tmp_path) -> None:
             if p.is_alive():
                 p.kill()
                 p.join(timeout=5)
-    line = json.loads((tmp_path / "line0.json").read_text())
-    assert "critic_calibration" in line
-    assert sum(b["count"] for b in line["critic_calibration"].values()) == line["global_update_samples"]
+    history = [(rank_output(tmp_path, rank) / "metrics.jsonl").read_text().splitlines()
+               for rank in range(2)]
+    assert len(history[0]) == 2
+    for rows in zip(*history, strict=True):
+        first, second = map(json.loads, rows)
+        calibration = first["critic_calibration"]
+        assert calibration == second["critic_calibration"]
+        total = first["update_samples"] + second["update_samples"]
+        assert total == first["global_update_samples"] == second["global_update_samples"]
+        assert sum(bucket["count"] for bucket in calibration.values()) == total
+    assert total > 0

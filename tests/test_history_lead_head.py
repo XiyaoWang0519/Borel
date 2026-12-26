@@ -5,6 +5,7 @@ engine's own leading flag on real games. The head must leave the policy, every
 other parameter and the critic as they were, register last (resume keeps Adam
 moments by position), and be addable to a trained run of the large model.
 """
+from collections import defaultdict
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -106,26 +107,25 @@ def engine_games(seed: int, steps: int, greedy: bool, num_envs: int = 6):
     env = gd.VecEnv(num_envs, num_threads=1, seed=seed, log_public_actions=True)
     env.reset()
     rng = np.random.default_rng(seed)
-    streams: dict[tuple[int, int], PublicStream] = {}
+    streams = defaultdict(PublicStream)
     decisions = []
     for _ in range(steps):
         batch = env.pending()
         for event in env.drain_public_actions():
-            streams.setdefault((int(event.env_id), int(event.match_id)),
-                               PublicStream()).append(event)
+            streams[int(event.env_id), int(event.match_id)].append(event)
         obs = np.asarray(batch.obs)
         offsets = np.asarray(batch.offsets, dtype=np.int64)
         choice = (np.asarray(batch.greedy_choice, dtype=np.int64) if greedy
                   else rng.integers(0, np.diff(offsets)))
         for row in range(len(batch.seat)):
             key = (int(batch.env_id[row]), int(batch.match_id[row]))
-            stream = streams.setdefault(key, PublicStream())
+            stream = streams[key]
             decisions.append(dict(env=key[0], match=key[1], seat=int(batch.seat[row]),
                                   prefix=stream.prefix,
                                   leading=bool(obs[row, OBS_TRICK_LEADING]),
                                   cand=np.array(batch.cand[offsets[row] + choice[row]], copy=True)))
         env.step(np.asarray(choice, dtype=np.int32))
-    return streams, decisions
+    return dict(streams), decisions
 
 
 @pytest.mark.parametrize("seed,greedy", [(11, True), (12, False)])

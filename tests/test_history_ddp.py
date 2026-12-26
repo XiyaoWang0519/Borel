@@ -59,17 +59,16 @@ def _worker(rank, world, port, root, queue):
         params = trainer.parameters_all()
         for p in params:
             p.grad = torch.full_like(p, float(rank + 1))
-        count = trainer.reduce_gradients(real=rank == 0 or rank == 1)
+        count = trainer.reduce_gradients(real=True)
         averaged = float(params[0].grad.flatten()[0])
         initial = [p.detach().clone() for p in trainer.actor.parameters()]
         lines = [trainer.update() for _ in range(2)]
         changed = any(not torch.equal(a, b) for a, b in zip(initial, trainer.actor.parameters()))
         checksum = float(sum(p.detach().double().sum() for p in trainer.parameters_all()))
-        decisions = sum(int(l["step_decisions"]) for l in lines)
         first_obs = trainer.buffer.compact()["obs"][:1].copy()
         snapshots = sorted(trainer.population.metadata[i]["sha256"] for i in trainer.population.metadata)
         queue.put(dict(rank=rank, count=count, averaged=averaged, changed=changed,
-                       checksum=checksum, decisions=decisions, lineage=trainer.lineage,
+                       checksum=checksum, lineage=trainer.lineage,
                        global_samples=lines[-1]["global_update_samples"],
                        samples=lines[-1]["update_samples"], first_obs=first_obs,
                        snapshots=snapshots, minibatches=[l["minibatches"] for l in lines],
@@ -242,17 +241,21 @@ def test_launcher_sigterm_stops_all_ranks_and_saves(tmp_path):
          "--heads", "4", "--updates", "1000", "--minibatch-matches", "1", "--seed", "9",
          "--torch-threads", "1", "--checkpoint-updates", "1000"],
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    deadline = time.time() + 300
+    deadline = time.monotonic() + 300
     metrics = output / "metrics.jsonl"
-    while time.time() < deadline and not (metrics.exists() and metrics.read_text().count("\n") >= 1):
+    while process.poll() is None and time.monotonic() < deadline:
+        if metrics.exists() and "\n" in metrics.read_text():
+            break
         time.sleep(0.2)
-    process.send_signal(__import__("signal").SIGTERM)
+    process.terminate()
     _, stderr = process.communicate(timeout=300)
     assert process.returncode == 0, stderr.decode()[-2000:]
     rank0 = metrics.read_text().splitlines()
     rank1 = (output / "rank-1" / "metrics.jsonl").read_text().splitlines()
-    assert len(rank0) == len(rank1) < 1000
-    assert (output / "latest.pt").exists()
+    assert 0 < len(rank0) == len(rank1) < 1000
+    saved = torch.load(output / "latest.pt", map_location="cpu", weights_only=False)
+    assert saved["progress"]["updates"] == len(rank0)
+    assert saved["progress"]["decisions"] == json.loads(rank0[-1])["decisions"]
 
 
 def test_resume_overrides_change_layout_and_are_recorded(tmp_path):

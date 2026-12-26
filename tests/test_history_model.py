@@ -129,7 +129,13 @@ def test_sampling_reaches_beyond_thirty_two_and_never_past_the_count(rollout, st
     inputs = snap.inputs()
     counts = torch.as_tensor(snap.counts)
     generator = torch.Generator().manual_seed(0)
-    choices = torch.stack([actor.act(inputs, generator=generator)[0] for _ in range(96)])
+    # Exercise the full path once, then draw from the same fixed distribution.
+    with torch.no_grad():
+        log_probs = actor.candidate_log_probs(inputs)
+    choices = torch.stack([
+        actor.act(inputs, generator=generator, inference_log_probs=log_probs if i else None)[0]
+        for i in range(96)
+    ])
     assert (choices < counts[None]).all()
     assert (choices >= 0).all()
     wide = counts > 32
@@ -171,7 +177,6 @@ def test_actor_has_no_top_k_reference_or_pruning_machinery():
 def test_encode_stream_takes_public_tokens_only():
     params = list(inspect.signature(HistoryActor.encode_stream).parameters)
     assert params == ["self", "tokens", "rounds", "phases", "lengths"]
-    assert not any(p in {"obs", "observation", "seat", "cand", "hidden"} for p in params)
 
 
 @pytest.mark.parametrize("mode", ["train", "eval"])

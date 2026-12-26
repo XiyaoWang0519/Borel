@@ -262,13 +262,16 @@ class DecoderStep(Step):
         return inp
 
 
-def merged_decoder(step, policies, device, heads=None, *, include_extra: bool = True,
+def merged_decoder(step, policies, device, heads=None, *, slot_actors=None, include_extra: bool = True,
                     compact_kv: bool = False, **forward_opts):
     from train.history_decoder import extract_stream_pos
 
     groups = step.groups()
     heads = heads or SnapshotHeads()
-    slots = [heads.slot(g.identity, policies[g.identity]) for g in groups]
+    # Encoder actors live on the rollout device even when the slots came from CPU actors.
+    if slot_actors is None:
+        slot_actors = policies
+    slots = [heads.slot(g.identity, slot_actors[g.identity]) for g in groups]
     layout = merged_layout(
         groups, slots, step.prefix, step.obs, step.seat, step.cand,
         step.offsets, step.counts, step.env_id, step.match_id,

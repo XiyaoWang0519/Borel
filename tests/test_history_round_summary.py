@@ -423,7 +423,13 @@ def test_merged_snapshot_encoding_matches_per_identity_caches(device, with_decod
     fed = [0] * 5
     rng = np.random.default_rng(3)
     deviation = 0.0
+    complete = 0
     for step in range(60):
+        if all(n == len(match) for n, match in zip(fed, matches)):
+            # Exercise each saturated assignment twice, including the no-op cache hit.
+            if complete == 4:
+                break
+            complete += 1
         picks = [[0, 2, 3], [1, 4]] if step % 2 == 0 else [[1, 3], [0, 4, 2]]
         rds = {i: matches[i][fed[i]][1] if fed[i] < len(matches[i]) else 5
                for pick in picks for i in pick}
@@ -451,6 +457,7 @@ def test_merged_snapshot_encoding_matches_per_identity_caches(device, with_decod
                         streams[i].append_token(*matches[i][fed[i]])
                         fed[i] += 1
         assert pool.used_pages < 120
+    assert complete == 4
     print(f"max |merged - per-identity| decoder_kv={with_decoder_kv} {device}: {deviation:.3e}")
     assert deviation < 2e-5
     for a in use:

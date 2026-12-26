@@ -19,9 +19,7 @@ def perfect_logits(tokens: torch.Tensor, scale: float = 30.0) -> torch.Tensor:
     """Logits that put all their mass on each field's target."""
     flat = tokens.reshape(-1, TOKEN_DIM).float()
     logits = torch.full((len(flat), NEXT_LOGITS), -scale)
-    for name, field in ONE_HOT_FIELDS:
-        logits[:, NEXT_SLICES[name]] = (flat[:, field] * 2 - 1) * scale
-    for name, field in MULTI_HOT_FIELDS:
+    for name, field in (*ONE_HOT_FIELDS, *MULTI_HOT_FIELDS):
         logits[:, NEXT_SLICES[name]] = (flat[:, field] * 2 - 1) * scale
     bomb = flat[:, BOMB]
     part = torch.full((len(flat), bomb.shape[1] + 1), -scale)
@@ -79,17 +77,26 @@ def test_next_token_loss_alignment_and_padding():
     for b in range(2):
         for s in range(5):
             tokens[b, s, (b + s) % 4] = 1                     # seat
-            tokens[b, s, 4 + (s * 7) % 54] = 1                # a card
-            tokens[b, s, 112 + (s + b) % 13] = 1              # type
+            if (b, s) == (0, 3):                              # five fives, no wilds
+                tokens[b, s, 4 + 12:4 + 16] = 1               # all four suits
+                tokens[b, s, 58 + 12] = 1                     # second spade
+                tokens[b, s, 112 + 8] = 1                     # bomb
+                tokens[b, s, BOMB.start + 1] = 1              # size five
+            else:
+                tokens[b, s, 4 + (s * 7) % 54] = 1            # a card
+                tokens[b, s, 112 + (s + b) % 13] = 1          # type
             tokens[b, s, 125 + s % 15] = 1                    # key
-            if (s + b) % 13 == 8:
-                tokens[b, s, 140 + s % 7] = 1                 # bomb size
             tokens[b, s, 147 + s % 3] = 1                     # wilds
             tokens[b, s, 158 + (20 - s)] = 1                  # cards left
     valid = torch.tensor([[True] * 5, [True, True, True, False, False]])
     exact = next_token_loss(perfect_logits(tokens), tokens, valid)
     assert exact["next_loss"].item() < 1e-6
     assert exact["next_type_accuracy"].item() == 1.0 and exact["next_cards_exact"].item() == 1.0
+    # Predicting "no bomb" for the five-card bomb must raise the loss.
+    wrong = tokens.clone()
+    wrong[0, 3, BOMB] = 0
+    missed = next_token_loss(perfect_logits(wrong), tokens, valid)
+    assert missed["next_bomb_loss"] > 1 and missed["next_loss"] > exact["next_loss"]
     # Position s must predict token s: logits built from the shifted stream miss.
     shifted = next_token_loss(perfect_logits(tokens.roll(1, dims=1)), tokens, valid)
     assert shifted["next_loss"].item() > 10 and shifted["next_type_accuracy"].item() < 0.5

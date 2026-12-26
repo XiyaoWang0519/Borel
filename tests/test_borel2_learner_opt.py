@@ -249,7 +249,8 @@ def test_grid_uses_cached_projections(monkeypatch):
 @pytest.mark.parametrize("chunk_limit", [0, 1])
 def test_prefetch_orders_inputs_before_step_and_preserves_two_updates(
         tmp_path, monkeypatch, chunk_limit):
-    cfg = config(num_envs=5, microbatch_matches=chunk_limit, epochs=2,
+    # Keep a middle minibatch that both consumes and prepares inputs in the split case.
+    cfg = config(num_envs=5 if chunk_limit else 3, microbatch_matches=chunk_limit, epochs=2,
                  aux_heads="next,belief,outcome,lead,rank_count,can_beat")
     ref = HistoryTrainer(cfg, tmp_path / "ref")
     fast = HistoryTrainer(replace(cfg, learner_prefetch=True), tmp_path / "fast")
@@ -277,7 +278,7 @@ def test_prefetch_orders_inputs_before_step_and_preserves_two_updates(
     for _ in range(2):
         events.clear()
         left, right = ref.update(), fast.update()
-        assert right["minibatches"] > cfg.epochs
+        assert right["minibatches"] >= cfg.epochs * (3 if chunk_limit else 2)
         for key in (*fast.STAT_KEYS, "minibatches", "microbatches", "update_samples"):
             assert left[key] == right[key], key
         assert sum(k == "pack" for k, _ in events) == right["microbatches"]
@@ -295,7 +296,7 @@ def test_prefetch_orders_inputs_before_step_and_preserves_two_updates(
 
 @pytest.mark.parametrize("prefetch,tribute", [(False, "heuristic"), (True, "learned")])
 def test_play_targets_are_computed_once_per_update(tmp_path, monkeypatch, prefetch, tribute):
-    cfg = config(num_envs=4, epochs=2, microbatch_matches=1, tribute_policy=tribute)
+    cfg = config(num_envs=3, epochs=2, microbatch_matches=1, tribute_policy=tribute)
     assert not cfg.learner_reuse_labels
     ref = HistoryTrainer(cfg, tmp_path / "ref")
     fast = HistoryTrainer(replace(cfg, learner_reuse_labels=True, learner_prefetch=prefetch),
@@ -322,6 +323,7 @@ def test_play_targets_are_computed_once_per_update(tmp_path, monkeypatch, prefet
                 patch.setattr(history_learner, name, watch(getattr(history_learner, name)))
             right = fast.update()
         assert fast._play_label_cache is None
+        assert right["minibatches"] > cfg.epochs
         assert expected and len(observed) == 2
         assert all(sorted(seen) == expected for seen in observed.values())
         for key in (*fast.STAT_KEYS, "minibatches", "microbatches", "update_samples"):

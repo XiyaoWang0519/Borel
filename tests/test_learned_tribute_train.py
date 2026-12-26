@@ -122,8 +122,9 @@ def test_config_default_cli_validation_and_resume_contract():
     with pytest.raises(ValueError, match="tribute_policy"):
         HistoryPPOConfig(tribute_policy="random")
     assert "tribute_policy" not in RESUME_OVERRIDES
-    with pytest.raises(ValueError, match="resume-set"):
-        parse_resume_overrides(["tribute_policy=learned"])
+    for policy in TRIBUTE_POLICIES:
+        with pytest.raises(ValueError, match="resume-set"):
+            parse_resume_overrides([f"tribute_policy={policy}"])
     assert reward_semantics("heuristic") == REWARD_SEMANTICS
     learned = reward_semantics("learned")
     assert learned["tribute"].startswith("learned") and "simultaneous_steps" in learned
@@ -476,10 +477,6 @@ def test_end_to_end_learned_tribute_trains_saves_and_resumes(tmp_path):
         if line["update_samples"]:
             break
     assert line["update_samples"] and math.isfinite(line["policy_loss"])
-    # ... and --resume-set refuses it.
-    with pytest.raises(ValueError, match="resume-set"):
-        HistoryTrainer(learned_config(updates=3), tmp_path / "switched", resume=checkpoint,
-                       resume_overrides=parse_resume_overrides(["tribute_policy=heuristic"]))
 
 
 def test_default_heuristic_run_is_unchanged(tmp_path):

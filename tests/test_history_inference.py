@@ -118,13 +118,12 @@ def test_cached_population_rollout_choices_probabilities_and_private_isolation(d
     # Private queries may change, but the cache is exclusively raw public history.
     rows = np.arange(min(len(cached.buffer), 30))
     inputs, _ = cached.buffer.decision_inputs(rows, cached.store, device)
-    public = actor.encode_batch(inputs.streams).detach()
     with torch.no_grad():
+        public = actor.encode_batch(inputs.streams)
         original = actor.candidate_log_probs(inputs, public)
         inputs.obs = 1-inputs.obs
         changed = actor.candidate_log_probs(inputs, public)
     assert not torch.equal(original, changed)
-    assert not public.requires_grad
     # A changed match assignment evicts the preceding match's cache entries.
     cached.assignment(0, 1)
     cached._prune_caches()

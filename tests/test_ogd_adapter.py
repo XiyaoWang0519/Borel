@@ -154,14 +154,9 @@ def _load_fixture() -> list[dict]:
         return [json.loads(line) for line in f if line.strip()]
 
 
-def test_fixture_exists_and_parses() -> None:
-    events = _load_fixture()
-    assert len(events) > 0
-    assert all(isinstance(e, dict) for e in events)
-
-
 def test_fixture_has_expected_event_kinds() -> None:
     events = _load_fixture()
+    assert all(isinstance(e, dict) for e in events)
     kinds = {e["event"] for e in events}
     assert {"deal", "act", "tribute", "back", "episodeOver", "gameResult"} <= kinds
 
