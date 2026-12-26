@@ -383,7 +383,7 @@ BOREL2_RESUME_KEYS = {"can_beat_candidates", "branch_points", "branch_candidates
                       "learner_grid_init_partials", "ddp_fused_local_sum", "learner_prefetch",
                       "learner_adam_graph", "learner_clip_graph", "ddp_shared_adam", "ddp_shared_router",
                       "ddp_coordinated_trim", "ddp_overlap_router",
-                      "learner_reuse_labels"}
+                      "learner_reuse_labels", "amp_bf16", "fast_masked_attention", "fp8_ffn"}
 
 
 @pytest.mark.parametrize("tf32", [False, True])

@@ -14,6 +14,7 @@ import numpy as np
 import torch
 from torch import Tensor, nn
 
+from train.common import precision
 from infra.history_artifacts import engine_digest, source_identity
 from train import ckpt
 from train.borel3 import DEPTHS, STAGE
@@ -59,6 +60,9 @@ class TrainConfig:
     fast_learner: bool = False
     early_exit: bool = False
     plan_branches: bool = False
+    amp_bf16: bool = False
+    fast_masked_attention: bool = False
+    fp8_ffn: bool = False
 
     def __post_init__(self) -> None:
         if self.early_exit and not self.fast:
@@ -176,6 +180,8 @@ class Trainer:
         }).to(self.device)
         if config.rank_count_coef:
             self.aux["rank_count"] = RankCountHead(model).to(self.device)
+        self.precision = precision.resolve(config, self.device)
+        precision.prepare(self.precision, self.actor, self.critic)
         self.policy = [*self.actor.parameters(), *self.aux.parameters()]
         self.optimizer = torch.optim.Adam([*self.policy, *self.critic.parameters()], lr=config.lr)
         self.engine = make_engine()
@@ -192,6 +198,7 @@ class Trainer:
     def _new_table(self, match: int) -> Table:
         return Table.new(self.engine, int(self.rng.integers(1, 2**63)), match)
 
+    @precision.trainer_precision
     def collect(self) -> Rollout:
         cfg = self.config
         if any(t.state.phase in (gd.Phase.RoundEnd, gd.Phase.MatchEnd) for t in self.tables):
@@ -208,6 +215,7 @@ class Trainer:
         return rollout
 
     @torch.no_grad()
+    @precision.trainer_precision
     def _values(self, rollout: Rollout) -> np.ndarray:
         buffer = rollout.buffer
         data = buffer.compact()
@@ -235,6 +243,7 @@ class Trainer:
         return replace(cfg, batch_rows=min(cfg.batch_rows, 16),
                        batch_history=min(cfg.batch_history, 4096))
 
+    @precision.trainer_precision
     def _critic_backward(self, rollout: Rollout) -> float:
         buffer = rollout.buffer
         data = buffer.compact()
@@ -284,6 +293,7 @@ class Trainer:
         if len(adv) > 1:
             adv[:] = (adv - adv.mean(dtype=np.float64)) / (adv.std(ddof=1, dtype=np.float64) + 1e-8)
 
+    @precision.trainer_precision
     def losses(self, rollout: Rollout, rows: np.ndarray, depth: int,
                history: LearnerHistory | None = None) -> dict[str, Tensor]:
         """Chunk contributions to one full optimizer step, including sparse branch means."""
@@ -355,6 +365,7 @@ class Trainer:
         loss["replay_error"] = difference.detach().abs().max()
         return loss
 
+    @precision.trainer_precision
     def _backward(self, rollout: Rollout, epoch: int, metrics: dict) -> None:
         cfg = self.config
         reason = tuple(self.actor.reason) if cfg.fast_learner else ()
@@ -379,6 +390,7 @@ class Trainer:
         if cfg.fast:
             metrics["value"] = metrics.get("value", 0) + self._critic_backward(rollout) / cfg.epochs
 
+    @precision.trainer_precision
     def update(self) -> dict:
         cfg = self.config
         rollout = self.collect()
@@ -413,7 +425,8 @@ class Trainer:
             raise ValueError("save after a complete PPO update")
         ckpt.save_checkpoint(path, dict(
             stage=STAGE, token_schema=TOKEN_SCHEMA_VERSION, init="random", teacher=None,
-            run_identity=self.identity, lineage=self.lineage, config=asdict(self.config),
+            run_identity=self.identity, lineage=self.lineage, config={
+                k: v for k, v in asdict(self.config).items() if v or k not in precision.FLAGS},
             model_config=asdict(self.actor.config), model=self.actor.state_dict(),
             critic=self.critic.state_dict(), auxiliary=self.aux.state_dict(),
             optimizer=self.optimizer.state_dict(), tables=[t.record() for t in self.tables],
@@ -422,14 +435,16 @@ class Trainer:
                      sampler_device=self.device.type)))
 
     @classmethod
-    def resume(cls, path: Path | str, device: str = "cpu") -> Trainer:
+    def resume(cls, path: Path | str, device: str = "cpu", **overrides: bool) -> Trainer:
+        if set(overrides).difference(precision.FLAGS):
+            raise ValueError("only precision flags can change on resume")
         p = _read(path)
         if p["run_identity"]["source"]["source_sha256"] != source_identity()["source_sha256"]:
             raise ValueError("source mismatch for Borel 3 resume")
         if p["rng"]["sampler_device"] != torch.device(device).type:
             raise ValueError("resume with the original sampler device type")
         # Early v1 checkpoints have no rank head or matching optimizer parameters.
-        config = {"rank_count_coef": 0.0, **p["config"]}
+        config = {"rank_count_coef": 0.0, **p["config"], **overrides}
         trainer = cls(Borel3Config(**p["model_config"]), TrainConfig(**config), device)
         trainer.actor.load_state_dict(p["model"])
         trainer.critic.load_state_dict(p["critic"])
@@ -469,12 +484,15 @@ def main(argv: list[str] | None = None) -> None:
     model_args = {k: vars(args)[k] for k in asdict(Borel3Config()) if vars(args).get(k) is not None}
     train_args = {k: vars(args)[k] for k in asdict(TrainConfig()) if vars(args)[k] is not None}
     if args.resume:
-        if model_args or train_args:
+        if model_args or set(train_args).difference(precision.FLAGS):
             parser.error("resume restores all architecture and training options")
-        trainer = Trainer.resume(args.resume, args.device)
+        trainer = Trainer.resume(args.resume, args.device, **train_args)
     else:
         trainer = Trainer(Borel3Config(**model_args), TrainConfig(**train_args), args.device)
     args.output.mkdir(parents=True, exist_ok=False)
+    (args.output / "manifest.json").write_text(json.dumps(dict(
+        config=asdict(trainer.config), model_config=asdict(trainer.actor.config),
+        precision=asdict(trainer.precision), run_identity=trainer.identity), indent=2))
     with (args.output / "metrics.jsonl").open("x") as log:
         for _ in range(args.updates):
             line = json.dumps(trainer.update(), allow_nan=False)

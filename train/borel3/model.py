@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor, nn
 
+from train.common import precision
 from train.borel3 import DEPTHS
 from train.borel3.attention import Candidates, DenseAttention, Layer, Readout
 from train.borel3.history import PublicCache, PublicHistory
@@ -84,7 +85,7 @@ class Borel3Actor(nn.Module):
         moves = self.move(afterstate_features(obs, cand, rows, include_action=True))
         kv = self.move_kv(moves)
         dense = None
-        if projected and layout.flat is not None:
+        if projected and layout.flat is not None and not precision.current().fast_masked_attention:
             dense = DenseAttention.prepare(x, visible, kv, layout, self.history.base[0].heads,
                                            self.config.balance)
         for layer, memory in zip(self.history.base, history):

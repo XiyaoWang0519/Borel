@@ -43,6 +43,7 @@ import uuid
 import gd
 import torch
 
+from train.common import precision
 from train import history_exploration as exploration
 from train import history_reporting as reporting
 from train import history_runtime as runtime
@@ -200,7 +201,10 @@ class HistoryTrainer(HistoryLearner):
 
     def precision_record(self) -> dict[str, Any]:
         """Configured and effective FP32 precision of the training device."""
-        return float32_precision_record(self.config.tf32, self.device)
+        record = float32_precision_record(self.config.tf32, self.device)
+        if any(getattr(self.config, flag) for flag in precision.FLAGS):
+            record["mixed"] = vars(self.precision)
+        return record
 
     # -- manifest ---------------------------------------------------------------
 
@@ -237,6 +241,7 @@ class HistoryTrainer(HistoryLearner):
             self.rollout_snapshots[identity] = copy.deepcopy(model).to(self.device)
         return self.rollout_snapshots[identity]
 
+    @precision.trainer_precision
     def collect(self):
         for identity in list(self.rollout_snapshots):
             if identity not in self.population.models or self.snapshots_stacked():
@@ -252,6 +257,7 @@ class HistoryTrainer(HistoryLearner):
         """The update a resident snapshot was taken at (critic seat input)."""
         return int(self.population.metadata[int(identity)]["update"])
 
+    @precision.trainer_precision
     def play_branches(self) -> dict[str, Any]:
         """Branches from this collection's points (train.history_branch); the
         labels join ``buffer.branch_labels``. Returns the update's statistics."""
@@ -342,6 +348,7 @@ class HistoryTrainer(HistoryLearner):
             behavior_decisions=int(probe.decisions),
         )
 
+    @precision.trainer_precision
     def update(self) -> dict[str, Any]:
         """Collect, learn, log one metrics line and advance the counters."""
         if self.device.type == "cuda":

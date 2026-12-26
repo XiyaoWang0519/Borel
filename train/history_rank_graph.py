@@ -14,6 +14,7 @@ import torch
 from torch import Tensor
 from torch.nn import functional as F
 
+from train.common import precision
 from train.history_rank_encoder import RANKS, TOKENS, _stacked_body
 from train.history_transfers import upload_arrays
 
@@ -101,7 +102,7 @@ class _RankGraph:
             padded = x.new_zeros((length + ROWS, *x.shape[1:]))
             padded.index_copy_(0, self.pad, x)
             X = padded[:length].reshape(self.span, ROWS * repeat, -1)
-            y = torch.baddbmm(b[:self.span], X, w[:self.span])
+            y = precision.baddbmm(b[:self.span], X, w[:self.span])
             return y.view(length, repeat, -1).index_select(0, self.pad.clamp_max(length - 1))
 
         def norm(x: Tensor, name: str) -> Tensor:

@@ -15,6 +15,7 @@ from torch import Tensor
 import triton
 import triton.language as tl
 
+from train.common import precision
 from train.history_candidate_router import _round_forward, _router_forward
 from train.history_rank_encoder import extract_cand_rank_weights
 from train.history_transfers import upload_arrays
@@ -77,7 +78,7 @@ def _tf32(x):
 @triton.jit
 def _linear(X, W, B, Tiles, Out, K: tl.constexpr, N: tl.constexpr,
             SWK: tl.constexpr, SWN: tl.constexpr, SLOPE: tl.constexpr,
-            USE_TF32: tl.constexpr,
+            USE_TF32: tl.constexpr, BF16: tl.constexpr,
             BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr,
             PADDED_PLAN: tl.constexpr = False, WeightSlots=None,
             Residual=None, Start=None, Gate=None, GATE_STRIDE: tl.constexpr = 0):
@@ -99,7 +100,9 @@ def _linear(X, W, B, Tiles, Out, K: tl.constexpr, N: tl.constexpr,
                     (row[:, None] < stop) & (k[None, :] < K), other=0.)
         w = tl.load(W + matrix * K * N + k[:, None] * SWK + col[None, :] * SWN,
                     (k[:, None] < K) & (col[None, :] < N), other=0.)
-        if USE_TF32:
+        if BF16:
+            acc = tl.dot(x.to(tl.bfloat16), w.to(tl.bfloat16), acc)
+        elif USE_TF32:
             acc = tl.dot(_tf32(x), _tf32(w), acc, input_precision="tf32")
         else:
             acc = tl.dot(x, w, acc, input_precision="ieee")
@@ -162,7 +165,8 @@ class _TileProjection:
         with torch.cuda.device(x.device):
             _linear[(len(self.tiles), triton.cdiv(n, width))](
                 x, w, b, self.tiles, y, k, n, w.stride(2), w.stride(1), slope,
-                self.tf32, self.block, width, inner,
+                self.tf32, precision.current().amp_bf16 and precision.large(k, n),
+                self.block, width, inner,
                 PADDED_PLAN=self.padded, WeightSlots=weight_slots,
                 Residual=residual, Start=start, Gate=gate,
                 GATE_STRIDE=0 if gate is None else gate.stride(0),
@@ -249,13 +253,14 @@ def grouped_logits(params: dict[str, Tensor], cfg: HistoryPolicyConfig, eps: flo
                       for r in (15, 60, 68)})
     return _grouped_body(params, cfg, eps, fields, state, actions, addon, row_slot,
                          offsets, plans, cand, prepare_grid, tiled_feedback,
-                         shared_router=shared_router, split_report=split_report)
+                         shared_router=shared_router, split_report=split_report,
+                         groups=(slots, layout.group_cands))
 
 
 def _grouped_body(params, cfg, eps, fields, state, actions, addon, row_slot, offsets, plans,
                   cand, prepare_grid, tiled_feedback=False, score_terms=None,
                   readout=rank_readout, shared_router=None, *, fused_residual=False, live_norm=False,
-                  split_report=False):
+                  split_report=False, groups=None):
     """Common FP32 computation for variable layouts and bounded CUDA graph replay."""
     rows = fields["cand_row"]
     cand_slot = row_slot.index_select(0, rows)
@@ -305,6 +310,14 @@ def _grouped_body(params, cfg, eps, fields, state, actions, addon, row_slot, off
         def apply(name: str, x: Tensor) -> Tensor:
             key = prefix + name
             if name in ("board_ffn", "cand_ffn", "score_head"):
+                if name == "cand_ffn" and precision.current().fp8_ffn:
+                    def weights(i):
+                        matrix = key + f".{i}.weight"
+                        if shared_router is None:
+                            return params[matrix]
+                        return shared_router.table[matrix].index_select(0, shared_router.index.long())
+                    return precision.group_ffn(x, *groups, slope, weights(0), params[key + ".0.bias"],
+                                               weights(2), params[key + ".2.bias"])
                 proj = board if name == "board_ffn" else cand
                 y = project(proj, x, key + ".0", slope)
                 if name == "score_head":

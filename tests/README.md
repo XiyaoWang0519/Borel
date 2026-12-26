@@ -30,6 +30,10 @@ driver. This includes the multi-process trainers, full cache comparisons,
 benchmarks and packaging. The distributed and HTTP tests need loopback sockets.
 New files enter the full suite automatically. Keep the local list small.
 
+[`test_precision.py`](test_precision.py) covers optional precision settings,
+resume, full candidate decisions, FP32 gradients and masked attention VJPs.
+CUDA cases also check ragged group balancing and FP8 row scaling.
+
 For the [Borel 3 CPU reference](../train/README.md#borel-3-reference), run
 [`test_borel3.py`](test_borel3.py). It covers both layouts, the full-size
 forward, ragged attention gradients, privacy, summaries, physical rank labels,

@@ -55,6 +55,7 @@ import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
+from train.common import precision
 from train.history_activation import activate, activation_module, check_slope, module_slope
 
 OBS_DIM = 1849
@@ -410,7 +411,7 @@ def rank_field_stacked(tensors: dict[str, Tensor], obs: Tensor, slots: int, rows
         slot = torch.arange(S, device=obs.device).repeat_interleave(M)
 
         def lin(x: Tensor, name: str) -> Tensor:
-            return torch.baddbmm(tensors[f"rk.{name}_b"][:S], x, tensors[f"rk.{name}_w"][:S])
+            return precision.baddbmm(tensors[f"rk.{name}_b"][:S], x, tensors[f"rk.{name}_w"][:S])
 
         def norm(x: Tensor, name: str) -> Tensor:
             return torch.addcmul(tensors[f"rk.{name}_b"][:S],

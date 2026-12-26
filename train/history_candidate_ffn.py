@@ -11,12 +11,14 @@ import torch
 from torch import Tensor, nn
 import torch.nn.functional as F
 
+from train.common import precision
+
 if find_spec("triton") is not None:
     import triton
     import triton.language as tl
 
     @triton.jit(do_not_specialize=["ROWS"])
-    def _hidden_forward(X, WEIGHT, BIAS, OUT, ROWS):
+    def _hidden_forward(X, WEIGHT, BIAS, OUT, ROWS, BF16: tl.constexpr):
         pid = tl.program_id(0)
         base = pid // (8 * 24) * 8
         span = tl.minimum(8, tl.cdiv(ROWS, 128) - base)
@@ -29,7 +31,10 @@ if find_spec("triton") is not None:
             k = block * 16 + tl.arange(0, 16)
             x = tl.load(X + row[:, None] * 384 + k[None, :], valid[:, None], 0.)
             w = tl.load(WEIGHT + k[:, None] + col[None, :] * 384)
-            acc = tl.dot(x, w, acc, input_precision="ieee")
+            if BF16:
+                acc = tl.dot(x.to(tl.bfloat16), w.to(tl.bfloat16), acc)
+            else:
+                acc = tl.dot(x, w, acc, input_precision="ieee")
         # Bias is added to the completed product as in the tested cuBLAS epilogue.
         z = acc + tl.load(BIAS + col)[None, :]
         idx = row[:, None] * 1536 + col[None, :]
@@ -65,7 +70,8 @@ def _activation(x: Tensor, w: Tensor, b: Tensor) -> Tensor:
     out = x.new_empty((rows, 1536))
     with torch.cuda.device(x.device):
         _hidden_forward[(triton.cdiv(rows, 128) * 24,)](
-            x, w, b, out, rows, num_warps=4, num_stages=3, enable_fp_fusion=False)
+            x, w, b, out, rows, precision.current().amp_bf16,
+            num_warps=4, num_stages=3, enable_fp_fusion=False)
     return out
 
 
@@ -85,10 +91,10 @@ class _CandidateFFN(torch.autograd.Function):
     def forward(ctx, x: Tensor, w1: Tensor, b1: Tensor, w2: Tensor, b2: Tensor,
                 fuse_forward: bool, fuse_grad: bool) -> Tensor:
         hidden = (_activation(x, w1, b1) if fuse_forward else
-                  F.leaky_relu(F.linear(x, w1, b1), .01, inplace=True))
+                  F.leaky_relu(precision.linear(x, w1, b1), .01, inplace=True))
         ctx.fuse_grad = fuse_grad
         ctx.save_for_backward(x, hidden, w1, w2)
-        return F.linear(hidden, w2, b2)
+        return precision.linear(hidden, w2, b2)
 
     @staticmethod
     @torch.autograd.function.once_differentiable
@@ -103,7 +109,8 @@ def candidate_ffn(layer: nn.Sequential, x: Tensor, *, fuse_forward: bool, fuse_g
     """Keep the ordinary module for inference, hooks or untested layouts."""
     # cuBLAS changes reduction order at some *interior* heights below 8192
     # on L40S. Testing only powers of two or the endpoints misses these.
-    if (triton is None or not x.is_cuda or not layer.training or not torch.is_grad_enabled()
+    if (precision.current().fp8_ffn or triton is None or not x.is_cuda or not layer.training
+            or not torch.is_grad_enabled()
             or x.ndim != 2 or x.size(1) != 384 or not 8192 <= x.size(0) <= 32768
             or torch.is_autocast_enabled("cuda") or len(layer) != 3
             or torch.backends.cuda.matmul.allow_tf32 or not (fuse_forward or fuse_grad)):

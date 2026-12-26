@@ -1,4 +1,4 @@
-"""Pure-FP32 fused Triton kernels for CandidateBoardRouter report and feedback.
+"""Fused Triton kernels for CandidateBoardRouter report and feedback.
 
 Replaces the eager ``[sum_C, M, H, d]`` 4D tensor expansion and global
 ``scatter_reduce``/``index_add`` with tiled register-resident online softmax
@@ -6,7 +6,7 @@ Replaces the eager ``[sum_C, M, H, d]`` 4D tensor expansion and global
 fixed-key attention (feedback: ragged candidates attending over ``M`` board
 slots).
 
-Both forward and backward use IEEE FP32 ``tl.dot`` with ``enable_fp_fusion=False``,
+By default both forward and backward use IEEE FP32 ``tl.dot`` with ``enable_fp_fusion=False``,
 never touch PyTorch masked efficient SDPA, and perform zero global atomic adds
 (deterministic across runs).
 """
@@ -16,6 +16,8 @@ import torch
 from torch import Tensor
 import triton
 import triton.language as tl
+
+from train.common import precision
 
 MAX_SLOTS = 64
 MAX_DEPTH = 128
@@ -45,7 +47,7 @@ def _report_fwd(
     N, C, SQ0, SQ1, SK0, SV0,
     SLOTS: tl.constexpr, HEADS: tl.constexpr, DEPTH: tl.constexpr,
     SCALE: tl.constexpr, BLOCK_M: tl.constexpr, BLOCK_C: tl.constexpr,
-    BLOCK_D: tl.constexpr, SAVE_LSE: tl.constexpr,
+    BLOCK_D: tl.constexpr, BF16: tl.constexpr, SAVE_LSE: tl.constexpr,
 ):
     i = tl.program_id(0).to(tl.int64)
     h = tl.program_id(1).to(tl.int64)
@@ -80,12 +82,18 @@ def _report_fwd(
         kv_mask = valid_c[:, None] & valid_d[None, :]
         k = tl.load(K + k_off, mask=kv_mask, other=0.0)
         v = tl.load(V + v_off, mask=kv_mask, other=0.0)
-        score = tl.dot(q, tl.trans(k), input_precision="ieee") * SCALE
+        if BF16:
+            score = tl.dot(q.to(tl.bfloat16), tl.trans(k.to(tl.bfloat16))) * SCALE
+        else:
+            score = tl.dot(q, tl.trans(k), input_precision="ieee") * SCALE
         score = tl.where(valid_m[:, None] & valid_c[None, :], score, float("-inf"))
         next_max = tl.where(valid_m, tl.maximum(maximum, tl.max(score, axis=1)), 0.0)
         correction = tl.where(valid_m, tl.exp(maximum - next_max), 0.0)
         prob = tl.exp(score - next_max[:, None])
-        acc = acc * correction[:, None] + tl.dot(prob, v, input_precision="ieee")
+        if BF16:
+            acc = acc * correction[:, None] + tl.dot(prob.to(tl.bfloat16), v.to(tl.bfloat16))
+        else:
+            acc = acc * correction[:, None] + tl.dot(prob, v, input_precision="ieee")
         denom = denom * correction + tl.sum(prob, axis=1)
         maximum = next_max
     divisor = tl.where(valid_m, denom, 1.0)
@@ -103,7 +111,7 @@ def _report_bwd(
     N, C, SQ0, SQ1, SK0, SV0,
     SLOTS: tl.constexpr, HEADS: tl.constexpr, DEPTH: tl.constexpr,
     SCALE: tl.constexpr, BLOCK_M: tl.constexpr, BLOCK_C: tl.constexpr,
-    BLOCK_D: tl.constexpr,
+    BLOCK_D: tl.constexpr, BF16: tl.constexpr,
 ):
     i = tl.program_id(0).to(tl.int64)
     h = tl.program_id(1).to(tl.int64)
@@ -139,7 +147,10 @@ def _report_bwd(
         kv_mask = valid_c[:, None] & valid_d[None, :]
         k = tl.load(K + k_off, mask=kv_mask, other=0.0)
         v = tl.load(V + v_off, mask=kv_mask, other=0.0)
-        score = tl.dot(q, tl.trans(k), input_precision="ieee") * SCALE
+        if BF16:
+            score = tl.dot(q.to(tl.bfloat16), tl.trans(k.to(tl.bfloat16))) * SCALE
+        else:
+            score = tl.dot(q, tl.trans(k), input_precision="ieee") * SCALE
         p = tl.where(valid_m[:, None] & valid_c[None, :], tl.exp(score - lse[:, None]), 0.0)
         dv = tl.dot(tl.trans(p), do, input_precision="ieee")
         tl.store(DV + grad_kv_off, dv, mask=kv_mask)
@@ -157,7 +168,7 @@ def _feedback_fwd(
     N, C, SQ0, SK0, SK1, SV0, SV1,
     SLOTS: tl.constexpr, HEADS: tl.constexpr, DEPTH: tl.constexpr,
     SCALE: tl.constexpr, BLOCK_M: tl.constexpr, BLOCK_C: tl.constexpr,
-    BLOCK_D: tl.constexpr, SAVE_LSE: tl.constexpr, ROWS=None,
+    BLOCK_D: tl.constexpr, BF16: tl.constexpr, SAVE_LSE: tl.constexpr, ROWS=None,
 ):
     tile = tl.program_id(0).to(tl.int64)
     h = tl.program_id(1).to(tl.int64)
@@ -200,13 +211,19 @@ def _feedback_fwd(
         out_off = (j64 * HEADS + h) * DEPTH + d64
         q_mask = valid_c[:, None] & valid_d[None, :]
         q = tl.load(Q + q_off, mask=q_mask, other=0.0)
-        score = tl.dot(q, tl.trans(k), input_precision="ieee") * SCALE
+        if BF16:
+            score = tl.dot(q.to(tl.bfloat16), tl.trans(k.to(tl.bfloat16))) * SCALE
+        else:
+            score = tl.dot(q, tl.trans(k), input_precision="ieee") * SCALE
         score = tl.where(valid_m[None, :], score, float("-inf"))
         row_max = tl.max(score, axis=1)
         e = tl.exp(score - row_max[:, None])
         denom = tl.sum(e, axis=1)
         p = e / denom[:, None]
-        out = tl.dot(p, v, input_precision="ieee")
+        if BF16:
+            out = tl.dot(p.to(tl.bfloat16), v.to(tl.bfloat16))
+        else:
+            out = tl.dot(p, v, input_precision="ieee")
         tl.store(OUT + out_off, out, mask=q_mask)
         if SAVE_LSE:
             lse = row_max + tl.log(denom)
@@ -219,7 +236,7 @@ def _feedback_bwd(
     N, C, SQ0, SK0, SK1, SV0, SV1,
     SLOTS: tl.constexpr, HEADS: tl.constexpr, DEPTH: tl.constexpr,
     SCALE: tl.constexpr, BLOCK_M: tl.constexpr, BLOCK_C: tl.constexpr,
-    BLOCK_D: tl.constexpr,
+    BLOCK_D: tl.constexpr, BF16: tl.constexpr,
 ):
     i = tl.program_id(0).to(tl.int64)
     h = tl.program_id(1).to(tl.int64)
@@ -257,7 +274,10 @@ def _feedback_bwd(
         do = tl.load(DO + out_off, mask=q_mask, other=0.0)
         lse = tl.load(LSE + j.to(tl.int64) * HEADS + h, mask=valid_c, other=0.0)
         delta = tl.sum(do * o, axis=1)
-        score = tl.dot(q, tl.trans(k), input_precision="ieee") * SCALE
+        if BF16:
+            score = tl.dot(q.to(tl.bfloat16), tl.trans(k.to(tl.bfloat16))) * SCALE
+        else:
+            score = tl.dot(q, tl.trans(k), input_precision="ieee") * SCALE
         p = tl.where(valid_c[:, None] & valid_m[None, :], tl.exp(score - lse[:, None]), 0.0)
         dv_acc += tl.dot(tl.trans(p), do, input_precision="ieee")
         dp = tl.dot(do, tl.trans(v), input_precision="ieee")
@@ -299,7 +319,7 @@ def _launch_report_fwd(q_b: Tensor, k_x: Tensor, v_x: Tensor, offsets: Tensor,
     lse = torch.empty((n, slots, heads), dtype=torch.float32, device=q_b.device) if save_lse else q_b
     block_m, block_c, block_d = _block_sizes(slots, depth)
     with torch.cuda.device(q_b.device):
-        if split_rows is not None:
+        if split_rows is not None and not precision.current().amp_bf16:
             from train.history_candidate_report import split_report
             if split_report(q_b, k_x, v_x, offsets, split_rows, out, lse, save_lse):
                 return out, lse if save_lse else None
@@ -307,7 +327,7 @@ def _launch_report_fwd(q_b: Tensor, k_x: Tensor, v_x: Tensor, offsets: Tensor,
             q_b, k_x, v_x, offsets, out, lse,
             n, c, sq0, sq1, sk0, sv0,
             SLOTS=slots, HEADS=heads, DEPTH=depth, SCALE=depth ** -0.5,
-            BLOCK_M=block_m, BLOCK_C=block_c, BLOCK_D=block_d,
+            BLOCK_M=block_m, BLOCK_C=block_c, BLOCK_D=block_d, BF16=precision.current().amp_bf16,
             SAVE_LSE=save_lse,
             num_warps=4, num_stages=1, enable_fp_fusion=False,
         )
@@ -345,7 +365,7 @@ def _launch_feedback_fwd(q_x: Tensor, k_b: Tensor, v_b: Tensor, offsets: Tensor,
             q_x, k_b, v_b, offsets, out, lse,
             n, c, sq0, sk0, sk1, sv0, sv1,
             SLOTS=slots, HEADS=heads, DEPTH=depth, SCALE=depth ** -0.5,
-            BLOCK_M=block_m, BLOCK_C=block_c, BLOCK_D=block_d,
+            BLOCK_M=block_m, BLOCK_C=block_c, BLOCK_D=block_d, BF16=precision.current().amp_bf16,
             SAVE_LSE=save_lse, ROWS=rows,
             num_warps=warps, num_stages=1, enable_fp_fusion=False,
         )
@@ -376,6 +396,7 @@ class _TritonReportAttention(torch.autograd.Function):
         assert lse is not None
         ctx.save_for_backward(q_b, k_x, v_x, out, lse, offsets,
                               _backward_rows(backward_rows, q_b, k_x))
+        ctx.bf16 = precision.current().amp_bf16
         ctx.strides = (sq0, sq1, sk0, sv0)
         return out
 
@@ -391,7 +412,7 @@ class _TritonReportAttention(torch.autograd.Function):
         dq = torch.empty((n, slots, heads, depth), dtype=torch.float32, device=q_b.device)
         dk = torch.empty((c, heads, depth), dtype=torch.float32, device=k_x.device)
         dv = torch.empty((c, heads, depth), dtype=torch.float32, device=v_x.device)
-        if rows is not None:
+        if rows is not None and not ctx.bf16:
             from train.history_candidate_partials import split_backward
             split_backward(q_b, k_x, v_x, out, do, lse, offsets, rows, dq, dk, dv, report=True)
             return dq, dk, dv, None, None, None
@@ -401,7 +422,7 @@ class _TritonReportAttention(torch.autograd.Function):
                 q_b, k_x, v_x, out, do, lse, offsets, dq, dk, dv,
                 n, c, sq0, sq1, sk0, sv0,
                 SLOTS=slots, HEADS=heads, DEPTH=depth, SCALE=depth ** -0.5,
-                BLOCK_M=block_m, BLOCK_C=block_c, BLOCK_D=block_d,
+                BLOCK_M=block_m, BLOCK_C=block_c, BLOCK_D=block_d, BF16=ctx.bf16,
                 num_warps=4, num_stages=1, enable_fp_fusion=False,
             )
         return dq, dk, dv, None, None, None
@@ -419,6 +440,7 @@ class _TritonFeedbackAttention(torch.autograd.Function):
         assert lse is not None
         ctx.save_for_backward(q_x, k_b, v_b, out, lse, offsets,
                               _backward_rows(backward_rows, k_b, q_x))
+        ctx.bf16 = precision.current().amp_bf16
         ctx.strides = (sq0, sk0, sk1, sv0, sv1)
         return out
 
@@ -434,7 +456,7 @@ class _TritonFeedbackAttention(torch.autograd.Function):
         dq = torch.empty((c, heads, depth), dtype=torch.float32, device=q_x.device)
         dk = torch.empty((n, slots, heads, depth), dtype=torch.float32, device=k_b.device)
         dv = torch.empty((n, slots, heads, depth), dtype=torch.float32, device=v_b.device)
-        if rows is not None:
+        if rows is not None and not ctx.bf16:
             from train.history_candidate_partials import split_backward
             split_backward(q_x, k_b, v_b, out, do, lse, offsets, rows, dq, dk, dv, report=False)
             return dq, dk, dv, None, None, None
@@ -444,7 +466,7 @@ class _TritonFeedbackAttention(torch.autograd.Function):
                 q_x, k_b, v_b, out, do, lse, offsets, dq, dk, dv,
                 n, c, sq0, sk0, sk1, sv0, sv1,
                 SLOTS=slots, HEADS=heads, DEPTH=depth, SCALE=depth ** -0.5,
-                BLOCK_M=block_m, BLOCK_C=block_c, BLOCK_D=block_d,
+                BLOCK_M=block_m, BLOCK_C=block_c, BLOCK_D=block_d, BF16=ctx.bf16,
                 num_warps=4, num_stages=1, enable_fp_fusion=False,
             )
         return dq, dk, dv, None, None, None

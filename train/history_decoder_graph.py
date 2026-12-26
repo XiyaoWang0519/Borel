@@ -14,6 +14,7 @@ import torch
 from torch import Tensor
 from torch.nn import functional as F
 
+from train.history_attention import private_sdpa
 from train.history_decoder import (
     MAX_SUMMARY_ROUND, REL_SEAT_BUCKETS, _bias_indices, _compute_rel_buckets, _gather_attn_bias,
 )
@@ -114,9 +115,9 @@ class _DecoderGraph:
             bias = _gather_attn_bias(
                 *(v.view(ROWS, slots, h, -1).transpose(1, 2) for v in biases), indices)
             # Each real decision has at least BOS at position zero.
-            out = F.scaled_dot_product_attention(
+            out = private_sdpa(
                 q.view(ROWS, slots, h, depth).transpose(1, 2), key.transpose(1, 2),
-                value.transpose(1, 2), attn_mask=bias, dropout_p=0.)
+                value.transpose(1, 2), attn_mask=bias)
             z = z + linear(out.transpose(1, 2).reshape(ROWS, slots, width), name + "o")
             hidden = linear(norm(z, name + "fln"), name + "f0", slope)
             z = z + linear(hidden, name + "f1")

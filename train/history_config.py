@@ -384,6 +384,9 @@ class HistoryPPOConfig:
               "--batch-snapshot-policies", resume=True, runtime=True)
     rollout_adaptive_trim: bool = _runtime_switch(
         "skip allocator trims while more than 20%% of device memory is free")
+    amp_bf16: bool = _runtime_switch("use BF16 inputs for large projections")
+    fast_masked_attention: bool = _runtime_switch("use tiled masked attention on CUDA")
+    fp8_ffn: bool = _runtime_switch("use scaled FP8 candidate FFN on SM89+")
     tf32: bool = _opt(
         False, "let CUDA FP32 matmuls (cuBLAS) and cuDNN use TF32 Tensor Cores (default: "
                "IEEE FP32, matmul precision 'highest'; train.history_transfers."

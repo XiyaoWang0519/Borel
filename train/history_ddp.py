@@ -178,7 +178,9 @@ class HistoryDDPTrainer(HistoryTrainer):
         record = self.float32_precision
         override = record["nvidia_tf32_override"]
         local = torch.tensor([record["effective"] == "tf32", record["tf32_matmul"],
-                              -1 if override is None else override == "0"], dtype=torch.long)
+                              -1 if override is None else override == "0",
+                              self.precision.amp_bf16, self.precision.fast_masked_attention,
+                              self.precision.fp8_ffn], dtype=torch.long)
         high, low = local.clone(), local.clone()
         dist.all_reduce(high, op=dist.ReduceOp.MAX)
         dist.all_reduce(low, op=dist.ReduceOp.MIN)
