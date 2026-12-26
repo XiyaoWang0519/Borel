@@ -7,6 +7,28 @@ and `ogd_adapter.probe_rules` refuse to start without `--output`, so none of the
 write over a tracked file by default. Naming an existing file does overwrite it, except
 through `scripts/eval_danlm.sh`, which refuses.
 
+## Own-belief endgames
+
+Run `python -m eval.endgame_belief_search PARENT.pt --deals 32 --device cuda --output search.json`.
+Both seats of one team search against the greedy parent, swapping teams on
+each deal. The interval resamples deals. Latency and override rate are per
+trigger, excluding the repeat used to check hidden-hand invariance.
+
+At 28 cards or fewer, search triggers on top probability below 0.95 or a
+probability gap below 0.15, with at least two legal plays. The parent needs
+a belief head (Borel 2) or the saved auxiliary allocation head (Borel 3,
+`--depth 4` by default). After reserving public holdings, iterative scaling
+matches expected remaining seat sizes. The engine deals shuffled copies
+with those weights among seats with space. Exact counts are guaranteed,
+but sampling need not reproduce the fitted marginals exactly. All top six
+moves share 16 worlds. Every seat plays the same greedy model until
+settlement. A change requires a mean gain over 0.1 net levels. Paired
+standard errors describe variation across worlds, not model error.
+
+For two Borel 3 checkpoints, add `--borel3-depth 4` to `eval.lineage_eval`
+for scalar duplicate rounds at a common depth. Full-match comparison there
+is currently limited to history checkpoints.
+
 ## Primary evaluation commands
 
 For [Borel 3](borel3.py), `python -m eval.borel3 CHECKPOINT --deals N --seed SEED --output OUT.json`

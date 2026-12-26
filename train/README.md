@@ -14,6 +14,34 @@ Modules are called by path from cluster job scripts and local evaluation kits, s
 not rename or move them. See also [eval/](../eval/README.md),
 [tests/](../tests/README.md) and [docs/TRAINING.md](../docs/TRAINING.md).
 
+## Offline search distillation
+
+Use a new directory for each output. These commands use the
+[own-belief search](../eval/README.md#own-belief-endgames) defaults.
+
+```sh
+python -m train.search_distill collect PARENT.pt --device cuda --matches 4 --val-matches 1 --output labels
+for arm in control hard soft; do
+  python -m train.search_distill train PARENT.pt --device cuda --directory labels --arm "$arm" --output "$arm"
+done
+```
+
+The parent plays all seats greedily, including after a search override.
+Shards store public events (including forced actions), mover inputs, legal
+moves in engine order and labels for non-forced play decisions. Only the
+declared tribute heuristic handles exchanges. The final matches are held
+out. `--round-limit 1` truncates each match for smoke tests. Training verifies
+the parent, engine and shard hashes before updating the actor.
+
+Each minibatch averages cross entropy over searched rows (parent argmax,
+margin-selected move or reweighted distribution) and adds `--beta` times
+mean forward KL from the parent over every row. Training metrics are online,
+validation uses the end-of-epoch weights. No overrides gives null agreement.
+`--freeze-early-rounds` updates only Borel 2 router modules after the first,
+or Borel 3 readout and independent cycles after the first. Shared cycles
+remain frozen. Outputs are evaluation files (`policy.actor.pt` for Borel 2,
+`policy.pt` for Borel 3), with no resumable PPO state.
+
 ## Experimental rollout lanes
 
 Both trainers default to one synchronous lane. Set `--rollout-lanes K` to

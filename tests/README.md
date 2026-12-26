@@ -2,6 +2,10 @@
 
 ## Run
 
+[test_endgame_belief_search_distill.py](test_endgame_belief_search_distill.py)
+checks hidden-hand swaps, card counts, batched search, KL targets, shard
+integrity and evaluation after distillation for Borel 2 and 3.
+
 Run from the repo root. The script builds the extension and caps BLAS threads.
 
 ```sh

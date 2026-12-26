@@ -22,7 +22,7 @@ from pathlib import Path
 import torch
 
 from eval.batched import EvalConfig, play_duplicate_batch, play_match_slots_batch
-from eval.duplicate import (deal_set_sha256, generate_deals, summarize_duplicates,
+from eval.duplicate import (deal_set_sha256, generate_deals, play_duplicate, summarize_duplicates,
                             summarize_match_pairs)
 from eval.inputs import EvaluationFile
 from eval.policies import checkpoint_path_from_spec, load_policy
@@ -30,22 +30,42 @@ from infra.history_artifacts import engine_digest, source_identity
 
 
 def evaluate(candidate_path: str | Path, baseline_path: str | Path, deals: int, seed: int,
-             device: str = "cpu", batch_size: int = 512, *, match_pairs: int = 0) -> dict:
+             device: str = "cpu", batch_size: int = 512, *, match_pairs: int = 0,
+             borel3_depth: int | None = None) -> dict:
     if match_pairs < 0:
         raise ValueError("match_pairs must be nonnegative")
     candidate_file = EvaluationFile(checkpoint_path_from_spec(str(candidate_path)))
     baseline_file = EvaluationFile(checkpoint_path_from_spec(str(baseline_path)))
-    candidate = load_policy(str(candidate_path), device)
-    baseline = load_policy(str(baseline_path), device)
-    for name, policy in (("candidate", candidate), ("baseline", baseline)):
-        if getattr(policy, "stage", None) != "history_ppo":
-            raise ValueError(f"{name} must be a history_ppo checkpoint")
-        if policy.sample:
-            raise ValueError(f"{name} must play greedily in lineage_eval")
-    config = EvalConfig(batch_size=batch_size, kv_cache=True)
     deal_specs = generate_deals(deals, seed)
-    scores = play_duplicate_batch(deal_specs, (candidate, candidate),
-                                  (baseline, baseline), seed, config)
+    if borel3_depth is not None:
+        from eval.borel3 import Borel3Policy
+        from infra.model_identity import model_digest
+        from train.borel3.ppo import load_actor
+
+        if match_pairs:
+            raise ValueError("Borel 3 lineage evaluation supports duplicate rounds only")
+
+        def fixed_depth(path):
+            actor = load_actor(path, device)
+            policy = Borel3Policy(actor, borel3_depth)
+            policy.policy_id = f"{model_digest(actor.state_dict())}:depth={borel3_depth}"
+            return policy
+
+        candidate, baseline = fixed_depth(candidate_path), fixed_depth(baseline_path)
+        scores = [play_duplicate(d, candidate, baseline, seed + i) for i, d in enumerate(deal_specs)]
+        backend = dict(backend="borel3_scalar", depth=borel3_depth, kv_cache=True)
+    else:
+        candidate = load_policy(str(candidate_path), device)
+        baseline = load_policy(str(baseline_path), device)
+        for name, policy in (("candidate", candidate), ("baseline", baseline)):
+            if getattr(policy, "stage", None) != "history_ppo":
+                raise ValueError(f"{name} must be a history_ppo checkpoint")
+            if policy.sample:
+                raise ValueError(f"{name} must play greedily in lineage_eval")
+        config = EvalConfig(batch_size=batch_size, kv_cache=True)
+        scores = play_duplicate_batch(deal_specs, (candidate, candidate),
+                                      (baseline, baseline), seed, config)
+        backend = dict(backend="batched", batch_size=batch_size, kv_cache=True)
     summary = summarize_duplicates(scores, seed, 2000)
     extra = {}
     if match_pairs:
@@ -61,8 +81,7 @@ def evaluate(candidate_path: str | Path, baseline_path: str | Path, deals: int, 
                 excluded_deals=0, duplicates=summary,
                 mean_net_levels_per_round=summary["mean_net_levels_per_round"],
                 bootstrap_95_ci=summary["bootstrap_95_ci"],
-                evaluator=dict(backend="batched", device=device, batch_size=batch_size,
-                               kv_cache=True, torch_threads=torch.get_num_threads(),
+                evaluator=dict(**backend, device=device, torch_threads=torch.get_num_threads(),
                                source_sha256=source_identity()["source_sha256"]),
                 claim="development yardstick against the previous lineage endpoint", **extra)
 
@@ -77,6 +96,7 @@ def main(argv=None) -> int:
                         help="also play two full matches per seed, swapping teams")
     parser.add_argument("--seed", type=int, default=2026100301)
     parser.add_argument("--device", default="cpu")
+    parser.add_argument("--borel3-depth", type=int, choices=(1, 2, 4))
     parser.add_argument("--batch-size", type=int, default=512)
     parser.add_argument("--threads", type=int, default=2)
     args = parser.parse_args(argv)
@@ -84,7 +104,7 @@ def main(argv=None) -> int:
     if args.device == "mps" and not torch.backends.mps.is_available():
         raise RuntimeError("MPS requested but unavailable")
     report = evaluate(args.candidate, args.baseline, args.deals, args.seed, args.device,
-                      args.batch_size, match_pairs=args.match_pairs)
+                      args.batch_size, match_pairs=args.match_pairs, borel3_depth=args.borel3_depth)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     ci = report["bootstrap_95_ci"]
