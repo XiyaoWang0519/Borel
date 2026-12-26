@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="652" viewBox="0 0 1024 652" role="img" aria-labelledby="t d"><title id="t">Lemma 从早期到收官，四轮计算还在改变选择</title><desc id="d">同一批残局，比较计算前的选牌和四轮后的选牌。收官版仍然频繁改选，完整计算后的选择在固定续打中更有利。</desc><rect x="0" y="0" width="1024" height="652" fill="#f7f9fc" rx="14"/><g font-family="system-ui, sans-serif" fill="#14324a">
+<text x="31" y="46" font-size="28" font-weight="720" fill="#16344b" text-anchor="start">Lemma 练到收官，四轮选牌计算仍有用</text>
+<text x="32" y="80" font-size="17" font-weight="400" fill="#425b70" text-anchor="start">同一批 1,295 副新残局　·　只换当前这一手　·　随后四家统一由 Sketch 续打</text>
+<rect x="19" y="331" width="986" height="46" rx="6" fill="#e1eef4"/>
+<rect x="19" y="523" width="986" height="46" rx="6" fill="#e1eef4"/>
+<text x="32" y="138" font-size="18" font-weight="630" fill="#16344b" text-anchor="start">存档</text>
+<text x="191" y="138" font-size="19" font-weight="670" fill="#2459a2" text-anchor="start">四轮后改选了多少次</text>
+<text x="596" y="138" font-size="19" font-weight="670" fill="#007362" text-anchor="start">四轮后每副多赢几级</text>
+<path d="M193.59999999999997 183 L193.59999999999997 571" fill="none" stroke="#c5d5df" stroke-width="1"/>
+<text x="193.59999999999997" y="171" font-size="15" font-weight="400" fill="#576d81" text-anchor="middle">15%</text>
+<path d="M251.6 183 L251.6 571" fill="none" stroke="#c5d5df" stroke-width="1"/>
+<text x="251.6" y="171" font-size="15" font-weight="400" fill="#576d81" text-anchor="middle">20%</text>
+<path d="M309.59999999999997 183 L309.59999999999997 571" fill="none" stroke="#c5d5df" stroke-width="1"/>
+<text x="309.59999999999997" y="171" font-size="15" font-weight="400" fill="#576d81" text-anchor="middle">25%</text>
+<path d="M367.59999999999997 183 L367.59999999999997 571" fill="none" stroke="#c5d5df" stroke-width="1"/>
+<text x="367.59999999999997" y="171" font-size="15" font-weight="400" fill="#576d81" text-anchor="middle">30%</text>
+<path d="M425.59999999999997 183 L425.59999999999997 571" fill="none" stroke="#c5d5df" stroke-width="1"/>
+<text x="425.59999999999997" y="171" font-size="15" font-weight="400" fill="#576d81" text-anchor="middle">35%</text>
+<path d="M623.8 183 L623.8 571" fill="none" stroke="#648097" stroke-width="1.6"/>
+<text x="623.8" y="171" font-size="15" font-weight="400" fill="#576d81" text-anchor="middle">0.00</text>
+<path d="M737.8 183 L737.8 571" fill="none" stroke="#c5d5df" stroke-width="1"/>
+<text x="737.8" y="171" font-size="15" font-weight="400" fill="#576d81" text-anchor="middle">0.05</text>
+<path d="M851.8 183 L851.8 571" fill="none" stroke="#c5d5df" stroke-width="1"/>
+<text x="851.8" y="171" font-size="15" font-weight="400" fill="#576d81" text-anchor="middle">0.10</text>
+<text x="32" y="216" font-size="18" font-weight="450" fill="#16344b" text-anchor="start">u3844</text>
+<path d="M198.75057915057914 210 L246.22548262548258 210" fill="none" stroke="#2459a2" stroke-width="3"/>
+<path d="M198.75057915057914 205 L198.75057915057914 215" fill="none" stroke="#2459a2" stroke-width="2"/>
+<path d="M246.22548262548258 205 L246.22548262548258 215" fill="none" stroke="#2459a2" stroke-width="2"/>
+<circle cx="222.04015444015442" cy="210" r="6" fill="#2459a2" stroke="white" stroke-width="1.5"/>
+<text x="555" y="216" font-size="17" font-weight="650" fill="#2459a2" text-anchor="end">17.5%</text>
+<path d="M662.5335907335907 210 L843.87722007722 210" fill="none" stroke="#007362" stroke-width="3"/>
+<path d="M662.5335907335907 205 L662.5335907335907 215" fill="none" stroke="#007362" stroke-width="2"/>
+<path d="M843.87722007722 205 L843.87722007722 215" fill="none" stroke="#007362" stroke-width="2"/>
+<circle cx="750.5644787644787" cy="210" r="6" fill="#007362" stroke="white" stroke-width="1.5"/>
+<text x="988" y="216" font-size="17" font-weight="650" fill="#007362" text-anchor="end">+0.056</text>
+<text x="32" y="264" font-size="18" font-weight="450" fill="#16344b" text-anchor="start">u9672</text>
+<path d="M265.9320463320463 258 L319.67722007722 258" fill="none" stroke="#2459a2" stroke-width="3"/>
+<path d="M265.9320463320463 253 L265.9320463320463 263" fill="none" stroke="#2459a2" stroke-width="2"/>
+<path d="M319.67722007722 253 L319.67722007722 263" fill="none" stroke="#2459a2" stroke-width="2"/>
+<circle cx="292.8046332046332" cy="258" r="6" fill="#2459a2" stroke="white" stroke-width="1.5"/>
+<text x="555" y="264" font-size="17" font-weight="650" fill="#2459a2" text-anchor="end">23.6%</text>
+<path d="M632.6030888030888 258 L803.3830115830116 258" fill="none" stroke="#007362" stroke-width="3"/>
+<path d="M632.6030888030888 253 L632.6030888030888 263" fill="none" stroke="#007362" stroke-width="2"/>
+<path d="M803.3830115830116 253 L803.3830115830116 263" fill="none" stroke="#007362" stroke-width="2"/>
+<circle cx="717.1127413127413" cy="258" r="6" fill="#007362" stroke="white" stroke-width="1.5"/>
+<text x="988" y="264" font-size="17" font-weight="650" fill="#007362" text-anchor="end">+0.041</text>
+<text x="32" y="312" font-size="18" font-weight="450" fill="#16344b" text-anchor="start">u16244</text>
+<path d="M250.7042471042471 306 L302.65791505791503 306" fill="none" stroke="#2459a2" stroke-width="3"/>
+<path d="M250.7042471042471 301 L250.7042471042471 311" fill="none" stroke="#2459a2" stroke-width="2"/>
+<path d="M302.65791505791503 301 L302.65791505791503 311" fill="none" stroke="#2459a2" stroke-width="2"/>
+<circle cx="276.68108108108106" cy="306" r="6" fill="#2459a2" stroke="white" stroke-width="1.5"/>
+<text x="555" y="312" font-size="17" font-weight="650" fill="#2459a2" text-anchor="end">22.2%</text>
+<path d="M611.4756756756757 306 L794.5799227799228 306" fill="none" stroke="#007362" stroke-width="3"/>
+<path d="M611.4756756756757 301 L611.4756756756757 311" fill="none" stroke="#007362" stroke-width="2"/>
+<path d="M794.5799227799228 301 L794.5799227799228 311" fill="none" stroke="#007362" stroke-width="2"/>
+<circle cx="703.0277992277993" cy="306" r="6" fill="#007362" stroke="white" stroke-width="1.5"/>
+<text x="988" y="312" font-size="17" font-weight="650" fill="#007362" text-anchor="end">+0.035</text>
+<text x="32" y="360" font-size="18" font-weight="700" fill="#16344b" text-anchor="start">u32984</text>
+<path d="M297.28339768339765 354 L352.8200772200772 354" fill="none" stroke="#2459a2" stroke-width="3"/>
+<path d="M297.28339768339765 349 L297.28339768339765 359" fill="none" stroke="#2459a2" stroke-width="2"/>
+<path d="M352.8200772200772 349 L352.8200772200772 359" fill="none" stroke="#2459a2" stroke-width="2"/>
+<circle cx="325.05173745173744" cy="354" r="6" fill="#2459a2" stroke="white" stroke-width="1.5"/>
+<text x="555" y="360" font-size="17" font-weight="650" fill="#2459a2" text-anchor="end">26.3%</text>
+<path d="M648.4486486486487 354 L847.3984555984556 354" fill="none" stroke="#007362" stroke-width="3"/>
+<path d="M648.4486486486487 349 L648.4486486486487 359" fill="none" stroke="#007362" stroke-width="2"/>
+<path d="M847.3984555984556 349 L847.3984555984556 359" fill="none" stroke="#007362" stroke-width="2"/>
+<circle cx="747.0432432432433" cy="354" r="6" fill="#007362" stroke="white" stroke-width="1.5"/>
+<text x="988" y="360" font-size="17" font-weight="650" fill="#007362" text-anchor="end">+0.054</text>
+<text x="32" y="408" font-size="18" font-weight="450" fill="#16344b" text-anchor="start">u44516</text>
+<path d="M299.97065637065634 402 L354.611583011583 402" fill="none" stroke="#2459a2" stroke-width="3"/>
+<path d="M299.97065637065634 397 L299.97065637065634 407" fill="none" stroke="#2459a2" stroke-width="2"/>
+<path d="M354.611583011583 397 L354.611583011583 407" fill="none" stroke="#2459a2" stroke-width="2"/>
+<circle cx="326.84324324324325" cy="402" r="6" fill="#2459a2" stroke="white" stroke-width="1.5"/>
+<text x="555" y="408" font-size="17" font-weight="650" fill="#2459a2" text-anchor="end">26.5%</text>
+<path d="M641.4061776061776 402 L854.4409266409266 402" fill="none" stroke="#007362" stroke-width="3"/>
+<path d="M641.4061776061776 397 L641.4061776061776 407" fill="none" stroke="#007362" stroke-width="2"/>
+<path d="M854.4409266409266 397 L854.4409266409266 407" fill="none" stroke="#007362" stroke-width="2"/>
+<circle cx="747.0432432432433" cy="402" r="6" fill="#007362" stroke="white" stroke-width="1.5"/>
+<text x="988" y="408" font-size="17" font-weight="650" fill="#007362" text-anchor="end">+0.054</text>
+<text x="32" y="456" font-size="18" font-weight="450" fill="#16344b" text-anchor="start">u54064</text>
+<path d="M301.76216216216216 450 L357.29884169884167 450" fill="none" stroke="#2459a2" stroke-width="3"/>
+<path d="M301.76216216216216 445 L301.76216216216216 455" fill="none" stroke="#2459a2" stroke-width="2"/>
+<path d="M357.29884169884167 445 L357.29884169884167 455" fill="none" stroke="#2459a2" stroke-width="2"/>
+<circle cx="329.53050193050194" cy="450" r="6" fill="#2459a2" stroke="white" stroke-width="1.5"/>
+<text x="555" y="456" font-size="17" font-weight="650" fill="#2459a2" text-anchor="end">26.7%</text>
+<path d="M694.2247104247105 450 L873.8077220077221 450" fill="none" stroke="#007362" stroke-width="3"/>
+<path d="M694.2247104247105 445 L694.2247104247105 455" fill="none" stroke="#007362" stroke-width="2"/>
+<path d="M873.8077220077221 445 L873.8077220077221 455" fill="none" stroke="#007362" stroke-width="2"/>
+<circle cx="782.2555984555984" cy="450" r="6" fill="#007362" stroke="white" stroke-width="1.5"/>
+<text x="988" y="456" font-size="17" font-weight="650" fill="#007362" text-anchor="end">+0.069</text>
+<text x="32" y="504" font-size="18" font-weight="450" fill="#16344b" text-anchor="start">u65472</text>
+<path d="M338.48803088803083 498 L396.7119691119691 498" fill="none" stroke="#2459a2" stroke-width="3"/>
+<path d="M338.48803088803083 493 L338.48803088803083 503" fill="none" stroke="#2459a2" stroke-width="2"/>
+<path d="M396.7119691119691 493 L396.7119691119691 503" fill="none" stroke="#2459a2" stroke-width="2"/>
+<circle cx="367.1521235521235" cy="498" r="6" fill="#2459a2" stroke="white" stroke-width="1.5"/>
+<text x="555" y="504" font-size="17" font-weight="650" fill="#2459a2" text-anchor="end">30.0%</text>
+<path d="M622.0393822393822 498 L833.3135135135135 498" fill="none" stroke="#007362" stroke-width="3"/>
+<path d="M622.0393822393822 493 L622.0393822393822 503" fill="none" stroke="#007362" stroke-width="2"/>
+<path d="M833.3135135135135 493 L833.3135135135135 503" fill="none" stroke="#007362" stroke-width="2"/>
+<circle cx="727.6764478764479" cy="498" r="6" fill="#007362" stroke="white" stroke-width="1.5"/>
+<text x="988" y="504" font-size="17" font-weight="650" fill="#007362" text-anchor="end">+0.046</text>
+<text x="32" y="552" font-size="18" font-weight="700" fill="#16344b" text-anchor="start">u68722</text>
+<path d="M321.46872586872587 546 L378.7969111969112 546" fill="none" stroke="#2459a2" stroke-width="3"/>
+<path d="M321.46872586872587 541 L321.46872586872587 551" fill="none" stroke="#2459a2" stroke-width="2"/>
+<path d="M378.7969111969112 541 L378.7969111969112 551" fill="none" stroke="#2459a2" stroke-width="2"/>
+<circle cx="349.2370656370656" cy="546" r="6" fill="#2459a2" stroke="white" stroke-width="1.5"/>
+<text x="555" y="552" font-size="17" font-weight="650" fill="#2459a2" text-anchor="end">28.4%</text>
+<path d="M659.0123552123553 546 L868.5258687258688 546" fill="none" stroke="#007362" stroke-width="3"/>
+<path d="M659.0123552123553 541 L659.0123552123553 551" fill="none" stroke="#007362" stroke-width="2"/>
+<path d="M868.5258687258688 541 L868.5258687258688 551" fill="none" stroke="#007362" stroke-width="2"/>
+<circle cx="762.8888030888031" cy="546" r="6" fill="#007362" stroke="white" stroke-width="1.5"/>
+<text x="988" y="552" font-size="17" font-weight="650" fill="#007362" text-anchor="end">+0.061</text>
+<path d="M30 584 L992 584" fill="none" stroke="#c5d5df" stroke-width="1"/>
+<text x="32" y="613" font-size="16" font-weight="400" fill="#3c586e" text-anchor="start">横线为逐项 95% 区间。两列都与同一存档在第一轮前提前打分的结果比较。</text>
+<text x="32" y="638" font-size="16" font-weight="400" fill="#3c586e" text-anchor="start">浅色行标出预先选定的中期和收官存档。提前打分只用于诊断。</text>
+</g></svg>
