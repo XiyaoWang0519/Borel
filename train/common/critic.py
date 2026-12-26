@@ -5,7 +5,7 @@ import torch
 from torch import Tensor, nn
 
 from train.history_activation import activation_module
-from train.history_candidates import SEAT_FEATURES
+from train.history_candidates import AFTERSTATE_DIM, SEAT_FEATURES, afterstate_features
 from train.history_policy_config import HistoryPolicyConfig
 from train.model import mlp
 
@@ -36,6 +36,13 @@ class HistoryCritic(nn.Module):
                              config.negative_slope, norm=config.hidden_norm)
             feature_width = config.critic_width
         self.head = nn.Linear(feature_width, 1)
+        if config.q_cv:
+            with torch.random.fork_rng(devices=[]):
+                self.cv_head = nn.Sequential(
+                    nn.Linear(feature_width + config.act_dim + AFTERSTATE_DIM, feature_width),
+                    nn.SiLU(), nn.Linear(feature_width, 1))
+                nn.init.zeros_(self.cv_head[-1].weight)
+                nn.init.zeros_(self.cv_head[-1].bias)
         if config.vrpo:
             q_width = config.vrpo_q_width
             with torch.random.fork_rng(devices=[]):
@@ -80,23 +87,33 @@ class HistoryCritic(nn.Module):
         return self.head(self.features(obs, hidden, seats,
                                        precomputed_rank_features=precomputed_rank_features)).squeeze(-1)
 
+    def cv_delta(self, feature: Tensor, obs: Tensor, cand: Tensor, rows: Tensor) -> Tensor:
+        """Training-only residual. Both V and its encoder have independent gradients."""
+        after = afterstate_features(obs, cand, rows, include_action=True)
+        return self.cv_head(torch.cat((feature.detach()[rows], after), -1)).squeeze(-1)
+
     def forward_chosen(self, obs: Tensor, hidden: Tensor, chosen_cand: Tensor,
                        seats: Tensor | None = None, *,
                        precomputed_rank_features: tuple[Tensor, ...] | None = None) -> Tensor:
-        """``[n]`` Q(s, a_chosen) for one candidate per decision (``vrpo=True``)."""
-        if not self.config.vrpo:
-            raise ValueError("forward_chosen requires a VRPO critic (vrpo=True)")
+        """``[n]`` Q(s, a_chosen) for one candidate per decision."""
+        if not (self.config.vrpo or self.config.q_cv):
+            raise ValueError("forward_chosen requires a Q head (vrpo=True or q_cv=True)")
         feature = self.features(obs, hidden, seats, precomputed_rank_features=precomputed_rank_features)
         base = self.head(feature).squeeze(-1)
+        if self.config.q_cv:
+            rows = torch.arange(len(obs), device=obs.device)
+            return base.detach() + self.cv_delta(feature, obs, chosen_cand, rows)
         return base + (self.q_project(feature) * self.q_candidate(chosen_cand.float())).sum(-1) * self.q_scale
 
     def forward_all(self, obs: Tensor, hidden: Tensor, cand: Tensor, counts: Tensor,
                     seats: Tensor | None = None) -> Tensor:
-        """``[sum_k]`` Q(s, c) for every legal candidate in decision order (``vrpo=True``)."""
-        if not self.config.vrpo:
-            raise ValueError("forward_all requires a VRPO critic (vrpo=True)")
+        """``[sum_k]`` Q(s, c) for every legal candidate in decision order."""
+        if not (self.config.vrpo or self.config.q_cv):
+            raise ValueError("forward_all requires a Q head (vrpo=True or q_cv=True)")
         feature = self.features(obs, hidden, seats)
         base = self.head(feature).squeeze(-1)
-        projected = self.q_project(feature)
         rows = torch.repeat_interleave(torch.arange(len(counts), device=counts.device), counts)
+        if self.config.q_cv:
+            return base.detach()[rows] + self.cv_delta(feature, obs, cand, rows)
+        projected = self.q_project(feature)
         return base[rows] + (projected[rows] * self.q_candidate(cand.float())).sum(-1) * self.q_scale

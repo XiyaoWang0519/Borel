@@ -91,6 +91,13 @@ def _infer_group(
         collector.branch_sampler is not None or collector.store_cand_probs
     )
     tables = [] if need_table else None
+    if identity != LEARNER and collector.snapshot_greedy and collector.actor.config.q_cv:
+        from train.model import select_actions
+        logits, _ = actor.score_candidates(inputs, encoded)
+        choice = select_actions(logits, inputs.offsets)
+        mark("actor_and_sampling", label)
+        count_call(stats, label, [group], collector.policy_decisions, collector.profile)
+        return choice, logits.new_zeros(len(choice))
     choice, chosen_logp = actor.act(
         inputs,
         collector.generator,
@@ -230,7 +237,7 @@ def _merged_snapshot_step(
     prefix: np.ndarray,
     mark: PhaseTimer,
     round_index: np.ndarray,
-) -> tuple[torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, ...]:
     """Score merged policies. A learner sharing this call still samples first."""
     from train.history_snapshot_batch import merged_greedy, merged_log_probs, merged_sample
 
@@ -240,6 +247,7 @@ def _merged_snapshot_step(
     )
     has_grid = collector.actor.config.grid_layers > 0
     need_pos = collector.actor.config.private_decoder_layers > 0
+    learner_only = collector.snapshot_greedy and collector.store_cand_probs
     log_probs = merged_log_probs(
         collector.snapshot_heads,
         layout,
@@ -256,7 +264,7 @@ def _merged_snapshot_step(
         tiled_feedback=collector.grouped_router and collector.actor.candidate_router.tiled_feedback,
         split_report=collector.grouped_router and collector.actor.candidate_router.split_report,
         grouped_router=collector.grouped_router,
-        return_logits=collector.snapshot_greedy,
+        return_logits=collector.snapshot_greedy, logits_only=learner_only,
         # Legacy scorers run without private positions or decoder acceleration.
         compact_kv=need_pos and collector.compact_snapshot_kv,
         grid_review_four_warps=need_pos and has_grid and collector.actor.grid.review_four_warps,
@@ -270,8 +278,18 @@ def _merged_snapshot_step(
         rank_graph=need_pos and collector.rank_graph,
     )
     if collector.snapshot_greedy:
-        log_probs, logits = log_probs
-        scores = logits if collector.snapshot_heads.config.greedy_from_logits else log_probs
+        if learner_only:
+            from train.common.segments import segment_log_softmax
+
+            logits = log_probs
+            log_probs = torch.zeros_like(logits)
+            if plan.merged[0].identity == LEARNER:
+                end = layout.group_cands[0][1]
+                log_probs[:end] = segment_log_softmax(
+                    logits[:end], fields["cand_row"][:end], layout.group_rows[0][1])
+        else:
+            log_probs, logits = log_probs
+        scores = logits if learner_only or collector.snapshot_heads.config.greedy_from_logits else log_probs
         # Identities are nonnegative and the groups are sorted. Only
         # the first group can be the learner, which always samples.
         first = plan.merged[0]
@@ -282,6 +300,8 @@ def _merged_snapshot_step(
     else:
         choice, chosen_logp = merged_sample(log_probs, layout, fields, collector.generator)
     mark("actor_and_sampling", "snapshot")
+    if collector.store_cand_probs and plan.merged[0].identity == LEARNER:
+        return choice, chosen_logp.float(), log_probs[:layout.group_cands[0][1]].float().exp()
     return choice, chosen_logp.float()
 
 
@@ -304,6 +324,13 @@ def infer(
     if plan.layout is not None:
         merged = plan.merged_fields(uploaded)
         downloads = _merged_snapshot_step(collector, plan, merged, prefix, mark, round_index)
-        pending.append((-1, plan.layout.rows, downloads))
+        if len(downloads) == 3:
+            n = plan.layout.group_rows[0][1]
+            pending.append((LEARNER, plan.layout.rows[:n],
+                            (downloads[0][:n], downloads[1][:n], downloads[2])))
+            if n < len(plan.layout.rows):
+                pending.append((-1, plan.layout.rows[n:], (downloads[0][n:], downloads[1][n:])))
+        else:
+            pending.append((-1, plan.layout.rows, downloads))
         count_call(stats, "snapshot", plan.merged, collector.policy_decisions, collector.profile)
     return pending

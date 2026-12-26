@@ -456,12 +456,14 @@ def merged_log_probs(
     grouped_tiles: bool = False,
     rank_graph: bool = False,
     return_logits: bool = False,
+    logits_only: bool = False,
     decoder_kv=None,
     grid_kv: tuple[Tensor, Tensor] | None = None,
     load_public: Callable[[], tuple] | None = None,
 ) -> Tensor | tuple[Tensor, Tensor]:
     """Log-probability of every snapshot candidate, ``[sum_k]``, in merged order.
 
+    ``logits_only`` skips normalization so a joint caller can normalize only learner rows.
     With ``return_logits`` the result is ``(log_probs, logits)``: the greedy
     choice reads the unnormalized scores, as ``HistoryActor.act`` does.
 
@@ -618,6 +620,8 @@ def merged_log_probs(
                                         fused_residual=fused_residual, live_norm=live_norm,
                                         split_report=split_report)
                 if logits is not None:
+                    if logits_only:
+                        return logits
                     log_probs = segment_log_softmax(logits, fields["cand_row"], rows)
                     return (log_probs, logits) if return_logits else log_probs
             gate = tensors["bg.write_gate"][pad // M, None]
@@ -666,6 +670,8 @@ def merged_log_probs(
                 heads, layout, fields, state, actions, group_slots,
                 use_triton=candidate_router_triton, cand_addon=addon, exchange=exchange,
             )
+        if logits_only:
+            return logits
         log_probs = segment_log_softmax(logits, fields["cand_row"], rows)
         return (log_probs, logits) if return_logits else log_probs
     # Legacy fusion scorer: [S, Cm, features].
@@ -711,6 +717,8 @@ def merged_log_probs(
                 fused = _norm(fused, heads, f"un{index}", S, heads.eps)
             fused = activate(fused, slope)
     logits = _linear(fused, heads, "u2", S).reshape(S * Cm)[fields["cand_pad"]]
+    if logits_only:
+        return logits
     log_probs = segment_log_softmax(logits, fields["cand_row"], rows)
     return (log_probs, logits) if return_logits else log_probs
 

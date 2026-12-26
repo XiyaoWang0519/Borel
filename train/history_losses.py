@@ -83,7 +83,15 @@ def critic_loss(learner: HistoryLearner, batch: TrainingBatch,
     cfg = learner.config
     inputs, chosen, row = batch.inputs, batch.chosen, batch.fields
     critic_targets = [] if cfg.critic_teaching else None
-    if cfg.vrpo:
+    if cfg.q_cv:
+        feature = learner.critic.rank_encoder(
+            inputs.obs, row["hidden"], row.get("critic_seats"),
+            targets=critic_targets, precomputed=shared_rank)
+        value_pred = learner.critic.head(feature).flatten()
+        delta = learner.critic.cv_delta(feature, inputs.obs, inputs.cand[chosen],
+                                        torch.arange(len(chosen), device=chosen.device))
+        q_loss = F.mse_loss(value_pred.detach() + delta, row["returns"])
+    elif cfg.vrpo:
         value_pred = learner.critic.forward_chosen(
             inputs.obs, row["hidden"], inputs.cand[chosen], row.get("critic_seats"),
             precomputed_rank_features=shared_rank)
@@ -95,6 +103,9 @@ def critic_loss(learner: HistoryLearner, batch: TrainingBatch,
         value_pred = learner.critic(inputs.obs, row["hidden"], row.get("critic_seats"))
     value_loss = F.mse_loss(value_pred, row["returns"])
     value_total = cfg.value_coef * value_loss
+    if cfg.q_cv:
+        value_total = value_total + q_loss
+        row["q_cv_loss"] = q_loss.detach()
     if value_backward_scale is not None:
         learner.learn_mark("forward")
         (value_total if value_backward_scale == 1.0 else value_backward_scale * value_total).backward()
@@ -201,9 +212,22 @@ def minibatch_loss(learner: HistoryLearner, prepared: PreparedInputs, *,
         if heads:
             aux_stats["aux_loss"] = sum((aux_stats[name + "_loss"] for name in heads
                                          if name != "branch"), state.new_zeros(()))
+    if cfg.q_cv:
+        aux_stats["q_cv_loss"] = row["q_cv_loss"]
+        if cfg.q_cv_alpha_current:
+            from train.q_control_variate import current_loss
+            control = current_loss(all_log_probs, chosen, row["cand_probs"], row["cv_d"])
+            policy_total = policy_total + cfg.q_cv_alpha_current * control
+            aux_stats["q_cv_current_loss"] = control.detach()
+    if cfg.snapshot_static_aux and cfg.snapshot_static_aux_weight:
+        static = snapshot_losses(learner, rows)
+        aux_stats.update(static)
+        if static:
+            weight = cfg.snapshot_static_aux_weight * learner.aux_coefficient()
+            policy_total = policy_total + weight * sum(static.values())
     if response_stats:
         policy_total = policy_total + cfg.response_coef * response_stats["response_loss"]
-    if aux_stats:
+    if "aux_loss" in aux_stats:
         policy_total = policy_total + aux_stats["aux_coefficient"] * aux_stats["aux_loss"]
     if aux_branch:
         policy_total = policy_total + aux_branch["branch_coefficient"] * aux_branch["branch_loss"]
@@ -308,4 +332,26 @@ def auxiliary_losses(actor: HistoryActor, coefficient: float, state: torch.Tenso
         total = total + stats["can_beat_loss"]
     stats["aux_loss"] = total
     stats["aux_coefficient"] = state.new_tensor(coefficient)
+    return stats
+
+
+def snapshot_losses(learner: HistoryLearner, rows: np.ndarray) -> dict[str, torch.Tensor]:
+    """Replay only public prefixes and own observations for snapshot play rows."""
+    keys, _ = learner.buffer._group_rows(rows)
+    groups = [learner.static_matches[k] for k in keys if k in learner.static_matches]
+    if not groups:
+        return {}
+    cfg, actor = learner.config, learner.actor
+    summary = (cfg.round_summary_tokens, cfg.max_rounds) if cfg.round_summary_tokens else None
+    batch = learner.collector.static_buffer.training_batch(
+        np.concatenate(groups), learner.store, learner.device, fields=("hidden",),
+        length_groups=cfg.learner_length_groups, width=cfg.width, round_summary=summary)
+    state = actor.decision_states(None, batch.inputs)
+    hidden = batch.fields["hidden"]
+    stats = {}
+    if "belief" in actor.aux_head_names:
+        stats["snapshot_belief_loss"] = belief_loss(actor.belief_logits(state), hidden)["belief_loss"]
+    if "rank_count" in actor.aux_head_names:
+        stats["snapshot_rank_count_loss"] = rank_count_loss(
+            actor.rank_count_logits(state), hidden, round_levels(batch.inputs.obs))["rank_count_loss"]
     return stats

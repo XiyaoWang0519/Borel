@@ -87,6 +87,7 @@ class HistoryPolicyConfig:
     critic_rank_layers: int = _arch(0)
     critic_rank_width: int = _arch(256, "critic_rank_layers")
     critic_rank_heads: int = _arch(8, "critic_rank_layers")
+    q_cv: bool = _arch(False)
     vrpo: bool = _arch(False)
     vrpo_q_width: int = _arch(256, "vrpo")
 

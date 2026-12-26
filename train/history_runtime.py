@@ -108,7 +108,10 @@ def make_collector(trainer: HistoryTrainer) -> HistoryCollector:
     if config.branch_points:
         collector.branch_sampler = BranchSampler(config.branch_points,
                                                  config.branch_confident_share, (config.seed,))
-    if config.vrpo:
+    if config.snapshot_static_aux:
+        from train.common.buffer import SequenceRolloutBuffer
+        collector.static_buffer = SequenceRolloutBuffer()
+    if config.vrpo or config.q_cv:
         collector.store_cand_probs = True
     return collector
 

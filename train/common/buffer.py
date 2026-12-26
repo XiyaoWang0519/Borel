@@ -612,6 +612,8 @@ class SequenceRolloutBuffer:
         src, offsets = candidate_slices(data["cand_start"][rows], counts)
         named = {name: (getattr(self, name) if name in ("advantage", "returns") else data[name])[rows]
                  for name in fields}
+        if "cv_d" in data and "advantage" in fields:
+            named.update(cv_d=data["cv_d"][src], cand_probs=data["cand_probs"][src])
         named.update(extra or {})
         # Batched match attention's layout, planned here instead of on the
         # device: each row's rank among its match's rows, in row order.

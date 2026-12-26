@@ -381,6 +381,8 @@ class HistoryTrainer(HistoryLearner):
         if trim:
             self.trim_cuda_cache("after_learn", trims)
         cited = self.buffer.next_iteration()
+        if self.collector.static_buffer is not None:
+            cited.update(self.collector.static_buffer.next_iteration())
         pruned = self.store.prune(cited)
         self.progress["updates"] += 1
         if self.config.critic_teaching and stats["minibatches"]:

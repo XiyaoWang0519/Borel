@@ -113,7 +113,9 @@ def run_manifest(trainer: HistoryTrainer, *,
         "engine_binary_sha256": sha256(Path(gd._gd_core.__file__)),
         "token_schema": {"version": TOKEN_SCHEMA_VERSION, "dim": int(TOKEN_DIM),
                          "forced_bit": False, "private_tribute_flags": False},
-        "reward": reward_semantics(cfg.tribute_policy),
+        "reward": {**reward_semantics(cfg.tribute_policy),
+                   **({"advantages": "team GAE minus frozen future Q control, normalized per minibatch"}
+                      if cfg.q_cv else {})},
         "tribute_policy": cfg.tribute_policy,
         "response_prediction": {
             "schema": RESPONSE_SCHEMA, "mode": cfg.response_mode,
