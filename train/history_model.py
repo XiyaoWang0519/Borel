@@ -311,6 +311,10 @@ class HistoryActor(nn.Module):
             return self.stream_norm(causal_encode(self.stream, stream))
         padding = torch.arange(length, device=stream.device)[None] > lengths[:, None]
         causal = torch.ones(length, length, device=stream.device, dtype=torch.bool).triu(1)
+        if torch.compiler.is_compiling():
+            # Avoid the encoder's data-dependent causal mask detection.
+            return self.stream_norm(self.stream(stream, mask=causal, src_key_padding_mask=padding,
+                                                is_causal=True))
         return self.stream_norm(self.stream(stream, mask=causal, src_key_padding_mask=padding))
 
     def encode_batch(self, batch: StreamBatch) -> Tensor:
@@ -514,6 +518,8 @@ class HistoryActor(nn.Module):
             raise ValueError("candidate_afterstate scores a candidate with the hand it leaves: "
                              "pass the decisions' observations (obs=inputs.obs)")
         return afterstate_features(obs, cand, rows, include_action=True)
+
+    router_core = scoring.router_core
 
     def candidate_outputs(self, state: Tensor, cand: Tensor, offsets: Tensor,
                           *, predict: bool = False, rows: Tensor | None = None,

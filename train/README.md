@@ -1393,13 +1393,34 @@ lists or inference. Use FP32 or TF32 and disable learner CUDA graph replay.
   computes input gradients and partial affine gradients together, then sums
   the partials without atomics. Unsupported inputs, narrow Q/K heads and
   functional summary norms retain their existing paths.
-* `--compile-learner` runs [selected blocks](common/learner_fusion.py) as
-  dynamic full graphs. Each feed-forward block flattens all leading dimensions
-  to one variable row count. Grid norm/linear pairs also compile when the
-  Triton norm switch is off. Custom attention, ragged grouping and PPO control
-  flow stay outside these graphs. Zero and singleton batches run eagerly.
-  CUDA uses Inductor. CPU uses AOT eager for graph and derivative checks.
-  Measure cold compilation separately from steady state.
+* `--compile-learner` uses [dynamic full graphs](common/learner_fusion.py).
+  Borel 2 captures the public stream, each whole round summarizer, private
+  rank encoder, planned private decoder, 68-slot grid and candidate scorer
+  separately. The scorer includes the action tower, all four router rounds,
+  grid reviews, reads and writes, final norm and logits. The critic captures
+  its rank stack and value head together. Borel 3 captures batched public
+  rounds and the entire private pass through the requested exits. For the
+  default 512-column layout the compiled reference scorer can use a wider
+  block up to 65,536 padded moves to avoid splitting ordinary lists. The fast
+  learner uses the compiled critic instead of fixed-size CUDA replay.
+  Host validation and layout planning, sparse auxiliary labels, losses and
+  optimizer steps remain outside. No-grad calls, singleton or empty batches
+  and legacy unplanned decoders keep their eager path.
+
+CUDA uses Inductor, CPU uses AOT eager. Each entry uses `fullgraph=True` and
+`dynamic=True`. Changing the exit schedule, mask backend, packed versus
+blockwise layout or number of attention blocks can require a new graph.
+Zero and one are special sizes in Dynamo. Measure cold compilation separately
+from steady state. Full capture does not imply one GPU kernel.
+
+[Registered attention ops](common/compiled_attention.py) keep the existing
+Triton report/feedback, grid init/review and tiled masked/ragged launches
+opaque, including their backwards. Each exposes fake metadata and saved
+softmax statistics. Native LayerNorm is visible to Inductor unless the
+separate fused switch selects the registered Triton norm. Within a compiled
+graph, gates, hidden projections, short attention products and Q/K norms use
+native tensor operations in place of the eager-only, size-dependent L40S
+specializations. The precision and checkpoint restrictions above still apply.
 
 ### L40S dispatch audit
 

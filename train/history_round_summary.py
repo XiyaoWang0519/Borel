@@ -154,7 +154,8 @@ class RoundSummarizer(nn.Module):
         stacked = self.values(live=True)
         out = summarize_stacked(stacked, encoded[None], lengths[None], pos_seat[None],
                                 round_ids[None], heads=self.heads, tokens=self.tokens,
-                                layers=len(self.layers), slope=self.negative_slope)
+                                layers=len(self.layers), slope=self.negative_slope,
+                                mode=getattr(self, "_learner_precision", None))
         return out[0]
 
 
@@ -185,7 +186,7 @@ def _bucket_bias(table: Tensor, buckets: Tensor) -> Tensor:
 
 def summarize_stacked(values: dict[str, Tensor], encoded: Tensor, lengths: Tensor,
                       pos_seat: Tensor, round_ids: Tensor, *, heads: int, tokens: int,
-                      layers: int, slope: float) -> Tensor:
+                      layers: int, slope: float, mode=None) -> Tensor:
     """The summarizer over ``S`` weight sets at once.
 
     ``encoded`` ``[S, R, T1, W]``, ``lengths`` / ``round_ids`` ``[S, R]``, ``pos_seat``
@@ -227,7 +228,7 @@ def summarize_stacked(values: dict[str, Tensor], encoded: Tensor, lengths: Tenso
         out = private_sdpa(qp.reshape(S * R, K, heads, D).transpose(1, 2),
                            k_raw.reshape(S * R, T1, heads, D).transpose(1, 2),
                            v_raw.reshape(S * R, T1, heads, D).transpose(1, 2),
-                           attn_mask=bias.to(qp.dtype))
+                           attn_mask=bias.to(qp.dtype), mode=mode)
         out = out.transpose(1, 2).reshape(S, R, K, W)
         q = q + _lin(out, values, f"l{i}_co", S)
         # -- the K summaries look at each other (relative seats only) -----------------
@@ -241,7 +242,7 @@ def summarize_stacked(values: dict[str, Tensor], encoded: Tensor, lengths: Tenso
         out = private_sdpa(sq.reshape(S * R, K, heads, D).transpose(1, 2),
                            sk.reshape(S * R, K, heads, D).transpose(1, 2),
                            sv.reshape(S * R, K, heads, D).transpose(1, 2),
-                           attn_mask=sbias.to(sq.dtype))
+                           attn_mask=sbias.to(sq.dtype), mode=mode)
         q = q + _lin(out.transpose(1, 2).reshape(S, R, K, W), values, f"l{i}_so", S)
         # -- feed-forward ------------------------------------------------------------
         hidden = activate(_lin(_ln(q, values, f"l{i}_fln", S), values, f"l{i}_f0", S), slope)

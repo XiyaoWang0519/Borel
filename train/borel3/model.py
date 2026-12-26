@@ -69,6 +69,11 @@ class Borel3Actor(nn.Module):
             raise ValueError("Borel 3 requires decision rounds and its own eager forward")
         if len(inputs.offsets) != inputs.decisions + 1 or inputs.cand.shape[1:] != (154,):
             raise ValueError("expected ragged engine moves [candidates,154]")
+        if (hasattr(self, "_learner_precision") and torch.is_grad_enabled()
+                and block_size == 512 and inputs.decisions):
+            # Keep ordinary and long legal lists in a single dynamic block
+            # when the padded bank fits the same 128 x 512 token budget.
+            block_size = max(block_size, 65536 // inputs.decisions)
         layout = Candidates.layout(inputs.offsets, len(inputs.cand), block_size)
         history, visible = self.history(inputs.streams, inputs.match_index, inputs.prefix,
                                         inputs.seat, inputs.round_index, caches)
@@ -80,6 +85,7 @@ class Borel3Actor(nn.Module):
                survivors: dict[int, tuple[Tensor, int]] | None = None,
                projected: bool = False, boards: list[Tensor] | None = None) -> dict[int, Exit]:
         """Common private pass. Mixed rollout reads one selected exit per row."""
+        mode = getattr(self, "_learner_precision", None)
         x = self.board(obs)
         moves = self.move(afterstate_features(obs, cand, rows, include_action=True))
         kv = self.move_kv(moves)
@@ -91,9 +97,9 @@ class Borel3Actor(nn.Module):
                                            self.config.balance)
         for layer, memory in zip(self.history.base, history):
             x = layer.private(x, memory, visible, kv, layout, self.config.balance,
-                              projected=projected, dense=dense)
+                              projected=projected, dense=dense, mode=mode)
         if self.config.feedback:
-            moves = moves + self.feedback(self.readout(self.norm(x), moves, layout))
+            moves = moves + self.feedback(self.readout(self.norm(x), moves, layout, rows))
             kv = self.move_kv(moves)
             if dense is not None:
                 dense = DenseAttention(kv[layout.blocks[0][0]], dense.bias)
@@ -112,8 +118,10 @@ class Borel3Actor(nn.Module):
             for i in (start, start + 1):
                 memory = history[len(self.history.base) + i] if projected else current
                 x = self.reason[i].private(x, memory, mask, kv, bank, self.config.balance,
-                                           projected=projected, dense=dense)
-            if k in depths:
+                                           projected=projected, dense=dense, mode=mode)
+            # torch 2.11 traces membership in a tuple of symbolic integers
+            # as False. Compare explicitly so each requested exit is retained.
+            if any(d == k for d in depths):
                 if sampled is not None:
                     if survivors:
                         # Frozen collection only. Keep completed rows untouched
@@ -133,7 +141,7 @@ class Borel3Actor(nn.Module):
                     boards.append(board)
                     if k != max(depths):
                         continue
-                z = self.readout(board, moves, layout)
+                z = self.readout(board, moves, layout, rows)
                 logits = self.readout.score(z).squeeze(-1)
                 logp = segment_log_softmax(logits, rows, len(obs))
                 outputs[k if sampled is None else 0] = Exit(board, z, logits, logp)

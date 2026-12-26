@@ -258,7 +258,7 @@ class HistoryPPOConfig:
            "far as its rows read; same loss, far less padding (FP32; not bitwise)",
         resume=True)
     fused_layer_norm: bool = _runtime_switch("use Triton FP32 learner LayerNorm where supported")
-    compile_learner: bool = _runtime_switch("compile dynamic-row learner feed-forward blocks")
+    compile_learner: bool = _runtime_switch("compile whole learner stacks with dynamic shapes")
     fused_adam: bool = _opt(
         False, "use fused FP32 Adam on CUDA for both networks (not bitwise)", resume=True)
     learner_cuda_graphs: bool = _opt(

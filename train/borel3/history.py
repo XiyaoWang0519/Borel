@@ -45,6 +45,84 @@ class PublicHistory(nn.Module):
         self.bos = nn.Parameter(torch.randn(1, width) * 0.02)
         self.summary_queries = nn.Parameter(torch.randn(4, width) * 0.02)
 
+    def encode_rounds(self, t: Tensor, p: Tensor, r: Tensor, length: Tensor, pos: Tensor,
+                      summarize: bool, fast: bool) -> Tensor:
+        """Tensor portion shared with the packed learner, after public validation."""
+        if summarize:
+            return self.summary_stack(t, p, r, length, pos)
+        return self.public_stack(t, p, r, pos, fast)
+
+    def _embed(self, t, p, r, pos):
+        x = self.event(t.float()) + self.phase(p)
+        marker = pos[r, None]
+        x = torch.cat((self.bos.expand(len(t), 1, -1), x), 1) + marker + pos[:t.size(1) + 1]
+        return x, marker, torch.arange(x.size(1), device=t.device)
+
+    def public_stack(self, t: Tensor, p: Tensor, r: Tensor, pos: Tensor, fast: bool) -> Tensor:
+        x, _, ix = self._embed(t, p, r, pos)
+        allowed = None if fast else ix[None, :] <= ix[:, None]
+        layers = [x]
+        for layer in self.base:
+            x = layer.public(x, x, allowed, causal=fast)
+            layers.append(x)
+        return torch.stack(layers, 2)
+
+    def summary_stack(self, t: Tensor, p: Tensor, r: Tensor, length: Tensor, pos: Tensor) -> Tensor:
+        x, marker, ix = self._embed(t, p, r, pos)
+        n, size = x.shape[:2]
+        allowed = ix[None, :] <= ix[:, None]
+        z = self.summary_queries + marker
+        read = (ix <= length[:, None])[:, None, None, :]
+        mask = torch.cat((allowed.expand(n, 1, -1, -1), read.expand(-1, 1, z.size(1), -1)), 2)
+        for layer in self.base[:-1]:
+            combined = layer.public(torch.cat((x, z), 1), x, mask)
+            x, z = combined[:, :size], combined[:, size:]
+        return self.base[-1].public(z, x, read) + marker
+
+    def _batch_history(self, streams, requests, starts, needed, markers):
+        """Pack public rounds, then gather only the visible prefix for each decision."""
+        device = streams.tokens.device
+
+        def encode(keys, summarize):
+            spans = [(m, s, j, starts[m, s][j], needed[m, s, j] - starts[m, s][j])
+                     for m, s, j in keys]
+            size = max(span[-1] for span in spans)
+            m, s, j, start, length = torch.tensor(spans, device=device).unbind(1)
+            step = torch.arange(size, device=device)
+            valid = step < length[:, None]
+            col = (start[:, None] + step).masked_fill(~valid, 0)
+            t = streams.tokens[m[:, None], col].masked_fill(~valid[..., None], 0)
+            if t[..., 150:158].any():
+                raise ValueError("private tribute flags in public history")
+            relative = (s[:, None] + torch.arange(4, device=device)) % 4
+            seat = t[..., :4].gather(2, relative[:, None].expand(-1, size, -1))
+            t = torch.cat((seat, t[..., 4:]), -1)
+            p = streams.phases[m[:, None], col].masked_fill(~valid, 0)
+            pos = sinusoidal(max(size + 1, len(markers)), self.bos.size(1), device, self.bos.dtype)
+            return self.encode_rounds(t, p, j.contiguous(), length.contiguous(), pos, summarize, False)
+
+        live = list(dict.fromkeys((m, s, r) for m, _, s, r in requests))
+        past = list(dict.fromkeys((m, s, j) for m, _, s, r in requests for j in range(r)))
+        layers = encode(live, False)
+        bank = layers.flatten(0, 1)
+        offset = {key: i * layers.size(1) for i, key in enumerate(live)}
+        prior = {key: len(bank) + i * 4 for i, key in enumerate(past)}
+        if past:
+            summary = encode(past, True).flatten(0, 1)
+            bank = torch.cat((bank, summary[:, None].expand(-1, layers.size(2), -1)))
+        take = []
+        for m, p, s, r in requests:
+            row = [prior[m, s, j] + i for j in range(r) for i in range(4)]
+            begin = offset[m, s, r]
+            row.extend(range(begin, begin + 1 + p - starts[m, s][r]))
+            take.append(row)
+        size = max(map(len, take))
+        index = torch.tensor([row + [0] * (size - len(row)) for row in take], device=device)
+        lengths = torch.tensor(list(map(len, take)), device=device)
+        visible = torch.arange(size, device=device) < lengths[:, None]
+        packed = bank.index_select(0, index.flatten()).unflatten(0, index.shape)
+        return list(packed.masked_fill(~visible[:, :, None, None], 0).unbind(2)), visible
+
     def _encode(self, tokens: Tensor, phases: Tensor, seat: int, marker: Tensor,
                 old: _Round | None) -> _Round:
         # Content check protects rewinds and alternative continuations, even
@@ -107,9 +185,12 @@ class PublicHistory(nn.Module):
 
         markers = sinusoidal(max(r for _, _, _, r in requests) + 1, self.bos.size(1),
                              self.bos.device, self.bos.dtype)
+        batched = caches is None and torch.is_grad_enabled() and hasattr(self, "_learner_precision")
+        # Planning is on the host. Avoid one device synchronization per stream.
+        round_ids = streams.rounds.cpu() if batched else streams.rounds
         starts = {}
         for m, s in wanted:
-            rounds = streams.rounds[m, :wanted[m, s]]
+            rounds = round_ids[m, :wanted[m, s]]
             if (rounds.diff() < 0).any() or (rounds < 0).any():
                 raise ValueError("public rounds must be nonnegative and ordered")
             starts[m, s] = torch.searchsorted(
@@ -124,6 +205,8 @@ class PublicHistory(nn.Module):
             for j in range(r + 1):
                 end = p if j == r else boundaries[j + 1]
                 needed[m, s, j] = max(needed.get((m, s, j), 0), end)
+        if batched:
+            return self._batch_history(streams, requests, starts, needed, markers)
         records = {}
         for (m, s, j), end in needed.items():
             start = starts[m, s][j]

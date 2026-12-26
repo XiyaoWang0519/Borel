@@ -280,7 +280,8 @@ class Trainer:
         config = self._critic_config()
         plan = [rows for _, rows in chunks(rollout, config)]
         graph = None
-        if config.fast_learner and self.device.type == "cuda" and len(buffer) >= config.batch_rows:
+        if (config.fast_learner and not config.compile_learner and self.device.type == "cuda"
+                and len(buffer) >= config.batch_rows):
             # One transfer in reduction order. Replay the common full shape,
             # preserving the exact locations of incomplete chunks.
             order = np.concatenate(plan)
@@ -331,7 +332,10 @@ class Trainer:
         # reach requested earlier exits, without generating extra PPO rows.
         depths = tuple(k for k in DEPTHS if k <= depth) if cfg.depth == 0 else (depth,)
         local = [i for i, row in enumerate(rows) if int(row) in rollout.pairs]
-        boards = [] if cfg.fast_learner and not (local and cfg.future_coef) else None
+        # A single exit always returns its board and all move features.
+        # Keep the same graph with and without local continuation targets.
+        early_boards = len(depths) > 1 or not cfg.compile_learner
+        boards = [] if cfg.fast_learner and early_boards and not (local and cfg.future_coef) else None
         if cfg.fast_learner:
             # The public group already owns the event stream. Only upload the
             # observations, candidate lists and training labels for these rows.

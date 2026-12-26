@@ -134,7 +134,7 @@ class Layer(nn.Module):
 
     def private(self, x: Tensor, history: Tensor, visible: Tensor, moves: Tensor,
                 layout: Candidates, balance: bool, *, projected: bool = False,
-                dense: DenseAttention | None = None) -> Tensor:
+                dense: DenseAttention | None = None, mode: precision.Precision | None = None) -> Tensor:
         state = self.norm(x)
         q = split_heads(self.query(state), self.heads)
         if dense is not None:
@@ -143,7 +143,7 @@ class Layer(nn.Module):
             memory = torch.cat((self.kv(state), history), dim=1)
         else:
             memory = self.kv(self.norm(torch.cat((x, history), dim=1)))
-        mode = precision.current()
+        mode = precision.current() if mode is None else mode
         if (mode.fast_masked_attention and layout.flat is None
                 and q.is_cuda and q.size(-1) <= 128):
             from train.common.masked_attention import ragged
@@ -200,7 +200,8 @@ class Readout(nn.Module):
         self.combine = nn.Sequential(nn.Linear(2 * move_width, move_width), nn.GELU())
         self.score = nn.Linear(move_width, 1)
 
-    def forward(self, x: Tensor, moves: Tensor, layout: Candidates) -> Tensor:
+    def forward(self, x: Tensor, moves: Tensor, layout: Candidates,
+                rows: Tensor | None = None) -> Tensor:
         if self.pooled:
             answer = self.answer(x.mean(1)).repeat_interleave(
                 layout.counts, dim=0, output_size=layout.total)
@@ -215,8 +216,17 @@ class Readout(nn.Module):
                     answer = block.transpose(1, 2).reshape(-1, moves.size(-1)).index_select(
                         0, layout.flat)
                     return self.combine(torch.cat((moves, answer), -1))
+                if torch.compiler.is_compiling():
+                    pieces.append(block.transpose(1, 2).flatten(2))
+                    continue
                 pieces.append(block.transpose(1, 2).flatten(2)[valid])
                 order.append(indices[valid])
+            if torch.compiler.is_compiling():
+                # Boolean indexing would produce a data-dependent dimension.
+                starts = layout.counts.cumsum(0) - layout.counts
+                cols = torch.arange(len(moves), device=moves.device) - starts[rows]
+                answer = torch.cat(pieces, 1)[rows, cols]
+                return self.combine(torch.cat((moves, answer), -1))
             answer = torch.cat(pieces)
             if len(pieces) > 1:
                 answer = torch.empty_like(answer).index_copy(0, torch.cat(order), answer)

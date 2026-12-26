@@ -202,7 +202,8 @@ class RankFieldLayer(nn.Module):
     def forward(self, x: Tensor, bucket: Tensor, *, level: Tensor | None = None) -> Tensor:
         n, heads, depth = len(x), self.heads, self.depth
         q, k, v = self.qkv(self.ln1(x)).view(n, TOKENS, 3, heads, depth).unbind(2)
-        if self.parallel_head_norm or self.fast_head_grad or self.fast_head_stats:
+        if not torch.compiler.is_compiling() and (
+                self.parallel_head_norm or self.fast_head_grad or self.fast_head_stats):
             from train.history_parallel_norm import head_norm
             q = head_norm(self.q_norm, q, affine=self.parallel_head_norm,
                           input_grad=self.fast_head_grad, stats=self.fast_head_stats)
@@ -214,7 +215,7 @@ class RankFieldLayer(nn.Module):
                 if level is not None and bucket.ndim == 3 and bucket.shape[0] == RANKS
                 else self.bias(bucket))
         out = None
-        if self.small_attention:
+        if self.small_attention and not torch.compiler.is_compiling():
             from train.history_small_attention import small_attention
             out = small_attention(q, k, v, bias)
         if out is None:

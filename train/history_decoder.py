@@ -142,12 +142,14 @@ def _wide_project(layer: nn.Linear, value: Tensor) -> Tensor:
     return layer(value)
 
 
-@lru_cache(maxsize=None)
-def _step_buckets(device: torch.device) -> Tensor:
+def _make_step_buckets(device: torch.device) -> Tensor:
     """Exact offsets below 32, then one bucket per doubling up to 1024."""
     return torch.tensor([d + 1 if d < REL_STEP_EXACT else
                          REL_STEP_EXACT + (d // REL_STEP_EXACT).bit_length()
                          for d in range(1025)], dtype=torch.long, device=device)
+
+
+_step_buckets = lru_cache(maxsize=None)(_make_step_buckets)
 
 
 def _compute_rel_buckets(
@@ -181,7 +183,7 @@ def _compute_rel_buckets(
         (my_round - (pos_round - 1)).clamp(0, max_rounds - 1) + 1,
         0,
     )
-    table = _step_buckets(prefix.device)
+    table = (_make_step_buckets if torch.compiler.is_compiling() else _step_buckets)(prefix.device)
     raw_step = table[(prefix - positions).clamp(0, len(table) - 1)]
     step_bucket = torch.where(valid_event, raw_step, 0)
     if summary:
@@ -425,12 +427,14 @@ class PrivateCrossDecoder(nn.Module):
             z0 = base[:, None, :] + self.slot_embeddings[None, :, :]
         z = z0
 
-        if batched_private_attention and one_decision_per_stream and n > 1:
+        # The round planner already supplied compact per-match row positions.
+        planned = torch.compiler.is_compiling() and rank is not None and slots > 0
+        if not planned and batched_private_attention and one_decision_per_stream and n > 1:
             z = self._forward_batched_private(
                 z, encoded, pos_seat_l, pos_round_l, prefix, seat, my_round, wide_private_projection,
                 cached_kv,
             )
-        elif batched_match_attention and not one_decision_per_stream and n > 1:
+        elif planned or (batched_match_attention and not one_decision_per_stream and n > 1):
             z = self._forward_batched_match(
                 z, encoded, pos_seat_l, pos_round_l, match_index, prefix, seat, my_round, rank,
                 slots, cached_kv,
@@ -496,7 +500,8 @@ class PrivateCrossDecoder(nn.Module):
                 indices,
             )
             mask = attn_bias if q_sdpa.dtype == torch.float32 else attn_bias.to(q_sdpa.dtype)
-            out = private_sdpa(q_sdpa, k, v, attn_mask=mask)
+            out = private_sdpa(q_sdpa, k, v, attn_mask=mask,
+                               mode=getattr(self, "_learner_precision", None))
             attended = out.transpose(1, 2).reshape(n, k_slots, self.width)
             z = layer.finish_layer(z, attended, project)
         return z
@@ -564,7 +569,8 @@ class PrivateCrossDecoder(nn.Module):
             q_sdpa, rs, rr, rt = _scatter_slots(fields, batches, slots, index)
             attn_bias = _gather_attn_bias(rs, rr, rt, indices)
             mask = attn_bias if q_sdpa.dtype == torch.float32 else attn_bias.to(q_sdpa.dtype)
-            out = private_sdpa(q_sdpa, k, v, attn_mask=mask)
+            out = private_sdpa(q_sdpa, k, v, attn_mask=mask,
+                               mode=getattr(self, "_learner_precision", None))
             padded = out.transpose(1, 2).reshape(batches * slots, k_slots, self.width)
             attended = padded.index_select(0, index)
             z = layer.finish_layer(z, attended, _wide_project)

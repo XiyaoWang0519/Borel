@@ -78,11 +78,11 @@ def _history_attend(query: Tensor, keys: Tensor, values: Tensor, positions: Tens
 
     # CUDA eager attention stays on device even when decisions share contexts.
     # The CPU can use the host CSR boundaries to avoid repeating history rows.
-    if keys.is_cuda or not len(query) or identity_match or (
+    if torch.compiler.is_compiling() or keys.is_cuda or not len(query) or identity_match or (
             len(keys) == len(query) and torch.equal(match, torch.arange(len(keys), device=match.device))):
         if not len(query):
             keys, values, positions = keys[:0], values[:0], positions[:0]
-        elif keys.is_cuda and not identity_match:
+        elif (torch.compiler.is_compiling() or keys.is_cuda) and not identity_match:
             keys, values, positions = (tensor.index_select(0, match)
                                       for tensor in (keys, values, positions))
         scores = (query @ keys.transpose(1, 2)) * query.size(-1) ** -0.5

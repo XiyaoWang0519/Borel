@@ -42,22 +42,15 @@ class Predictions(NamedTuple):
             self.value_out.append(actor.branch_head(gather(self.value_rows)).squeeze(-1))
 
 
-def router_outputs(
-    actor: HistoryActor,
-    state: Tensor,
-    cand: Tensor,
-    offsets: Tensor,
-    rows: Tensor,
-    obs: Tensor | None,
-    rank_tokens: Tensor | GridContext | None,
-    teaching_out: list | None,
-    heads: Predictions | None,
-) -> tuple[Tensor, Tensor | None]:
-    """Route all candidates through the board, exchanging private grid slots when present."""
+def router_core(actor: HistoryActor, state: Tensor, cand: Tensor, offsets: Tensor,
+                rows: Tensor, obs: Tensor | None, rank_tokens: Tensor | GridContext | None,
+                need_features: bool) -> tuple[Tensor, Tensor | None, Tensor | None]:
+    """Complete action tower and router. Sparse auxiliary labels stay with the caller."""
     if actor.factor_scorer_input:
         raise ValueError("factor_scorer_input applies only to the legacy fusion scorer")
     cand = cand.float()
     actions = actor.action_tower(actor.candidate_features(cand, rows, obs))
+    slots = None
     exchange = None
     if actor.grid is not None:
         if not isinstance(rank_tokens, GridContext):
@@ -78,7 +71,6 @@ def router_outputs(
         if actor.config.candidate_rank_readout
         else None
     )
-    need_features = heads is not None
     result = actor.candidate_router(
         state,
         actions,
@@ -90,6 +82,23 @@ def router_outputs(
         exchange=exchange,
     )
     logits, x_out = result if need_features else (result, None)
+    return logits, x_out, slots
+
+
+def router_outputs(
+    actor: HistoryActor,
+    state: Tensor,
+    cand: Tensor,
+    offsets: Tensor,
+    rows: Tensor,
+    obs: Tensor | None,
+    rank_tokens: Tensor | GridContext | None,
+    teaching_out: list | None,
+    heads: Predictions | None,
+) -> tuple[Tensor, Tensor | None]:
+    """Route all candidates through the board, exchanging private grid slots when present."""
+    logits, x_out, slots = actor.router_core(state, cand, offsets, rows, obs, rank_tokens,
+                                              heads is not None)
     if teaching_out is not None:
         teaching_out.append(actor.teaching_head(slots))
     response = None

@@ -34,6 +34,11 @@ New files enter the full suite automatically. Keep the local list small.
 resume, full candidate decisions, FP32 gradients and masked attention VJPs.
 CUDA cases also check ragged group balancing and FP8 row scaling.
 
+[Learner fusion](test_learner_fusion_compile.py) covers both families,
+full-graph reuse across ragged shapes, fake Triton gradients, opt-in flags
+and checkpoint round trips. CPU graph checks use AOT eager. The full-width
+CUDA cases require NVIDIA hardware and Triton.
+
 For the [Borel 3 CPU reference](../train/README.md#borel-3-reference), run
 [`test_borel3.py`](test_borel3.py). It covers both layouts, the full-size
 forward, ragged attention gradients, privacy, summaries, physical rank labels,

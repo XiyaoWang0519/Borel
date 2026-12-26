@@ -403,29 +403,35 @@ class _TritonReportAttention(torch.autograd.Function):
     @staticmethod
     def backward(ctx, grad_out: Tensor):
         q_b, k_x, v_x, out, lse, offsets, rows = ctx.saved_tensors
-        sq0, sq1, sk0, sv0 = ctx.strides
-        n, slots, heads, depth = q_b.shape
-        c = k_x.shape[0]
-        if n == 0 or c == 0:
-            return torch.zeros_like(q_b), torch.zeros_like(k_x), torch.zeros_like(v_x), None, None, None
-        do = grad_out.contiguous()
-        dq = torch.empty((n, slots, heads, depth), dtype=torch.float32, device=q_b.device)
-        dk = torch.empty((c, heads, depth), dtype=torch.float32, device=k_x.device)
-        dv = torch.empty((c, heads, depth), dtype=torch.float32, device=v_x.device)
-        if rows is not None and not ctx.bf16:
-            from train.history_candidate_partials import split_backward
-            split_backward(q_b, k_x, v_x, out, do, lse, offsets, rows, dq, dk, dv, report=True)
-            return dq, dk, dv, None, None, None
-        block_m, block_c, block_d = _block_sizes(slots, depth)
-        with torch.cuda.device(q_b.device):
-            _report_bwd[(n, heads)](
-                q_b, k_x, v_x, out, do, lse, offsets, dq, dk, dv,
-                n, c, sq0, sq1, sk0, sv0,
-                SLOTS=slots, HEADS=heads, DEPTH=depth, SCALE=depth ** -0.5,
-                BLOCK_M=block_m, BLOCK_C=block_c, BLOCK_D=block_d, BF16=ctx.bf16,
-                num_warps=4, num_stages=1, enable_fp_fusion=False,
-            )
-        return dq, dk, dv, None, None, None
+        grads = _launch_report_bwd(q_b, k_x, v_x, out, lse, offsets, rows,
+                                    grad_out, ctx.strides, ctx.bf16)
+        return *grads, None, None, None
+
+
+def _launch_report_bwd(q_b, k_x, v_x, out, lse, offsets, rows, grad_out, strides, bf16):
+    sq0, sq1, sk0, sv0 = strides
+    n, slots, heads, depth = q_b.shape
+    c = k_x.shape[0]
+    if n == 0 or c == 0:
+        return torch.zeros_like(q_b), torch.zeros_like(k_x), torch.zeros_like(v_x)
+    do = grad_out.contiguous()
+    dq = torch.empty((n, slots, heads, depth), dtype=torch.float32, device=q_b.device)
+    dk = torch.empty((c, heads, depth), dtype=torch.float32, device=k_x.device)
+    dv = torch.empty((c, heads, depth), dtype=torch.float32, device=v_x.device)
+    if rows is not None and not bf16:
+        from train.history_candidate_partials import split_backward
+        split_backward(q_b, k_x, v_x, out, do, lse, offsets, rows, dq, dk, dv, report=True)
+        return dq, dk, dv
+    block_m, block_c, block_d = _block_sizes(slots, depth)
+    with torch.cuda.device(q_b.device):
+        _report_bwd[(n, heads)](
+            q_b, k_x, v_x, out, do, lse, offsets, dq, dk, dv,
+            n, c, sq0, sq1, sk0, sv0,
+            SLOTS=slots, HEADS=heads, DEPTH=depth, SCALE=depth ** -0.5,
+            BLOCK_M=block_m, BLOCK_C=block_c, BLOCK_D=block_d, BF16=bf16,
+            num_warps=4, num_stages=1, enable_fp_fusion=False,
+        )
+    return dq, dk, dv
 
 
 class _TritonFeedbackAttention(torch.autograd.Function):
@@ -447,29 +453,35 @@ class _TritonFeedbackAttention(torch.autograd.Function):
     @staticmethod
     def backward(ctx, grad_out: Tensor):
         q_x, k_b, v_b, out, lse, offsets, rows = ctx.saved_tensors
-        sq0, sk0, sk1, sv0, sv1 = ctx.strides
-        n, slots, heads, depth = k_b.shape
-        c = q_x.shape[0]
-        if n == 0 or c == 0:
-            return torch.zeros_like(q_x), torch.zeros_like(k_b), torch.zeros_like(v_b), None, None, None
-        do = grad_out.contiguous()
-        dq = torch.empty((c, heads, depth), dtype=torch.float32, device=q_x.device)
-        dk = torch.empty((n, slots, heads, depth), dtype=torch.float32, device=k_b.device)
-        dv = torch.empty((n, slots, heads, depth), dtype=torch.float32, device=v_b.device)
-        if rows is not None and not ctx.bf16:
-            from train.history_candidate_partials import split_backward
-            split_backward(q_x, k_b, v_b, out, do, lse, offsets, rows, dq, dk, dv, report=False)
-            return dq, dk, dv, None, None, None
-        block_m, block_c, block_d = _block_sizes(slots, depth)
-        with torch.cuda.device(q_x.device):
-            _feedback_bwd[(n, heads)](
-                q_x, k_b, v_b, out, do, lse, offsets, dq, dk, dv,
-                n, c, sq0, sk0, sk1, sv0, sv1,
-                SLOTS=slots, HEADS=heads, DEPTH=depth, SCALE=depth ** -0.5,
-                BLOCK_M=block_m, BLOCK_C=block_c, BLOCK_D=block_d, BF16=ctx.bf16,
-                num_warps=4, num_stages=1, enable_fp_fusion=False,
-            )
-        return dq, dk, dv, None, None, None
+        grads = _launch_feedback_bwd(q_x, k_b, v_b, out, lse, offsets, rows,
+                                    grad_out, ctx.strides, ctx.bf16)
+        return *grads, None, None, None
+
+
+def _launch_feedback_bwd(q_x, k_b, v_b, out, lse, offsets, rows, grad_out, strides, bf16):
+    sq0, sk0, sk1, sv0, sv1 = strides
+    n, slots, heads, depth = k_b.shape
+    c = q_x.shape[0]
+    if n == 0 or c == 0:
+        return torch.zeros_like(q_x), torch.zeros_like(k_b), torch.zeros_like(v_b)
+    do = grad_out.contiguous()
+    dq = torch.empty((c, heads, depth), dtype=torch.float32, device=q_x.device)
+    dk = torch.empty((n, slots, heads, depth), dtype=torch.float32, device=k_b.device)
+    dv = torch.empty((n, slots, heads, depth), dtype=torch.float32, device=v_b.device)
+    if rows is not None and not bf16:
+        from train.history_candidate_partials import split_backward
+        split_backward(q_x, k_b, v_b, out, do, lse, offsets, rows, dq, dk, dv, report=False)
+        return dq, dk, dv
+    block_m, block_c, block_d = _block_sizes(slots, depth)
+    with torch.cuda.device(q_x.device):
+        _feedback_bwd[(n, heads)](
+            q_x, k_b, v_b, out, do, lse, offsets, dq, dk, dv,
+            n, c, sq0, sk0, sk1, sv0, sv1,
+            SLOTS=slots, HEADS=heads, DEPTH=depth, SCALE=depth ** -0.5,
+            BLOCK_M=block_m, BLOCK_C=block_c, BLOCK_D=block_d, BF16=bf16,
+            num_warps=4, num_stages=1, enable_fp_fusion=False,
+        )
+    return dq, dk, dv
 
 
 def triton_report_attention(q_b: Tensor, k_x: Tensor, v_x: Tensor, offsets: Tensor,

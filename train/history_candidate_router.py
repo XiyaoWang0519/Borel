@@ -32,7 +32,7 @@ def require_router_triton(device: torch.device, dtype: torch.dtype,
             f"candidate_router_triton requires 1 <= slots <= {TRITON_MAX_SLOTS} and "
             f"1 <= depth <= {TRITON_MAX_DEPTH}"
         )
-    if importlib.util.find_spec("triton") is None:
+    if not torch.compiler.is_compiling() and importlib.util.find_spec("triton") is None:
         raise RuntimeError("candidate_router_triton requires the CUDA environment's Triton")
 
 
@@ -54,6 +54,9 @@ def report_attention(q_b: Tensor, k_x: Tensor, v_x: Tensor, rows: Tensor, n: int
         if offsets is None:
             raise ValueError("Triton report_attention requires contiguous decision offsets")
         require_router_triton(q_b.device, q_b.dtype, slots, d)
+        if torch.compiler.is_compiling():
+            from train.common.compiled_attention import router
+            return router(q_b, k_x, v_x, offsets.long().contiguous(), rows, split, partials)[0]
         from train.history_candidate_router_kernel import triton_report_attention
         return triton_report_attention(q_b, k_x, v_x, offsets, rows if partials else None,
                                        split_rows=rows if split else None)
@@ -73,6 +76,9 @@ def feedback_attention(q_x: Tensor, k_b: Tensor, v_b: Tensor, rows: Tensor, *,
         if offsets is None:
             raise ValueError("Triton feedback_attention requires contiguous decision offsets")
         require_router_triton(q_x.device, q_x.dtype, slots, d)
+        if torch.compiler.is_compiling():
+            from train.common.compiled_attention import router
+            return router(q_x, k_b, v_b, offsets.long().contiguous(), rows, tiled, partials)[0]
         from train.history_candidate_router_kernel import triton_feedback_attention
         return triton_feedback_attention(q_x, k_b, v_b, offsets, rows if tiled else None,
                                          rows if partials else None)
@@ -105,24 +111,29 @@ _Layer = Callable[[str, Tensor], Tensor]
 
 
 def _module_layer(module: nn.Module) -> _Layer:
+    # Compiled learners only accept FP32/TF32. Keep pointwise math visible
+    # to Inductor instead of specializing on eager kernel height cutoffs.
+    linear = F.linear if torch.compiler.is_compiling() else precision.linear
+
     def apply(name: str, x: Tensor) -> Tensor:
-        if name == "cand_ffn" and (module.fused_hidden_grad or module.fused_hidden_forward):
+        if (name == "cand_ffn" and not torch.compiler.is_compiling()
+                and (module.fused_hidden_grad or module.fused_hidden_forward)):
             from train.history_candidate_ffn import candidate_ffn
             return candidate_ffn(module.cand_ffn, x, fuse_forward=module.fused_hidden_forward,
                                  fuse_grad=module.fused_hidden_grad)
         if name == "kv_proj_x":
             k, v = module.k_proj_x, module.v_proj_x
-            return precision.linear(x, torch.cat((k.weight, v.weight), dim=0),
-                            torch.cat((k.bias, v.bias), dim=0))
+            return linear(x, torch.cat((k.weight, v.weight), dim=0),
+                          torch.cat((k.bias, v.bias), dim=0))
         if name == "qkv_proj_sa":
             q, k, v = module.q_proj_sa, module.k_proj_sa, module.v_proj_sa
-            return precision.linear(x, torch.cat((q.weight, k.weight, v.weight), dim=0),
-                            torch.cat((q.bias, k.bias, v.bias), dim=0))
+            return linear(x, torch.cat((q.weight, k.weight, v.weight), dim=0),
+                          torch.cat((q.bias, k.bias, v.bias), dim=0))
         if name == "kv_proj_b":
             k, v = module.k_proj_b, module.v_proj_b
-            return precision.linear(x, torch.cat((k.weight, v.weight), dim=0),
-                            torch.cat((k.bias, v.bias), dim=0))
-        if name.startswith(("q_norm_", "k_norm_")) and (
+            return linear(x, torch.cat((k.weight, v.weight), dim=0),
+                          torch.cat((k.bias, v.bias), dim=0))
+        if not torch.compiler.is_compiling() and name.startswith(("q_norm_", "k_norm_")) and (
                 module.parallel_head_norm or module.fast_head_grad or module.fast_head_stats):
             from train.history_parallel_norm import head_norm
             return head_norm(getattr(module, name), x, affine=module.parallel_head_norm,
@@ -208,7 +219,7 @@ def _round_forward(layer: _Layer, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tens
     q_sa = layer("q_norm_sa", q_sa)
     k_sa = layer("k_norm_sa", k_sa)
     sa_out = None
-    if small_attention:
+    if small_attention and not torch.compiler.is_compiling():
         from train.history_small_attention import small_attention as product
         sa_out = product(q_sa, k_sa, v_sa, None)
     if sa_out is None:
@@ -246,7 +257,7 @@ def _round_forward(layer: _Layer, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tens
     else:
         x_mid, x3 = residual("ln_x3", x_in, projected)
     ff = layer("cand_ffn", x3)
-    if fused_gate and x is x_in:
+    if fused_gate and x is x_in and not torch.compiler.is_compiling():
         from train.history_candidate_gate import candidate_gate
         x_next = candidate_gate(x, x_mid, ff, g_x.reshape(-1, width))
     else:

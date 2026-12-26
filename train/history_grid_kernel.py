@@ -407,35 +407,40 @@ class _GridAttention(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, grad):
-        q, k, v, pos, match, prefix, seat, offsets, decisions, out, lse = ctx.saved_tensors
-        if not len(q):
-            return torch.empty_like(q), torch.zeros_like(k), torch.zeros_like(v), *(None,) * 10
-        do = grad.contiguous()
-        delta = (out * do).sum(-1)
-        dq, dk, dv = torch.empty_like(q), k.new_empty(k.shape), v.new_empty(v.shape)
-        size = k.size(1)
-        options = _launch_options(k, v, pos, ctx.review, ctx.four_warps)
-        with torch.cuda.device(q.device):
-            if ctx.partials:
-                options["num_warps"] = 4
-                options["DS"] = q.new_empty(len(q), 8, size)
-                options["DV_PART"] = (q.new_empty(len(q), size, k.size(-1)) if ctx.review
-                                      else torch.empty_like(options["DS"]))
-            _grid_dq[(len(q),)](q, k, v, pos, match, prefix, seat, do, lse, delta, dq,
-                                 size, **options)
-            grid = (len(k), triton.cdiv(size, BLOCK_S))
-            if ctx.partials:
-                depth_tile = 16
-                _sum_grid_partials[(*grid, triton.cdiv(k.size(-1), depth_tile))](
-                    q, options["DS"], options["DV_PART"], offsets, decisions, prefix, dk, dv,
-                    size, options["D"], options["SCALE"], BLOCK_Q, BLOCK_S, depth_tile,
-                    DO=None if ctx.review else do, num_warps=1, num_stages=1,
-                    enable_fp_fusion=False)
-            else:
-                options["num_warps"] = _dkv_warps(q.device, options["num_warps"])
-                _grid_dkv[grid](q, k, v, pos, prefix, seat, offsets, decisions, do, lse, delta,
-                                dk, dv, size, **options)
-        return dq, dk, dv, *(None,) * 10
+        grads = _backward(ctx.saved_tensors, grad, ctx.review, ctx.four_warps, ctx.partials)
+        return *grads, *(None,) * 10
+
+
+def _backward(tensors, grad, review, four_warps, partials):
+    q, k, v, pos, match, prefix, seat, offsets, decisions, out, lse = tensors
+    if not len(q):
+        return torch.empty_like(q), torch.zeros_like(k), torch.zeros_like(v)
+    do = grad.contiguous()
+    delta = (out * do).sum(-1)
+    dq, dk, dv = torch.empty_like(q), k.new_empty(k.shape), v.new_empty(v.shape)
+    size = k.size(1)
+    options = _launch_options(k, v, pos, review, four_warps)
+    with torch.cuda.device(q.device):
+        if partials:
+            options["num_warps"] = 4
+            options["DS"] = q.new_empty(len(q), 8, size)
+            options["DV_PART"] = (q.new_empty(len(q), size, k.size(-1)) if review
+                                  else torch.empty_like(options["DS"]))
+        _grid_dq[(len(q),)](q, k, v, pos, match, prefix, seat, do, lse, delta, dq,
+                             size, **options)
+        grid = (len(k), triton.cdiv(size, BLOCK_S))
+        if partials:
+            depth_tile = 16
+            _sum_grid_partials[(*grid, triton.cdiv(k.size(-1), depth_tile))](
+                q, options["DS"], options["DV_PART"], offsets, decisions, prefix, dk, dv,
+                size, options["D"], options["SCALE"], BLOCK_Q, BLOCK_S, depth_tile,
+                DO=None if review else do, num_warps=1, num_stages=1,
+                enable_fp_fusion=False)
+        else:
+            options["num_warps"] = _dkv_warps(q.device, options["num_warps"])
+            _grid_dkv[grid](q, k, v, pos, prefix, seat, offsets, decisions, do, lse, delta,
+                            dk, dv, size, **options)
+    return dq, dk, dv
 
 
 def _attend(q, k, v, pos, match, prefix, seat, offsets, decisions, *, review, four_warps=False,
@@ -458,6 +463,10 @@ def _attend(q, k, v, pos, match, prefix, seat, offsets, decisions, *, review, fo
         raise ValueError("Invalid Triton grid attention metadata")
     q = q.contiguous()
     match, prefix, seat = (t.contiguous() for t in (match, prefix, seat))
+    if torch.compiler.is_compiling():
+        from train.common.compiled_attention import grid
+        return grid(q, k, v, pos, match, prefix, seat, offsets.contiguous(), decisions.contiguous(),
+                    review, four_warps, partials, shared)[0]
     if torch.is_grad_enabled() and (q.requires_grad or k.requires_grad or v.requires_grad):
         return _GridAttention.apply(q, k, v, pos, match, prefix, seat, offsets.contiguous(),
                                     decisions.contiguous(), review, four_warps, partials, shared)

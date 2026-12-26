@@ -102,32 +102,47 @@ def _attention(Q, K, V, Mask, Starts, Counts, Visible, Out, Stats, Grad, DQ, DK,
         tl.store(Stats + 2 * row + 1, inv, i < N)
 
 
+def _launch(tensors, length, board, balance, bf16, grad=None, db=None):
+    q, k, v, mask, *_ = tensors
+    b, h, n, d = q.shape
+    strides = (0,) * 4 if board else mask.stride()
+    args = (n, length, b * length, *strides, h, d, board, balance, mask.dtype == torch.bool, bf16)
+    grid = (triton.cdiv(n, 32), b * h)
+    width = max(16, triton.next_power_of_2(d))
+    dq = dk = dv = None
+    if grad is not None:
+        grad = grad.contiguous()
+        dq, dk, dv = torch.empty_like(q), torch.zeros_like(k), torch.zeros_like(v)
+    with torch.cuda.device(q.device):
+        _attention[grid](*tensors, grad, dq, dk, dv, db, *args,
+                         grad is not None, 32, 32, width, num_stages=1)
+    return dq, dk, dv
+
+
 class _Tiled(torch.autograd.Function):
     @staticmethod
     def forward(ctx, q, k, v, mask, starts, counts, visible, length, board, balance, bf16):
-        b, h, n, d = q.shape
         out = torch.empty_like(q)
-        stats = q.new_empty(b, h, n, 2)
-        strides = (0,) * 4 if board else mask.stride()
-        ctx.args = (n, length, b * length, *strides, h, d, board, balance, mask.dtype == torch.bool, bf16)
-        ctx.grid = (triton.cdiv(n, 32), b * h)
-        ctx.width = max(16, triton.next_power_of_2(d))
+        stats = q.new_empty(*q.shape[:-1], 2)
+        ctx.args = length, board, balance, bf16
         tensors = q, k, v, mask, starts, counts, visible, out, stats
-        with torch.cuda.device(q.device):
-            _attention[ctx.grid](*tensors, None, None, None, None, None, *ctx.args,
-                                 False, 32, 32, ctx.width, num_stages=1)
+        _launch(tensors, *ctx.args)
         ctx.save_for_backward(*tensors)
         return out
 
     @staticmethod
     def backward(ctx, grad):
         q, k, v, mask, *_ = ctx.saved_tensors
-        dq, dk, dv = torch.empty_like(q), torch.zeros_like(k), torch.zeros_like(v)
         db = q.new_empty(mask.shape) if ctx.needs_input_grad[3] else None
-        with torch.cuda.device(q.device):
-            _attention[ctx.grid](*ctx.saved_tensors, grad.contiguous(), dq, dk, dv, db,
-                                 *ctx.args, True, 32, 32, ctx.width, num_stages=1)
+        dq, dk, dv = _launch(ctx.saved_tensors, *ctx.args, grad, db)
         return dq, dk, dv, db, None, None, None, None, None, None, None
+
+
+def _apply(*args):
+    if torch.compiler.is_compiling():
+        from train.common.compiled_attention import tiled
+        return tiled(*args)[0]
+    return _Tiled.apply(*args)
 
 
 def masked(q: Tensor, k: Tensor, v: Tensor, mask: Tensor, bf16: bool) -> Tensor:
@@ -135,7 +150,7 @@ def masked(q: Tensor, k: Tensor, v: Tensor, mask: Tensor, bf16: bool) -> Tensor:
     length = k.size(2)
     def pack(x):
         return x.transpose(1, 2).contiguous().view(-1, h, d)
-    return _Tiled.apply(q.contiguous(), pack(k), pack(v), mask.expand(b, h, n, length),
+    return _apply(q.contiguous(), pack(k), pack(v), mask.expand(b, h, n, length),
                         None, None, None, length, 0, False, bf16)
 
 
@@ -144,6 +159,6 @@ def ragged(q: Tensor, memory: Tensor, moves: Tensor, visible: Tensor, starts: Te
     _, h, board, d = q.shape
     bank = torch.cat((memory.flatten(0, 1), moves))
     k, v = bank.view(-1, 2, h, d).unbind(1)
-    return _Tiled.apply(q.contiguous(), k.contiguous(), v.contiguous(), visible.contiguous(),
+    return _apply(q.contiguous(), k.contiguous(), v.contiguous(), visible.contiguous(),
                         starts.contiguous(), counts.contiguous(), visible.sum(1), memory.size(1),
                         board, balance, bf16)

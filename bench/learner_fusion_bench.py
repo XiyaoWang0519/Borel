@@ -1,5 +1,6 @@
 """Compare actor + critic forward/backward on identical complete legal lists."""
 import argparse
+from collections import Counter
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -90,14 +91,43 @@ def measure(pair: nn.ModuleList, data: tuple, repeats: int) -> dict:
                   peak_bytes=torch.cuda.max_memory_allocated() if cuda else None)
     with torch.profiler.profile() as profile:
         step(pair, data)
-    events = profile.key_averages()
-    result["cuda_kernel_ms"] = sum(e.self_device_time_total for e in events
-                                   if e.device_type == torch.autograd.DeviceType.CUDA
-                                   and not e.key.startswith(("Memcpy", "Memset", "Optimizer."))) / 1000
-    result["self_cpu_ms"] = sum(e.self_cpu_time_total for e in events) / 1000
-    for name in ("cudaLaunchKernel", "cuLaunchKernel", "cuLaunchKernelEx"):
-        result[name] = sum(e.count for e in events if e.key == name)
+    # Raw device events count each kernel once, regardless of which runtime
+    # and driver APIs issued it.
+    events = profile.profiler.kineto_results.events()
+    kernels = [e for e in events if e.device_type() == torch.autograd.DeviceType.CUDA
+               and not e.name().startswith(("Memcpy", "Memset", "Optimizer."))]
+    result["cuda_kernel_ms"] = sum(e.duration_ns() for e in kernels) / 1e6
+    result["total_gpu_kernels"] = len(kernels)
+    names = Counter(e.name() for e in events)
+    result["self_cpu_ms"] = sum(e.self_cpu_time_total for e in profile.key_averages()) / 1000
+    for name in ("cudaLaunchKernel", "cuLaunchKernel", "cuLaunchKernelEx", "cudaLaunchKernelExC"):
+        result[name] = names[name]
     return result
+
+
+def parity(ref: torch.Tensor, out: torch.Tensor, offsets: torch.Tensor,
+           grad: torch.Tensor, trial: torch.Tensor) -> dict:
+    """step returns flat log probabilities followed by one value per row."""
+    ref, out = ref.cpu(), out.cpu()
+    diff = (ref - out).abs()
+    counts = offsets.cpu().diff().tolist()
+    n = sum(counts)
+    a, b = ref[:n], out[:n]
+    flips = sum(int(x.argmax() != y.argmax()) for x, y in zip(a.split(counts), b.split(counts),
+                                                              strict=True))
+    cosine = float(nn.functional.cosine_similarity(grad.double(), trial.double(), dim=0))
+    return dict(max_abs_diff=float(diff.max()), p999_abs_diff=float(diff.quantile(.999)),
+                policy_max_abs_diff=float(diff[:n].max()), value_max_abs_diff=float(diff[n:].max()),
+                argmax_flips=flips, tv_mean=float((a.double().exp() - b.double().exp()).abs().sum()
+                                                 / (2 * len(counts))),
+                grad_cosine=cosine, gradient_max=float((grad - trial).abs().max()),
+                forward_max=float(diff.max()), gradient_cosine=cosine)
+
+
+def dynamo_counts() -> tuple[int, int, int]:
+    utils = torch._dynamo.utils
+    return (utils.counters["stats"]["unique_graphs"], sum(utils.counters["graph_break"].values()),
+            sum(bool(m.recompile_reason) for m in utils.get_compilation_metrics()))
 
 
 def main() -> None:
@@ -112,7 +142,10 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--fused-layer-norm", action="store_true")
     parser.add_argument("--compile-learner", action="store_true")
+    parser.add_argument("--max-diff-tol", type=float, default=5e-5)
     args = parser.parse_args()
+    if not np.isfinite(args.max_diff_tol) or args.max_diff_tol <= 0:
+        parser.error("--max-diff-tol must be finite and positive")
     if args.checkpoint and (args.version != 2 or args.tiny):
         parser.error("use a Borel 2 checkpoint without --tiny")
     if args.rows < 1 or args.repeats < 1 or args.history < 0:
@@ -134,19 +167,35 @@ def main() -> None:
     result["baseline"] = measure(pair, data, repeats)
     ref = step(pair, data)
     grad = gradients(pair).cpu()
+    before, breaks, initial_recompiles = dynamo_counts()
     with accelerated(pair, fused_layer_norm=args.fused_layer_norm,
                      compile_learner=args.compile_learner):
         result["trial"] = measure(pair, data, repeats)
-        if args.compile_learner:
-            result["unique_graphs"] = torch._dynamo.utils.counters["stats"]["unique_graphs"]
         out = step(pair, data)
         trial = gradients(pair).cpu()
-    result["forward_max"] = float((ref - out).abs().max())
-    result["gradient_max"] = float((grad - trial).abs().max())
-    result["gradient_cosine"] = float(nn.functional.cosine_similarity(
-        grad.double(), trial.double(), dim=0))
+        graphs, _, warm_recompiles = dynamo_counts()
+        result["graphs_by_shape"] = [graphs - before]
+        n, t = result["rows"], args.history
+        result["shapes"] = [(n, t, result["candidates"])]
+        if args.compile_learner:
+            # Outside the profiler, peak measurement and parity comparison.
+            for rows, history in ((n - 1 if n > 2 else n + 2, t - 1 if t > 2 else t + 2),
+                                  (n + 1, t + 1)):
+                varied = batch(rows, history, args.device)
+                step(pair, varied)
+                result["shapes"].append((rows, history, len(varied[0].cand)))
+                result["graphs_by_shape"].append(dynamo_counts()[0] - before)
+        graphs, end_breaks, recompiles = dynamo_counts()
+    result.update(parity(ref, out, data[0].offsets, grad, trial))
+    base, test = (result[key]["total_gpu_kernels"] for key in ("baseline", "trial"))
+    result.update(max_diff_tol=args.max_diff_tol, total_gpu_kernels=test,
+                  gpu_kernels_saved=base - test, gpu_kernel_reduction=(base - test) / base if base else None,
+                  unique_graphs=graphs - before, graph_breaks=end_breaks - breaks,
+                  warmup_recompiles=warm_recompiles - initial_recompiles,
+                  recompiles=recompiles - warm_recompiles)
     print(json.dumps(result))
-    if not (result["forward_max"] < 1e-5 and result["gradient_cosine"] > .99999):
+    if not (result["max_abs_diff"] <= args.max_diff_tol and result["grad_cosine"] > .9999
+            and result["argmax_flips"] == 0):
         raise SystemExit("parity check failed")
 
 

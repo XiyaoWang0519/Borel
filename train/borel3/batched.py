@@ -64,26 +64,7 @@ def encode_rounds(encoder: PublicHistory, views: list[RoundView], summarize: boo
     device, dtype = encoder.bos.device, encoder.bos.dtype
     t, p, r, length = upload_arrays((tokens, phases, rounds, lengths), device)
     pos = sinusoidal(max(size, int(rounds.max()) + 1), encoder.bos.size(1), device, dtype)
-    marker = pos[r, None]
-    x = encoder.event(t.float()) + encoder.phase(p)
-    x = torch.cat((encoder.bos.expand(n, 1, -1), x), 1) + marker + pos[:size]
-    ix = torch.arange(size, device=device)
-    causal = not summarize and precision.current().fast_masked_attention
-    allowed = None if causal else ix[None, :] <= ix[:, None]
-    if not summarize:
-        layers = [x]
-        for layer in encoder.base:
-            x = layer.public(x, x, allowed, causal=causal)
-            layers.append(x)
-        return torch.stack(layers, 2)
-
-    z = encoder.summary_queries + marker
-    read = (ix <= length[:, None])[:, None, None, :]
-    mask = torch.cat((allowed.expand(n, 1, -1, -1), read.expand(-1, 1, z.size(1), -1)), 2)
-    for layer in encoder.base[:-1]:
-        combined = layer.public(torch.cat((x, z), 1), x, mask)
-        x, z = combined[:, :size], combined[:, size:]
-    return encoder.base[-1].public(z, x, read) + marker
+    return encoder.encode_rounds(t, p, r, length, pos, summarize, precision.current().fast_masked_attention)
 
 
 def prior_rounds(encoder: PublicHistory, views: list[RoundView]) -> Tensor:
@@ -132,6 +113,9 @@ class LearnerHistory:
                  reason: tuple[Layer, ...] = ()) -> None:
         begin = np.array([v.start for v in views])
         end = np.array([v.end for v in views])
+        # Avoid a singleton time dimension on BOS-only compiled chunks.
+        # The usual prefix mask hides the extra copy of BOS.
+        self.min_length = 2 if hasattr(encoder, "_learner_precision") else 1
         self.observers = observers
         self.prior = np.array([4 * v.index for v in views])[observers]
         self.current = 1 + prefixes - begin[observers]
@@ -160,7 +144,7 @@ class LearnerHistory:
             raise ValueError("decision outside this learner group")
         prior = self.prior[rows, None]
         length = prior + self.current[rows, None]
-        positions = np.arange(int(length.max()))[None, :]
+        positions = np.arange(max(self.min_length, int(length.max())))[None, :]
         valid = positions < length
         local = np.where(positions < prior, positions, positions - prior + self.offset)
         index = self.observers[rows, None] * self.source.size(1) + np.where(valid, local, self.offset)

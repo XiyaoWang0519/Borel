@@ -28,7 +28,8 @@ def project_independent(layer: nn.Linear, value: Tensor) -> Tensor:
     return out[:, 0] if single else out
 
 
-def private_sdpa(query: Tensor, keys: Tensor, values: Tensor, *, attn_mask: Tensor) -> Tensor:
+def private_sdpa(query: Tensor, keys: Tensor, values: Tensor, *, attn_mask: Tensor,
+                 mode: precision.Precision | None = None) -> Tensor:
     """Masked private attention with the verified CUDA backward workaround.
 
     Masked efficient SDPA backward amplified gradients on L40S / torch 2.11
@@ -37,7 +38,7 @@ def private_sdpa(query: Tensor, keys: Tensor, values: Tensor, *, attn_mask: Tens
     default per-match and windowed paths. Inference and CPU dispatch normally.
     Public causal attention and frozen rollout-cache attention are unchanged.
     """
-    mode = precision.current()
+    mode = precision.current() if mode is None else mode
     if (mode.fast_masked_attention and query.is_cuda and query.ndim == 4
             and query.dtype == keys.dtype == values.dtype == torch.float32
             and query.shape[:2] == keys.shape[:2] and keys.shape == values.shape

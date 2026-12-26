@@ -1,6 +1,7 @@
 """Scoped learner accelerators. Never wrap registered modules or optimizer parameters."""
 from contextlib import contextmanager
 from functools import lru_cache, wraps
+from inspect import signature
 from types import MethodType
 from typing import Iterator
 
@@ -8,87 +9,98 @@ import torch
 from torch import Tensor, nn
 
 
+# Each entry is a complete method and its tensors with a variable history
+# dimension. Keep the two model families import-independent.
+_BLOCKS = {
+    "HistoryActor": {"encode_stream": ("tokens", "rounds", "phases"), "router_core": ()},
+    "RankFieldPrivateEncoder": {"forward": ()},
+    "PrivateCrossDecoder": {"forward": ("encoded", "pos_seat", "pos_round")},
+    "RoundSummarizer": {"forward": ("encoded", "pos_seat")},
+    "BeliefGrid": {"forward": ("memory", "positions")},
+    "HistoryCritic": {"forward": ()},
+    "PublicHistory": {"public_stack": ("t", "p"), "summary_stack": ("t", "p")},
+    "Borel3Actor": {"_score": ("visible",)},
+}
+
+
 @lru_cache(None)
-def _compiled(device: str, projection: bool = False):
-    # Keep ragged indexing, custom attention and optional Triton normalization
-    # outside Dynamo. Share the same graph across all rounds of a given shape.
-    def ffn(x, first, activation, last):
-        return last(activation(first(x)))
+def _compiled(method, device: str, history: tuple[str, ...]):
+    # The cache holds no model or bound method. State dict and optimizer
+    # parameters are unchanged across learner epochs.
+    from torch.fx.experimental import _config as shape_config
 
-    def norm_linear(x, norm, linear):
-        return linear(norm(x))
+    compiled = torch.compile(method, fullgraph=True, dynamic=True,
+                             backend="inductor" if device == "cuda" else "aot_eager")
+    params = signature(method)
 
-    return torch.compile(norm_linear if projection else ffn, fullgraph=True, dynamic=True,
-                         backend="inductor" if device == "cuda" else "aot_eager")
-
-
-def _feed_forward(block: nn.Sequential, x: Tensor) -> Tensor:
-    if len(block) == 4:
-        x = block[0](x)
-    first, activation, last = block[-3], block[-2], block[-1]
-    flat = x.reshape(-1, x.size(-1))
-    if flat.size(0) < 2 or not torch.is_grad_enabled():
-        # Dynamo specializes 0/1. Do not pollute the variable-row cache.
-        return last(activation(first(x)))
-    torch._dynamo.mark_dynamic(flat, 0)
-    y = _compiled(x.device.type)(flat, first, activation, last)
-    return y.view(*x.shape[:-1], y.size(-1))
-
-
-def _norm_linear(block: nn.Sequential, x: Tensor) -> Tensor:
-    # Keep matrix multiplication in the configured FP32/TF32 backend.
-    flat = x.reshape(-1, x.size(-1))
-    if flat.size(0) < 2 or not torch.is_grad_enabled():
-        return block[1](block[0](x))
-    torch._dynamo.mark_dynamic(flat, 0)
-    y = _compiled(x.device.type, True)(flat, block[0], block[1])
-    return y.view(*x.shape[:-1], y.size(-1))
-
-
-def _is_ffn(module: nn.Module) -> bool:
-    return (type(module) is nn.Sequential and
-            (len(module) == 3 or (len(module) == 4 and type(module[0]) is nn.LayerNorm))
-            and type(module[-3]) is nn.Linear and type(module[-1]) is nn.Linear
-            and type(module[-2]) in (nn.ReLU, nn.LeakyReLU, nn.GELU))
+    @wraps(method)
+    def call(module, *args, **kwargs):
+        if not torch.is_grad_enabled():
+            return method(module, *args, **kwargs)
+        values = params.bind(module, *args, **kwargs).arguments
+        tensors = {k: x for k, x in values.items() if isinstance(x, Tensor) and x.ndim}
+        if len(next(iter(tensors.values()))) < 2:
+            return method(module, *args, **kwargs)
+        for name, x in tensors.items():
+            if x.size(0) > 1:
+                torch._dynamo.mark_dynamic(x, 0)
+            if name in history and x.size(1) > 1:
+                torch._dynamo.mark_dynamic(x, 1)
+        # A view can be backed by an unrelated dimension that happens to
+        # match on the first batch (e.g. contexts * history == 16 rank slots).
+        # mark_dynamic on the view alone cannot prevent that equality guard.
+        with shape_config.patch(use_duck_shape=False):
+            return compiled(module, *args, **kwargs)
+    return call
 
 
 @contextmanager
 def accelerated(*models: nn.Module, fused_layer_norm: bool, compile_learner: bool) -> Iterator[None]:
     from train.common.fused_norms import WIDTHS, layer_norm, residual_norm
 
+    if compile_learner:
+        # Registration and ContextVar reads must precede Dynamo on torch 2.11.
+        from train.common import compiled_attention, precision  # noqa: F401
+        mode = precision.current()
+        if mode.fast_masked_attention:
+            from train.common import masked_attention  # noqa: F401
+
     def add_norm(module, name, x, delta):
         return residual_norm(getattr(module, name), x, delta)
 
-    rounds = []
     replaced = []
+
+    def install(module, name, value):
+        replaced.append((module, name, vars(module).get(name)))
+        setattr(module, name, value)
+
     try:
         for model in models:
             for module in model.modules():
+                if compile_learner:
+                    kind = type(module).__name__
+                    for name, history in _BLOCKS.get(kind, {}).items():
+                        if kind == "PrivateCrossDecoder" and not module.summary_bucket:
+                            # Legacy decoders without a round plan use a Python loop.
+                            continue
+                        device = next(module.parameters()).device.type
+                        fn = _compiled(getattr(type(module), name), device, history)
+                        install(module, name, MethodType(fn, module))
+                    if kind in ("PrivateCrossDecoder", "RoundSummarizer", "PublicHistory",
+                                "Borel3Actor"):
+                        install(module, "_learner_precision", mode)
                 if fused_layer_norm and hasattr(module, "ln_b_sa"):
-                    rounds.append(module)
-                    module._residual_norm = MethodType(add_norm, module)
+                    install(module, "_residual_norm", MethodType(add_norm, module))
                 if (fused_layer_norm and type(module) is nn.LayerNorm
                         and len(module.normalized_shape) == 1 and module.normalized_shape[0] in WIDTHS):
-                    fn = layer_norm
-                elif (compile_learner and not fused_layer_norm and type(module) is nn.Sequential
-                      and len(module) == 2 and type(module[0]) is nn.LayerNorm
-                      and type(module[1]) is nn.Linear):
-                    fn = _norm_linear
-                elif compile_learner and _is_ffn(module):
-                    fn = _feed_forward
-                else:
-                    continue
-                replaced.append((module, vars(module).get("forward")))
-                module.forward = MethodType(fn, module)
+                    install(module, "forward", MethodType(layer_norm, module))
         yield
     finally:
-        for module in rounds:
-            del module._residual_norm
-        for module, old in reversed(replaced):
+        for module, name, old in reversed(replaced):
             if old is None:
-                del module.forward
+                delattr(module, name)
             else:
-                module.forward = old
+                setattr(module, name, old)
 
 
 def learner_only(method):

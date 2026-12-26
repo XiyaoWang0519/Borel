@@ -291,5 +291,16 @@ actions and a fixed diagnostic loss. It excludes collection, optimizer steps,
 auxiliary losses and compilation warmup. Process CPU, synchronized wall and
 stream elapsed times are per iteration. Kernel time, CPU self time and launch
 API counts come from a separate profiled iteration. Peak allocated bytes
-include the resident model. The benchmark fails if the maximum output error
-reaches 1e-5 or the gradient cosine is at most 0.99999.
+include the resident model. Compare `total_gpu_kernels` and
+`gpu_kernel_reduction` (fraction saved) from CUDA device events. The launch API
+counts can overlap and must not be added to the device count. CPU has no GPU
+reduction measurement.
+
+The benchmark prints JSON before enforcing `--max-diff-tol` (default 5e-5),
+gradient cosine above 0.9999 and unchanged first argmax per legal list. Maximum
+and 99.9th percentile errors cover policy log probabilities and critic values.
+Mean total variation compares the two probability distributions per decision.
+With compilation enabled, two extra batches vary rows, history and legal lists
+after timing. `graphs_by_shape` reports cumulative Dynamo graph counts.
+`recompiles` counts recompile events after warmup, alongside separate warmup
+and graph-break counts. Compare each switch on its own as well as both together.

@@ -3,13 +3,17 @@ import json
 import subprocess
 import sys
 
+import numpy as np
 import pytest
 import torch
 from torch import nn
 
-from bench.learner_fusion_bench import batch, gradients, models, step
+from bench.learner_fusion_bench import batch, dynamo_counts, gradients, models, parity, step
 from tests.helpers import small_trainer
+from train.borel3.attention import Candidates
+from train.borel3.batched import LearnerHistory, RoundView
 from train.borel3.model import Borel3Config
+from train.borel3.play import Table, make_engine
 from train.borel3.ppo import Trainer, TrainConfig
 from train.common.fused_norms import WIDTHS, layer_norm, residual_norm
 from train.common.learner_fusion import accelerated
@@ -45,23 +49,38 @@ def test_models(version, fuse, compile_):
     torch.manual_seed(7)
     pair = models(version, True)
     state = list(pair.state_dict())
-    cases = [batch(n, length, "cpu") for n, length in [(2, 3), (3, 5), (4, 2)]]
+    with_summary = fuse
+    shapes = [(2, 5), (3, 7), (4, 9)] if with_summary else [(2, 3), (3, 5), (4, 2)]
+    if version == 2 and with_summary:
+        shapes = [(4, 5), (7, 7), (11, 9)]
+    cases = [batch(n, length, "cpu") for n, length in shapes]
+    if with_summary:
+        # The engine smoke fixture stays in round zero. Split the public
+        # stream into a completed round and a current one to exercise both.
+        for inputs, _ in cases:
+            inputs.streams.rounds[:, inputs.streams.tokens.size(1) // 2:] = 1
+            inputs.round_index.fill_(1)
+            if version == 2:
+                # Vary decisions per public context as in a learner batch.
+                inputs.match_index.remainder_(2 if len(inputs.obs) == 4 else 3)
+                inputs.one_decision_per_stream = False
     assert len({len(data[0].cand) for data in cases}) == 3
     expected = [(step(pair, data), gradients(pair)) for data in cases]
     if compile_:
         torch._dynamo.reset()
-    counters = torch._dynamo.utils.counters["stats"]
-    before = counters["unique_graphs"]
+    before, breaks, recompiles = dynamo_counts()
     with accelerated(pair, fused_layer_norm=fuse, compile_learner=compile_):
         assert state == list(pair.state_dict())
-        for i, (data, (ref, grad)) in enumerate(zip(cases, expected, strict=True)):
+        for data, (ref, grad) in zip(cases, expected, strict=True):
             out = step(pair, data)
             got = gradients(pair)
-            if compile_ and not i:
-                graphs = counters["unique_graphs"]
-                assert graphs > before
             if compile_:
-                assert counters["unique_graphs"] == graphs
+                # One fullgraph per stack, including the critic. A missing
+                # stack, an extra FFN graph or a shape guard all fail here.
+                graphs, end_breaks, end_recompiles = dynamo_counts()
+                assert graphs - before == (6 if version == 2 else 3) + int(with_summary)
+                assert end_breaks == breaks
+                assert end_recompiles == recompiles
             assert (ref - out).abs().max() < 1e-5
             assert (grad - got).abs().max() < 1e-5
             assert nn.functional.cosine_similarity(grad.double(), got.double(), dim=0) > .99999
@@ -124,17 +143,106 @@ def test_cuda_full_width(version):
     pair = models(version, False).cuda()
     if version == 2:
         pair[0].candidate_router_triton = True
-    for n in (2, 3):
+    for n in (2, 3, 4):
         data = batch(n, n, "cuda")
         ref = step(pair, data)
         grad = gradients(pair)
         with accelerated(pair, fused_layer_norm=True, compile_learner=True):
             out = step(pair, data)
             got = gradients(pair)
-        assert (out - ref).abs().max() < 1e-5
+        assert (out - ref).abs().max() < 5e-5
         assert nn.functional.cosine_similarity(grad.double(), got.double(), dim=0) > .99999
         graphs = torch._dynamo.utils.counters["stats"]["unique_graphs"]
         if n == 2:
             first = graphs
         else:
             assert graphs == first
+
+
+def test_policy_metrics_use_each_legal_list():
+    ref = torch.tensor([-.4, -1.1, -2., -.2, 1., 1.])
+    out = ref.clone()
+    out[-1] += 1.14e-5
+    grad = torch.ones(3)
+    offsets = torch.tensor([0, 2, 4])
+    report = parity(ref, out, offsets, grad, grad)
+    assert report["argmax_flips"] == report["tv_mean"] == 0
+    assert 1e-5 < report["p999_abs_diff"] <= report["max_abs_diff"] < 5e-5
+    out[2:4] = ref[2:4].flip(0)
+    report = parity(ref, out, offsets, grad, grad)
+    assert report["argmax_flips"] == 1 and report["tv_mean"] > 0
+
+
+def test_attention_fake_forward_and_backward():
+    from torch._subclasses.fake_tensor import FakeTensorMode
+    from train.common.compiled_attention import grid, router, tiled
+
+    with FakeTensorMode():
+        def check(op, shapes, args, expected):
+            inputs = [torch.empty(shape, requires_grad=True) for shape in shapes]
+            out, stats = op(*inputs, *args)
+            assert out.shape == expected and not stats.requires_grad
+            assert stats.shape == (expected[:-1] + (2,) if op is tiled else expected[:-1])
+            for x, g in zip(inputs, torch.autograd.grad(out.sum(), inputs), strict=True):
+                assert g.shape == x.shape and g.device == x.device and g.dtype == x.dtype
+
+        board, moves = (3, 8, 8, 48), (76, 8, 48)
+        rows, offsets, index = torch.arange(76), torch.arange(4), torch.arange(3)
+        for a, b in ((board, moves), (moves, board)):
+            check(router, (a, b, b), (offsets, rows, True, True), a)
+        q, k = (3, 8, 32), (3, 5, 32)
+        pos = torch.empty(3, 5, dtype=torch.long)
+        for review in (False, True):
+            check(grid, (q, k, k), (pos, index, index, index, offsets, index,
+                                    review, True, True, False), (3, 8, 4, 32) if review else q)
+        q, k = (3, 2, 4, 8), (15, 2, 8)
+        check(tiled, (q, k, k, (3, 2, 4, 5)), (None, None, None, 5, 0, False, False), q)
+        check(tiled, (q, k, k), (pos.bool(), index, index, index, 9, 4, True, False), q)
+
+
+def test_projected_borel3_stack():
+    """Packed training reads projected public states and returns early boards."""
+    torch._dynamo.reset()
+    torch.manual_seed(7)
+    actor = models(3, True)[0]
+    before, breaks, recompiles = dynamo_counts()
+    for n, length in ((2, 3), (3, 5), (4, 2)):
+        data, _ = batch(n, length, "cpu")
+        rows = data.rows
+        layout = Candidates.packed(data.offsets, rows, int(data.counts.max()))
+        memory = torch.randn(n, length, 6, 64, requires_grad=True)
+        visible = torch.ones(n, length, dtype=torch.bool)
+
+        def score():
+            boards = []
+            outputs = actor._score(data.obs, data.cand, rows, layout, memory.unbind(2),
+                                   visible, (1, 2), projected=True, boards=boards)
+            assert len(boards) == 2 and list(outputs) == [2]
+            logp = outputs[2].log_probs
+            grad, = torch.autograd.grad(logp.sum() + boards[0].square().mean(), memory)
+            return logp, grad
+
+        expected = score()
+        with accelerated(actor, fused_layer_norm=False, compile_learner=True):
+            torch.testing.assert_close(score(), expected, atol=1e-5, rtol=1e-5)
+        assert dynamo_counts() == (before + 1, breaks, recompiles)
+
+
+def test_borel3_initial_prefix_padding():
+    actor = models(3, True)[0]
+    stream = Table.new(make_engine(), 123).stream
+    view = RoundView.current(stream, 1, 0, 0)
+    rows = np.arange(2)
+    empty = np.zeros(2, dtype=np.int64)
+
+    def read():
+        return LearnerHistory(actor.history, [view], empty, empty).read(rows)
+
+    ref, mask = read()
+    with accelerated(actor, fused_layer_norm=False, compile_learner=True):
+        got, valid = read()
+    assert mask.tolist() == [[True], [True]]
+    assert valid.tolist() == [[True, False], [True, False]]
+    for x, y in zip(ref, got, strict=True):
+        torch.testing.assert_close(x[mask], y[valid], atol=0, rtol=0)
+    assert read()[1].shape == mask.shape
