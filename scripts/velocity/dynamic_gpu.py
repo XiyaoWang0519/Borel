@@ -494,8 +494,9 @@ def cmd_layout(args: argparse.Namespace) -> int:
 def cmd_plan_next(args: argparse.Namespace) -> int:
     node_name = args.node or detect_default_node()
     node = query_node(node_name)
-    jobs = query_squeue()
-    current = next((j for j in jobs if j.job_id == args.current_job), None) if args.current_job else None
+    current = None
+    if args.current_job:
+        current = next((j for j in query_squeue() if j.job_id == args.current_job), None)
     if current is not None and current.mem_mb == 0:
         try:
             details = query_job_details(current.job_id)

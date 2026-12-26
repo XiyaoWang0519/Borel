@@ -47,13 +47,13 @@ gz_expand_idx() {
 # per-node GRES line, which must be unique, and must agree with SLURM_JOB_GPUS
 # (set by slurmd; a submitter's value is not exported into the job).
 gz_alloc_gpu_idx() {
-  local tres="" ngpu info="" idx="" node minors _
+  local tres="" ngpu info="" idx="" node minors attempt
   local -a lines
-  for _ in 1 2 3; do
+  for attempt in 1 2 3; do
+    if (( attempt > 1 )); then sleep "${GZ_SLURM_RETRY_SECS:-2}"; fi
     tres=$(squeue -h -j "$SLURM_JOB_ID" -O tres-alloc:4000 2>/dev/null || true)
     tres=${tres//[[:space:]]/}
     [ -n "$tres" ] && break
-    sleep "${GZ_SLURM_RETRY_SECS:-2}"
   done
   [ -n "$tres" ] || gz_die "squeue cannot report AllocTRES for job $SLURM_JOB_ID; cannot tell the GPU allocation"
   ngpu=$(tr ',' '\n' <<< "$tres" | sed -n 's|^gres/gpu=\([0-9][0-9]*\)$|\1|p' | head -1)
