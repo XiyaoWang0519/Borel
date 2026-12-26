@@ -75,6 +75,13 @@ def test_duplicate_self_play_cancels_exactly_and_order_reversal_negates():
         assert ab.levels_per_round == ab.pair_difference / 2
 
 
+def test_bootstrap_keeps_large_resamples_in_complete_bounded_blocks():
+    from eval.duplicate import bootstrap_blocks
+
+    assert list(bootstrap_blocks(203, 10_000)) == [slice(0, 100), slice(100, 200), slice(200, 203)]
+    assert list(bootstrap_blocks(2, 1_000_001)) == [slice(0, 1), slice(1, 2)]
+
+
 def test_paired_bootstrap_and_report_use_deals_as_sampling_units():
     assert bootstrap_interval([2, 2, 2], samples=100) == (2, 2)
     assert bootstrap_interval([-3, -1, 0, 2, 3], seed=8, samples=500) == bootstrap_interval(

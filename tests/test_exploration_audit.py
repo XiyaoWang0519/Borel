@@ -57,6 +57,16 @@ def test_cluster_interval_resamples_whole_deals() -> None:
     assert np.isnan(ea.cluster_interval([], [])[0])
 
 
+def test_cluster_interval_matches_one_draw_matrix_across_partial_blocks() -> None:
+    values = np.array([0.5, 0.25, -2.0, 3.0, 0.0, 1.0])
+    groups = [0, 0, 1, 2, 2, 2]
+    picks = np.random.default_rng(17).integers(0, 3, size=(513, 3))
+    estimates = (np.bincount(groups, weights=values)[picks].sum(1)
+                 / np.bincount(groups)[picks].sum(1))
+    result = ea.cluster_interval(values, groups, samples=513, seed=17)
+    assert result == (values.mean(), *np.quantile(estimates, [0.025, 0.975]))
+
+
 def test_probability_and_suit_variant_statistics() -> None:
     probs = np.array([0.1, 0.5, 0.2, 0.15, 0.05])
     stats = ea.probability_stats(probs, chosen=3)

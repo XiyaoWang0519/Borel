@@ -94,6 +94,25 @@ def test_style_counts_on_a_small_record():
     base = dict(record, arm="base", rewards=[1, -1, 1, -1])
     summary = summarize({"base": [base], "x": [record]}, samples=20)
     assert summary["x"]["paired_vs_base"]["mean"] == 2.0 and summary["x"]["rounds"] == 1
+    disjoint = summarize({"base": [base], "x": [dict(record, deal=1)]}, samples=20)
+    assert "paired_vs_base" not in disjoint["x"] and disjoint["x"]["net"] == 3.0
+
+
+def test_style_bootstrap_keeps_the_rng_stream_across_arms():
+    from eval.danlm.style_arena import summarize
+
+    def rows(rewards):
+        return [dict(deal=i, seating="a", seats=["ours", "theirs"] * 2,
+                     rewards=[r, -r] * 2, hands=[[]] * 4, level=0, steps=[])
+                for i, r in enumerate(rewards)]
+
+    arms = {"x": [3, -1, 2, 0, 1], "y": [-3, 1, 1, -1, 0]}
+    summary = summarize({"base": rows([0] * 5), **{k: rows(v) for k, v in arms.items()}}, samples=521)
+    rng = np.random.default_rng(0)
+    for key, scores in arms.items():
+        picks = rng.integers(0, 5, size=(521, 5))
+        expected = np.asarray(scores, dtype=float)[picks].sum(1) / 5
+        assert summary[key]["paired_vs_base"]["ci95"] == list(np.percentile(expected, [2.5, 97.5]))
 
 
 _root = os.environ.get("DANLM_ROOT", ".work/external/DanLM")
