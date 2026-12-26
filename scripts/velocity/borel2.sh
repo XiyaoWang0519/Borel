@@ -143,8 +143,9 @@ while (( $# )); do
             options+=(--resume "$K/input/model.pt")
             shift 2 ;;
         --preset) preset=$2; options+=("$1" "$2"); shift 2 ;;
-        --set|--checkpoint-sha256) options+=("$1" "$2"); shift 2 ;;
+        --set|--checkpoint-sha256|--actor-epochs|--critic-epochs) options+=("$1" "$2"); shift 2 ;;
         --parallel-verify) parallel_verify=1; shift ;;
+        --amp-bf16|--fast-masked-attention|--fp8-ffn|--ddp-shared-adam) options+=("$1"); shift ;;
         --allow-source-change|--resume-four-matches) options+=("$1"); shift ;;
         *) gz_die "unexpected Borel 2 option $1" ;;
     esac

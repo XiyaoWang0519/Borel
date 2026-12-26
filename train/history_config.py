@@ -523,8 +523,8 @@ class HistoryPPOConfig:
     muon_momentum: float = _opt(0.95, quiet=True, kw_only=True)
     muon_ns_steps: int = _opt(5, quiet=True, kw_only=True)
     muon_weight_decay: float = _opt(0.0, quiet=True, kw_only=True)
-    actor_epochs: int = _opt(0, quiet=True, kw_only=True)
-    critic_epochs: int = _opt(0, quiet=True, kw_only=True)
+    actor_epochs: int = _opt(0, resume=True, quiet=True, kw_only=True)
+    critic_epochs: int = _opt(0, resume=True, quiet=True, kw_only=True)
     critic_replay_updates: int = _opt(0, quiet=True, kw_only=True)
     paired_branch_points: int = _opt(0, quiet=True, kw_only=True)
 
@@ -615,10 +615,32 @@ def parse_resume_overrides(items: list[str] | None) -> dict[str, Any]:
 
 # ---- CLI ------------------------------------------------------------------------
 
+EPOCH_FLAGS = frozenset({"actor_epochs", "critic_epochs"})
+
+
+class _EpochOverride(argparse.Action):
+    """Keep CLI defaults for fresh runs and track explicit zero on resume."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        setattr(namespace, self.dest, values)
+        namespace._epoch_overrides = getattr(namespace, "_epoch_overrides", {}) | {self.dest: values}
+
+
+def resume_overrides_from_args(args: argparse.Namespace) -> dict[str, Any]:
+    values = parse_resume_overrides(args.resume_set)
+    for key, value in getattr(args, "_epoch_overrides", {}).items():
+        if key in values:
+            raise ValueError(f"specify {key} only once on resume")
+        values[key] = value
+    return values
+
+
 def add_config_argument(parser: argparse.ArgumentParser, name: str) -> None:
     """Add the flag of ``HistoryPPOConfig`` field ``name`` as declared."""
     f = next(f for f in fields(HistoryPPOConfig) if f.name == name)
     kwargs: dict[str, Any] = dict(default=f.default, help=f.metadata["help"])
+    if name in EPOCH_FLAGS:
+        kwargs["action"] = _EpochOverride
     if f.type == "bool":
         assert f.default is False, name
         kwargs["action"] = "store_true"

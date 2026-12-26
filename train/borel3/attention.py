@@ -10,7 +10,7 @@ from torch.nn import functional as F
 from torch.utils.checkpoint import checkpoint
 
 from train.common import precision
-from train.history_attention import private_sdpa
+from train.history_attention import masked_sdpa
 
 
 def split_heads(x: Tensor, heads: int) -> Tensor:
@@ -120,15 +120,16 @@ class Layer(nn.Module):
         x = x + self.out(answer.transpose(1, 2).flatten(2))
         return x + self.ff(x)
 
-    def public(self, queries: Tensor, events: Tensor, allowed: Tensor | None = None) -> Tensor:
+    def public(self, queries: Tensor, events: Tensor, allowed: Tensor | None = None,
+               *, causal: bool = False) -> Tensor:
         """Queries read only same-round public rows, never summary or private rows."""
         q = split_heads(self.query(self.norm(queries)), self.heads)
         k, v = self.kv(self.norm(events)).chunk(2, -1)
         k, v = split_heads(k, self.heads), split_heads(v, self.heads)
         if allowed is None:
-            answer = F.scaled_dot_product_attention(q, k, v)
+            answer = F.scaled_dot_product_attention(q, k, v, is_causal=causal)
         else:
-            answer = private_sdpa(q, k, v, attn_mask=allowed)
+            answer = masked_sdpa(q, k, v, attn_mask=allowed)
         return self._finish(queries, answer)
 
     def private(self, x: Tensor, history: Tensor, visible: Tensor, moves: Tensor,
@@ -143,7 +144,8 @@ class Layer(nn.Module):
         else:
             memory = self.kv(self.norm(torch.cat((x, history), dim=1)))
         mode = precision.current()
-        if mode.fast_masked_attention and q.is_cuda and q.size(-1) <= 128:
+        if (mode.fast_masked_attention and layout.flat is None
+                and q.is_cuda and q.size(-1) <= 128):
             from train.common.masked_attention import ragged
             # Subsets keep original flat offsets, even after early exits.
             starts = layout.blocks[0][0][:, 0]
@@ -166,7 +168,7 @@ class Layer(nn.Module):
             indices, valid = layout.blocks[0]
             k, v = heads(torch.cat((memory, moves[indices]), dim=1))
             mask = torch.cat((bias, candidates.expand_as(valid).masked_fill(~valid, -torch.inf)), 1)
-            return self._finish(x, private_sdpa(q, k, v, attn_mask=mask[:, None, None, :]))
+            return self._finish(x, masked_sdpa(q, k, v, attn_mask=mask[:, None, None, :]))
 
         high = q.new_full((*q.shape[:-1], 1), -torch.inf)
         high, mass, value = _merge(q, *heads(memory), bias[:, None, None, :], high,

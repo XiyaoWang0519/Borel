@@ -53,7 +53,7 @@ from train.common.async_env import make_env
 from train.history_checkpoint_writer import periodic_checkpoints
 from train.history_config import (HistoryPPOConfig, add_config_argument,
                                   build_parser as base_parser, config_from_args,
-                                  parse_resume_overrides)
+                                  resume_overrides_from_args)
 from train.history_losses import PreparedInputs, branch_learning
 from train.history_ppo import HistoryTrainer
 
@@ -478,8 +478,7 @@ def _rank_main(rank: int, world: int, port: int, argv: list[str]) -> None:
                                     resume=args.resume,
                                     allow_source_change=args.allow_source_change,
                                     allow_engine_change=args.allow_engine_change,
-                                    resume_overrides=parse_resume_overrides(
-                                        args.resume_set),
+                                    resume_overrides=resume_overrides_from_args(args),
                                     ddp_backend=args.ddp_backend)
 
         def stop(signum, frame):

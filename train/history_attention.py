@@ -44,6 +44,11 @@ def private_sdpa(query: Tensor, keys: Tensor, values: Tensor, *, attn_mask: Tens
             and query.size(-1) == keys.size(-1) <= 128 and query.numel() and keys.numel()):
         from train.common.masked_attention import masked
         return masked(query, keys, values, attn_mask, mode.amp_bf16)
+    return masked_sdpa(query, keys, values, attn_mask=attn_mask)
+
+
+def masked_sdpa(query: Tensor, keys: Tensor, values: Tensor, *, attn_mask: Tensor) -> Tensor:
+    """Native masked attention with the CUDA backward workaround."""
     if query.is_cuda and torch.is_grad_enabled():
         with sdpa_kernel(SDPBackend.MATH):
             return F.scaled_dot_product_attention(query, keys, values, attn_mask=attn_mask)

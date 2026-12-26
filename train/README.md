@@ -124,8 +124,12 @@ weights and optimizer state. Evaluation loads the ordinary FP32 modules.
   private queries. It can run with FP32 or BF16 input products. Backward
   recomputes probabilities and sums key and value gradients with FP32 atomic
   adds, so replay is not bitwise deterministic. The Borel 2 decoder retains
-  its learned relative bias and its gradient. Borel 3 reads contiguous move
-  spans with group sizes in the kernel. The default CUDA gradient path keeps
+  its learned relative bias and its gradient. Borel 3 uses Triton for ragged
+  private move banks. Packed rollout uses native SDPA and packed projected
+  learner chunks reuse dense moves and bias across layers. Public history uses
+  native causal SDPA for live rounds and explicit masks for summaries. Summary
+  recomputation restores the forward precision policy on autograd workers.
+  The default CUDA gradient path keeps
   the math SDPA workaround for the October 14 failure.
 - `--fp8-ffn` targets the candidate FFN and Borel 3 large FFNs on SM89+
   with E4M3 row scaling and FP32 straight-through gradients. The startup
@@ -399,6 +403,11 @@ the Borel 2 segment launcher and the benchmark comparators may vary it while
 keeping the recipe fixed. These fields form `history_config.RUNTIME_FLAGS`.
 Each caller checks its own recipe and precision constraints. General
 `--resume-set` eligibility comes from the config fields' `resume` metadata.
+
+On resume, explicit `--actor-epochs` and `--critic-epochs` also select these
+overrides directly. Omitted values inherit the saved counts. Zero uses the
+shared `epochs` count. Changes appear in `config_changes` at the resume update.
+Extra critic epochs require unshared Adam state.
 
 When removing an option, list its stored key and inactive value in `config/compatibility.py`
 under `RETIRED_OPTIONS` for runs or `RETIRED_POLICY_KEYS` for stored architectures. A stored config with

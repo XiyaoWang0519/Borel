@@ -20,7 +20,7 @@ import time
 from infra.history_artifacts import engine_digest, sha256, source_identity
 from train.ckpt import load_checkpoint
 from train.history_config import (
-    RUNTIME_FLAGS, HistoryPPOConfig, build_parser, config_from_args, parse_resume_overrides,
+    EPOCH_FLAGS, RUNTIME_FLAGS, HistoryPPOConfig, build_parser, config_from_args, parse_resume_overrides,
 )
 
 ENGINE = "2dc636ab06cbb36f47fd16d96b9301d89baa2b7ad8233354c494113b72473da6"
@@ -108,7 +108,7 @@ def fast_tf32_switches(config: HistoryPPOConfig, gpus: int, ranks: int) -> dict[
     base = replace(config, ddp_shared_snapshots=False, microbatch_adaptive=False,
                    amp_bf16=False, fast_masked_attention=False, fp8_ffn=False)
     controls = l40s_switches(base, gpus, ranks)
-    controls.update(learner_small_attention=False, microbatch_adaptive=True)
+    controls.update(learner_small_attention=False, microbatch_adaptive=True, ddp_shared_adam=False)
     if ranks > gpus:
         controls.update(ddp_shared_router=False, ddp_shared_snapshots=True)
     return {"tf32": True, **controls}
@@ -144,8 +144,8 @@ def validate_resume(state: dict, manifest: dict, expected: HistoryPPOConfig,
         raise ValueError("resume requires the same process layout and IPC backend")
     saved = HistoryPPOConfig.from_payload(state["config"], updates=expected.updates)
     changes = {k for k, value in vars(expected).items() if getattr(saved, k) != value}
-    if changes - RUNTIME_FLAGS:
-        raise ValueError(f"recipe mismatch: {sorted(changes - RUNTIME_FLAGS)}")
+    if changes - RUNTIME_FLAGS - EPOCH_FLAGS:
+        raise ValueError(f"recipe mismatch: {sorted(changes - RUNTIME_FLAGS - EPOCH_FLAGS)}")
     progress = state["progress"]
     if not 0 < progress["updates"] < expected.updates:
         raise ValueError("use a checkpoint before the absolute update limit")
@@ -279,10 +279,12 @@ def main(argv: list[str] | None = None) -> int:
                              "matches and disable cross-batch balancing on resume")
     parser.add_argument("--checkpoint-sha256")
     parser.add_argument("--allow-source-change", action="store_true")
-    settings = parser.add_mutually_exclusive_group()
-    settings.add_argument("--set", action="append", default=[], metavar="KEY=BOOL")
-    settings.add_argument("--preset", choices=["l40s", "l40s-tf32", "l40s-tf32-fast"],
-                          help="select the Borel 2 L40S runtime switches for this process layout")
+    parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
+    parser.add_argument("--ddp-shared-adam", action="store_true")
+    for key in sorted(EPOCH_FLAGS):
+        parser.add_argument("--" + key.replace("_", "-"), type=int)
+    parser.add_argument("--preset", choices=["l40s", "l40s-tf32", "l40s-tf32-fast"],
+                        help="select the Borel 2 L40S runtime switches for this process layout")
     precision_flags = ("amp_bf16", "fast_masked_attention", "fp8_ffn")
     for key in precision_flags:
         parser.add_argument("--" + key.replace("_", "-"), action="store_true")
@@ -299,7 +301,21 @@ def main(argv: list[str] | None = None) -> int:
     config = recipe(args.seed, args.updates, args.ranks)
     if args.preset in ("l40s-tf32", "l40s-tf32-fast") and not args.resume:
         config = replace(config, tf32=True)
-    controls = switches(args.set)
+    epochs = {key: getattr(args, key) for key in sorted(EPOCH_FLAGS) if getattr(args, key) is not None}
+    runtime = []
+    for item in args.set:
+        key = item.partition("=")[0].strip().replace("-", "_")
+        if key in EPOCH_FLAGS:
+            if key in epochs:
+                parser.error(f"duplicate {key}")
+            epochs.update(parse_resume_overrides([item]))
+        else:
+            runtime.append(item)
+    if args.preset and runtime:
+        parser.error("runtime --set conflicts with --preset")
+    if epochs and not args.resume:
+        parser.error("epoch changes require --resume")
+    controls = switches(runtime)
     first, prior = 0, 0.
     if args.resume:
         if sha256(args.resume) != args.checkpoint_sha256:
@@ -310,7 +326,8 @@ def main(argv: list[str] | None = None) -> int:
             config = replace(config, tf32=True)
         # Accept exactly the original layout or a previous four-match handoff.
         # Never accept a different candidate budget or a different optimizer batch.
-        if args.resume_four_matches and state["config"].get("microbatch_matches") == 4:
+        if ((args.resume_four_matches or args.preset == "l40s-tf32-fast")
+                and state["config"].get("microbatch_matches") == 4):
             config = replace(config, microbatch_matches=4, balance_candidates=False)
         config = validate_resume(state, manifest, config, identity, args.ranks, args.allow_source_change)
         first = state["progress"]["updates"]
@@ -322,6 +339,11 @@ def main(argv: list[str] | None = None) -> int:
         controls = fast_tf32_switches(config, args.gpus, args.ranks)
     elif args.preset == "l40s-tf32":
         controls = tf32_switches(config, args.gpus, args.ranks)
+    controls.update(epochs)
+    if args.ddp_shared_adam:
+        if args.preset != "l40s-tf32-fast" or args.ranks <= args.gpus:
+            parser.error("--ddp-shared-adam requires the fast preset and multiple ranks per GPU")
+        controls["ddp_shared_adam"] = True
     for key in precision_flags:
         if getattr(args, key):
             if args.preset != "l40s-tf32-fast":
@@ -329,11 +351,14 @@ def main(argv: list[str] | None = None) -> int:
             controls[key] = True
     if args.resume_four_matches:
         controls = {**controls, "microbatch_matches": 4, "balance_candidates": False}
+    elif args.preset == "l40s-tf32-fast" and args.resume:
+        controls.update(microbatch_matches=8, balance_candidates=True)
     config = replace(config, **controls)
     active = {k: getattr(config, k) for k in sorted(RUNTIME_FLAGS)}
     print(json.dumps(dict(source=identity["source_sha256"], engine=ENGINE, seed=config.seed,
                           start=first, stop=args.updates, ranks=args.ranks, gpus=args.gpus,
                           preset=args.preset, runtime=active, tf32=config.tf32,
+                          actor_epochs=config.actor_epochs, critic_epochs=config.critic_epochs,
                           microbatch_matches=config.microbatch_matches,
                           balance_candidates=config.balance_candidates)), flush=True)
     if args.check_only:

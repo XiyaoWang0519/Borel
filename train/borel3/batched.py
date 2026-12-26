@@ -15,9 +15,13 @@ from torch.utils.checkpoint import checkpoint
 
 from train.borel3.attention import Layer
 from train.borel3.history import PublicHistory
+from train.common import precision
 from train.common.inputs import sinusoidal
 from train.history_transfers import upload_arrays
 from train.public_history import PublicStream, TOKEN_DIM
+
+
+_SUMMARY_TOKEN_BUDGET = 4096
 
 
 @dataclass(frozen=True)
@@ -64,11 +68,12 @@ def encode_rounds(encoder: PublicHistory, views: list[RoundView], summarize: boo
     x = encoder.event(t.float()) + encoder.phase(p)
     x = torch.cat((encoder.bos.expand(n, 1, -1), x), 1) + marker + pos[:size]
     ix = torch.arange(size, device=device)
-    allowed = ix[None, :] <= ix[:, None]
+    causal = not summarize and precision.current().fast_masked_attention
+    allowed = None if causal else ix[None, :] <= ix[:, None]
     if not summarize:
         layers = [x]
         for layer in encoder.base:
-            x = layer.public(x, x, allowed)
+            x = layer.public(x, x, allowed, causal=causal)
             layers.append(x)
         return torch.stack(layers, 2)
 
@@ -92,12 +97,20 @@ def prior_rounds(encoder: PublicHistory, views: list[RoundView]) -> Tensor:
         return encoder.bos.new_empty(len(views), 0, encoder.bos.size(1))
     # Bound activation storage on long matches. Rematerialize blocks only
     # when they would exceed the per-group budget, once in backward.
-    block = max(1, 4096 // max(v.end - v.start + 1 for v in past))
+    block = max(1, _SUMMARY_TOKEN_BUDGET // max(v.end - v.start + 1 for v in past))
+    # CUDA autograd workers need not inherit the caller's ContextVars. Enter
+    # the captured mode inside the function on both passes (also in debug mode).
+    mode = precision.current()
+
+    def summarize(part: list[RoundView]) -> Tensor:
+        with precision.scope(mode):
+            return encode_rounds(encoder, part, True)
+
     results = []
     for start in range(0, len(past), block):
         part = past[start:start + block]
         if torch.is_grad_enabled() and len(past) > 2 * block:
-            result = checkpoint(encode_rounds, encoder, part, True, use_reentrant=False,
+            result = checkpoint(summarize, part, use_reentrant=False,
                                 preserve_rng_state=False)
         else:
             result = encode_rounds(encoder, part, True)

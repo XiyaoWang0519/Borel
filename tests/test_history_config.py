@@ -362,7 +362,7 @@ RESUME_KEYS = {
     "rollout_trim_cuda_cache", "rollout_triton_paged_attention", "snapshot_greedy",
     "snapshot_probability", "snapshot_updates", "tf32", "torch_threads", "wild_usage"}
 # Borel 2 options (December 2026, quiet: stored only when changed from the default).
-BOREL2_RESUME_KEYS = {"rollout_async_env", "rollout_lanes",
+BOREL2_RESUME_KEYS = {"actor_epochs", "critic_epochs", "rollout_async_env", "rollout_lanes",
                       "can_beat_candidates", "branch_points", "branch_candidates",
                       "branch_confident_share", "branch_coef", "branch_warmup_updates",
                       "entropy_floor", "entropy_clear_low", "entropy_clear_high",
@@ -508,3 +508,31 @@ def test_collector_settings_cover_only_static_arguments():
         **settings, "kv_cache": True, "batch_snapshot_policies": True,
         "host_bytes": True, "tribute_policy": "learned",
     }
+
+
+def test_epoch_resume_cli_and_lineage(tmp_path):
+    from tests.helpers import small_trainer
+    from train.history_config import resume_overrides_from_args
+    from train.history_ppo import HistoryTrainer
+
+    old = HistoryTrainer(small_trainer(epochs=2), tmp_path / "old")
+    assert {"actor_epochs", "critic_epochs"}.isdisjoint(old.payload()["config"])
+
+    def resume(path, name, *options):
+        args = build_parser().parse_args(["--output", str(tmp_path / name), "--resume", str(path),
+                                          "--updates", "2", *options])
+        return HistoryTrainer(config_from_args(args), args.output, resume=args.resume,
+                              resume_overrides=resume_overrides_from_args(args))
+
+    path = old.save()
+    changed = resume(path, "changed", "--actor-epochs", "1", "--critic-epochs", "2")
+    assert changed.config_changes == [dict(at_update=0, changes={
+        "actor_epochs": [0, 1], "critic_epochs": [0, 2]})]
+    again = resume(changed.save(), "again")
+    assert (again.config.actor_epochs, again.config.critic_epochs) == (1, 2)
+    assert again.config_changes == changed.config_changes
+    original = resume(path, "original")
+    assert (original.config.actor_epochs, original.config.critic_epochs) == (0, 0)
+    assert not original.config_changes
+    reset = resume(changed.save(), "reset", "--actor-epochs", "0")
+    assert reset.config_changes[-1]["changes"] == {"actor_epochs": [1, 0]}

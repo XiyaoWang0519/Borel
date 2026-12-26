@@ -51,7 +51,7 @@ from train.common.async_env import make_env
 from train.common.buffer import MatchEventStore, SequenceRolloutBuffer
 from train.history_branch import run_branches
 from train.history_checkpoint_writer import periodic_checkpoints
-from train.history_config import HistoryPPOConfig, build_parser, config_from_args, parse_resume_overrides
+from train.history_config import HistoryPPOConfig, build_parser, config_from_args, resume_overrides_from_args
 from train.history_learner import HistoryLearner
 from train.actor.checkpoint import STAGE, save_history_checkpoint
 from train.history_model import fresh_player
@@ -68,7 +68,7 @@ from train.history_transfers import configure_float32_precision, float32_precisi
 from train.common.buffer import EXCHANGE_PHASES as EXCHANGE_PHASES
 from train.common.segments import segment_entropy as segment_entropy
 from train.history_config import (REWARD_SEMANTICS, RESUME_OVERRIDES, config_dict,  # noqa: F401
-                                  optional_bool, reward_semantics)
+                                  optional_bool, parse_resume_overrides, reward_semantics)
 from train.history_learner import borel2_stat_keys as borel2_stat_keys
 from train.history_losses import PreparedInputs as _PreparedInputs, branch_learning as branch_learning  # noqa: F401
 from train.history_optimizer import (_move_optimizer_steps_to_cpu, _own_optimizer_state,  # noqa: F401
@@ -461,7 +461,7 @@ def main(argv: list[str] | None = None) -> int:
     trainer = HistoryTrainer(config, args.output, device=args.device, resume=args.resume,
                              allow_source_change=args.allow_source_change,
                              allow_engine_change=args.allow_engine_change,
-                             resume_overrides=parse_resume_overrides(args.resume_set))
+                             resume_overrides=resume_overrides_from_args(args))
 
     def stop(signum, frame):
         trainer.stop_requested = True

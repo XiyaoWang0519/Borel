@@ -218,6 +218,7 @@ def test_check_card_visibility_before_launch(monkeypatch):
 
 
 @pytest.mark.parametrize("preset,sms,expected", [
+    ("l40s-tf32-fast", 70, "142 SMs"), ("l40s-tf32-fast", 142, "product"),
     ("l40s-tf32", 70, "142 SMs"), ("l40s-tf32", 142, "product"),
     ("l40s", 70, "142 SMs"), ("l40s", 106, "142 SMs"),
     ("l40s", 142, "product"), ("", 70, "product"),
@@ -245,7 +246,7 @@ def test_probe_checks_the_mps_clients_visible_processors(monkeypatch, preset, sm
 @pytest.mark.skipif(sys.platform != "linux", reason="Velocity wrapper requires GNU userland")
 @pytest.mark.parametrize("mode", [
     "fresh", "resume", "ecc", "invalid", "parallel", "bad_copy", "bad_serial", "interrupt", "thread_interrupt",
-    "one_retry", "failed_sync", "sync_marker", "tf32",
+    "one_retry", "failed_sync", "sync_marker", "tf32", "tf32-fast",
 ])
 def test_slurm_script_stages_and_forwards_preset(tmp_path, monkeypatch, capsys, mode):
     """Exercise the actual wrapper, substituting only host and GPU dependencies."""
@@ -286,7 +287,7 @@ if [ "$1" = - ]; then
     exit 0
 fi
 if [ "$1" = -I ]; then exec "$REAL_PY" "$@"; fi
-if [ "$TEST_MODE" = tf32 ]; then
+if [ "$TEST_MODE" = tf32 ] || [ "$TEST_MODE" = tf32-fast ]; then
     [ -z "${NVIDIA_TF32_OVERRIDE+x}" ] || exit 7
 else
     [ "$NVIDIA_TF32_OVERRIDE" = 0 ] || exit 7
@@ -348,7 +349,7 @@ raise SystemExit(8)
         (tmp_path / name).chmod(0o700)
     (tmp_path / "SHA256SUMS").write_text("".join(
         f"{run.sha256(tmp_path / name)}  {name}\n" for name in stub))
-    preset = "l40s-tf32" if mode == "tf32" else "l40s"
+    preset = f"l40s-{mode}" if mode.startswith("tf32") else "l40s"
     argv = ["bash", str(stage.ROOT / "scripts/velocity/borel2.sh"),
             "4" if mode == "resume" else "1", "124", "627", "--preset", preset]
     if mode == "resume":
@@ -410,7 +411,7 @@ raise SystemExit(8)
     receipt = json.loads(capsys.readouterr().out)
     if mode == "resume":
         assert receipt["microbatch_matches"] == 4 and not receipt["balance_candidates"]
-    assert receipt["tf32"] is (mode == "tf32")
+    assert receipt["tf32"] is mode.startswith("tf32")
     assert receipt["preset"] == preset and receipt["start"] == (42 if mode == "resume" else 0)
     saved = tmp_path / "runs/borel2-2048"
     assert (saved / "verified.sha256").read_text().split() == [
@@ -509,8 +510,32 @@ def test_fast_tf32_preset_preserves_recipe(gpus, ranks):
     assert fast.policy_config() == base.policy_config()
     assert fast.tf32 and fast.microbatch_adaptive and not fast.learner_small_attention
     assert fast.ddp_shared_snapshots == (ranks > gpus)
+    assert not fast.ddp_shared_adam and fast.microbatch_matches == 8 and fast.balance_candidates
     assert fast.ddp_overlap_router == (ranks > 1)
     assert fast.learner_hidden_forward and fast.learner_hidden_grad and fast.rollout_summary_pages
     assert run.fast_tf32_switches(fast, gpus, ranks) == flags
     assert replace(fast, rollout_grouped_tiles=True).rollout_grouped_tiles
     assert replace(ieee, learner_small_attention=False, tf32=True).tf32
+
+
+def test_fast_resume_epochs_and_shared_adam(tmp_path, monkeypatch, capsys):
+    state, manifest = _saved()
+    state["config"].update(microbatch_matches=4, balance_candidates=False)
+    path = tmp_path / "latest.pt"
+    path.write_bytes(b"resume")
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(run, "load_checkpoint", lambda *args: state)
+    flags = ["--seed", "627", "--updates", "82", "--gpus", "2", "--ranks", "4",
+             "--preset", "l40s-tf32-fast", "--output", str(tmp_path / "out"),
+             "--resume", str(path), "--checkpoint-sha256", run.sha256(path),
+             "--allow-source-change", "--check-only"]
+    for extra in (["--set", "actor_epochs=1", "--set", "critic_epochs=2"],
+                  ["--actor-epochs", "1", "--critic-epochs", "2"], []):
+        assert run.main(flags + extra) == 0
+        record = json.loads(capsys.readouterr().out)
+        assert record["microbatch_matches"] == 8 and record["balance_candidates"]
+        assert not record["runtime"]["ddp_shared_adam"]
+        assert (record["actor_epochs"], record["critic_epochs"]) == (1, 2)
+        state["config"].update(actor_epochs=1, critic_epochs=2)
+    assert run.main(flags + ["--ddp-shared-adam", "--actor-epochs", "2"]) == 0
+    assert json.loads(capsys.readouterr().out)["runtime"]["ddp_shared_adam"]

@@ -183,3 +183,59 @@ def test_critic_replay_reuses_live_weights_and_clears_grads():
             torch.testing.assert_close(p.grad, g, atol=1e-5, rtol=5e-4)
         with torch.no_grad():
             critic.weight.add_(0.25)
+
+
+@pytest.mark.parametrize("device,bf16", [
+    ("cpu", True),
+    pytest.param("cuda", False, marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA")),
+    pytest.param("cuda", True, marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA")),
+])
+def test_checkpointed_public_history_across_updates(monkeypatch, device, bf16):
+    from torch.utils.checkpoint import set_checkpoint_debug_enabled
+    from train.borel3 import batched
+    from train.common import precision
+
+    # Trigger the production checkpoint branch with one table instead of a long match.
+    monkeypatch.setattr(batched, "_SUMMARY_TOKEN_BUDGET", 1)
+    model = replace(SMALL, width=192, head_dim=64) if device == "cuda" else SMALL
+    trainer = Trainer(model,
+                      TrainConfig(tables=1, epochs=1, depth=4, fast=True, fast_learner=True,
+                                  fast_masked_attention=True, amp_bf16=bf16), device)
+    if device == "cuda":
+        assert trainer.precision.fast_masked_attention and trainer.precision.amp_bf16 == bf16
+    else:
+        # Simulate CUDA dispatch policy on CPU, keeping native tensor operations.
+        trainer.precision = replace(trainer.precision, fast_masked_attention=True)
+    encode = batched.encode_rounds
+    backward = LearnerHistory.backward
+    replayed = []
+    packed = []
+    private = batched.Layer.private
+
+    def check_dispatch(layer, *args, **kwargs):
+        if kwargs.get("projected") and args[4].flat is not None:
+            assert kwargs["dense"] is not None
+            packed.append(True)
+        return private(layer, *args, **kwargs)
+
+    monkeypatch.setattr(batched.Layer, "private", check_dispatch)
+
+    def observe(encoder, views, summarize):
+        if summarize and torch.is_grad_enabled():
+            assert precision.current() == trainer.precision
+            replayed.append(views[0].end - views[0].start)
+        return encode(encoder, views, summarize)
+
+    def worker_backward(history):
+        # A CUDA autograd worker can start with an empty ContextVar context.
+        with precision.scope(precision.Precision()):
+            backward(history)
+
+    monkeypatch.setattr(batched, "encode_rounds", observe)
+    monkeypatch.setattr(LearnerHistory, "backward", worker_backward)
+    with set_checkpoint_debug_enabled(True):
+        for _ in range(3):
+            trainer.update()
+    assert packed
+    assert len(replayed) == 2 * (4 + 8) and len(set(replayed)) > 1
+    assert torch.isfinite(trainer.actor.history.summary_queries.grad).all()

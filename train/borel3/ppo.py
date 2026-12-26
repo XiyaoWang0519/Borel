@@ -404,16 +404,24 @@ class Trainer:
                          + cfg.allocation_coef * losses.get("allocation", 0)
                          + cfg.rank_count_coef * losses.get("rank_count", 0)
                          + cfg.future_coef * losses.get("future", 0))
-                if not torch.isfinite(total):
+                if cfg.fast_learner and self.precision.fast_masked_attention:
+                    # Collect scalars at the existing finite-loss barrier. Avoid
+                    # synchronizing again after every small chunk's backward.
+                    score, *values = torch.stack([total, *losses.values()]).detach().tolist()
+                    finite = math.isfinite(score)
+                else:
+                    finite = torch.isfinite(total)
+                    values = [value.detach() for value in losses.values()]
+                if not finite:
                     raise FloatingPointError("non-finite Borel 3 loss")
                 total.backward()
-                for name, value in losses.items():
+                for name, value in zip(losses, values, strict=True):
                     if name == "replay_error":
                         if epoch == 0:
                             metrics[name] = max(metrics.get(name, 0), float(value))
                     else:
                         epochs = cfg.critic_epochs if name == "value" else cfg.actor_epochs
-                        metrics[name] = metrics.get(name, 0) + float(value.detach()) / (epochs or cfg.epochs)
+                        metrics[name] = metrics.get(name, 0) + float(value) / (epochs or cfg.epochs)
             if history is not None:
                 history.backward()
         if cfg.fast and self._fit_value:
