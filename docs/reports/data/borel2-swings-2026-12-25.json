@@ -1,0 +1,1144 @@
+{
+  "protocol": "DanLM v1, 4000 identical paired deals, two seats per deal. Pointwise normal 95% intervals clustered by deal. Exploratory, no multiplicity correction.",
+  "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+  "danlm_weights_sha256": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+  "sources": [
+    ".work/borel2-formal-20261221/live/u*/merged.json",
+    ".work/lemma-theorem-curve-2026-12-09/{lemma,theorem}-*.json.gz"
+  ],
+  "series": {
+    "Lemma": {
+      "matched_updates": [
+        1984,
+        3844,
+        4836,
+        5828,
+        6572,
+        7192,
+        8060,
+        8928,
+        9672,
+        10664
+      ],
+      "points": [
+        {
+          "update": 1984,
+          "net": [
+            -0.32325,
+            -0.35972,
+            -0.28678
+          ],
+          "delta_previous": null,
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            2178,
+            907,
+            1438,
+            1224,
+            783,
+            1470
+          ]
+        },
+        {
+          "update": 3844,
+          "net": [
+            -0.15,
+            -0.18692,
+            -0.11308
+          ],
+          "delta_previous": [
+            0.17325,
+            0.12485,
+            0.22165
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1942,
+            879,
+            1418,
+            1332,
+            817,
+            1612
+          ]
+        },
+        {
+          "update": 4836,
+          "net": [
+            -0.01675,
+            -0.05363,
+            0.02013
+          ],
+          "delta_previous": [
+            0.13325,
+            0.0861,
+            0.1804
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1766,
+            840,
+            1524,
+            1137,
+            968,
+            1765
+          ]
+        },
+        {
+          "update": 5456,
+          "net": [
+            0.00112,
+            -0.03484,
+            0.03709
+          ],
+          "delta_previous": [
+            0.01787,
+            -0.02801,
+            0.06376
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1795,
+            803,
+            1495,
+            1149,
+            928,
+            1830
+          ]
+        },
+        {
+          "update": 5828,
+          "net": [
+            0.09712,
+            0.06064,
+            0.13361
+          ],
+          "delta_previous": [
+            0.096,
+            0.04969,
+            0.14231
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1584,
+            806,
+            1672,
+            1025,
+            951,
+            1962
+          ]
+        },
+        {
+          "update": 6572,
+          "net": [
+            0.09112,
+            0.05509,
+            0.12716
+          ],
+          "delta_previous": [
+            -0.006,
+            -0.05124,
+            0.03924
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1549,
+            790,
+            1775,
+            993,
+            941,
+            1952
+          ]
+        },
+        {
+          "update": 7192,
+          "net": [
+            0.137,
+            0.10077,
+            0.17323
+          ],
+          "delta_previous": [
+            0.04588,
+            0.00023,
+            0.09152
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1548,
+            781,
+            1696,
+            1013,
+            901,
+            2061
+          ]
+        },
+        {
+          "update": 8060,
+          "net": [
+            0.16362,
+            0.12739,
+            0.19986
+          ],
+          "delta_previous": [
+            0.02662,
+            -0.01963,
+            0.07288
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1491,
+            749,
+            1727,
+            1082,
+            928,
+            2023
+          ]
+        },
+        {
+          "update": 8928,
+          "net": [
+            0.2355,
+            0.19826,
+            0.27274
+          ],
+          "delta_previous": [
+            0.07187,
+            0.02531,
+            0.11844
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1484,
+            749,
+            1631,
+            986,
+            971,
+            2179
+          ]
+        },
+        {
+          "update": 9672,
+          "net": [
+            0.2695,
+            0.23331,
+            0.30569
+          ],
+          "delta_previous": [
+            0.034,
+            -0.01198,
+            0.07998
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1424,
+            688,
+            1707,
+            1038,
+            956,
+            2187
+          ]
+        },
+        {
+          "update": 10664,
+          "net": [
+            0.314,
+            0.27743,
+            0.35057
+          ],
+          "delta_previous": [
+            0.0445,
+            -0.00166,
+            0.09066
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1315,
+            743,
+            1721,
+            1009,
+            981,
+            2231
+          ]
+        }
+      ]
+    },
+    "Theorem": {
+      "matched_updates": [
+        1984,
+        3844,
+        4588,
+        5828,
+        6448,
+        6944,
+        7812,
+        8804,
+        9920,
+        10912
+      ],
+      "points": [
+        {
+          "update": 1116,
+          "net": [
+            -0.49388,
+            -0.53117,
+            -0.45658
+          ],
+          "delta_previous": null,
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            2381,
+            953,
+            1504,
+            1079,
+            726,
+            1357
+          ]
+        },
+        {
+          "update": 1736,
+          "net": [
+            -0.3185,
+            -0.35521,
+            -0.28179
+          ],
+          "delta_previous": [
+            0.17538,
+            0.12823,
+            0.22252
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            2214,
+            816,
+            1529,
+            1129,
+            810,
+            1502
+          ]
+        },
+        {
+          "update": 1984,
+          "net": [
+            -0.31762,
+            -0.35393,
+            -0.28132
+          ],
+          "delta_previous": [
+            0.00088,
+            -0.04535,
+            0.0471
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            2186,
+            817,
+            1539,
+            1182,
+            820,
+            1456
+          ]
+        },
+        {
+          "update": 2728,
+          "net": [
+            -0.19188,
+            -0.22902,
+            -0.15473
+          ],
+          "delta_previous": [
+            0.12575,
+            0.07773,
+            0.17377
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            2080,
+            825,
+            1438,
+            1156,
+            866,
+            1635
+          ]
+        },
+        {
+          "update": 3224,
+          "net": [
+            -0.11375,
+            -0.14928,
+            -0.07822
+          ],
+          "delta_previous": [
+            0.07812,
+            0.03105,
+            0.1252
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1807,
+            809,
+            1741,
+            1036,
+            987,
+            1620
+          ]
+        },
+        {
+          "update": 3844,
+          "net": [
+            -0.07888,
+            -0.11565,
+            -0.0421
+          ],
+          "delta_previous": [
+            0.03488,
+            -0.01175,
+            0.0815
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1750,
+            821,
+            1762,
+            1010,
+            958,
+            1699
+          ]
+        },
+        {
+          "update": 4340,
+          "net": [
+            0.01862,
+            -0.01832,
+            0.05557
+          ],
+          "delta_previous": [
+            0.0975,
+            0.05001,
+            0.14499
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1780,
+            726,
+            1641,
+            1005,
+            967,
+            1881
+          ]
+        },
+        {
+          "update": 4588,
+          "net": [
+            0.04112,
+            0.00486,
+            0.07739
+          ],
+          "delta_previous": [
+            0.0225,
+            -0.02572,
+            0.07072
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1637,
+            793,
+            1685,
+            1150,
+            844,
+            1891
+          ]
+        },
+        {
+          "update": 5332,
+          "net": [
+            0.00425,
+            -0.03205,
+            0.04055
+          ],
+          "delta_previous": [
+            -0.03688,
+            -0.08342,
+            0.00967
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1803,
+            764,
+            1564,
+            1057,
+            958,
+            1854
+          ]
+        },
+        {
+          "update": 5828,
+          "net": [
+            0.00875,
+            -0.02734,
+            0.04484
+          ],
+          "delta_previous": [
+            0.0045,
+            -0.04109,
+            0.05009
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1646,
+            841,
+            1733,
+            986,
+            945,
+            1849
+          ]
+        },
+        {
+          "update": 6448,
+          "net": [
+            0.12025,
+            0.08405,
+            0.15645
+          ],
+          "delta_previous": [
+            0.1115,
+            0.06482,
+            0.15818
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1593,
+            802,
+            1623,
+            1057,
+            864,
+            2061
+          ]
+        },
+        {
+          "update": 6944,
+          "net": [
+            0.13812,
+            0.10175,
+            0.1745
+          ],
+          "delta_previous": [
+            0.01787,
+            -0.02825,
+            0.064
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1501,
+            808,
+            1717,
+            963,
+            1055,
+            1956
+          ]
+        },
+        {
+          "update": 7688,
+          "net": [
+            0.12912,
+            0.09369,
+            0.16456
+          ],
+          "delta_previous": [
+            -0.009,
+            -0.05498,
+            0.03698
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1599,
+            777,
+            1567,
+            1119,
+            982,
+            1956
+          ]
+        },
+        {
+          "update": 7812,
+          "net": [
+            0.096,
+            0.05974,
+            0.13226
+          ],
+          "delta_previous": [
+            -0.03312,
+            -0.07848,
+            0.01223
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1625,
+            796,
+            1597,
+            1056,
+            1002,
+            1924
+          ]
+        },
+        {
+          "update": 8804,
+          "net": [
+            0.18312,
+            0.14727,
+            0.21898
+          ],
+          "delta_previous": [
+            0.08712,
+            0.04109,
+            0.13316
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1549,
+            791,
+            1520,
+            1106,
+            994,
+            2040
+          ]
+        },
+        {
+          "update": 9920,
+          "net": [
+            0.27087,
+            0.23489,
+            0.30686
+          ],
+          "delta_previous": [
+            0.08775,
+            0.0413,
+            0.1342
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1387,
+            720,
+            1758,
+            951,
+            977,
+            2207
+          ]
+        },
+        {
+          "update": 10912,
+          "net": [
+            0.2115,
+            0.17524,
+            0.24776
+          ],
+          "delta_previous": [
+            -0.05938,
+            -0.10559,
+            -0.01316
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1546,
+            767,
+            1534,
+            1068,
+            925,
+            2160
+          ]
+        }
+      ]
+    },
+    "Borel 2": {
+      "matched_updates": [
+        2108,
+        3844,
+        4836,
+        5952,
+        6572,
+        7316,
+        8060,
+        8928,
+        9920,
+        10912
+      ],
+      "points": [
+        {
+          "update": 1488,
+          "net": [
+            -0.16812,
+            -0.20513,
+            -0.13112
+          ],
+          "delta_previous": null,
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1986,
+            774,
+            1642,
+            1051,
+            889,
+            1658
+          ]
+        },
+        {
+          "update": 1736,
+          "net": [
+            -0.13062,
+            -0.16755,
+            -0.0937
+          ],
+          "delta_previous": [
+            0.0375,
+            -0.00898,
+            0.08398
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1901,
+            880,
+            1565,
+            1086,
+            807,
+            1761
+          ]
+        },
+        {
+          "update": 2108,
+          "net": [
+            -0.00312,
+            -0.03885,
+            0.0326
+          ],
+          "delta_previous": [
+            0.1275,
+            0.08075,
+            0.17425
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1610,
+            846,
+            1793,
+            1025,
+            913,
+            1813
+          ]
+        },
+        {
+          "update": 2400,
+          "net": [
+            0.03238,
+            -0.00344,
+            0.06819
+          ],
+          "delta_previous": [
+            0.0355,
+            -0.00962,
+            0.08062
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1643,
+            779,
+            1744,
+            1077,
+            858,
+            1899
+          ]
+        },
+        {
+          "update": 2728,
+          "net": [
+            0.0165,
+            -0.01939,
+            0.05239
+          ],
+          "delta_previous": [
+            -0.01588,
+            -0.06085,
+            0.0291
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1712,
+            730,
+            1759,
+            1025,
+            860,
+            1914
+          ]
+        },
+        {
+          "update": 3100,
+          "net": [
+            0.06838,
+            0.03229,
+            0.10446
+          ],
+          "delta_previous": [
+            0.05188,
+            0.0068,
+            0.09695
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1593,
+            833,
+            1680,
+            1034,
+            942,
+            1918
+          ]
+        },
+        {
+          "update": 3472,
+          "net": [
+            0.00138,
+            -0.03461,
+            0.03736
+          ],
+          "delta_previous": [
+            -0.067,
+            -0.11285,
+            -0.02115
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1763,
+            785,
+            1592,
+            1120,
+            878,
+            1862
+          ]
+        },
+        {
+          "update": 3844,
+          "net": [
+            0.063,
+            0.02734,
+            0.09866
+          ],
+          "delta_previous": [
+            0.06162,
+            0.01485,
+            0.1084
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1562,
+            776,
+            1836,
+            999,
+            902,
+            1925
+          ]
+        },
+        {
+          "update": 4340,
+          "net": [
+            0.08312,
+            0.04785,
+            0.1184
+          ],
+          "delta_previous": [
+            0.02012,
+            -0.02521,
+            0.06546
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1554,
+            857,
+            1645,
+            1095,
+            956,
+            1893
+          ]
+        },
+        {
+          "update": 4836,
+          "net": [
+            0.21512,
+            0.18039,
+            0.24986
+          ],
+          "delta_previous": [
+            0.132,
+            0.08764,
+            0.17636
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1300,
+            804,
+            1892,
+            958,
+            975,
+            2071
+          ]
+        },
+        {
+          "update": 5332,
+          "net": [
+            0.1745,
+            0.13767,
+            0.21133
+          ],
+          "delta_previous": [
+            -0.04062,
+            -0.08642,
+            0.00517
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1560,
+            802,
+            1478,
+            1171,
+            980,
+            2009
+          ]
+        },
+        {
+          "update": 5952,
+          "net": [
+            0.24362,
+            0.20783,
+            0.27942
+          ],
+          "delta_previous": [
+            0.06913,
+            0.02335,
+            0.1149
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1441,
+            745,
+            1629,
+            1104,
+            956,
+            2125
+          ]
+        },
+        {
+          "update": 6572,
+          "net": [
+            0.30912,
+            0.2739,
+            0.34435
+          ],
+          "delta_previous": [
+            0.0655,
+            0.02157,
+            0.10943
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1305,
+            710,
+            1815,
+            933,
+            1021,
+            2216
+          ]
+        },
+        {
+          "update": 7316,
+          "net": [
+            0.3245,
+            0.28898,
+            0.36002
+          ],
+          "delta_previous": [
+            0.01538,
+            -0.02825,
+            0.059
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1244,
+            773,
+            1755,
+            1031,
+            993,
+            2204
+          ]
+        },
+        {
+          "update": 8060,
+          "net": [
+            0.36975,
+            0.33476,
+            0.40474
+          ],
+          "delta_previous": [
+            0.04525,
+            0.00089,
+            0.08961
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1246,
+            662,
+            1821,
+            988,
+            996,
+            2287
+          ]
+        },
+        {
+          "update": 8928,
+          "net": [
+            0.39412,
+            0.35859,
+            0.42966
+          ],
+          "delta_previous": [
+            0.02438,
+            -0.02161,
+            0.07036
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1205,
+            717,
+            1772,
+            945,
+            1054,
+            2307
+          ]
+        },
+        {
+          "update": 9920,
+          "net": [
+            0.43462,
+            0.39866,
+            0.47059
+          ],
+          "delta_previous": [
+            0.0405,
+            -0.005,
+            0.086
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1241,
+            662,
+            1697,
+            1020,
+            939,
+            2441
+          ]
+        },
+        {
+          "update": 10912,
+          "net": [
+            0.34638,
+            0.31093,
+            0.38182
+          ],
+          "delta_previous": [
+            -0.08825,
+            -0.13406,
+            -0.04244
+          ],
+          "counts_minus3_minus2_minus1_plus1_plus2_plus3": [
+            1331,
+            718,
+            1620,
+            1018,
+            1137,
+            2176
+          ]
+        }
+      ]
+    }
+  },
+  "declines": {
+    "method": "Sum of downward steps on Lemma schedule and nearest available points. Paired percentile bootstrap over deals, 2000 draws, numpy default_rng(25) multinomial. Order Lemma, Theorem, Borel 2.",
+    "totals": [
+      0.006,
+      0.133875,
+      0.08825
+    ],
+    "borel2_minus_each_ci95": [
+      [
+        0.016987,
+        0.139759
+      ],
+      [
+        -0.135503,
+        0.044403
+      ]
+    ]
+  },
+  "u9920_to_u10912": {
+    "win": [
+      -0.00863,
+      -0.01964,
+      0.00239
+    ],
+    "both_first": [
+      -0.03312,
+      -0.04379,
+      -0.02246
+    ],
+    "both_last": [
+      0.01125,
+      0.002,
+      0.0205
+    ],
+    "win_sign": [
+      -0.01725,
+      -0.03927,
+      0.00477
+    ],
+    "extra_won": [
+      -0.0415,
+      -0.06096,
+      -0.02204
+    ],
+    "extra_lost": [
+      -0.0295,
+      -0.0472,
+      -0.0118
+    ],
+    "change_minus_theorem": [
+      -0.02888,
+      -0.09279,
+      0.03504
+    ]
+  },
+  "synchrony": {
+    "updates": [
+      1736,
+      2728,
+      3844,
+      4340,
+      5332,
+      9920,
+      10912
+    ],
+    "score_r": 0.9758295045269684,
+    "slope_r": 0.5017163610749102,
+    "slope_r_excluding_last": -0.1747906375904487,
+    "deal_delta_r_u9920_to_u10912": [
+      0.035142,
+      -0.00038,
+      0.070009
+    ],
+    "method": "Pearson across common updates, then adjacent change per update. Deal delta correlation across 4000 seat-averaged changes, paired percentile bootstrap 3000 draws numpy default_rng(83) multinomial.",
+    "B": {
+      "win_sign": [
+        -0.01725,
+        -0.03927,
+        0.00477
+      ],
+      "extra_won": [
+        -0.0415,
+        -0.06096,
+        -0.02204
+      ],
+      "extra_lost": [
+        -0.0295,
+        -0.0472,
+        -0.0118
+      ]
+    },
+    "t": {
+      "win_sign": [
+        0.0045,
+        -0.01759,
+        0.02659
+      ],
+      "extra_won": [
+        -0.01825,
+        -0.03755,
+        0.00105
+      ],
+      "extra_lost": [
+        -0.04562,
+        -0.06404,
+        -0.02721
+      ]
+    },
+    "B_minus_Theorem_10912": {
+      "win": [
+        0.02225,
+        0.01113,
+        0.03337
+      ],
+      "both_first": [
+        0.002,
+        -0.0087,
+        0.0127
+      ],
+      "both_last": [
+        -0.02688,
+        -0.03653,
+        -0.01722
+      ],
+      "net": [
+        0.13488,
+        0.08827,
+        0.18148
+      ]
+    }
+  }
+}
