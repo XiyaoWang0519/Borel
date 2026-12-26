@@ -128,6 +128,7 @@ or set `PY` to another interpreter.
 ```sh
 ./scripts/check.sh          # local checks before a code commit, two pytest workers
 ./scripts/check.sh --full   # optional local reproduction of the full test suite
+./scripts/check.sh --pytest tests/test_engine_digest.py  # focused iteration
 
 # Individual steps:
 PY=$PWD/.work/external/danlm-venv/bin/python
@@ -138,8 +139,13 @@ $PY -m pytest -q tests/test_history_population.py  # example of a targeted check
 $PY scripts/check_docs.py                     # Markdown links, report index
 ```
 
-While iterating, run the affected tests directly. Use the diff and the
-[test map](tests/README.md) to select them.
+Choose affected cases using the diff and [test map](tests/README.md). In a linked
+Git worktree, `--pytest` finds the primary checkout's interpreter, builds this
+tree's extension and runs just the named tests. Keep the tree stable during a
+run. Trainer tests check source identity on resume. A plain copy without Git
+metadata or a verified source manifest cannot reproduce that check. HTTP and
+distributed tests need loopback sockets. If the sandbox blocks them, rerun the
+affected cases with loopback access and keep the original assertions.
 
 Before committing code, tests, scripts or build files, run `./scripts/check.sh`
 and any tests relevant to this change that the [local selection](scripts/check.sh)
@@ -148,7 +154,7 @@ engine, model forward pass, rollout and config, check affected callers too.
 Leave the full suite to CI. For documentation-only changes (Markdown, report
 data and figures), run only `$PY scripts/check_docs.py`.
 
-Both modes run the C++ unit tests, the independent oracle, two fuzz drivers
+Local and full modes run the C++ unit tests, the independent oracle, two fuzz drivers
 and the docs check. The local selection runs 2,000 rounds per driver. The
 full suite runs 20,000 per driver and uses up to 8 pytest workers on the
 owner's Mac. `PYTEST_WORKERS` overrides the pytest worker count.

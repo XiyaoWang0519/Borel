@@ -38,14 +38,23 @@ elif [ "$#" -eq 1 ] && [ "$1" = --full ]; then
   [ "$pytest_workers" -lt 2 ] && pytest_workers=2
   rounds=20000
   set -- tests
+elif [ "$#" -ge 2 ] && [ "$1" = --pytest ]; then
+  mode=pytest
+  workers=2
+  pytest_workers=0
+  shift
 else
-  echo "Usage: $0 [--full]" >&2
+  echo "Usage: $0 [--full | --pytest TEST_PATH[::CASE] ...]" >&2
   exit 2
 fi
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # A relative PY is relative to the caller; a bare name is left for PATH lookup.
 case "${PY:-}" in /*) ;; */*) PY="$PWD/$PY" ;; esac
 cd "$ROOT"
+if [ "$mode" = pytest ] && [ ! -e "${1%%::*}" ]; then
+  echo "Pass a test path relative to the checkout before pytest options: $1" >&2
+  exit 2
+fi
 if [ "${PY+x}" = x ]; then
   :
 elif [ -n "${VIRTUAL_ENV:-}" ]; then
@@ -54,6 +63,10 @@ elif [ -x .venv/bin/python ]; then
   PY=.venv/bin/python
 elif [ -x .work/external/danlm-venv/bin/python ]; then
   PY=.work/external/danlm-venv/bin/python
+elif [ -f .git ] && common=$(git rev-parse --git-common-dir 2>/dev/null) &&
+     [ -x "$common/../.work/external/danlm-venv/bin/python" ]; then
+  # Share only the interpreter. Build the extension inside this worktree.
+  PY="$common/../.work/external/danlm-venv/bin/python"
 else
   echo "Set PY, activate VIRTUAL_ENV, or provide .venv/bin/python or .work/external/danlm-venv/bin/python" >&2
   exit 1
@@ -70,14 +83,19 @@ fi
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   ${arch:+"$arch"} \
   -DPython_EXECUTABLE="$PY_EXECUTABLE" -DGD_BUILD_FUZZ=ON -DGD_BUILD_BENCH=ON >/dev/null
-cmake --build build --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-$workers}"
-
-./build/cpp/tests/gd_tests
-"$PY" oracle/test_gd_reference.py
+parallel=${CMAKE_BUILD_PARALLEL_LEVEL:-$workers}
+if [ "$mode" = pytest ]; then
+  cmake --build build --parallel "$parallel" --target _gd_core
+else
+  cmake --build build --parallel "$parallel"
+  ./build/cpp/tests/gd_tests
+  "$PY" oracle/test_gd_reference.py
+fi
 # Set PYTEST_WORKERS=0 to debug without xdist.
 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
   PYTHONPATH="$ROOT/python:$ROOT/oracle:$ROOT" \
   "$PY" -m pytest -q "$@" -n "${PYTEST_WORKERS:-$pytest_workers}" --dist=worksteal
+[ "$mode" != pytest ] || exit 0
 ./build/cpp/fuzz/gd_fuzz --rounds "$rounds" --threads "$workers" --deep-every 1
 ./build/cpp/fuzz/gd_fuzz --rounds "$rounds" --threads "$workers" --deep-every 1 --driver greedy
 "$PY" scripts/check_docs.py

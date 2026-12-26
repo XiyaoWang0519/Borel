@@ -119,6 +119,11 @@ pytest, two fuzz runs and `scripts/check_docs.py`. The [local selection](../test
 uses two pytest workers and 2,000 rounds per fuzz driver. The full run includes distributed
 tests and 20,000 rounds per driver.
 
+For quick iteration, `./scripts/check.sh --pytest tests/test_engine_digest.py`
+builds just the extension and runs the specified tests. A linked Git worktree
+also looks for the primary checkout's `.work/external/danlm-venv/bin/python`
+after the local choices above. Each worktree keeps its own build and imports.
+
 Sanitizers on macOS: `undefined` only (AddressSanitizer hangs here). Keep the Python extension out, or the instrumented module replaces
 the one in `python/gd/`:
 
