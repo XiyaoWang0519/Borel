@@ -126,6 +126,7 @@ def _data_path_line(data, chunk_size: int = 512 * 1024) -> int | None:
 
 def main(*, check_work: bool = False) -> int:
     paths = files()
+    available = set(paths)
     markdown = [p for p in paths if p.endswith('.md')]
     reports = {p for p in markdown if re.fullmatch(r'docs/reports/[^/]+\.md', p)
                and p != INDEX}
@@ -172,7 +173,12 @@ def main(*, check_work: bool = False) -> int:
                 actual = ROOT / resolved
                 if not actual.exists():
                     report(p, i, f'missing link target: {target}')
-                elif url.fragment and actual.is_file() and actual.suffix == '.md':
+                elif resolved.startswith('docs/reports/data/') and actual.is_file():
+                    if resolved not in available:
+                        report(p, i, f'linked report data excluded from checkout: {target}')
+                    elif actual.stat().st_size == 0:
+                        report(p, i, f'empty linked report data: {target}')
+                if url.fragment and actual.is_file() and actual.suffix == '.md':
                     if resolved not in anchors:
                         anchors[resolved] = headings(resolved)
                     if unquote(url.fragment) not in anchors[resolved]:
