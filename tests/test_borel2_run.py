@@ -26,7 +26,11 @@ def test_performance_switches_preserve_positional_apis():
     new_flags = RUNTIME_FLAGS - {"learner_cuda_graphs", "rollout_trim_cuda_cache"}
     params = inspect.signature(HistoryPPOConfig).parameters
     assert {k for k, p in params.items() if p.kind == p.KEYWORD_ONLY} == new_flags | {
-        "rollout_async_env", "rollout_lanes"}
+        "rollout_async_env", "rollout_lanes", "optimizer", "muon_lr", "muon_momentum",
+        "muon_ns_steps", "muon_weight_decay", "actor_epochs", "critic_epochs",
+        "critic_replay_updates", "paired_branch_points", "q_cv", "q_cv_frozen_lag",
+        "q_cv_alpha_future", "q_cv_alpha_current", "q_cv_auto_alpha", "snapshot_static_aux",
+        "snapshot_static_aux_weight"}
     assert all(params[k].default is False for k in new_flags)
     assert params["rollout_async_env"].default is False and params["rollout_lanes"].default == 1
     assert new_flags.isdisjoint(config_dict(HistoryPPOConfig()))

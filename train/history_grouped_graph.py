@@ -13,6 +13,7 @@ import numpy as np
 import torch
 from torch import Tensor
 
+from train.common import precision
 from train.history_candidates import afterstate_features
 from train.history_transfers import upload_arrays
 
@@ -75,6 +76,7 @@ class _RouterGraph:
             from train.history_candidate_gate import require_gate_stack
             require_gate_stack(state.device, "rollout_fused_residual")
         self.shapes = _WIDE_SHAPES if grouped_tiles else _SHAPES
+        self.precision = precision.current()
         self.tf32 = bool(torch.backends.cuda.matmul.allow_tf32)
         self.deterministic = torch.are_deterministic_algorithms_enabled()
         self.device = state.device
@@ -250,7 +252,8 @@ def replay_grouped(heads: SnapshotHeads, layout: MergedLayout, slots: Sequence[i
         return None
     with torch.cuda.device(state.device):
         graph = heads.router_graph
-        if (graph is None or graph.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
+        if (graph is None or graph.precision != precision.current()
+                or graph.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
                 or graph.four_warps != four_warps
                 or graph.review_shared != review_shared
                 or graph.tiled_feedback != tiled_feedback

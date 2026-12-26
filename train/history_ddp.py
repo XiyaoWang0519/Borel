@@ -229,7 +229,9 @@ class HistoryDDPTrainer(HistoryTrainer):
         if self.world_size == 1:
             return rows
         weight = rows if self.config.ddp_global_minibatch else int(rows > 0)
-        return self._gloo_average(list(self.critic.parameters()), weight)
+        # A synthesized zero gradient would still advance Adam's Q moments.
+        params = [p for name, p in self.critic.named_parameters() if not name.startswith("cv_head.")]
+        return self._gloo_average(params, weight)
 
     @staticmethod
     def _gloo_average(params: list[torch.nn.Parameter], weight: int) -> int:

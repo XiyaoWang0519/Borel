@@ -14,7 +14,12 @@ import torch
 import torch.distributed as dist
 
 from infra.history_artifacts import engine_digest, source_identity
-from train.history_config import HistoryPPOConfig, config_dict
+from train.history_config import HistoryPPOConfig, add_config_argument, config_dict
+
+COMMON = ("amp_bf16", "fast_masked_attention", "fp8_ffn", "rollout_async_env", "rollout_lanes",
+          "optimizer", "actor_epochs", "critic_epochs", "critic_replay_updates")
+BOREL2 = ("microbatch_adaptive", "microbatch_candidates", "ddp_shared_snapshots",
+          "q_cv", "q_cv_auto_alpha", "q_cv_frozen_lag", "snapshot_static_aux")
 
 ARMS = {
     "baseline": {},
@@ -32,11 +37,13 @@ def build(args, arm: str, rank: int, world: int, device: torch.device):
     switches = ARMS[arm]
     if arm == "paired":
         switches = dict(paired_branch_points=args.paired_branch_points)
+    switches = {**args.options, **switches}
     smoke = device.type == "cpu"
     if args.model == "borel3":
         from train.borel3.ppo import Borel3Config, TrainConfig, Trainer
         model = Borel3Config(width=32, head_dim=16, move_width=16) if smoke else Borel3Config()
-        cfg = TrainConfig(seed=args.seed + rank, tables=args.tables or (1 if smoke else 16),
+        minimum = max(args.rollout_lanes, 2 if args.rollout_async_env else 1)
+        cfg = TrainConfig(seed=args.seed + rank, tables=args.tables or (minimum if smoke else 16),
                           fast=not smoke, fast_learner=not smoke, **switches)
         trainer = Trainer(model, cfg, str(device))
         trainer.diagnostics = True
@@ -52,6 +59,11 @@ def build(args, arm: str, rank: int, world: int, device: torch.device):
         cfg = replace(recipe(args.seed, total, world), microbatch_matches=4, balance_candidates=False)
         if args.tables:
             cfg = replace(cfg, num_envs=args.tables)
+    if smoke and (args.q_cv or args.snapshot_static_aux):
+        switches.update(snapshot_greedy=True, critic_rank_layers=1, critic_rank_width=32,
+                        critic_rank_heads=4, aux_heads="belief", aux_coef=.1)
+    if args.ddp_shared_snapshots:
+        switches.update(rollout_router_columns=True)
     cfg = replace(cfg, **switches)
     root = args.output / arm / f"rank-{rank}"
     trainer = HistoryDDPTrainer(cfg, root, str(device), rank=rank, world_size=world,
@@ -85,6 +97,7 @@ def measure(args, arm: str, rank: int, world: int, device: torch.device) -> dict
                   vram_peak_bytes=torch.cuda.max_memory_allocated(device) if cuda else 0,
                   device=torch.cuda.get_device_name(device) if cuda else "cpu")
     if args.model == "borel2":
+        trainer.collector.close()
         trainer.close_reducer()
     ranks = [result]
     if world > 1:
@@ -114,7 +127,15 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--updates", type=int, default=3)
     parser.add_argument("--paired-branch-points", type=int, default=4)
     parser.add_argument("--arms", nargs="+", choices=ARMS, default=list(ARMS))
+    for key in COMMON + BOREL2:
+        add_config_argument(parser, key)
     args = parser.parse_args(argv)
+    args.options = {k: getattr(args, k) for k in COMMON + BOREL2
+                    if getattr(args, k) != parser.get_default(k)}
+    if args.model == "borel3" and args.options.keys() & set(BOREL2):
+        parser.error("Borel 2 options are not available for Borel 3")
+    if args.ddp_shared_snapshots and args.ddp_backend != "ipc":
+        parser.error("shared snapshots require a CUDA IPC run")
     if (args.warmup < 0 or args.updates < 1 or args.seed < 0 or args.paired_branch_points < 1
             or (args.tables is not None and args.tables < 1)):
         parser.error("invalid seed, budget or update count")

@@ -252,6 +252,14 @@ samples per wall hour. The baseline always runs first. Use at least two
 warmup updates to fill short replay. Different policies can visit different
 positions. These timings do not measure playing strength.
 
+Shared flags apply to every arm including the baseline. An arm's own settings
+take precedence. For example, use `--rollout-async-env --rollout-lanes 2
+--amp-bf16 --arms muon` to compare optimizers with the same collection and
+precision settings. Borel 2 also accepts Q-CV, snapshot auxiliary, adaptive
+microbatch and shared snapshot options. Specify a positive
+`--microbatch-candidates` for adaptive CPU runs. Shared snapshots need CUDA
+IPC and multiple ranks on a GPU.
+
 CPU smoke uses small networks. CUDA uses the full Borel 2 recipe with four
 matches per microbatch and candidate balancing off, or the 64-position,
 384-wide Borel 3 model. Borel 2 uses synchronized ranks. Borel 3 runs

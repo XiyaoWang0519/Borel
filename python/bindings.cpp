@@ -632,13 +632,20 @@ PYBIND11_MODULE(_gd_core, m) {
            py::arg("log_env_limit") = -1)
       .def("reset", [](VecEnv& e, const std::vector<DealSpec>& deals,
                        const std::vector<uint64_t>& match_seeds) {
+        py::gil_scoped_release release;
         e.reset(std::span<const DealSpec>(deals.data(), deals.size()), match_seeds);
       }, py::arg("deals") = std::vector<DealSpec>{},
          py::arg("match_seeds") = std::vector<uint64_t>{})
-      .def("pending", &VecEnv::pending, py::keep_alive<0, 1>())
+      .def("pending", &VecEnv::pending, py::keep_alive<0, 1>(),
+           py::call_guard<py::gil_scoped_release>())
       .def("step", [](VecEnv& e, py::array_t<int32_t, py::array::c_style> ch) {
         if (ch.ndim() != 1) throw py::value_error("choices must be a one-dimensional int32 array");
-        e.step(std::span<const int32_t>(ch.data(), ch.size()));
+        const int32_t* ptr = ch.data();
+        const auto n = static_cast<size_t>(ch.size());
+        {
+          py::gil_scoped_release release;
+          e.step(std::span<const int32_t>(ptr, n));
+        }
       }, py::arg("choices").noconvert())
       .def("drain_finished_rounds", [](VecEnv& e) {
         const auto s = e.drain_finished_rounds();

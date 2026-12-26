@@ -105,7 +105,8 @@ def l40s_switches(config: HistoryPPOConfig, gpus: int, ranks: int) -> dict[str, 
 
 def fast_tf32_switches(config: HistoryPPOConfig, gpus: int, ranks: int) -> dict[str, bool]:
     """Keep compatible L40S kernels. Transition saved IEEE settings in one override."""
-    base = replace(config, ddp_shared_snapshots=False, microbatch_adaptive=False)
+    base = replace(config, ddp_shared_snapshots=False, microbatch_adaptive=False,
+                   amp_bf16=False, fast_masked_attention=False, fp8_ffn=False)
     controls = l40s_switches(base, gpus, ranks)
     controls.update(learner_small_attention=False, microbatch_adaptive=True)
     if ranks > gpus:
@@ -282,6 +283,9 @@ def main(argv: list[str] | None = None) -> int:
     settings.add_argument("--set", action="append", default=[], metavar="KEY=BOOL")
     settings.add_argument("--preset", choices=["l40s", "l40s-tf32", "l40s-tf32-fast"],
                           help="select the Borel 2 L40S runtime switches for this process layout")
+    precision_flags = ("amp_bf16", "fast_masked_attention", "fp8_ffn")
+    for key in precision_flags:
+        parser.add_argument("--" + key.replace("_", "-"), action="store_true")
     parser.add_argument("--check-only", action="store_true")
     args = parser.parse_args(argv)
     if (args.gpus > args.ranks or args.ranks > 4 * args.gpus
@@ -318,6 +322,11 @@ def main(argv: list[str] | None = None) -> int:
         controls = fast_tf32_switches(config, args.gpus, args.ranks)
     elif args.preset == "l40s-tf32":
         controls = tf32_switches(config, args.gpus, args.ranks)
+    for key in precision_flags:
+        if getattr(args, key):
+            if args.preset != "l40s-tf32-fast":
+                parser.error("standalone precision flags require --preset l40s-tf32-fast, otherwise use --set")
+            controls[key] = True
     if args.resume_four_matches:
         controls = {**controls, "microbatch_matches": 4, "balance_candidates": False}
     config = replace(config, **controls)

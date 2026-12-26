@@ -14,6 +14,7 @@ import torch
 from torch import Tensor
 from torch.nn import functional as F
 
+from train.common import precision
 from train.history_attention import private_sdpa
 from train.history_decoder import (
     MAX_SUMMARY_ROUND, REL_SEAT_BUCKETS, _bias_indices, _compute_rel_buckets, _gather_attn_bias,
@@ -63,6 +64,7 @@ class _DecoderGraph:
 
         self.device = pool.device
         self.caller = torch.cuda.current_stream(self.device)
+        self.precision = precision.current()
         self.tf32 = bool(torch.backends.cuda.matmul.allow_tf32)
         self.deterministic = torch.are_deterministic_algorithms_enabled()
         self.pool = weakref.ref(pool)
@@ -202,7 +204,8 @@ def replay_decoder(heads: SnapshotHeads, layout: MergedLayout, slots: Sequence[i
     pool = kv.pool.decoder_kv
     with torch.cuda.device(private.device):
         graph = heads.decoder_graph
-        if (graph is None or graph.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
+        if (graph is None or graph.precision != precision.current()
+                or graph.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
                 or graph.pool() is not pool or graph.address != pool.data_ptr()
                 or graph.deterministic != torch.are_deterministic_algorithms_enabled()):
             graph = _DecoderGraph(pool)

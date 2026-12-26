@@ -313,7 +313,7 @@ def _grouped_body(params, cfg, eps, fields, state, actions, addon, row_slot, off
                 if name == "cand_ffn" and precision.current().fp8_ffn:
                     def weights(i):
                         matrix = key + f".{i}.weight"
-                        if shared_router is None:
+                        if shared_router is None or shared_router.full:
                             return params[matrix]
                         return shared_router.table[matrix].index_select(0, shared_router.index.long())
                     return precision.group_ffn(x, *groups, slope, weights(0), params[key + ".0.bias"],

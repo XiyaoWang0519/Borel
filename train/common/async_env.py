@@ -69,8 +69,8 @@ def _advance(env: gd.VecEnv, offset: int, choices: np.ndarray | None) -> tuple:
 class AsyncVecEnv(AbstractContextManager):
     """One pending batch per bank, visited in fixed cyclic order.
 
-    Consume all views (including row_state) before step. One worker is enough
-    for the GIL-holding bindings. Each bank has its own native VecEnv pool.
+    Consume all views (including row_state) before step. One worker queues
+    native calls in order. Each bank has its own native VecEnv pool.
     """
 
     def __init__(self, num_envs: int, num_threads: int = 1, *, seed: int = 0,

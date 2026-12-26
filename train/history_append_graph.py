@@ -13,6 +13,7 @@ import weakref
 import numpy as np
 import torch
 
+from train.common import precision
 from train.history_paged_attention import PagedAttentionLayout, paged_attention
 from train.history_transfers import upload_arrays
 from train.public_history import TOKEN_DIM
@@ -81,6 +82,7 @@ class _AppendGraph:
         # A pool grows by replacing every storage, even for unchanged weights.
         self.memory = weakref.ref(pool.memory)
         self.caller = torch.cuda.current_stream(pool.device)
+        self.precision = precision.current()
         self.tf32 = bool(torch.backends.cuda.matmul.allow_tf32)
         self.deterministic = torch.are_deterministic_algorithms_enabled()
         self.fields = torch.empty((8, EVENTS), device=pool.device, dtype=torch.long)
@@ -195,7 +197,8 @@ def replay_append(heads: SnapshotHeads, cache: PagedHistoryCache, slots: list[in
                    rows, position, metadata, pool.page_tokens)
     with torch.cuda.device(pool.device):
         graph = heads.append_graph
-        if (graph is None or graph.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
+        if (graph is None or graph.precision != precision.current()
+                or graph.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
                 or graph.memory() is not pool.memory
                 or graph.deterministic != torch.are_deterministic_algorithms_enabled()):
             graph = _AppendGraph(pool)

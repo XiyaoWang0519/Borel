@@ -14,6 +14,7 @@ import numpy as np
 import torch
 from torch import Tensor
 
+from train.common import precision
 from train.history_summary_graph import ROWS, _Summaries
 from train.history_transfers import upload_arrays
 
@@ -185,7 +186,8 @@ def prepare_pages(cache: PagedHistoryCache, heads: SnapshotHeads, entries: list[
         if torch.cuda.is_current_stream_capturing():
             return None
         graphs = heads.summary_page_graphs.get(width)
-        if (graphs is None or graphs.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
+        if (graphs is None or graphs.precision != precision.current()
+                or graphs.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
                 or graphs.deterministic != torch.are_deterministic_algorithms_enabled()):
             require_page_stack(pool.device)
             graphs = heads.summary_page_graphs[width] = _PageGraphs(pool.memory, width)

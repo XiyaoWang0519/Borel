@@ -68,6 +68,7 @@ class _RankGraph:
         from train.history_grouped_router import _TileProjection
 
         self.grouped = grouped
+        self.precision = precision.current()
         self.tf32 = bool(torch.backends.cuda.matmul.allow_tf32)
         self.deterministic = torch.are_deterministic_algorithms_enabled()
         self.device = obs.device
@@ -167,7 +168,8 @@ def replay_ranks(heads: SnapshotHeads, layout: MergedLayout, slots: Sequence[int
         return None
     with torch.cuda.device(obs.device):
         graph = heads.rank_graphs.get(grouped)
-        if (graph is None or graph.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
+        if (graph is None or graph.precision != precision.current()
+                or graph.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
                 or graph.deterministic != torch.are_deterministic_algorithms_enabled()):
             graph = _RankGraph(heads, obs, grouped)
             heads.rank_graphs[grouped] = graph

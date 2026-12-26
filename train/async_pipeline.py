@@ -39,8 +39,15 @@ def _collect(source: Any, history: bool) -> tuple:
         source.buffer.compact()
         # next_iteration replaces trajectories and chunks, gathering all carry
         # rows into fresh arrays. Transfer ownership of the old arrays to PPO.
-        batch = copy(source.buffer), deepcopy(source.store), source.collector.seat_updates.copy()
-        source.store.prune(source.buffer.next_iteration())
+        static = source.collector.static_buffer
+        if static is not None:
+            static.compact()
+        batch = (copy(source.buffer), deepcopy(source.store),
+                 source.collector.seat_updates.copy(), copy(static))
+        cited = source.buffer.next_iteration()
+        if static is not None:
+            cited.update(static.next_iteration())
+        source.store.prune(cited)
         source.population.decisions.update(source.collector.policy_decisions)
         source.population.prune(source.collector.assignments)
         return source.progress["updates"], stats.decisions, batch
@@ -70,6 +77,8 @@ def run_pipeline(source: Any, learner: Any, updates: int) -> list[dict]:
     if (source is learner or source.config != learner.config or type(source) is not type(learner)
             or updates < 1 or (producer_device.type == "cuda" and producer_device == learner_device)):
         raise ValueError("use separate trainers with matching configuration and distinct GPUs")
+    if source.config.paired_branch_points:
+        raise ValueError("paired branches require current behavior weights, incompatible with pipeline lag")
     if history:
         if source.progress["updates"] or learner.progress["updates"] or source.config.wild_usage != "all":
             raise ValueError("use fresh full-action trainers")
@@ -89,7 +98,8 @@ def run_pipeline(source: Any, learner: Any, updates: int) -> list[dict]:
                     future = pool.submit(_collect, source, history)
                 with _device(learner.device):
                     if history:
-                        learner.buffer, learner.store, learner.collector.seat_updates = batch
+                        (learner.buffer, learner.store, learner.collector.seat_updates,
+                         learner.collector.static_buffer) = batch
                         stats = learner.learn()
                         learner.progress["updates"] += 1
                         learner.progress["decisions"] += decisions

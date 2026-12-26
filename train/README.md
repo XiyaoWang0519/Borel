@@ -29,8 +29,8 @@ replay buffer. Each bank owns a native pool of `--num-threads` threads.
 After enqueuing CUDA inference the collector submits the preceding bank's
 choices before downloading the current choices. The last advance finishes
 before learning. Decision uploads use pinned staging on CUDA. The bindings
-hold the GIL, so native steps can overlap queued kernels but can stall
-Python. The 128-row limit alone cannot guarantee graph replay. Candidate,
+release the GIL during native reset, pending and step. Never call into
+the same bank concurrently or mutate choices until step returns. The 128-row limit alone cannot guarantee graph replay. Candidate,
 slot and history limits still apply. Call `trainer.collector.close()` in
 a finally block when using the Python API. The CLIs handle cleanup.
 
@@ -46,7 +46,8 @@ log probabilities. A single future bounds collection to one update ahead.
 The fresh batches use policy versions 0, 0, 1, 2, and so on. An unfinished
 history trajectory can also contain older rows, as in synchronous PPO.
 Publishing occurs only when both devices finish. This benchmark changes
-policy lag and emits no resumable checkpoint.
+policy lag and emits no resumable checkpoint. Paired branch gradients require
+current behavior weights and are unavailable in this lagged benchmark.
 
 ### Two L40S benchmark
 
@@ -1330,7 +1331,9 @@ resume. Borel 2 still starts fresh tables on resume.
   only completed CPU rows and starts empty on resume. The critic affects
   later advantages. No old policy rows enter PPO. Borel 2 critic-only steps
   require a state-value critic and unshared optimizer state. They reduce only
-  critic gradients via Gloo, including with IPC for joint steps.
+  value-network gradients via Gloo, including with IPC for joint steps.
+  With Q-CV the separate Q head learns during joint steps only. Extra value
+  passes and replay leave its parameters and Adam moments untouched.
 - `--paired-branch-points B` adds [paired policy gradients](paired_branch.py)
   at the first B learner choices with at most 40 cards left per rank.
   Selection precedes sampling and never replaces earlier roots. Borel 2 may

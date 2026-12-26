@@ -108,6 +108,7 @@ the same weights, CPU and ONNX Runtime version. Keep the original fixture
 and tolerances for the cross-platform comparison.
 
 ## Map
+[test_speed_tracks_integration.py](test_speed_tracks_integration.py) checks default update parity, combined training and resume, launcher and benchmark settings, and native VecEnv concurrency.
 
 All names are `tests/<name>`.
 **‡** marks a file whose name misleads; the right column says what it really tests.

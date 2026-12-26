@@ -12,6 +12,7 @@ import numpy as np
 import torch
 from torch import Tensor
 
+from train.common import precision
 from train.history_round_summary import summarize_stacked
 from train.history_transfers import upload_arrays
 
@@ -33,6 +34,7 @@ class _Summaries:
         self.caller = torch.cuda.current_stream(memory.device)
         self.stream = torch.cuda.Stream(device=memory.device)
         self.pool = torch.cuda.graph_pool_handle()
+        self.precision = precision.current()
         self.tf32 = bool(torch.backends.cuda.matmul.allow_tf32)
         self.deterministic = torch.are_deterministic_algorithms_enabled()
         self.memory = memory.new_zeros(ROWS, length, memory.shape[-1])
@@ -109,7 +111,8 @@ def replay_summaries(heads: SnapshotHeads, index_host: np.ndarray, span: int, re
         return None
     with torch.cuda.device(memory.device):
         graph = heads.summary_graph
-        if (graph is None or graph.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
+        if (graph is None or graph.precision != precision.current()
+                or graph.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
                 or graph.deterministic != torch.are_deterministic_algorithms_enabled()):
             graph = heads.summary_graph = _Summaries(memory)
         try:
