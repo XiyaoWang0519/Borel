@@ -19,7 +19,9 @@ LINK = re.compile(
 )
 HTML = re.compile(r"""(?:src|href|srcset)=(?:"([^"]+)"|'([^']+)')""")
 REFERENCE = re.compile(r'^\s*\[[^\]]+\]:\s*(?:<([^>]+)>|(\S+))')
-ABSOLUTE = re.compile(r'/Users/|/home/[^/\s]+/|file://', re.IGNORECASE)
+# A shared literal slash lets re skip long stretches of numbers. The last
+# alternative matches the second slash only if the first follows "file:".
+ABSOLUTE = re.compile(r'/(?:Users/|home/[^/\s]+/|(?<=file:/)/)', re.IGNORECASE)
 LIST_ENTRY = re.compile(r'^\s*(?:[-+*]|\d+[.)])\s+')
 FENCE = re.compile(r'^\s*(`{3,}|~{3,})')
 
@@ -110,6 +112,18 @@ def targets(line):
         yield ref.group(1) or ref.group(2)
 
 
+def _data_path_line(data, chunk_size: int = 512 * 1024) -> int | None:
+    """Scan complete lines in batches, keeping the first offending line number."""
+    lines = 0
+    while chunk := data.read(chunk_size):
+        if not chunk.endswith('\n'):
+            chunk += data.readline()
+        if match := ABSOLUTE.search(chunk):
+            return lines + chunk.count('\n', 0, match.start()) + 1
+        lines += chunk.count('\n')
+    return None
+
+
 def main(*, check_work: bool = False) -> int:
     paths = files()
     markdown = [p for p in paths if p.endswith('.md')]
@@ -173,10 +187,9 @@ def main(*, check_work: bool = False) -> int:
         if p.startswith('docs/reports/data/') and p.endswith(('.json', '.csv', '.txt', '.gz')):
             opener = gzip.open if p.endswith('.gz') else open
             with opener(ROOT / p, 'rt', encoding='utf-8') as data:
-                for i, line in enumerate(data, 1):
-                    if ABSOLUTE.search(line):
-                        report(p, i, 'absolute local path in report data')
-                        break
+                line_number = _data_path_line(data)
+                if line_number is not None:
+                    report(p, line_number, 'absolute local path in report data')
     scope = 'checked' if check_work else 'not validated'
     print(f'Checked {len(markdown)} Markdown files, {len(reports)} reports; '
           f'{work_links} local .work/ links ({scope}); {findings} findings.')
