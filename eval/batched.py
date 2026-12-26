@@ -13,10 +13,6 @@ from typing import Iterable
 
 import gd
 import numpy as np
-import torch
-
-from train.common.inputs import candidate_slices
-from train.model import select_actions
 
 from .duplicate import DuplicateScore, RoundScore
 from .history_events import HistoryStreamStore, needs_history
@@ -60,16 +56,19 @@ def config_from_args(args) -> EvalConfig:
 
 def gather(obs, cand, offsets, index):
     """Compact selected ragged rows without changing candidate order."""
+    from train.common.inputs import candidate_slices
+
     starts = offsets[index].astype(np.int64)
     sizes = offsets[index + 1].astype(np.int64) - starts
     flat, sub = candidate_slices(starts, sizes)
     return obs[index], cand[flat], sub
 
 
-@torch.inference_mode()
 def _greedy_history_choices(policy: HistoryPolicy, inputs, encoded, streams) -> np.ndarray:
     """Score the batch normally and replay ambiguous FP32 rows at scalar shape."""
+    import torch
     from train.common.inputs import DecisionInputs, StreamBatch
+    from train.model import select_actions
 
     actor = policy.actor
     logits, rows = actor.score_candidates(inputs, encoded)
@@ -115,6 +114,7 @@ class BatchActor:
             self.cache = BatchedHistoryCache(policy.actor)
         self.generator = None
         if isinstance(policy, HistoryPolicy):
+            import torch
             self.generator = torch.Generator(device=policy.device).manual_seed(seed % (1 << 63))
 
     def act(self, batch, index):
@@ -167,7 +167,9 @@ class BatchActor:
                                      obs, cand, off, stream_batch=stream_batch,
                                      round_index=round_index)
         if decision_trunk and not policy.sample and policy.device.type == "cpu":
-            out[positions] = _greedy_history_choices(policy, inputs, encoded, streams)
+            import torch
+            with torch.inference_mode():
+                out[positions] = _greedy_history_choices(policy, inputs, encoded, streams)
         else:
             out[positions] = policy.act(inputs, self.generator if policy.sample else None,
                                         encoded=encoded)

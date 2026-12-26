@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 import gd
-import torch
 
 from eval.danlm.arena import deal_from_json, deal_to_json
 from eval.duplicate import (DuplicateScore, RoundScore, bootstrap_interval, deal_set_sha256,
@@ -59,7 +58,9 @@ _lineup: tuple[Policy, ...]
 
 def _init(specs: tuple[str, ...]) -> None:
     global _lineup
-    torch.set_num_threads(1)
+    if any(spec not in ("greedy", "random") for spec in specs):
+        import torch
+        torch.set_num_threads(1)
     players = {spec: _load(spec) for spec in dict.fromkeys(specs)}
     _lineup = tuple(players[spec] for spec in specs)
 
