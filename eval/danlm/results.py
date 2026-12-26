@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from eval.duplicate import bootstrap_interval
+from eval.pair_stats import bootstrap_interval
 
 
 def checked_rows(report: dict) -> list[dict]:

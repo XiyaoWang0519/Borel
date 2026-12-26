@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 
 from eval.danlm.results import checked_rows
-from eval.duplicate import bootstrap_interval, ladder_points
+from eval.pair_stats import bootstrap_interval, ladder_points
 
 # A leg's net level gain is within [-3, 3], so a deal score is too and a
 # difference of two deal scores is within [-6, 6].

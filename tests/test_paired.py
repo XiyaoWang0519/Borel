@@ -1,5 +1,8 @@
 """eval/paired.py and the per-deal records of eval/danlm/arena.py (no DanLM needed)."""
 import json
+from pathlib import Path
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -124,8 +127,13 @@ def test_paired_lineage_reports_against_one_baseline(tmp_path):
     x, y = (json.loads(outputs[n].read_text()) for n in ("x", "y"))
     assert x["excluded_deals"] == 0 and x["deal_set_sha256"] == y["deal_set_sha256"]
     result_path = tmp_path / "x-minus-y.json"
-    assert paired.main([str(outputs["x"]), str(outputs["y"]), "--output", str(result_path),
-                        "--samples", "300"]) == 0
+    # Comparing saved reports needs neither an engine build nor a training install.
+    subprocess.run([
+        sys.executable, "-c",
+        "import sys; sys.modules.update(gd=None, torch=None); "
+        "from eval.paired import main; raise SystemExit(main())",
+        str(outputs["x"]), str(outputs["y"]), "--output", str(result_path), "--samples", "300",
+    ], cwd=Path(__file__).resolve().parents[1], check=True, timeout=60)
     result = json.loads(result_path.read_text())
     expected = np.array(x["duplicates"]["pair_scores"]) - np.array(y["duplicates"]["pair_scores"])
     assert result["common_deals"] == 12 and result["kind"] == "lineage_eval"

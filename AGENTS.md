@@ -132,12 +132,18 @@ or set `PY` to another interpreter.
 
 # Individual steps:
 PY=$PWD/.work/external/danlm-venv/bin/python
+export PYTHONPATH=python:oracle:.
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE=$PY
 cmake --build build -j
 ./build/cpp/tests/gd_tests                    # C++ unit tests
 $PY -m pytest -q tests/test_history_population.py  # example of a targeted check
 $PY scripts/check_docs.py                     # Markdown links, report index
 ```
+
+Run Python commands from the repository root. For model imports such as
+`train.history_model`, use the paths above and build this checkout's `gd`
+extension with the same interpreter. Comparing saved reports with
+`python -m eval.paired A.json B.json` needs only NumPy.
 
 Choose affected cases using the diff and [test map](tests/README.md). In a linked
 Git worktree, `--pytest` finds the primary checkout's interpreter, builds this
