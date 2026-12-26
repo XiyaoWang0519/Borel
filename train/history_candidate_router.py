@@ -181,6 +181,7 @@ def _round_forward(layer: _Layer, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tens
                    split_report: bool = False,
                    partials: bool = False, small_attention: bool = False,
                    fused_gate: bool = False,
+                   residual: Callable | None = None,
                    finish_candidates: Callable[[Tensor, Tensor, Tensor], Tensor] | None = None
                    ) -> tuple[Tensor, Tensor]:
     d = width // heads
@@ -195,10 +196,14 @@ def _round_forward(layer: _Layer, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tens
     agg_b = report_attention(q_b, k_x, v_x, rows, n,
                              offsets=offsets, use_triton=use_triton,
                              partials=partials, split=split_report).reshape(n, slots, width)
-    b_mid = b_in + layer("out_proj_b", agg_b)
+    projected = layer("out_proj_b", agg_b)
+    if residual is None:
+        b_mid = b_in + projected
+        bsa = layer("ln_b_sa", b_mid)
+    else:
+        b_mid, bsa = residual("ln_b_sa", b_in, projected)
 
     # Unmasked board self-attention, using explicit FP32 attention math.
-    bsa = layer("ln_b_sa", b_mid)
     q_sa, k_sa, v_sa = layer("qkv_proj_sa", bsa).view(n, slots, 3, heads, d).unbind(2)
     q_sa = layer("q_norm_sa", q_sa)
     k_sa = layer("k_norm_sa", k_sa)
@@ -212,8 +217,13 @@ def _round_forward(layer: _Layer, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tens
         sa_attn = F.softmax(sa_scores, dim=-1)
         sa_out = torch.matmul(sa_attn, v_sa.float()).transpose(1, 2).reshape(
             n, slots, width).to(v_sa.dtype)
-    b_mid = b_mid + layer("out_proj_sa", sa_out)
-    b_new = b_mid + layer("board_ffn", layer("ln_b2", b_mid))
+    projected = layer("out_proj_sa", sa_out)
+    if residual is None:
+        b_mid = b_mid + projected
+        b2 = layer("ln_b2", b_mid)
+    else:
+        b_mid, b2 = residual("ln_b2", b_mid, projected)
+    b_new = b_mid + layer("board_ffn", b2)
     g_b = g_b.reshape(-1, 1, width)
     b_next = torch.lerp(b, b_new, g_b) if b is b_in else b + g_b * (b_new - b_in)
 
@@ -229,8 +239,13 @@ def _round_forward(layer: _Layer, b: Tensor, x: Tensor, b_in: Tensor, x_in: Tens
         # Only the grouped inference graph can read the gate by matrix slot.
         assert x is x_in and not fused_gate and not torch.is_grad_enabled()
         return b_next, finish_candidates(agg_x, x, g_x)
-    x_mid = x_in + layer("out_proj_x", agg_x)
-    ff = layer("cand_ffn", layer("ln_x3", x_mid))
+    projected = layer("out_proj_x", agg_x)
+    if residual is None:
+        x_mid = x_in + projected
+        x3 = layer("ln_x3", x_mid)
+    else:
+        x_mid, x3 = residual("ln_x3", x_in, projected)
+    ff = layer("cand_ffn", x3)
     if fused_gate and x is x_in:
         from train.history_candidate_gate import candidate_gate
         x_next = candidate_gate(x, x_mid, ff, g_x.reshape(-1, width))
@@ -311,6 +326,7 @@ class CandidateBoardRound(nn.Module):
                               offsets=offsets, use_triton=use_triton, tiled_feedback=tiled_feedback,
                               partials=partials, split_report=split_report,
                               small_attention=self.small_attention,
+                              residual=getattr(self, "_residual_norm", None),
                               fused_gate=self.fused_gate)
 
 
@@ -353,10 +369,14 @@ def _router_forward(layer: _Layer, round_step: _Round, state: Tensor, actions: T
 
     b, x = board_0, cand_0
     if c:
+        # One UnbindBackward per gate replaces a SelectBackward and a full
+        # zero-filled gradient per round. Gates have disjoint rows.
+        gates_b, gates_x = ((g_b.unbind(0), g_x.unbind(0)) if torch.is_grad_enabled()
+                            else (g_b, g_x))
         for t in range(rounds):
             if exchange is not None:
                 b = exchange(t, b)
-            b, x = round_step(t, b, x, b, x, sorted_rows, n, g_b[t], g_x[t],
+            b, x = round_step(t, b, x, b, x, sorted_rows, n, gates_b[t], gates_x[t],
                               offsets=offsets_use, use_triton=use_triton)
         if cand_order is not None:
             x = x[torch.argsort(cand_order)]

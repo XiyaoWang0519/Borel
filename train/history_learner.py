@@ -16,6 +16,7 @@ import numpy as np
 import torch
 
 from train.common import precision
+from train.common.learner_fusion import learner_only
 from train import history_exploration as exploration
 from train import history_losses as losses
 from train import history_reporting as reporting
@@ -547,6 +548,7 @@ class HistoryLearner:
         return False
 
     @precision.trainer_precision
+    @learner_only
     def learn(self) -> dict[str, Any]:
         if not self.config.learner_reuse_labels or self.config.epochs < 2:
             return self._learn()
@@ -561,14 +563,14 @@ class HistoryLearner:
     def reduce_critic(self, rows: int) -> int:
         return rows
 
-    def _critic_step(self, batch: tuple | None) -> int:
+    def _critic_step(self, batch: tuple | None, parameters: tuple) -> int:
         self.critic_optimizer.zero_grad(set_to_none=True)
         n = len(batch[-1]) if batch is not None else 0
         if n:
             backward_rows(self.critic, batch, self.device, self.config.value_coef)
         if not self.reduce_critic(n):
             return 0
-        torch.nn.utils.clip_grad_norm_(self.critic.parameters(), self.config.grad_clip,
+        torch.nn.utils.clip_grad_norm_(parameters, self.config.grad_clip,
                                        error_if_nonfinite=True)
         self.critic_optimizer.step()
         return 1
@@ -686,9 +688,9 @@ class HistoryLearner:
                     batch = None if rows is None else (
                         data["obs"][rows], data["hidden"][rows],
                         self.critic_seats(rows), self.buffer.returns[rows])
-                    extra_steps += self._critic_step(batch)
+                    extra_steps += self._critic_step(batch, critic_params)
             for batch in self.critic_history:
-                extra_steps += self._critic_step(batch)
+                extra_steps += self._critic_step(batch, critic_params)
             if cfg.critic_replay_updates:
                 self.critic_history.remember(self.buffer, self.critic_seats(self.buffer.samples))
             stats["critic_only_steps"] = extra_steps

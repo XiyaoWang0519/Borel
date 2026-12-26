@@ -362,7 +362,8 @@ RESUME_KEYS = {
     "rollout_trim_cuda_cache", "rollout_triton_paged_attention", "snapshot_greedy",
     "snapshot_probability", "snapshot_updates", "tf32", "torch_threads", "wild_usage"}
 # Borel 2 options (December 2026, quiet: stored only when changed from the default).
-BOREL2_RESUME_KEYS = {"actor_epochs", "critic_epochs", "rollout_async_env", "rollout_lanes",
+BOREL2_RESUME_KEYS = {"compile_learner", "fused_layer_norm",
+                      "actor_epochs", "critic_epochs", "rollout_async_env", "rollout_lanes",
                       "can_beat_candidates", "branch_points", "branch_candidates",
                       "branch_confident_share", "branch_coef", "branch_warmup_updates",
                       "entropy_floor", "entropy_clear_low", "entropy_clear_high",

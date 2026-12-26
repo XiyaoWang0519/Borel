@@ -96,7 +96,7 @@ def l40s_switches(config: HistoryPPOConfig, gpus: int, ranks: int) -> dict[str, 
         selected.update(("ddp_fused_local_sum", "ddp_shared_adam", "ddp_shared_router"))
     # A saved configuration can carry opt-ins from a different experiment.
     # Keep the normal resume behavior when the operator did not request a preset.
-    extra = sorted(f.name for f in fields(config) if f.name in RUNTIME_FLAGS - selected
+    extra = sorted(f.name for f in fields(config) if f.name in RUNTIME_FLAGS - selected - {"fused_layer_norm", "compile_learner"}
                    and getattr(config, f.name) != f.default)
     if extra:
         raise ValueError(f"l40s conflicts with saved runtime settings: {extra}")
@@ -279,6 +279,8 @@ def main(argv: list[str] | None = None) -> int:
                              "matches and disable cross-batch balancing on resume")
     parser.add_argument("--checkpoint-sha256")
     parser.add_argument("--allow-source-change", action="store_true")
+    for name in ("--fused-layer-norm", "--compile-learner"):
+        parser.add_argument(name, action=argparse.BooleanOptionalAction)
     parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     parser.add_argument("--ddp-shared-adam", action="store_true")
     for key in sorted(EPOCH_FLAGS):
@@ -339,6 +341,9 @@ def main(argv: list[str] | None = None) -> int:
         controls = fast_tf32_switches(config, args.gpus, args.ranks)
     elif args.preset == "l40s-tf32":
         controls = tf32_switches(config, args.gpus, args.ranks)
+    for key in ("fused_layer_norm", "compile_learner"):
+        if getattr(args, key) is not None:
+            controls[key] = getattr(args, key)
     controls.update(epochs)
     if args.ddp_shared_adam:
         if args.preset != "l40s-tf32-fast" or args.ranks <= args.gpus:

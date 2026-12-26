@@ -15,6 +15,7 @@ import torch
 from torch import Tensor, nn
 
 from train.common import precision
+from train.common.learner_fusion import learner_only
 from infra.history_artifacts import engine_digest, source_identity
 from train import ckpt
 from train.borel3 import DEPTHS, STAGE
@@ -62,6 +63,8 @@ class TrainConfig:
     fast_learner: bool = False
     early_exit: bool = False
     plan_branches: bool = False
+    fused_layer_norm: bool = field(default=False, metadata={"quiet": True}, kw_only=True)
+    compile_learner: bool = field(default=False, metadata={"quiet": True}, kw_only=True)
     amp_bf16: bool = field(default=False, metadata={"quiet": True})
     fast_masked_attention: bool = field(default=False, metadata={"quiet": True})
     fp8_ffn: bool = field(default=False, metadata={"quiet": True})
@@ -435,6 +438,7 @@ class Trainer:
         return metrics
 
     @precision.trainer_precision
+    @learner_only
     def learn(self, rollout: Rollout) -> dict:
         cfg = self.config
         metrics = {}
@@ -508,8 +512,8 @@ class Trainer:
 
     @classmethod
     def resume(cls, path: Path | str, device: str = "cpu", **overrides: bool) -> Trainer:
-        if set(overrides).difference(precision.FLAGS):
-            raise ValueError("only precision flags can change on resume")
+        if set(overrides).difference(precision.FLAGS, {"fused_layer_norm", "compile_learner"}):
+            raise ValueError("only precision flags and learner accelerators can change on resume")
         p = _read(path)
         if p["run_identity"]["source"]["source_sha256"] != source_identity()["source_sha256"]:
             raise ValueError("source mismatch for Borel 3 resume")
@@ -557,7 +561,7 @@ def main(argv: list[str] | None = None) -> None:
     model_args = {k: vars(args)[k] for k in asdict(Borel3Config()) if vars(args).get(k) is not None}
     train_args = {k: vars(args)[k] for k in asdict(TrainConfig()) if vars(args)[k] is not None}
     if args.resume:
-        if model_args or set(train_args).difference(precision.FLAGS):
+        if model_args or set(train_args).difference(precision.FLAGS, {"fused_layer_norm", "compile_learner"}):
             parser.error("resume restores all architecture and training options")
         trainer = Trainer.resume(args.resume, args.device, **train_args)
     else:

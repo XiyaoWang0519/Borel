@@ -20,6 +20,12 @@ if TYPE_CHECKING:
 
 
 def validate_updates(cfg: Any) -> None:
+    if type(cfg.compile_learner) is not bool or type(cfg.fused_layer_norm) is not bool:
+        raise ValueError("compile_learner and fused_layer_norm require booleans")
+    if (cfg.compile_learner or cfg.fused_layer_norm) and (cfg.amp_bf16 or cfg.fp8_ffn):
+        raise ValueError("learner fusion and compilation require FP32 or TF32")
+    if (cfg.compile_learner or cfg.fused_layer_norm) and getattr(cfg, "learner_cuda_graphs", False):
+        raise ValueError("learner fusion and compilation require learner_cuda_graphs off")
     if (cfg.optimizer not in ("adam", "muon") or cfg.muon_ns_steps < 1
             or not 0 <= cfg.muon_momentum < 1
             or any(not math.isfinite(x) or x < 0 for x in (cfg.muon_lr, cfg.muon_weight_decay))

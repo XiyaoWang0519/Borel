@@ -1376,3 +1376,59 @@ resume. Borel 2 still starts fresh tables on resume.
   backward. `paired_branch_var_ratio` compares sample variances across roots
   for the first legal logit's gradient against one-draw REINFORCE. It is null
   when the denominator vanishes. This projection can be noisy at low budgets.
+
+## Learner fusion and compilation
+
+Both switches are off by default. Use either or both with the history trainer,
+the Velocity Borel 2 launcher or Borel 3 PPO. History resume accepts
+`--resume-set fused_layer_norm=true --resume-set compile_learner=true` and
+the same keys with `false`. Borel 3 and the Velocity launcher also accept
+`--no-fused-layer-norm` and `--no-compile-learner`. The normal source checks
+still apply. Neither switch changes model fields, optimizer parameters, legal
+lists or inference. Use FP32 or TF32 and disable learner CUDA graph replay.
+
+* `--fused-layer-norm` uses [row kernels](common/fused_norms.py) on contiguous
+  NVIDIA FP32 inputs of width 128, 192, 256, 384 or 512 with Triton installed.
+  Each router round folds three residual adds into normalization. Backward
+  computes input gradients and partial affine gradients together, then sums
+  the partials without atomics. Unsupported inputs, narrow Q/K heads and
+  functional summary norms retain their existing paths.
+* `--compile-learner` runs [selected blocks](common/learner_fusion.py) as
+  dynamic full graphs. Each feed-forward block flattens all leading dimensions
+  to one variable row count. Grid norm/linear pairs also compile when the
+  Triton norm switch is off. Custom attention, ragged grouping and PPO control
+  flow stay outside these graphs. Zero and singleton batches run eagerly.
+  CUDA uses Inductor. CPU uses AOT eager for graph and derivative checks.
+  Measure cold compilation separately from steady state.
+
+### L40S dispatch audit
+
+The local profile for update 12508, process update 2, was saved under
+`.work/scheme-c-recovery-20261226/download/results/profile/` in the original
+checkout (ignored). Use the final row of `metrics.jsonl`, `manifest.json`
+and `rank-0-update-2-learn.json`. The following reconstruction matches both
+native LayerNorm counters. There are no per-call stacks in the aggregate.
+
+| Calls per actor microbatch | Source |
+| ---: | --- |
+| 53 | Router, four rounds of seven state and six head norms, then coda |
+| 16 | Grid, six axis/FFN norms, final slots, four reads, three writes, two reviews |
+| 18 | Private rank encoder, four layers of four plus two output norms |
+| 1 | Candidate rank readout |
+| 12 | Three private decoder layers of four |
+| 4 | Attention input, readout, trunk and state |
+| 9 | Public encoder, four pairs and final norm |
+| 17 | Two summary layers of eight and final norm |
+
+30 microbatches × 130 = 3,900 actor calls in each direction. The 16-slot
+critic has 18 per call. The counters imply 30 joint and 29 extra gradient
+batches (15 extra optimizer steps split into chunks of at most 256), plus six
+forward-only value refreshes (5,461 samples in chunks of 1,024). This gives
+5,070 forwards, 4,962 input gradients and 4,962 affine gradient kernels.
+
+The two launch APIs in the top table total 135,211. The full JSON adds 750
+`cuLaunchKernelEx` calls. Its 145,160 CUDA records include 9,154 memory
+operations and 45 optimizer annotations, leaving 135,961 kernels. Views,
+strides and transposes are often host metadata operations. Their counts cannot
+be added to the launch count or assigned to individual lines from this file.
+Borel 3 was absent from this trace.

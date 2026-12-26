@@ -257,6 +257,8 @@ class HistoryPPOConfig:
         0, "learner: encode each minibatch in up to N length groups, each stream only as "
            "far as its rows read; same loss, far less padding (FP32; not bitwise)",
         resume=True)
+    fused_layer_norm: bool = _runtime_switch("use Triton FP32 learner LayerNorm where supported")
+    compile_learner: bool = _runtime_switch("compile dynamic-row learner feed-forward blocks")
     fused_adam: bool = _opt(
         False, "use fused FP32 Adam on CUDA for both networks (not bitwise)", resume=True)
     learner_cuda_graphs: bool = _opt(
@@ -628,7 +630,11 @@ class _EpochOverride(argparse.Action):
 
 def resume_overrides_from_args(args: argparse.Namespace) -> dict[str, Any]:
     values = parse_resume_overrides(args.resume_set)
-    for key, value in getattr(args, "_epoch_overrides", {}).items():
+    explicit = dict(getattr(args, "_epoch_overrides", {}))
+    for key in ("compile_learner", "fused_layer_norm"):
+        if getattr(args, key, False):
+            explicit[key] = True
+    for key, value in explicit.items():
         if key in values:
             raise ValueError(f"specify {key} only once on resume")
         values[key] = value

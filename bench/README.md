@@ -276,3 +276,20 @@ torchrun --standalone --nproc-per-node=2 -m bench.speed_ab_suite --device cuda -
 python -m bench.speed_ab_suite --device cuda --model borel2 --tables 16 --output single2 --warmup 3 --updates 10
 python -m bench.speed_ab_suite --device cuda --model borel3 --tables 4 --output single3 --warmup 3 --updates 10
 ```
+
+
+## Learner fusion
+
+Run `python -m bench.learner_fusion_bench --tiny` for the CPU smoke check.
+For a GPU comparison use `--device cuda --version 2 --rows 128 --history 8
+--fused-layer-norm --compile-learner`. Optional `--checkpoint PATH` loads a
+Borel 2 training checkpoint with actor and critic. Use `--version 3` for
+random Borel 3 weights. Add `--tf32` to allow TF32 on both sides.
+
+This is an actor and critic forward/backward microbenchmark with full engine
+actions and a fixed diagnostic loss. It excludes collection, optimizer steps,
+auxiliary losses and compilation warmup. Process CPU, synchronized wall and
+stream elapsed times are per iteration. Kernel time, CPU self time and launch
+API counts come from a separate profiled iteration. Peak allocated bytes
+include the resident model. The benchmark fails if the maximum output error
+reaches 1e-5 or the gradient cosine is at most 0.99999.
