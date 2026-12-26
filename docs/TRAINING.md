@@ -877,14 +877,19 @@ count must stay intact. A slim checkpoint cannot replace the full state.
   `config`, `progress`, `rng`, `population`, `run_identity`, `resume_count`, `source_changes`, `config_changes`, `schema_version`; only
   when used: `averaged_from` (older checkpoints may also carry `init_checkpoint`, `habit`, `habit_init`).
   Load a Borel checkpoint for greedy play with `eval.policies.load_policy(path)`.
-- **Slim copy** (about 0.1 GB): the same file without `population`, for evaluation. Run `"$PY" scripts/make_slim.py FULL.pt SLIM.pt`.
-  It refuses to replace an existing file, checks that the policy identity is unchanged and writes a `.slim.json` record beside the
-  copy. Keep the full file for resuming.
+- **Slim copy** for evaluation and critic diagnostics. Run `"$PY" scripts/make_slim.py FULL.pt SLIM.pt`.
+  The exporter deserializes the source checkpoint once, checks the acting weights on readback and
+  publishes the copy and then the receipt with hard links. Both paths must be free. Reserve
+  `.actor.pt` for inference files. The `.slim.json` record lists omitted keys (`population`) under `dropped`
+  and required keys with empty dictionaries (`optimizer`, `rng`) under `cleared`. Older slim copies
+  remain readable for evaluation. Legacy copies that kept both states can
+  still resume runs without snapshots if the usual compatibility checks pass.
+  Keep the full file for resuming.
 - **Inference file** for Borel evaluation and the web table. From a trusted full or slim file, run
   `"$PY" -m eval.export_actor CKPT.pt OUT.actor.pt`. Keep the suffix. The exporter reads the result back,
   checks the policy ID and refuses to replace an existing file. This keeps prediction heads and the trained
   tribute choice. It omits the critic, optimizer, population and RNG. Keep a slim copy for diagnostics that
-  use training state. A training resume requires the full file. Botzone still has its own NumPy export.
+  use the critic. A training resume requires the full file. Botzone still has its own NumPy export.
 - **Averaging** is evaluation-only; the trainer refuses to resume the result. Inputs must share lineage and architecture:
   `"$PY" -m train.checkpoint_average --output AVG.pt A.pt B.pt`.
 
