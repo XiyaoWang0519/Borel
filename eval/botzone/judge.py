@@ -19,7 +19,9 @@ command has ``--traditional``), ``greedy`` (the engine's greedy bot).
 ``--reference CHECKPOINT`` also runs the torch ``HistoryPolicy`` on the
 referee's own state and stream at every in-process bot play decision and
 counts how often the bot's play equals it: the end-to-end check of the bot's
-round reconstruction.
+round reconstruction. With swaps on, each block of six fresh deals covers
+each opening (none, single, double) in both seat assignments. Resistance is
+determined by the deal, and is counted within the requested opening.
 
     python -m eval.botzone.judge --weights .work/botzone/u15094.npz \\
         --seats bot,greedy,bot,greedy --games 200
@@ -48,6 +50,19 @@ from eval.botzone.protocol import (LEVEL_NAMES, RoundLog, card_to_gd, claim_face
                                    physical_claim)
 
 PLAY = int(gd.Phase.Play)
+
+
+def platform_observation(state: gd.MatchState, seat: int, *, tribute: int,
+                         resist: bool) -> np.ndarray:
+    """Project a native play observation onto the judge's public information.
+
+    Botzone announces resistance but not how two payers split the red jokers.
+    A single payer is identified. Keep that information and all played cards.
+    """
+    obs = np.array(state.observation(seat), dtype=np.float32)
+    if resist and tribute == 2:
+        obs[pe.OBS_KNOWN + pe.RJ:pe.OBS_KNOWN + 3 * 54:54] = 0
+    return obs
 
 
 def make_deal(log: RoundLog, hands: list[list[int]]) -> gd.DealSpec:
@@ -244,6 +259,8 @@ class Referee:
         if stage == "deal":
             return []
         if stage in ("tribute", "return"):
+            if request["global"]["resist"]:
+                return []
             if stage == "return":
                 legal = [c for c in self.dealt[seat] if returnable(c, self.level)]
                 return [min(legal, key=card_to_gd)] if legal else []
@@ -303,17 +320,25 @@ class Referee:
                                            "your_id": s, "global": self._global(False)})
             if response != []:
                 raise IllegalResponse(s, f"deal answer {response!r}")
-        if self.tribute and int(self.state.phase) == PLAY:
-            self.resist = True
-            payers = [self.last] + ([partner(self.last)] if self.tribute == 2 else [])
-            for p in payers:
-                self.tribute_cards[p] = -1
-        elif self.tribute:
+        if self.tribute:
+            self.resist = int(self.state.phase) == PLAY
             self._tribute_phase()
         return self._play_phase()
 
     def _tribute_phase(self) -> None:
         payers = [self.last] + ([partner(self.last)] if self.tribute == 2 else [])
+        receivers = [self.first] + ([partner(self.first)] if self.tribute == 2 else [])
+        if self.resist:
+            # The engine already advanced to play. The platform still asks
+            # every participant for [] and announces -1 for each reply.
+            for stage, players, cards in (("tribute", payers, self.tribute_cards),
+                                          ("return", receivers, self.return_cards)):
+                for seat in players:
+                    reply = self.seats[seat].turn({"stage": stage, "global": self._global(True)})
+                    if reply != []:
+                        raise IllegalResponse(seat, f"{stage} during resistance: {reply!r}")
+                    cards[seat] = -1
+            return
         given: dict[int, int] = {}
         for p in payers:                                   # Botzone order: last first
             response = self.seats[p].turn({"stage": "tribute", "global": self._global(True)})
@@ -335,7 +360,6 @@ class Referee:
         received = {receiver: payer for payer, receiver in route.items()}
         for payer, receiver in route.items():
             self.hands[receiver].append(given[payer])
-        receivers = [self.first] + ([partner(self.first)] if self.tribute == 2 else [])
         for r in receivers:
             expected = Counter(card_to_gd(c) for c in self.hands[r])
             if expected != Counter(self.state.hand(r)):
@@ -382,7 +406,11 @@ class Referee:
                 assert self.built.state.to_move == seat
                 actions = self.built.state.legal_actions()
                 if len(actions) > 1:
-                    obs, cand = decision_arrays(self.built, actions)
+                    mirror_obs, cand = decision_arrays(self.built, actions)
+                    obs = platform_observation(self.state, seat, tribute=self.tribute,
+                                               resist=self.resist)
+                    if not np.array_equal(obs, mirror_obs):
+                        raise RuntimeError("native and platform observations disagree")
                     inputs = self.reference.batch_inputs([self.built.stream], np.array([0]),
                         np.array([seat]), obs[None], cand, np.array([0, len(cand)]),
                         round_index=np.array([self.built.state.round_index]))
@@ -470,6 +498,7 @@ def run(seats_spec: list[str], games: int, seed: int, weights: str | None,
     rng = random.Random(seed)
     kinds = ("none", "single", "double")
     totals = Counter()
+    openings = {"0/2": Counter(), "1/3": Counter()}
     team_score = []
     illegal = []
     samples: list[str] = []
@@ -481,13 +510,18 @@ def run(seats_spec: list[str], games: int, seed: int, weights: str | None,
             lineup = lineup[1:] + lineup[:1]      # the A team moves to seats 1 and 3
         seats = [make_seat(s, bot) for s in lineup]
         referee = Referee(seats, random.Random(rng.getrandbits(63)), ref, history_format)
-        kind = kinds[game % 3] if game % 6 < 3 else kinds[(game // 2) % 3]
+        # Independent periods 3 and 2 visit every opening/side combination.
+        kind = kinds[game % len(kinds)]
+        side = openings["1/3" if flipped else "0/2"]
+        side[kind] += 1
         try:
             result = referee.play_game(kind)
             a_seat = 1 if flipped else 0
             team_score.append(result["returns"][a_seat])
             totals["decisions"] += result["decisions"]
             totals["resist"] += int(result["resist"])
+            if result["resist"]:
+                side[kind + "_resisted"] += 1
         except IllegalResponse as error:
             illegal.append({"game": game, "seat": error.seat, "error": str(error)})
             a_team = (1 if flipped else 0)
@@ -504,6 +538,8 @@ def run(seats_spec: list[str], games: int, seed: int, weights: str | None,
         "seats": seats_spec, "games": games, "seed": seed, "weights": str(find_weights(weights)),
         "team_a_levels_per_round": float(score.mean()) if len(score) else 0.0,
         "team_a_round_wins": int((score > 0).sum()),
+        "team_a_returns": team_score,
+        "openings_by_team_a_seats": openings,
         "illegal": illegal, "counts": dict(totals), "note_samples": samples,
         "elapsed_seconds": round(time.perf_counter() - started, 1),
     }

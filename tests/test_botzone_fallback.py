@@ -31,10 +31,15 @@ def run_judge(judge_source, full_input):
     namespace = judge_source["main"].__globals__
     namespace.update(printed=False, errored=[None] * 4, currplayer=-1,
                      pointorder=list("234567890JQKA"))
+    # The pinned judge mutates the allocation and latest request only. It
+    # rereads the entire earlier history on each turn, without editing it.
+    log = full_input["log"]
+    data = copy.deepcopy({**full_input, "log": log[-2:]})
+    data["log"][:0] = log[:-2]
     output = io.StringIO()
     with contextlib.redirect_stdout(output):
         try:
-            namespace["main"](copy.deepcopy(full_input))
+            namespace["main"](data)
         except SystemExit as error:
             assert error.code == 0
     result = json.loads(output.getvalue())
@@ -157,45 +162,47 @@ def test_play_uses_received_physical_cards(tied, me, monkeypatch):
     assert Bot(None).respond(log) == [[incoming[me]], [incoming[me]]]
 
 
-# One level per mode, spread over the ladder (wild-card rank changes with level).
-@pytest.mark.parametrize("mode,level", [("none", 0), ("single", 2), ("double", 4),
-                                        ("double-tie", 6), ("anti-single", 8),
-                                        ("anti-double-split", 10), ("anti-double-both", 12)])
-def test_forced_fallback_full_game(level, mode, judge_source, monkeypatch):
-    monkeypatch.setattr(Bot, "_respond", fail_respond)
+def fallback_deal(level: int, mode: str) -> dict:
+    """Construct the requested exchange even when the shuffle would resist."""
     rng = random.Random(20261022 + level * 17 + len(mode))
     deck = list(range(108))
     rng.shuffle(deck)
     allocation = [deck[s * 27:(s + 1) * 27] for s in range(4)]
     first, last = level % 4, (level + 3) % 4
     tribute = 0 if mode == "none" else (1 if "single" in mode else 2)
-    payers = [last] if tribute == 1 else [last, (last + 2) % 4]
-    if mode == "double-tie":
+    targets = {}
+    if mode == "single":
+        targets = {53: first}
+    elif mode == "double":
+        targets = {53: first, 107: last}  # exactly one payer gives a red joker
+    elif mode == "double-tie":
         # Equal rank, different suit: verify the physical exchange routing
         # against the real judge, rather than just our own engine's rules.
         base = ((level + 1) % 13) * 4
         targets = {53: first, 107: first, 52: first, 106: first,
                    base + 1: last, base + 2: (last + 2) % 4}
-        for card, target in targets.items():
-            holder = next(s for s in range(4) if card in allocation[s])
-            if holder != target:
-                other = next(c for c in allocation[target] if c not in targets)
-                allocation[holder].remove(card)
-                allocation[target].remove(other)
-                allocation[holder].append(other)
-                allocation[target].append(card)
-    if mode.startswith("anti"):
-        targets = [last, payers[-1]] if mode.endswith("split") else [last, last]
-        for joker, target in zip((53, 107), targets):
-            holder = next(s for s in range(4) if joker in allocation[s])
-            if holder != target:
-                other = next(c for c in allocation[target] if c not in (53, 107))
-                allocation[holder].remove(joker)
-                allocation[target].remove(other)
-                allocation[holder].append(other)
-                allocation[target].append(joker)
-    initdata = {"allocation": allocation, "level": ["234567890JQKA"[level]] * 2,
-                "tribute": tribute, "first": first, "last": last}
+    elif mode.startswith("anti"):
+        targets = {53: last, 107: (last + 2) % 4 if mode.endswith("split") else last}
+    for card, target in targets.items():
+        holder = next(s for s in range(4) if card in allocation[s])
+        if holder != target:
+            other = next(c for c in allocation[target] if c not in targets)
+            allocation[holder].remove(card)
+            allocation[target].remove(other)
+            allocation[holder].append(other)
+            allocation[target].append(card)
+    return {"allocation": allocation, "level": ["234567890JQKA"[level]] * 2,
+            "tribute": tribute, "first": first, "last": last}
+
+
+# One level per mode, spread over the ladder (wild-card rank changes with level).
+@pytest.mark.parametrize("mode,level", [("none", 0), ("single", 2), ("double", 4),
+                                        ("double-tie", 6), ("anti-single", 8),
+                                        ("anti-double-split", 10), ("anti-double-both", 12)])
+def test_forced_fallback_full_game(level, mode, judge_source, monkeypatch):
+    monkeypatch.setattr(Bot, "_respond", fail_respond)
+    initdata = fallback_deal(level, mode)
+    tribute = initdata["tribute"]
     bots = [Bot(None) for _ in range(4)]
     requests, responses = [[] for _ in range(4)], [[] for _ in range(4)]
     log = []
@@ -212,12 +219,15 @@ def test_forced_fallback_full_game(level, mode, judge_source, monkeypatch):
         seat_text, request = next(iter(out["content"].items()))
         seat = int(seat_text)
         stages.add(request["stage"])
-        if request["stage"] in ("tribute", "return") and mode.startswith("anti"):
-            assert request["global"]["resist"]
+        if request["stage"] in ("tribute", "return"):
+            assert request["global"]["resist"] == mode.startswith("anti")
+        if request["stage"] == "return" and mode == "double":
+            cards = list(request["global"]["tribute_cards"].values())
+            assert 107 in cards and 53 not in cards
         if request["stage"] == "return" and mode == "double-tie":
             cards = list(request["global"]["tribute_cards"].values())
             assert cards[0] % 54 // 4 == cards[1] % 54 // 4
-            assert cards[0] % 4 != cards[1] % 4
+            assert cards[0] % 54 % 4 != cards[1] % 54 % 4
         requests[seat].append(request)
         reply = answer(bots[seat], requests[seat], responses[seat])
         response = reply["response"]
