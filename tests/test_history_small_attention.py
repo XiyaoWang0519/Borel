@@ -20,7 +20,7 @@ def test_option_is_runtime_only_and_requires_verified_cuda():
         HistoryPPOConfig(tf32=True, **values)
     x = torch.randn(128, 8, 8, 48, requires_grad=True)
     assert small_attention(x, x, x, None) is None
-    with pytest.raises(ValueError, match="L40S"):
+    with pytest.raises(ValueError, match="SM89"):
         enable_small_attention(torch.device("cpu"))
 
 

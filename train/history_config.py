@@ -265,13 +265,13 @@ class HistoryPPOConfig:
         False, "replay the rank encoder, public stream and round summary during PPO on CUDA "
                "with bounded padding and eager fallback", resume=True, runtime=True)
     learner_small_attention: bool = _runtime_switch(
-        "ordered FP32 rank and board attention products during learning (L40S/L4)")
+        "ordered FP32 rank and board attention products during learning (SM89+)")
     learner_candidate_gate: bool = _runtime_switch(
-        "fuse FP32 candidate FFN residuals and their gates during learning (L40S/L4)")
+        "fuse FP32 candidate FFN residuals and their gates during learning (SM89+)")
     learner_hidden_grad: bool = _runtime_switch(
-        "fuse the FP32 candidate FFN hidden gradient with LeakyReLU (L40S/L4)")
+        "fuse the FP32 candidate FFN hidden gradient with LeakyReLU (SM89+)")
     learner_hidden_forward: bool = _runtime_switch(
-        "fuse the FP32 candidate FFN first projection, bias and LeakyReLU (L40S)")
+        "fuse the FP32 candidate FFN first projection, bias and LeakyReLU (SM89+)")
     learner_parallel_norm: bool = _runtime_switch(
         "parallel FP32 affine gradients for narrow Q/K LayerNorm in the rank encoders "
         "and candidate router (NVIDIA CUDA, Triton)")
@@ -383,7 +383,7 @@ class HistoryPPOConfig:
     rollout_summary_graph: bool = _runtime_switch(
         "replay completed public rounds with the original identity grouping on CUDA", collector=True)
     rollout_summary_pages: bool = _runtime_switch(
-        "read and store completed public rounds directly in the L40S page cache", collector=True)
+        "read and store completed public rounds directly in the page cache (SM89+)", collector=True)
     rollout_decoder_graph: bool = _runtime_switch(
         "compact the private decoder and trunk into a grouped FP32 CUDA graph", collector=True)
     rollout_rank_graph: bool = _runtime_switch(

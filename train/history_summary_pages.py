@@ -67,12 +67,10 @@ if find_spec("triton") is not None:
 
 
 def require_page_stack(device: torch.device) -> None:
-    """Restrict padding to the stack with a full length sweep."""
+    """Check launch support before per-shape bitwise validation."""
     from train.history_candidate_gate import require_gate_stack
 
     require_gate_stack(device, "rollout_summary_pages")
-    if torch.cuda.get_device_name(device) != "NVIDIA L40S":
-        raise ValueError("rollout_summary_pages requires NVIDIA L40S")
 
 
 def _padded_length(span: int, repeats: int, length: int) -> int | None:

@@ -20,7 +20,7 @@ def test_gate_runtime_setting_and_stack():
     assert config_dict(HistoryPPOConfig(**cfg))[key] is True
     layer = CandidateBoardRound(384)
     assert not layer.fused_gate
-    with pytest.raises(ValueError, match="L40S"):
+    with pytest.raises(ValueError, match="SM89"):
         impl.enable_candidate_gate(torch.device("cpu"), layer)
 
 

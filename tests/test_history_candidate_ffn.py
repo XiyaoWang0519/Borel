@@ -56,15 +56,18 @@ def test_cpu_keeps_the_module(monkeypatch):
     _exact(_run(*args, True), _run(*args, False))
 
 
-def test_reject_projection_on_other_device(monkeypatch):
+def test_projection_requires_sm89(monkeypatch):
     from train import history_candidate_gate
 
-    monkeypatch.setattr(history_candidate_gate, "require_gate_stack", lambda *_: None)
-    monkeypatch.setattr(torch.cuda, "get_device_name", lambda *_: "NVIDIA L4")
+    monkeypatch.setattr(history_candidate_gate, "triton", object())
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda device: (8, 6))
     layer = CandidateBoardRound(384, negative_slope=.01)
-    with pytest.raises(ValueError, match="requires NVIDIA L40S"):
+    with pytest.raises(ValueError, match="SM89"):
         impl.enable_hidden_forward(torch.device("cuda"), layer)
     assert not layer.fused_hidden_forward
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda device: (8, 9))
+    impl.enable_hidden_forward(torch.device("cuda"), layer)
+    assert layer.fused_hidden_forward
 
 
 @pytest.fixture

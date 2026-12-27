@@ -85,16 +85,14 @@ def candidate_gate(start: Tensor, mid: Tensor, ff: Tensor, gate: Tensor) -> Tens
 
 
 def require_gate_stack(device: torch.device, option: str) -> None:
-    """The rounding of FP32 lerp must match the CUDA implementation in this build."""
-    if (device.type != "cuda" or triton is None or triton.__version__ != "3.6.0"
-            or torch.__version__ != "2.11.0+cu128"
-            or torch.cuda.get_device_name(device) not in ("NVIDIA L40S", "NVIDIA L4")):
-        raise ValueError(f"{option} requires L40S or L4 with PyTorch 2.11.0+cu128 "
-                         "and Triton 3.6.0")
+    """Check launch eligibility. Numerical parity still needs a target-device test."""
+    if (device.type != "cuda" or torch.version.hip is not None or triton is None
+            or torch.cuda.get_device_capability(device) < (8, 9)):
+        raise ValueError(f"{option} requires NVIDIA CUDA SM89+ and Triton")
 
 
 def enable_candidate_gate(device: torch.device, router: nn.Module) -> None:
-    """Install only on the tested stack, with no state in model checkpoints."""
+    """Enable the learner gate, with no state in model checkpoints."""
     from train.history_candidate_router import CandidateBoardRound
 
     require_gate_stack(device, "learner_candidate_gate")

@@ -181,22 +181,29 @@ def test_graph_projection_plans_follow_matmul_precision(monkeypatch, tf32):
             assert plan.tf32 is tf32
 
 
-def test_candidate_split_stack_pin(monkeypatch):
+@pytest.mark.parametrize("capability", [(7, 5), (8, 6), (8, 9), (9, 0)])
+def test_candidate_split_stack_pin(monkeypatch, capability):
     from types import SimpleNamespace
     from train import history_candidate_gate as gate
+    from train.history_small_attention import enable_small_attention
 
-    device = torch.device("cuda")
-    for gpu, pytorch, triton in (
-        ("NVIDIA L40S", "2.11.0+cu128", "3.6.0"),
-        ("Tesla T4", "2.11.0+cu128", "3.6.0"),
-        ("NVIDIA L40S", "2.14.1+cu130", "3.6.0"),
-        ("NVIDIA L40S", "2.11.0+cu128", "3.8.0"),
-    ):
-        monkeypatch.setattr(torch.cuda, "get_device_name", lambda device: gpu)
-        monkeypatch.setattr(torch, "__version__", pytorch)
-        monkeypatch.setattr(gate, "triton", SimpleNamespace(__version__=triton))
-        if (gpu, pytorch, triton) == ("NVIDIA L40S", "2.11.0+cu128", "3.6.0"):
-            gate.require_gate_stack(device, "candidate_split_report")
+    device = torch.device("cuda:1")
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda d: "NVIDIA L4")
+    monkeypatch.setattr(torch, "__version__", "2.14.1+cu130")
+    monkeypatch.setattr(gate, "triton", SimpleNamespace(__version__="3.8.0"))
+
+    def get_capability(d):
+        assert d == device
+        return capability
+
+    monkeypatch.setattr(torch.cuda, "get_device_capability", get_capability)
+    for check in (lambda d: gate.require_gate_stack(d, "candidate_split_report"),
+                  enable_small_attention):
+        if capability >= (8, 9):
+            check(device)
         else:
-            with pytest.raises(ValueError, match="candidate_split_report"):
-                gate.require_gate_stack(device, "candidate_split_report")
+            with pytest.raises(ValueError, match="SM89"):
+                check(device)
+    monkeypatch.setattr(gate, "triton", None)
+    with pytest.raises(ValueError, match="Triton"):
+        gate.require_gate_stack(device, "candidate_split_report")

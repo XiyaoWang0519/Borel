@@ -36,10 +36,9 @@ def test_summary_pages_config_and_stack(monkeypatch):
         pages.require_page_stack(torch.device("cpu"))
     from train import history_candidate_gate
 
-    monkeypatch.setattr(history_candidate_gate, "require_gate_stack", lambda *_: None)
-    monkeypatch.setattr(torch.cuda, "get_device_name", lambda *_: "NVIDIA L4")
-    with pytest.raises(ValueError, match="requires NVIDIA L40S"):
-        pages.require_page_stack(torch.device("cuda"))
+    monkeypatch.setattr(history_candidate_gate, "triton", object())
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda device: (8, 9))
+    pages.require_page_stack(torch.device("cuda"))
 
 
 def test_summary_pages_padding_frontiers():
@@ -132,7 +131,7 @@ def stack(no_tf32):
     try:
         pages.require_page_stack(torch.device("cuda"))
     except ValueError:
-        pytest.skip("outside the measured L40S stack")
+        pytest.skip("requires SM89+ and Triton")
     actors = _actors("cuda")
     return actors, _stack(actors)
 

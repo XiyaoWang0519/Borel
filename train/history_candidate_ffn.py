@@ -134,20 +134,18 @@ def candidate_ffn(layer: nn.Sequential, x: Tensor, *, fuse_forward: bool, fuse_g
 
 
 def enable_hidden_forward(device: torch.device, router: nn.Module) -> None:
-    """Keep the projection opt-in on the hardware used for the full height sweep."""
+    """Opt in to the first projection on eligible devices."""
     from train.history_candidate_gate import require_gate_stack
     from train.history_candidate_router import CandidateBoardRound
 
     require_gate_stack(device, "learner_hidden_forward")
-    if torch.cuda.get_device_name(device) != "NVIDIA L40S":
-        raise ValueError("learner_hidden_forward requires NVIDIA L40S")
     for layer in router.modules():
         if isinstance(layer, CandidateBoardRound):
             layer.fused_hidden_forward = True
 
 
 def enable_hidden_grad(device: torch.device, router: nn.Module) -> None:
-    """Select only the tested CUDA libraries and geometry. No new parameters."""
+    """Require the same stack as the forward projection. No new parameters."""
     from train.history_candidate_gate import require_gate_stack
     from train.history_candidate_router import CandidateBoardRound
 

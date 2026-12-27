@@ -145,15 +145,12 @@ def small_attention(q: Tensor, k: Tensor, v: Tensor, bias: Tensor | None) -> Ten
 
 
 def enable_small_attention(device: torch.device, *models: nn.Module) -> None:
-    """Install only on the verified FP32 stack. No parameters or buffers change."""
+    """Enable ordered FP32 products. No parameters or buffers change."""
     from train.history_candidate_router import CandidateBoardRound
     from train.history_rank_encoder import RankFieldLayer
+    from train.history_candidate_gate import require_gate_stack
 
-    if (device.type != "cuda" or triton is None or triton.__version__ != "3.6.0"
-            or torch.__version__ != "2.11.0+cu128"
-            or torch.cuda.get_device_name(device) not in ("NVIDIA L40S", "NVIDIA L4")):
-        raise ValueError("learner_small_attention requires L40S or L4 with PyTorch 2.11.0+cu128 "
-                         "and Triton 3.6.0")
+    require_gate_stack(device, "learner_small_attention")
     for model in models:
         for layer in model.modules():
             if isinstance(layer, (CandidateBoardRound, RankFieldLayer)):
