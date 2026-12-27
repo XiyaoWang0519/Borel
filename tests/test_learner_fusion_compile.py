@@ -89,6 +89,85 @@ def test_models(version, fuse, compile_):
     assert torch.equal(step(pair, cases[0]), expected[0][0])
 
 
+@pytest.mark.skipif(not torch.__version__.startswith("2.11."), reason="2.11 Triton scheduler")
+def test_inductor_211_encode_stream(monkeypatch):
+    """Exercise the real SIMD tiling decision from job 27863 without a GPU."""
+    from torch._inductor import config
+    from torch._inductor.codegen.simd import SIMDScheduling
+    from torch._inductor.utils import sympy_product
+    from train.common.learner_fusion import _BLOCKS, _compiled
+    from train.public_history import TOKEN_DIM
+
+    class Scheduled(BaseException):
+        """Stop before emitting device code. Inductor wraps ordinary exceptions."""
+
+    def inspect_schedule(self, features):
+        # The scheduler expanded E*(L+1) but the post-reduction body did not.
+        if features.reduction_numel == 128:
+            for node in features.scheduler_nodes():
+                size = sympy_product(node._body.sizes[0])
+                if (not node.is_reduction() and size != features.numel
+                        and size.expand() == features.numel):
+                    assert not config.triton.coalesce_tiling_analysis
+                    raise Scheduled
+
+    torch._dynamo.reset()
+    actor = models(2, False)[0]
+    actor.causal_sdpa = True
+    encode = _compiled.__wrapped__(type(actor).encode_stream, "cuda",
+                                   _BLOCKS["HistoryActor"]["encode_stream"])
+    tokens = torch.zeros(6, 163, TOKEN_DIM, dtype=torch.uint8)
+    rounds = torch.zeros(6, 163, dtype=torch.long)
+    monkeypatch.setattr(SIMDScheduling, "codegen_node_schedule", inspect_schedule)
+    with config.patch({"cpu_backend": "triton", "force_disable_caches": True,
+                       "triton.coalesce_tiling_analysis": True}):
+        with pytest.raises(Scheduled):
+            encode(actor, tokens, rounds, torch.ones_like(rounds), torch.full((6,), 163))
+        assert config.triton.coalesce_tiling_analysis
+
+
+def test_borel2_long_history_compile():
+    """Run the seven learner graphs through round planning and backward."""
+    from dataclasses import replace
+    from train.history_model import HistoryActor
+
+    torch.manual_seed(7)
+    torch._dynamo.reset()
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    pair = models(2, True)
+    # Keep the real public encoder and shrink the other stacks.
+    actor = HistoryActor(replace(pair[0].config, width=128, layers=4))
+    actor.causal_sdpa = actor.batched_match_attention = True
+    pair[0] = actor
+    pair.to(device)
+    before, breaks, recompiles = dynamo_counts()
+    for matches, rows, length in ((2, 64, 34), (3, 128, 326), (4, 256, 652)):
+        data = batch(rows, 3, device)
+        inputs, _ = data
+        # Repeat public events to synthesize two rounds per match.
+        streams = inputs.streams
+        index = torch.arange(length, device=device) % streams.tokens.size(1)
+        streams.tokens = streams.tokens[:matches].index_select(1, index)
+        streams.phases = streams.phases[:matches].index_select(1, index)
+        streams.rounds = torch.zeros_like(streams.phases)
+        streams.rounds[:, length // 2:] = 1
+        streams.lengths = torch.full((matches,), length, device=device)
+        inputs.match_index.remainder_(matches)
+        inputs.prefix.fill_(length)
+        inputs.round_index.fill_(1)
+        ref = step(pair, data)
+        grad = gradients(pair)
+        with accelerated(pair, fused_layer_norm=False, compile_learner=True):
+            out = step(pair, data)
+        assert dynamo_counts() == (before + 7, breaks, recompiles)
+        got = gradients(pair)
+        if device == "cpu":
+            torch.testing.assert_close(out, ref, atol=1e-5, rtol=1e-5)
+            torch.testing.assert_close(got, grad, atol=1e-5, rtol=1e-5)
+        assert (ref - out).abs().max() < 5e-5
+        assert nn.functional.cosine_similarity(grad.double(), got.double(), dim=0) > .99999
+
+
 @pytest.mark.parametrize("version", [2, 3])
 def test_single_match_tail(version, monkeypatch):
     from functools import lru_cache

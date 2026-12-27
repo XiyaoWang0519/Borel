@@ -25,6 +25,8 @@
 | G4e | 同上 83 `_check_training_kernels` | `learner_small_attention` 与 TF32 互斥 | 不变 | 保留原锁 |
 | G4f | 同上 257 `_check_batches_and_ppo` | 跨批平衡要求候选预算为正，且一次容得下整批场次 | 不变，四场方案用自适应切分 | 保留原锁 |
 | G4g | 同上 `check_run`、`_check_training_kernels` | 额外价值更新不共享 Adam，重叠求和要求四轮、宽 384、关闭固定学习图 | 不变 | 保留原锁 |
+| G4h | [learner_fusion.py](../../train/common/learner_fusion.py) `_compiled` | 按 Inductor 默认值分析合并访存 | 仅 PyTorch 2.11 的 CUDA 学习图关闭该分析 | 兼容修复 |
+| G4i | [precision.py](../../train/common/precision.py) `_Projection.forward` | 原地加偏置 | 编译时返回独立的加法结果 | BF16 梯度修复 |
 
 ## G1　同一批完整合法出法的数值检查
 
@@ -154,6 +156,49 @@ if compile_learner:
 ### G4f　跨批平衡和四场切分
 
 保留 `c.balance_candidates and (c.microbatch_candidates <= 0 or 0 < c.microbatch_matches < c.minibatch_matches)` 的拒绝条件。[balance_full_batches](../../train/common/buffer.py) 按整批总量在批次间交换整场，改变哪些场一起更新。即使八场总量更接近，也不能保证每四场受益。[HistoryLearner._chunks](../../train/history_learner.py) 先按场次和候选预算切分，`microbatch_adaptive=True` 再按决策拆超大单场，保留每次决策全部合法出法和辅助项分母。未发现越界依据，也没有证明跨批交换在这种布局下有益或保持相同更新组合。沿用四场切分时关跨批平衡。[分批回归](../../tests/test_history_microbatch.py)覆盖拒绝、整场交换和自适应分批梯度。
+
+### G4h　PyTorch 2.11 动态长度的 Triton 分块
+
+**故障证据**　以 `3e241e06` 为修复基点。作业 27863 使用两张 L40S、PyTorch 2.11.0+cu128 和 Triton 3.6.0。逐份检查本机未入库的 `.work/velocity-compile-bench-20261227/download/results/{Compile,Fast+Compile}/rank*.err`。Compile 的 2、4、7 号进程和 Fast+Compile 的 2、4 号进程都在 [decode_round_states](../../train/history_round_summary.py) 第 488 行调用 `HistoryActor.encode_stream` 时失败。其余 11 份仅有启动信息。五份调用栈均从 `simd.py:1837` 的 `analyze_memory_coalescing` 到 `tiling_utils.py:271` 的 `get_pw_red_splits`，没有记录触发时的实际输入尺寸。
+
+**本机复现**　PyTorch 2.11.0+cpu 配 Triton 3.6.0，给 CPU 张量选择 Inductor 的 Triton 调度器，在生成设备代码前截停。用真实的四层、宽 128 因果编码器，给 6 段各 163 个事件加起始标记。归一化按宽度归约，随后逐位置计算逆标准差。调度器把位置数展开成 `E*L + E`，逐位置节点保留 `E*(L+1)`。2.11 用表达式结构判断相等，误把归约后的节点当成还含通道维的节点，断言把 984 与 125952 比较。本机记录两种表达式的估值都是 984，`statically_known_equals` 返回真。去掉显式动态标记并恢复默认形状推断也复现。本机安装的 2.14.1、2.16.0 源码已在这里使用 `statically_known_equals`。
+
+**处理**　两个预设共用的 `torch.compile` 仅在 CUDA 且版本为 2.11.x 时传入 `options={"triton.coalesce_tiling_analysis": False}`。2.11 的 `compile_fx` 会将选项也应用于延迟编译的反向图。这样所有学习块都跳过这项可选分析，继续使用 Inductor 的融合和常规分块。`prefer_nd_tiling` 的判断晚于断言。保留 `fullgraph=True`、`dynamic=True`、动态标记、模型计算和默认关闭的编译开关。
+
+**其他入口**　另用本机临时探针（未入库）检查两代模型的 8 个类、10 个不同方法。取 [models(version, True)](../../bench/learner_fusion_bench.py)，将 3 步牌例的公开事件重复成两局，依次用 2 场 64 行 34 个事件、3 场 128 行 326 个事件、4 场 256 行 652 个事件。对前反向 FX 图用 `cpu_backend="triton"` 调度，记录融合组和旧分析触发的断言，在发射内核前停止，用 FX 图继续计算。首次复制整个解码图模块时探针遇到 CPU 和 meta 设备不匹配，改为只复制 FX 图后从解码器继续检查。
+
+- Borel 2 的单层小编码器没有复现，四层原宽度编码器复现。其余六个方法 `RankFieldPrivateEncoder.forward`、`RoundSummarizer.forward`、`PrivateCrossDecoder.forward`、`BeliefGrid.forward`、`router_core` 和 `HistoryCritic.forward` 在所测小模型调度中未触发。
+- Borel 3 的 `PublicHistory.public_stack`、`summary_stack` 和 `Borel3Actor._score` 均复现，位置数分别包含加 1、5 和 64。关闭分析后，调度器仍生成多节点融合组。三批共零断图，打分图重编译一次。最长合法列表有 921 个出法，64 行时每块上限 1024，128 行时降到 512，需从一块改成两块。旧分析记录断言后继续调度时也有这次重编译。该探针不执行 GPU 内核。
+
+**复核**　[两个回归](../../tests/test_learner_fusion_compile.py)分别检查 2.11 的实际融合调度和 Borel 2 七个学习图的前向、反向及复用。后者用合成的两局公开历史，保留原宽度的公开编码器，其余块缩小。常规 CPU 路径用 `aot_eager`，只有 2.11 调度专项经过 Triton。用种子 7 单线程另跑长历史回归，对每批普通执行和编译执行的 `step`、`gradients` 分别取最大绝对差。三批均为 7 张图，零断图、零重编译。下表是固定输入的差值，无抽样区间，未达到逐位一致。没有重新运行显卡作业，不能据此确认 L40S 数值、内核数量或吞吐。
+
+| CPU 环境 | 输出最大差（34、326、652 事件） | 梯度最大差（同序） |
+|---|---|---|
+| 2.11.0 | 0、4.77e-7、4.77e-7 | 1.49e-8、2.24e-8、1.68e-8 |
+| 2.16.0 | 0、2.38e-7、4.77e-7 | 1.49e-8、2.24e-8、3.73e-8 |
+
+以下命令在两个 Python 环境各执行一次。2.11 的包若装在独立目录，需将 PyTorch 和 Triton 所在目录放在 `PYTHONPATH` 最前面。
+
+```bash
+export PYTHONPATH=python:oracle:. OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+"$PY" -m pytest -n 4 --dist=load --maxschedchunk=1 -v tests/test_learner_fusion_compile.py tests/test_borel2_run.py tests/test_history_config.py tests/test_history_router_reduce.py
+```
+
+**回退 G4h**　运行时可用 `--no-compile-learner`。若要恢复旧分块策略，移除 `_compiled` 中 2.11 的选项及对应专项测试。保留长历史回归，在目标版本复核两种预设。
+
+### G4i　双版本复核发现的 BF16 梯度丢失
+
+**单独复现**　G4h 的四文件专项在 2.16.0+cpu 上 155 通过、11 跳过。在 2.11.0+cpu 上 154 通过、10 跳过，另有两项 `test_compiled_bf16_projections` 失败。用 `3e241e06` 的编译入口分别重跑，两代模型同样通过前向对照，梯度最大差分别为 0.101548 和 0.411460。这里用的是 CPU 的 `aot_eager`，没有进入 Triton，不能用它解释 27863 的报错。
+
+种子 5，创建带偏置的 `nn.Linear(192, 192)`，用 `precision.prepare` 和 `_learner_precision` 开启 BF16 投影。输入为需要梯度的 `torch.randn(2, 192)`，对输出取 ReLU 再求和。2.11 的 Dynamo 图将原地加偏置前后的两个别名 `out` 和 `add_` 都列入自定义前向的返回值，反向只读取第一个输出的梯度。用 `torch.compile(fullgraph=True, dynamic=True)` 的 `eager` 和 `aot_eager` 后端，输出和都是 90.291626，但输入、权重、偏置梯度全零。只把 `out.add_(bias)` 改成返回 `out + bias`，三项梯度绝对最大值恢复为普通执行的 1.585928、4.009392、2。去掉 `needs_input_grad` 判断不能消除错误。
+
+**处理和回退**　[投影](../../train/common/precision.py)只在编译时使用非原地加法，保留普通执行的内存复用和原有 FP32 反向。沿用两代模型的完整梯度断言。若需停用该组合，用 `--no-compile-learner` 或关闭 BF16。若要恢复旧实现，删除 `_Projection.forward` 中 `torch.compiler.is_compiling()` 的分支，先在目标版本复核梯度。
+
+```bash
+"$PY" -m pytest -n 2 --dist=load --maxschedchunk=1 -v tests/test_learner_fusion_compile.py::test_compiled_bf16_projections tests/test_precision.py
+```
+
+**修复后复核**　2.11 的单层例子另用 `eager`、`aot_eager` 和 CPU `inductor` 复测，输出和三项梯度均与普通执行逐位相同。上述精度专项在两个版本各 10 通过、5 项 CUDA 测试跳过，包含原先失败的两个完整模型用例。G4i 后只重跑受影响的专项和标准检查。标准检查 440 通过、44 跳过，C++ 85 例和独立规则对照 14 组通过，随机和贪心各 2,000 局零失败。引擎摘要与页首一致。
 
 ## 测试与复核
 

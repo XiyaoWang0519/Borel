@@ -45,7 +45,12 @@ def _compiled(method, device: str, history: tuple[str, ...]):
     # parameters are unchanged across learner epochs.
     from torch.fx.experimental import _config as shape_config
 
-    compiled = torch.compile(method, fullgraph=True, dynamic=True,
+    options = None
+    if device == "cuda" and torch.__version__.startswith("2.11."):
+        # In 2.11 get_pw_red_splits compares equivalent symbolic products
+        # structurally. Scope the workaround to this graph, including lazy backward.
+        options = {"triton.coalesce_tiling_analysis": False}
+    compiled = torch.compile(method, fullgraph=True, dynamic=True, options=options,
                              backend="inductor" if device == "cuda" else "aot_eager")
     params = signature(method)
 

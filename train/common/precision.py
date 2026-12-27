@@ -116,6 +116,10 @@ class _Projection(torch.autograd.Function):
             else:
                 out = x @ weight.t()
         if bias is not None:
+            # Dynamo 2.11 can expose both aliases of add_ as Function outputs
+            # and send a zero gradient to backward. Keep one output in the graph.
+            if torch.compiler.is_compiling():
+                return out + bias
             out.add_(bias)
         return out
 
