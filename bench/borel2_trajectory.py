@@ -79,11 +79,12 @@ def _learner(trainer: Any, stats: Json) -> Json:
 
 
 @contextmanager
-def record(trainer: Any, checkpoint_sha256: str) -> Iterator[None]:
+def record(trainer: Any, checkpoint_sha256: str, *, allow_tf32: bool = False) -> Iterator[None]:
     """Wrap an existing trainer for a diagnostic segment in a fresh directory."""
     _require(bool(re.fullmatch("[0-9a-f]{64}", checkpoint_sha256)), "need the full starting digest")
-    _require(not trainer.config.tf32 and torch.are_deterministic_algorithms_enabled(),
-             "exact replay requires deterministic algorithms and IEEE FP32")
+    precision = "tf32" if trainer.config.tf32 else "ieee"
+    _require(allow_tf32 or not trainer.config.tf32, "expected IEEE FP32 unless --allow-tf32 is set")
+    _require(torch.are_deterministic_algorithms_enabled(), "replay requires deterministic algorithms")
     update, learn, store = trainer.update, trainer.learn, trainer.collector._store
     path = trainer.output / TRACE
     batches: list[Json] = []
@@ -107,14 +108,15 @@ def record(trainer: Any, checkpoint_sha256: str) -> Iterator[None]:
         shapes.clear()
         info.clear()
         line = update()
-        _require(line["float32_precision"] == "ieee" and line["critic_seat_lookup_misses"] == 0,
+        _require(line["float32_precision"] == precision and line["critic_seat_lookup_misses"] == 0,
                  "unexpected training path")
         metrics = {k: line[k] for k in METRICS}
         _require(all(v is None or math.isfinite(v) for v in metrics.values()), "non-finite metrics")
         counts, acting, policy, seats, prefixes, versions, rounds = np.concatenate(shapes).T
         _require(len(counts) == line["step_decisions"] and
                  sum(info["learning"].values()) == line["update_samples"], "incomplete update audit")
-        info.update(collection=fingerprint(batches), start=checkpoint_sha256, metrics=metrics,
+        info.update(precision=precision, collection=fingerprint(batches),
+                    start=checkpoint_sha256, metrics=metrics,
                     all_rows=_histogram(counts), actor_rows=_histogram(counts[acting.astype(bool)]),
                     opponent_rows=_histogram(counts[(acting == 0) & (policy != 0)]),
                     seats=_histogram(seats), versions=_histogram(versions),
@@ -143,12 +145,15 @@ def _state(path: Path) -> Json:
     return result
 
 
-def _read(folder: Path, rank: int) -> list[Json]:
+def _read(folder: Path, rank: int, precision: str) -> list[Json]:
     root = folder / f"rank-{rank}" if rank else folder
     rows = [json.loads(s) for s in (root / TRACE).read_bytes().splitlines()]
     _require(bool(rows), "empty audit")
     first = rows[0]["metrics"]["update"]
     for i, row in enumerate(rows):
+        # Older recorders only admitted IEEE and wrote no per-row tag.
+        row.setdefault("precision", "ieee")
+        _require(row["precision"] == precision, "trajectory precision mismatch")
         _require(row["metrics"]["update"] == first + i and row["start"] == rows[0]["start"],
                  "discontinuous audit")
         _require(sum(row["learning"].values()) == row["metrics"]["update_samples"] and
@@ -156,7 +161,7 @@ def _read(folder: Path, rank: int) -> list[Json]:
     return rows
 
 
-def compare(left: Path, right: Path) -> Json:
+def compare(left: Path, right: Path, *, allow_tf32: bool = False) -> Json:
     """Compare every rank, every update and every stored training checkpoint."""
     from train.history_config import RUNTIME_FLAGS
 
@@ -165,6 +170,11 @@ def compare(left: Path, right: Path) -> Json:
     for field in ("engine_digest", "lineage", "model_config", "torch", "reward", "action_set",
                   "token_schema", "float32_precision"):
         _require(a[field] == b[field], f"{field} changed")
+    precision = a["float32_precision"]["effective"]
+    _require(precision == "ieee" or allow_tf32 and precision == "tf32",
+             "expected IEEE FP32 unless --allow-tf32 is set")
+    _require(all(m["config"]["tf32"] == (precision == "tf32") for m in (a, b)),
+             "manifest precision mismatch")
     for key in a["config"].keys() | b["config"].keys():
         if key not in RUNTIME_FLAGS:
             _require(a["config"].get(key) == b["config"].get(key), f"recipe changed at {key}")
@@ -177,7 +187,7 @@ def compare(left: Path, right: Path) -> Json:
     start, ids = None, None
     leaders: list[list[Json]] = []
     for rank in range(ranks):
-        x, y = _read(left, rank), _read(right, rank)
+        x, y = _read(left, rank, precision), _read(right, rank, precision)
         if not rank:
             ids = [r["metrics"]["update"] for r in x]
             start = x[0]["start"]
@@ -209,13 +219,13 @@ def compare(left: Path, right: Path) -> Json:
             _require(ids and x["updates"] == y["updates"] == ids[-1] == a["config"]["updates"]
                      == b["config"]["updates"], "incomplete segment")
         files[name] = dict(left=x, right=y, difference=[k for k in x if x[k] != y[k]])
-    return dict(exact=not any(row["mismatches"] for row in reports)
+    return dict(precision=precision, exact=not any(row["mismatches"] for row in reports)
                 and not any(row["difference"] for row in files.values()),
                 sources=[m["source"]["source_sha256"] for m in (a, b)],
                 start=start, updates=ids, ranks=reports, checkpoints=files)
 
 
-def _install() -> None:
+def _install(*, allow_tf32: bool) -> None:
     # Also installed when the distributed launcher spawns its rank processes.
     _require(os.environ.get("CUBLAS_WORKSPACE_CONFIG") == ":4096:8",
              "set CUBLAS_WORKSPACE_CONFIG=:4096:8 before recording")
@@ -225,7 +235,7 @@ def _install() -> None:
     run = history_ppo.run_profiled
 
     def audited(trainer, rank=0):
-        with record(trainer, os.environ["BOREL2_AUDIT_START"]):
+        with record(trainer, os.environ["BOREL2_AUDIT_START"], allow_tf32=allow_tf32):
             run(trainer, rank)
 
     history_ppo.run_profiled = audited
@@ -235,20 +245,21 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["record"]:
         from infra.history_artifacts import sha256
 
-        args = argv[1:]
+        args = [arg for arg in argv[1:] if arg != "--allow-tf32"]
         module = history_ddp if any(s.split("=")[0] == "--world-size" for s in args) else history_ppo
         opts = module.build_parser().parse_args(args)
         _require(opts.resume is not None and not opts.allow_engine_change, "need a compatible checkpoint")
         os.environ["BOREL2_AUDIT_START"] = sha256(Path(opts.resume))
-        _install()
+        _install(allow_tf32="--allow-tf32" in argv[1:])
         return module.main(args)
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--allow-tf32", action="store_true", help="allow two TF32 traces")
     parser.add_argument("mode", choices=["compare"])
     parser.add_argument("base", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("output", type=Path)
     opts = parser.parse_args(argv)
-    result = compare(opts.base, opts.candidate)
+    result = compare(opts.base, opts.candidate, allow_tf32=opts.allow_tf32)
     with opts.output.open("x") as f:
         json.dump(result, f, indent=2, allow_nan=False)
     print("exact replay" if result["exact"] else "trajectory mismatch", flush=True)
@@ -256,6 +267,6 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__mp_main__" and sys.argv[1:2] == ["record"]:
-    _install()
+    _install(allow_tf32="--allow-tf32" in sys.argv[2:])
 if __name__ == "__main__":
     raise SystemExit(main(sys.argv[1:]))

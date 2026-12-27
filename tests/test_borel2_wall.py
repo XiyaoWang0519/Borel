@@ -336,3 +336,30 @@ def test_schedule_storage_options_are_estimates_only(tmp_path, capsys):
     data = json.loads(capsys.readouterr().out)
     assert data["projection"]["checkpoint_space"]["stop_update"] == 247
     assert data["observed"]["last"] == 127 and "checkpoint_space" not in data["observed"]
+
+
+def test_tf32_opt_in_and_no_mixed_pool(tmp_path):
+    ieee = wall.measure(_segment(tmp_path / "ieee"), 1, 4, allow_tf32=True)
+    assert ieee.stats["precision"] == "ieee"
+    root = _segment(tmp_path / "tf32")
+    for folder in (root, root / "rank-1"):
+        path = folder / "manifest.json"
+        manifest = json.loads(path.read_text())
+        manifest["config"]["tf32"] = True
+        manifest["float32_precision"] = {"effective": "tf32"}
+        _write(path, manifest)
+        metrics = folder / "metrics.jsonl"
+        metrics.write_text(metrics.read_text().replace('"ieee"', '"tf32"'))
+    with pytest.raises(ValueError, match="allow-tf32"):
+        wall.measure(root, 1, 4)
+    tf32 = wall.measure(root, 1, 4, allow_tf32=True)
+    out = tmp_path / "tf32.json"
+    assert wall.main(["--allow-tf32", "--pair", str(root), str(root), "--updates", "4",
+                      "--warmup", "1", "--output", str(out)]) == 0
+    assert json.loads(out.read_text())["precision"] == tf32.stats["precision"] == "tf32"
+    for pairs in ([(ieee, tf32)], [(ieee, ieee), (tf32, tf32)]):
+        with pytest.raises(ValueError, match="precisions"):
+            wall.compare(pairs, draws=2)
+    metrics.write_text(metrics.read_text().replace('"tf32"', '"ieee"', 1))
+    with pytest.raises(ValueError, match="training path"):
+        wall.measure(root, 1, 4, allow_tf32=True)

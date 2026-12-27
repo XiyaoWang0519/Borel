@@ -86,3 +86,41 @@ def test_complete_audit_then_change_or_truncate_one_record(tmp_path):
     path.write_text(json.dumps(rows[0]) + "\n")
     with pytest.raises(ValueError, match="start or update range"):
         audit.compare(left, right)
+
+
+@pytest.mark.usefixtures("exact_torch")
+def test_tf32_diagnostic_keeps_exact_mismatch_detection(tmp_path):
+    from dataclasses import replace
+
+    cfg = config(critic_seat_identity=True, epochs=2, checkpoint_updates=2)
+    ckpt = HistoryTrainer(cfg, tmp_path / "start").save()
+    left, right = tmp_path / "left", tmp_path / "right"
+    for folder in (left, right):
+        trainer = HistoryTrainer(cfg, folder, "cpu", resume=ckpt)
+        # Simulate the CUDA precision report only. Never label CPU math as GPU evidence.
+        trainer.config = replace(cfg, tf32=True)
+        update = trainer.update
+        trainer.update = lambda: {**update(), "float32_precision": "tf32"}
+        with pytest.raises(ValueError, match="allow-tf32"), audit.record(trainer, sha256(ckpt)):
+            pytest.fail("TF32 accepted by default")
+        with audit.record(trainer, sha256(ckpt), allow_tf32=True):
+            trainer.run()
+        path = folder / "manifest.json"
+        manifest = json.loads(path.read_text())
+        manifest["config"]["tf32"] = True
+        manifest["float32_precision"].update(requested=True, effective="tf32")
+        path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="allow-tf32"):
+        audit.compare(left, right)
+    out = tmp_path / "report.json"
+    assert audit.main(["compare", "--allow-tf32", str(left), str(right), str(out)]) == 0
+    assert json.loads(out.read_text())["precision"] == "tf32"
+    trace = right / audit.TRACE
+    rows = [json.loads(line) for line in trace.read_text().splitlines()]
+    assert all(row["precision"] == "tf32" for row in rows)
+    rows[0]["metrics"]["entropy"] += 1e-8
+    trace.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    assert not audit.compare(left, right, allow_tf32=True)["exact"]
+    trace.write_text(trace.read_text().replace('"tf32"', '"ieee"', 1))
+    with pytest.raises(ValueError, match="precision mismatch"):
+        audit.compare(left, right, allow_tf32=True)

@@ -67,7 +67,7 @@ def _whole_process(receipt: Json, first: Json, rows: list[list[Json]], gpus: int
                 card_hours_per_100m=1e8 * wall * gpus / (3600 * samples))
 
 
-def measure(root: Path, warmup: int, updates: int) -> Segment:
+def measure(root: Path, warmup: int, updates: int, *, allow_tf32: bool = False) -> Segment:
     """Use rank zero's monotonic elapsed time between adjacent logged updates.
 
     A save after row U is charged to U+1. Require at least one warmup row as
@@ -91,8 +91,9 @@ def measure(root: Path, warmup: int, updates: int) -> Segment:
     cfg = first["config"]
     _check(isinstance(cfg["checkpoint_updates"], int) and cfg["checkpoint_updates"] > 0,
            "a positive checkpoint period is required")
-    _check(not cfg["tf32"] and not cfg["profile_collection"] and not cfg["profile_learn"],
-           "expected IEEE FP32 with diagnostic timing disabled")
+    precision = "tf32" if cfg["tf32"] else "ieee"
+    _check(allow_tf32 or not cfg["tf32"], "expected IEEE FP32 unless --allow-tf32 is set")
+    _check(not cfg["profile_collection"] and not cfg["profile_learn"], "disable diagnostic timing")
     _check(cfg["epochs"] == 2 and cfg["candidate_router_width"] == 384
            and cfg["candidate_router_rounds"] == 4, "expected the full Borel 2 recipe")
     steps = cfg["steps_per_update"] * cfg["num_envs"]
@@ -100,6 +101,9 @@ def measure(root: Path, warmup: int, updates: int) -> Segment:
     for rank in range(ranks):
         path = root / f"rank-{rank}" if rank else root
         manifest = _read_json(path / "manifest.json")
+        record = manifest.get("float32_precision")
+        if record is not None:
+            _check(record["effective"] == precision, "manifest precision mismatch")
         actual = manifest.get("distributed", {})
         _check(actual.get("rank", 0) == rank and {**actual, "rank": 0} == {**layout, "rank": 0},
                "rank layout mismatch")
@@ -115,7 +119,7 @@ def measure(root: Path, warmup: int, updates: int) -> Segment:
             _check(row["update"] == rows[0]["update"] + i, "nonconsecutive updates")
             _check(isinstance(row["update_samples"], int) and row["update_samples"] >= 0,
                    "invalid number of training samples")
-            _check(row["step_decisions"] == steps and row["float32_precision"] == "ieee"
+            _check(row["step_decisions"] == steps and row["float32_precision"] == precision
                    and not row["collection_profile_synchronized"] and not row["learn_phase_seconds"]
                    and row["critic_seat_lookup_misses"] == 0, "unexpected training path")
             _check(all(v is None or math.isfinite(v) for v in (row[k] for k in TRAJECTORY)),
@@ -147,7 +151,7 @@ def measure(root: Path, warmup: int, updates: int) -> Segment:
     _check(samples > 0, "no effective samples")
     head = measured[0]
     stats = dict(
-        source=first["source"]["source_sha256"], warmup=warmup, measured=updates,
+        precision=precision, source=first["source"]["source_sha256"], warmup=warmup, measured=updates,
         first=head[0]["update"], last=head[-1]["update"], gpus=gpus, ranks=ranks,
         seconds=seconds, samples=int(samples), decisions=int(decisions),
         samples_per_hour=3600 * samples / seconds, decisions_per_hour=3600 * decisions / seconds,
@@ -240,6 +244,8 @@ def compare(pairs: list[tuple[Segment, Segment]], block: int = 4, draws: int = 1
     whole = np.zeros((2, 3))
     complete = True
     for base, opt in pairs:
+        _check(base.stats["precision"] == opt.stats["precision"] == layout["precision"],
+               "cannot pool different precisions")
         _same_start(base, opt)
         _check(all(layout[k] == base.stats[k] for k in ("gpus", "ranks")),
                "cannot pool different process layouts")
@@ -279,7 +285,7 @@ def compare(pairs: list[tuple[Segment, Segment]], block: int = 4, draws: int = 1
                     metrics[arm][name + "_ci95"] = np.quantile(values, [.025, .975]).tolist()
         return metrics
 
-    return dict(per_start=per_start, pooled=_ratios(pooled),
+    return dict(precision=layout["precision"], per_start=per_start, pooled=_ratios(pooled),
                 distinct_checkpoints=len({r["start"]["checkpoint_sha256"] for r in per_start}),
                 timed_totals=totals(pooled), process_totals=totals(whole[None]) if complete else None,
                 switches=[{k: v for k, v in c["config"].items() if k in RUNTIME_FLAGS}
@@ -311,6 +317,7 @@ def main(argv: list[str] | None = None) -> int:
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--pair", nargs=2, type=Path, action="append", metavar=("BASE", "CANDIDATE"))
     modes.add_argument("--single", type=Path)
+    parser.add_argument("--allow-tf32", action="store_true", help="accept homogeneous TF32 runs")
     parser.add_argument("--warmup", type=int, default=25)
     parser.add_argument("--updates", type=int, default=52)
     parser.add_argument("--block", type=int, default=4)
@@ -319,7 +326,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     def read(path: Path) -> Segment:
-        return measure(path, args.warmup, args.updates)
+        return measure(path, args.warmup, args.updates, allow_tf32=args.allow_tf32)
 
     result = (read(args.single).stats if args.single else
               compare([(read(a), read(b)) for a, b in args.pair], args.block, args.draws))
