@@ -90,6 +90,72 @@ def test_models(version, fuse, compile_):
 
 
 @pytest.mark.parametrize("version", [2, 3])
+def test_single_match_tail(version, monkeypatch):
+    from functools import lru_cache
+    from train.common import learner_fusion
+
+    torch.manual_seed(7)
+    torch._dynamo.reset()
+    pair = models(version, True)
+    calls = []
+    compile_fn = torch.compile
+
+    def tracked(method, **options):
+        # Exercise Dynamo guards without repeating test_models' AOT compilation.
+        options["backend"] = "eager"
+        compiled = compile_fn(method, **options)
+
+        def run(module, *args, **kwargs):
+            calls.append((type(module).__name__, method.__name__))
+            return compiled(module, *args, **kwargs)
+        return run
+
+    # Keep the instrumented wrappers local to this test.
+    monkeypatch.setattr(torch, "compile", tracked)
+    local_cache = lru_cache(None)(learner_fusion._compiled.__wrapped__)
+    monkeypatch.setattr(learner_fusion, "_compiled", local_cache)
+    cases = []
+    for matches, rows in ((3, 12), (1, 6 if version == 2 else 1), (2, 10)):
+        data = batch(rows, 7, "cpu")
+        inputs = data[0]
+        inputs.streams.rounds[:, 3:] = 1
+        inputs.round_index.fill_(1)
+        inputs.match_index.remainder_(matches)
+        inputs.one_decision_per_stream = False
+        cases.append((data, step(pair, data), gradients(pair)))
+
+    # One event specializes the encoder. BOS alone also specializes its readers.
+    for events in (1, 0):
+        data = batch(12, events, "cpu")
+        data[0].match_index.remainder_(3)
+        cases.append((data, step(pair, data), gradients(pair)))
+
+    before, breaks, recompiles = dynamo_counts()
+    with accelerated(pair, fused_layer_norm=False, compile_learner=True):
+        for i, (data, ref, grad) in enumerate(cases):
+            calls.clear()
+            out = step(pair, data)
+            got = gradients(pair)
+            torch.testing.assert_close(out, ref, atol=1e-5, rtol=1e-5)
+            torch.testing.assert_close(got, grad, atol=1e-5, rtol=1e-5)
+            if i == 0:
+                normal = calls.copy()
+                assert len(set(normal)) == (7 if version == 2 else 4)
+            elif i == 1:
+                assert torch.equal(out, ref)
+                if version == 2:
+                    assert torch.equal(got, grad)
+                # Two encoded rounds, one completed round and one decoder context.
+                assert set(calls) == ({
+                    ("HistoryActor", "encode_stream"), ("RankFieldPrivateEncoder", "forward"),
+                    ("HistoryCritic", "forward"),
+                } if version == 2 else set())
+            elif i == 2:
+                assert calls == normal
+            assert dynamo_counts() == (before + len(normal), breaks, recompiles)
+
+
+@pytest.mark.parametrize("version", [2, 3])
 def test_save_resume(tmp_path, version):
     keys = {"compile_learner", "fused_layer_norm"}
     if version == 2:

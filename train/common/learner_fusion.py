@@ -1,5 +1,6 @@
 """Scoped learner accelerators. Never wrap registered modules or optimizer parameters."""
 from contextlib import contextmanager
+from dataclasses import fields, is_dataclass
 from functools import lru_cache, wraps
 from inspect import signature
 from types import MethodType
@@ -12,15 +13,30 @@ from torch import Tensor, nn
 # Each entry is a complete method and its tensors with a variable history
 # dimension. Keep the two model families import-independent.
 _BLOCKS = {
-    "HistoryActor": {"encode_stream": ("tokens", "rounds", "phases"), "router_core": ()},
+    "HistoryActor": {
+        "encode_stream": ("tokens", "rounds", "phases"),
+        "router_core": ("rank_tokens.keys", "rank_tokens.values", "rank_tokens.positions"),
+    },
     "RankFieldPrivateEncoder": {"forward": ()},
     "PrivateCrossDecoder": {"forward": ("encoded", "pos_seat", "pos_round")},
     "RoundSummarizer": {"forward": ("encoded", "pos_seat")},
-    "BeliefGrid": {"forward": ("memory", "positions")},
+    "BeliefGrid": {"forward": ("memory", "positions", "cached_kv")},
     "HistoryCritic": {"forward": ()},
     "PublicHistory": {"public_stack": ("t", "p"), "summary_stack": ("t", "p")},
-    "Borel3Actor": {"_score": ("visible",)},
+    "Borel3Actor": {"_score": ("history", "visible")},
 }
+
+
+def _tensor_args(name, value):
+    if isinstance(value, Tensor):
+        if value.ndim:
+            yield name, value
+    elif is_dataclass(value):
+        for field in fields(value):
+            yield from _tensor_args(f"{name}.{field.name}", getattr(value, field.name))
+    elif isinstance(value, (list, tuple, dict)):
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from _tensor_args(name, item)
 
 
 @lru_cache(None)
@@ -38,14 +54,22 @@ def _compiled(method, device: str, history: tuple[str, ...]):
         if not torch.is_grad_enabled():
             return method(module, *args, **kwargs)
         values = params.bind(module, *args, **kwargs).arguments
-        tensors = {k: x for k, x in values.items() if isinstance(x, Tensor) and x.ndim}
-        if len(next(iter(tensors.values()))) < 2:
-            return method(module, *args, **kwargs)
-        for name, x in tensors.items():
-            if x.size(0) > 1:
-                torch._dynamo.mark_dynamic(x, 0)
-            if name in history and x.size(1) > 1:
-                torch._dynamo.mark_dynamic(x, 1)
+        # A tail can have many decisions but only one public context.
+        # Check all axes before marking any inputs, including nested grid KV.
+        dynamic = []
+        for key, value in values.items():
+            for name, x in _tensor_args(key, value):
+                if name == "cached_kv" and x.ndim == 6:
+                    # Decoder cache: [layers, 2, batch, heads, time, depth].
+                    axes = (2, 4)
+                else:
+                    axes = (0, 1) if name in history else (0,)
+                for axis in axes:
+                    if x.size(axis) < 2:
+                        return method(module, *args, **kwargs)
+                    dynamic.append((x, axis))
+        for x, axis in dynamic:
+            torch._dynamo.mark_dynamic(x, axis)
         # A view can be backed by an unrelated dimension that happens to
         # match on the first batch (e.g. contexts * history == 16 rank slots).
         # mark_dynamic on the view alone cannot prevent that equality guard.
