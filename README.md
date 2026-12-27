@@ -10,7 +10,7 @@
   <a href="https://github.com/XiyaoWang0519/Borel/releases/tag/models"><img src="docs/assets/badge-models.svg" alt="Download models"></a>
 </p>
 
-<p align="center"><a href="#benchmarks">Benchmarks</a> · <a href="#borel-2-in-training">Borel 2</a> · <a href="#play-against-it">Play a match</a> · <a href="#checkpoints">Models</a> · <a href="#build-and-test">Build</a></p>
+<p align="center"><a href="#benchmarks">Benchmarks</a> · <a href="#borel-2-in-training">Borel 2</a> · <a href="#play-against-it">Play a match</a> · <a href="#checkpoints">Models</a> · <a href="#build-and-test">Build</a> · <a href="docs/reports/README.md">Experiments</a></p>
 
 Borel is an open-source platform for training and evaluating Guandan agents. Four players compete in teams of two. Your partner sits across from you. You can see what they play, but you can’t see their hand or tell them what to do. **Can two players learn to cooperate through self-play alone?**
 

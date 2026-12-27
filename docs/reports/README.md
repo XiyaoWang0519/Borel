@@ -1,15 +1,33 @@
 # 实验报告索引
 
-先看[现在离第一有多远](../STATUS.md)。找原因时，从[牌力与复盘](../topics/deal-luck-and-strength.md)、[读人](../topics/history-use.md)、[出牌与天梯](../topics/action-set-and-botzone.md)或[训练速度](../topics/speed.md)进入。查一次具体实验再展开下方目录。
+先看[项目现状](../STATUS.md)。按问题查目前的结论，读[牌力与复盘](../topics/deal-luck-and-strength.md)、[读人](../topics/history-use.md)、[出牌与天梯](../topics/action-set-and-botzone.md)、[训练信号](../topics/critic-and-advantage.md)或[训练速度](../topics/speed.md)。
 
-**Borel 2** 已正式训练，见[训练配置](../TRAINING.md#3-the-live-recipe)和[项目现状](../STATUS.md)。第一代已收官。〔现行〕表示仍采信，〔历史〕和〔已被取代〕保留原始依据，〔负结果〕保留没有建立收益的尝试。〔计划·未执行〕没有结果，也不授予启动许可。9–10 月部分本地产物已不在，11 月 29 日移除的脚本可用 `git show 767f7f9:<path>` 查看。
+**按实验找原始记录**　[勘误](#复核与勘误) · [对打](#棋力与牌局复盘) · [训练](#训练运行与配方) · [历史](#模型用不用历史) · [规则和天梯](#出法进贡与-botzone) · [搜索](#搜索) · [提速](#训练速度) · [故障](#耽误过训练的故障) · [算力](#算力平台) · [计划](#计划与讨论) · [项目记录](#项目记录) · [早期存档](#早期存档)
+
+**引用前先看条目末尾的勘误。** 〔现行〕只采信更正后仍成立的部分。〔负结果〕表示这次没有建立收益。〔计划·未执行〕和〔部分执行〕说明进度。〔历史〕和〔已被取代〕保留当时依据。计划本身不授予启动许可。
+
+<details>
+<summary>用关键词检索或按日期列出全部报告</summary>
+
+在仓库根目录运行。第一条按关键词查标题、文件名、标签和摘要，可把“搜索蒸馏”换成“权重平均”“Borel 2”或“负结果”。第二条直接从本页生成按日期倒序的清单，末尾加 <code>| grep -iF 'Borel 2'</code> 可缩小范围。
+
+```sh
+git grep -h '^- 20' -- docs/reports/README.md | grep -iF '搜索蒸馏'
+git grep -h '^- 20' -- docs/reports/README.md | LC_ALL=C sort -r
+```
+
+需要查正文时用 `git grep -ilF '关键词' -- ':(glob)docs/reports/*.md'`。旧报告有些原件只在实验机器上，见[本地证据说明](../README.md#evidence-and-history-dated-records)。
+
+</details>
 
 ## 复核与勘误
 
 - 2026-12-26 · [273 篇报告的更正、重算与补测](recheck-2026-12-26.md) · 〔现行〕 — [按原编号逐篇查阅](data/recheck-2026-12-26/corrections.md)。原始报告留存，引用受影响的结果时以日期较新的更正为准。
 
+## 棋力与牌局复盘
+
 <details>
-<summary>1. 棋力与牌局复盘</summary>
+<summary>对打成绩、换搭档、逐手复盘</summary>
 
 看上榜选择，先读下方的 12 月评测。看训练进步，用每局净赢几级。看天梯模拟，用两局合计定胜负，每 100 组得几分。两种分数不能直接换算。[11 月汇总](strength-summary-2026-11-29.md)和[10 月汇总](strength-summary-2026-10-04.md)保留旧配方的结果。
 
@@ -36,22 +54,17 @@
 - 2026-12-12 · [Theorem 的双上、单局胜率和不同队友](theorem-partner-2026-12-12.md) · 〔现行〕 — 重算 26 个存档，再用 240 副交叉换队友。后期单局胜率与双上不同步，没检出同版搭档额外优势。
 - 2026-12-11 · [Theorem 和 Sketch 在哪些牌上会做不同选择](theorem-sketch-2026-12-11.md) · 〔现行〕 — 两份 Botzone 权重在打 2 无进贡的 520 副中换座，Theorem 胜率 57.40% [55.29%, 59.42%]。同牌过牌率接近，接单张、留炸和开局领顺子有差别。
 
-- 2026-12-04 · [能用整手炸弹拿头游时，u25792 为什么还会过牌](finish-or-pass-u25792-2026-12-04.md) · 〔现行〕 — 20,000 副里有 1,627 局面对对手能炸完却过牌。改为直接走完可多赢 34 局，每个改动局平均少赢 0.047 级。
-
-- 2026-12-04 · [近期训练复盘与两条线的同训练量对照](recent-training-runs-2026-12-04.md) · 〔现行〕 — 主线最近的进步主要来自己方双下变多、对方双下变少。放开公开统计的训练线在 3.01 亿和 4.06 亿次决策均未显出优势。
-
-- 2026-12-03 · [u18476 连续完成十局天天爱掼蛋排位](ttigd-ranked-u18476-2026-12-03.md) · 〔现行〕 — 十局 3 胜 7 负，183 次出牌或过牌逐手核对一致。第 44 局实际完成了我方接风。
-
-- 2026-12-03 · [第一顺、开局和新旧存档的同牌选择](first-straight-and-checkpoints-2026-12-03.md) · 〔现行〕 — 面对第一顺，有炸时 DanLM 比 u16740 多炸 1.0 个百分点，区间跨零；旧主线替选 160 个后半局领出，平均多赢 0.150 级 [0.019, 0.291]。
-
-- 2026-12-03 · [u16740 对 DanLM：顺子该不该领，下家第一拍值多少](u16740-straight-leads-2026-12-03.md) · 〔现行〕 — 160 个后半局领出重打 960 次。换领法有 18 手改变赢家；只换下家第一拍，有 3 手反转哪种领法更好。跨局识别收益待测。
-
-- 2026-12-03 · [DanLM 不再只能在 Mac 上跑：自己重写它的运行代码，在 Linux 上评测（2026-12-03）](danlm-on-linux-2026-12-03.md) · 〔现行〕 — 8,000 局同分的结论保留。旧计数遗漏单张逢人配的其他声明，零次不能证明从未发生。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#022)
-- 2026-12-03 · [u16740 与旧主线 u195450 直接对打](h2h-u16740-u195450-2026-12-03.md) · 〔现行〕 — 4,000 副复式、不进贡，旧主线用它训练时的出法：u16740 每局多赢 0.145 级 [0.109, 0.181]；旧主线被迫用今天出法时为 +0.338。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#023)
-- 2026-12-03 · [被遮住的"各家打过什么"，模型读出来了吗](masked-readout-2026-12-03.md) · 〔现行〕 — u20212 的内部状态只带很少一点：猜各家各点数打过几张，没遮的输入解释 36.8%，加上状态 38.5%，完整观察 99%；u8809 相近。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#024)
 - 2026-12-05 · [u33728 棋力评测，以及不遮挡对照的进展](greedy-fresh-u33728-2026-12-05.md) · 〔现行〕 — 补记了终版 u36000：+0.200 [+0.184, +0.215]，和 u33728 同牌没有差别。22.10 亿决策，20,000 副对 DanLM 每局 +0.198 级 [+0.182, +0.214]，胜率 52.84%；同牌比 u31124 多赢 0.085 级 [0.064, 0.105]。不遮挡对照到 14 亿决策和主线没有稳定差别。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#025)
+- 2026-12-04 · [能用整手炸弹拿头游时，u25792 为什么还会过牌](finish-or-pass-u25792-2026-12-04.md) · 〔现行〕 — 20,000 副里有 1,627 局面对对手能炸完却过牌。改为直接走完可多赢 34 局，每个改动局平均少赢 0.047 级。
+- 2026-12-04 · [近期训练复盘与两条线的同训练量对照](recent-training-runs-2026-12-04.md) · 〔现行〕 — 主线最近的进步主要来自己方双下变多、对方双下变少。放开公开统计的训练线在 3.01 亿和 4.06 亿次决策均未显出优势。
 - 2026-12-04 · [u27652 棋力评测，以及新模型上 Botzone](greedy-fresh-u27652-2026-12-04.md) · 〔现行〕 — 18.12 亿决策，20,000 副对 DanLM 每局 +0.124 级 [+0.107, +0.139]，胜率 51.55%；同牌比 u25792 多赢 0.031 级 [0.010, 0.052]。Botzone 出牌程序支持新结构，u27652 作为 GuanZero v8 上线（不开搜索）。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#026)
 - 2026-12-04 · [11 月 30 日训练线第三段终点 u25792 棋力评测](greedy-fresh-u25792-2026-12-04.md) · 〔现行〕 — 16.90 亿决策，20,000 副对 DanLM 每局 +0.093 级 [+0.078, +0.110]，胜率 50.98% [50.59%, 51.34%]，首次明确赢过 DanLM；同牌前 4,000 副较 u20212 多赢 0.077 级 [0.033, 0.121]。
+- 2026-12-03 · [u18476 连续完成十局天天爱掼蛋排位](ttigd-ranked-u18476-2026-12-03.md) · 〔现行〕 — 十局 3 胜 7 负，183 次出牌或过牌逐手核对一致。第 44 局实际完成了我方接风。
+- 2026-12-03 · [第一顺、开局和新旧存档的同牌选择](first-straight-and-checkpoints-2026-12-03.md) · 〔现行〕 — 面对第一顺，有炸时 DanLM 比 u16740 多炸 1.0 个百分点，区间跨零；旧主线替选 160 个后半局领出，平均多赢 0.150 级 [0.019, 0.291]。
+- 2026-12-03 · [u16740 对 DanLM：顺子该不该领，下家第一拍值多少](u16740-straight-leads-2026-12-03.md) · 〔现行〕 — 160 个后半局领出重打 960 次。换领法有 18 手改变赢家；只换下家第一拍，有 3 手反转哪种领法更好。跨局识别收益待测。
+- 2026-12-03 · [DanLM 不再只能在 Mac 上跑：自己重写它的运行代码，在 Linux 上评测（2026-12-03）](danlm-on-linux-2026-12-03.md) · 〔现行〕 — 8,000 局同分的结论保留。旧计数遗漏单张逢人配的其他声明，零次不能证明从未发生。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#022)
+- 2026-12-03 · [u16740 与旧主线 u195450 直接对打](h2h-u16740-u195450-2026-12-03.md) · 〔现行〕 — 4,000 副复式、不进贡，旧主线用它训练时的出法：u16740 每局多赢 0.145 级 [0.109, 0.181]；旧主线被迫用今天出法时为 +0.338。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#023)
+- 2026-12-03 · [被遮住的"各家打过什么"，模型读出来了吗](masked-readout-2026-12-03.md) · 〔现行〕 — 这次分割中，加入内部状态后解释的变化从 36.8% 增到 38.5%。不能据此断言实战不知道谁出过什么。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#024)
 - 2026-12-03 · [11 月 30 日训练线第三段 u20212 棋力评测](greedy-fresh-u20212-2026-12-03.md) · 〔历史〕 — 13.25 亿决策，对 DanLM 每局 +0.019 级 [−0.019, +0.056]，胜率 50.35%，首次为正但区间跨零；较 u16740 多赢 0.075 级 [0.027, 0.120]；首级对原版 DanZero +0.935 级、胜率 65.6%（u8809 为 +0.671）。
 - 2026-12-03 · [11 月 30 日训练线第二段 u16740 棋力评测](greedy-fresh-u16740-2026-12-03.md) · 〔历史〕 — 10.97 亿决策，对 DanLM 每局 −0.056 级 [−0.091, −0.018]，胜率 48.64%；较同线 u8809 多赢 0.163 级 [0.118, 0.212]。第二段 23525 运行正常。
 - 2026-12-02 · [11 月 30 日训练线第一段终点 u8809 棋力评测](greedy-fresh-u8809-2026-12-02.md) · 〔历史〕 — 5.77 亿决策，对 DanLM 每局 −0.219 级，胜率 46.05%；较同线 u5332 多赢 0.129 级 [0.081, 0.176]。首段正常结束，23525 已自动续交。
@@ -71,7 +84,7 @@
 
 ### 10 月 30 日–11 月 12 日：旧主线从进步到停滞
 
-- 2026-11-12 · [Main u195450 versus u184140 on 20,000 reused DanLM deals — November 12, 2026](main-u195450-danlm-2026-11-12.md) · 〔现行〕 — 旧主线 u195450 为 −0.131（20,000 副），比 u184140 高 0.072 级，是本项目测过的最强存档。
+- 2026-11-12 · [Main u195450 versus u184140 on 20,000 reused DanLM deals — November 12, 2026](main-u195450-danlm-2026-11-12.md) · 〔现行〕 — 在重复使用的牌中，两版共同完成 19,934 副。u195450 相对 u184140 每局多赢 0.072 级。只比较这两版。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#041)
 - 2026-11-10 · [Main u184140 versus DanLM — November 10, 2026](main-u184140-danlm-2026-11-10.md) · 〔已被取代 → [2 万副新牌复测](main-danlm-fresh-20000-2026-11-10.md)〕 — 重复使用的 4,000 副牌上，u184140 比 u155248 高 0.021 级，分不出。
 - 2026-11-10 · [Main u184140 versus u155248 on 20,000 fresh DanLM deals — November 10, 2026](main-danlm-fresh-20000-2026-11-10.md) · 〔历史〕 — 2 万副新牌上 u184140 与 u155248 持平（差 +0.003 级），两者都约 −0.205。
 - 2026-11-08 · [Main strength curve — November 8, 2026](main-curve-2026-11-08.md) · 〔历史〕 — 四个存档打同一批牌：u111202 到 u130076 进步 0.068 级，u130076 到 u155248（多练 16.5 亿决策）没有可测进步。
@@ -89,18 +102,22 @@
 - 2026-10-06 · [对 DanLM 的对局复盘：主线学到了什么、还差什么（2026-10-06）](danlm-game-review-2026-10-06.md) · 〔历史〕 — 看 m3 的牌局：炸弹时机已接近 DanLM；短板是手牌结构、残局和固定的进贡规则。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#053)
 - 2026-10-06 · [主线 Transformer 打法演变（2026-10-06）](style-evolution-2026-10-06.md) · 〔历史〕 — 从 u675 到 m2 对 B11 由 −0.49 到 +1.58 级：学会把炸弹留到残局、给快走完的队友让路。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#054)
 - 2026-10-04 · [Strength against DanLM, summary (October 4, 2026, updated with u20264, the October 5 search curve, m1 and m2 on October 6, m3 and m4 on October 8, m5 to m7 on October 12)](strength-summary-2026-10-04.md) · 〔现行〕 — 到 m7（−0.334）为止的全部对 DanLM 数字、搜索增益和参数量对比；之后的点看 11 月 29 日汇总。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#055)
-- 2026-10-03 · [OpenGuanDan ladder: u9989 against the 1st competition bots](ogd-ladder-u9989-2026-10-03.md) · 〔历史〕 — u9989 打 16 个比赛机器人：输给 1 个（25%），对 3 个略占上风（55–60%），明显胜过其余 12 个（84–100%）。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#056)
+- 2026-10-03 · [OpenGuanDan ladder: u9989 against the 1st competition bots](ogd-ladder-u9989-2026-10-03.md) · 〔历史〕 — u9989 对 16 个机器人的胜率有 1 个为 25%、3 个为 55%–60%、其余为 84%–100%。旧区间未按换座配对，中间三项只看点值。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#056)
 - 2026-09-29 · [主线终点怎么打牌：u2623 对 B11 与 u0844 的打法统计（2026-09-29）](history-play-style-2026-09-29.md) · 〔历史〕 — u2623 与 B11 的打法差别：领更大的单张、更省炸弹，炸队友的比例 0.3% 对 1.2%。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#057)
 
 </details>
 
-<details>
-<summary>2. 训练运行与配方</summary>
+## 训练运行与配方
 
-Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下面保留第一代的启动记录和第二代的早期方案。
+<details>
+<summary>正式训练、试跑、配置选择</summary>
+
+Borel 2 的实际配置和版本见[训练指南](../TRAINING.md#3-the-live-recipe)。
 
 ### 12 月：新架构的训练和计划
 
+- 2026-12-26 · [Borel 2 从 u12506 起为什么改配方](borel2-recipe-2026-12-26.md) · 〔现行〕 — 新组合一小时完成 356 次更新，原组合 294 次。相同时间训练后对打未分出高下。附正式段 u12507–16824 的配置。
+- 2026-12-26 · [Borel 2 近期存档权重平均和快照概率](borel2-sample-efficiency-2026-12-26.md) · 〔现行〕 — 两次各取最近两份等权平均，都赢过对应的最新单份存档。减少旧对手让更多出牌用于学习，小模型等时对打未确认收益。
 - 2026-12-23 · [从一手牌的选择出发设计 Borel 3](borel3-model-design-2026-12-23.md) · 〔现行〕 — 公开历史和当前局面共用一套 Transformer。原案先试 59 个位置，同日改用 [64 个位置和张数预测](../topics/critic-and-advantage.md#borel-3-的训练设想)，59 个位置保留作对照。逐墩推演和牌力仍待验证。
 - 2026-12-22 · [Borel 3 第一性原理大重构与潜空间推演研究计划](borel3-latent-reasoning-plan-2026-12-22.md) · 〔计划·未执行〕 — 先过候选瘦身（优先静态 128）与统一主干（优先 68 槽＋8 查询槽）两关，并行摸底三四家多世界搜索；随后在极简底座上做 2×2 等算量循环对比（拆开计算深度与预测跨度），显式分叉小沙盘按配对统计门槛降为储备，最后验收刹车头。Borel 2 正式训练不变。
 - 2026-12-20 · [Borel 2 开训前的 Colab 检查](borel2-colab-2026-12-20.md) · 〔现行〕 — 完整模型从零更新、暗牌和未来事件隔离、显存、断点恢复、训练编号修复及可复查的启动工具。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#060)
@@ -115,11 +132,11 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 - 2026-12-09 · [Borel 2 原研究路线与阶段 0 验证方案](borel2-research-plan-2026-12-09.md) · 〔计划·未执行〕 — 保留原始设计与诊断依据。12 月 14 日已调整优先级，旧排期、逐项短跑和统一淘汰门槛不再沿用，定型前先读上方收官清单。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#068)
 - 2026-12-07 · [Theorem 启动记录和初期对打](c-tier-run-2026-12-07.md) · 〔历史〕 — 在两张 RTX PRO 6000 上从零训练，12 月 17 日收官。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#069)
 - 2026-12-07 · [Lemma 启动记录与每局摘要试跑收尾](bplus-run-2026-12-07.md) · 〔历史〕 — 采用 15 点数前端和每局摘要，12 月 19 日收官。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#070)
-- 2026-12-06 · [路线 A 训练启动记录，以及“军师”训练线的收尾（2026-12-06）](routea-run-2026-12-06.md) · 〔已停〕 — 作业 23860 于 12 月 6 日 17:43 从头开训，12 月 7 日 02:59 为换上 B+ 停在 u2994（1.96 亿决策；12 月 7 日晚补评 −0.553，同牌同训练量 B+ 高 0.233 级）；“军师”线停在 u7123，u6448 对 DanLM −0.266 [−0.303, −0.228]，同牌比 11 月 30 日 u5332 高 0.083。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#071)
+- 2026-12-06 · [每局摘要版的启动与前一版收尾](routea-run-2026-12-06.md) · 〔历史〕 — 每局摘要版停在 u2994。两线都取 u1984 时，Lemma 每局多赢 0.233 级 [0.187, 0.280]。改与前者 u2994 比则多赢 0.230 级。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#071)
 - 2026-12-06 · [计划（v2 定稿，对齐 B 档 Scale-up）：面向掼蛋的 15 点数结构化前端 + 候选直读点数抽屉（2026-12-06）](rank-field-frontend-plan-2026-12-06.md) · 〔现行〕（12 月 7 日已随 B+ 合入 `cf3b254` 并开训，[启动记录](bplus-run-2026-12-07.md)） — 1,849 维无损拆解 + 27 位显式配子位 + 大小王独立投影 + 顺子/动态大小双序偏置 + `Linear(16×D→1024)` 无瓶颈汇合 + 候选最多 5 点数张数加权直读汇入军师 `cand_0`（`Pass` 归一化后置零），B+ 总计 4,326 万参数。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#072)
 - 2026-12-06 · [计划（v2 定稿，吸收双审意见）：训练内真底牌 1 层 4 路实打反事实策略梯度与阶段 0 离线验证（2026-12-06）](counterfactual-rollout-plan-2026-12-06.md) · 〔负结果〕 — 已对打的宽门槛版本变弱。按原门槛入选的是另一个版本，缺其权重，牌力未定。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#073)
 - 2026-12-06 · [每局摘要的设计与实现](route-a-round-summary-plan-2026-12-06.md) · 〔现行〕 — 每局摘要已实现。编码固定时压缩模块随座位轮换。原始事件重新编码后不保证这一点。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#074)
-- 2026-12-04 · [计划（v2 定稿）：经 8 位军师的 4 轮深层候选交互网络（含共享 Loop 开关）与 Scale-up 方案（2026-12-04）](loop-transformer-plan-2026-12-04.md) · 〔现行〕（12 月 5 日按 4 轮不共享实现并开训，作业 23810；现在的路线 A 沿用） — 吸收 GPT 与 Claude 双审实测（均值 ~46、峰值 4,132～5,008 候选）及牌主定夺的 v2 定稿：放弃 $O(C^2)$ 候选全注意力，改用 8 位军师线性中转（ISAB）、主推 4 轮不共享（选项 A）并保留共享 Loop 开关、Critic 加宽到 1024×3 保留标量头；先用 u25792 真实长尾批次单测速度再全量接入。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#075)
+- 2026-12-04 · [计划（v2 定稿）：经 8 位军师的 4 轮深层候选交互网络（含共享 Loop 开关）与 Scale-up 方案（2026-12-04）](loop-transformer-plan-2026-12-04.md) · 〔历史〕 — 12 月 5 日按四轮不共享的设计开训，12 月 9 日移除共享开关。原测速用分项中位数估算。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#075)
 
 ### 11 月：新配方、加宽版、旧主线收尾
 
@@ -130,7 +147,7 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 - 2026-11-17 · [多层序列解码器、记牌器输入裁剪与最近邻对对手池实现及预检（2026-11-17）](sequence-decoder-nearest-pair-2026-11-17.md) · 〔计划·未执行〕 — 多层历史解码器和“合并最近邻”对手池已写好并通过检查，但没有训练：11 月 20 日放弃，改做加宽版。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#080)
 - 2026-11-08 · [Main next-on / filtered continuation — November 8, 2026](main-filtered-next-on-2026-11-08.md) · 〔历史〕 — 旧主线从 u155773 起换成按强度和打法筛选的对手池；之后到 u195450 有进步，再往后停滞。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#081)
 - 2026-11-04 · [Main bounded resume — November 4, 2026](main-bounded-resume-2026-11-04.md) · 〔历史〕 — 旧主线从 u111202 在 Velocity 上恢复训练，并改成每 12 小时一段自动续跑。
-- 2026-11-04 · [Next-coefficient endpoint evaluation — November 4, 2026](next-coef-paired-2026-11-04.md) · 〔历史〕 — 四种“预测下一手”任务的权重：只有完全关掉的那组区间整体高于起点（+0.089 级 [+0.038, +0.139]），四组互相分不出。
+- 2026-11-04 · [Next-coefficient endpoint evaluation — November 4, 2026](next-coef-paired-2026-11-04.md) · 〔历史〕 — 关闭组相对起点净级差为正。各组多练的步数不同，四组间未分出高下。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#083)
 - 2026-11-03 · [Velocity league continuation — November 3, 2026](league-resume-2026-11-03.md) · 〔历史〕 — 两种对手池的对比实验恢复并训到 u130000；比较结果见第 1 节两篇 11 月 4 日报告。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#084)
 
 ### 10 月：辅助任务、学习率、集群运行
@@ -138,7 +155,7 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 - 2026-10-25 · [Velocity NFS relief: node-local env and GPU allocation (October 25–26, 2026)](velocity-nfs-staging-2026-10-25.md) · 〔现行〕 — Velocity 的 /home 读小文件很慢（import numpy 要 18 秒），作业必须从节点本地内存盘运行。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#085)
 - 2026-10-20 · [Train-time `next_coef` knob (2026-10-20)](next-coef-knob-2026-10-20.md) · 〔历史〕 — 给“预测下一手”任务单独加了权重开关；训练结果见 11 月 4 日报告。
 - 2026-10-20 · [Aux-loss balance screen: next vs PPO on real minibatches (2026-10-20)](aux-loss-balance-screen-2026-10-20.md) · 〔历史〕 — 四批真实数据上，“预测下一手”对读历史部分的梯度是出牌目标的 25–119 倍，四批里三批方向相反。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#087)
-- 2026-10-06 · [主线长跑指标复核（2026-10-06）](training-review-2026-10-06.md) · 〔历史〕 — 主线 21.8 亿决策时的快照：训练稳定、仍在进步。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#088)
+- 2026-10-06 · [主线长跑指标复核（2026-10-06）](training-review-2026-10-06.md) · 〔历史〕 — 运行到 21.787 亿次决策，牌力只评到 18.285 亿次。后者对 DanLM 共 3,998 副，每局 −1.151 级 [−1.189, −1.113]。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#088)
 - 2026-10-04 · [Learning-rate decay and weight averaging (October 3-4, 2026)](lr-decay-weight-avg-2026-10-04.md) · 〔历史〕 — 多练一晚 u20264 到 −1.356；降学习率内部 +0.05、对 DanLM 几乎没差，权重平均收益小。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#089)
 - 2026-10-02 · [Auxiliary heads on the history encoder (October 2, 2026)](aux-heads-2026-10-02.md) · 〔历史〕 — 加三个辅助任务后 u15094 为 −1.558，比对照高 0.077 级（只有一个种子），予以保留。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#090)
 
@@ -146,7 +163,7 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 
 - 2026-09-29 · [主线续训 8 小时（快照合批 + 显存修剪）与 256 副牌评估（2026-09-29）](history-longrun-batched-2026-09-29.md) · 〔历史〕 — 主线练到 1.72 亿决策（u2623），与 B11 打平或略强。
 - 2026-09-28 · [大模型通宵训练：1,024 桌 × 7.3 小时（2026-09-28）](history-overnight-large-2026-09-28.md) · 〔历史〕 — 这里的“大模型”是旧主线最开头的第一次长跑（4,420 万决策），不是 11 月的加宽版：对 B11 −0.36、对 M1 +0.87，当时最强的 Transformer。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#092)
-- 2026-09-27 · [T7 results: shared versus explicit opponent-response connection](history-response-results-2026-09-27.md) · 〔历史〕 — 把“预测对手如何应对”当辅助任务约 +0.3 级；把预测直接喂给出牌打分没有更好。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#093)
+- 2026-09-27 · [T7 results: shared versus explicit opponent-response connection](history-response-results-2026-09-27.md) · 〔历史〕 — 预测回应作为辅助任务的约 +0.3 级是探索性点估计。等时间的各组实际训练了 928–1,020 步。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#093)
 - 2026-09-27 · [容量 × 对手池 2×2（熵系数 0.03 配方）](history-factorial-2026-09-27.md) · 〔负结果〕 — 只练 420 万决策时，加大网络、加宽对手池都没有好处。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#094)
 - 2026-09-27 · [固定预算探索筛查与 B 谱系续训：结果](history-budget-results-2026-09-27.md) · 〔历史〕 — 熵系数 0.03 为 +0.17 级（三个种子都为正，但未过门槛）；随机出牌 2% 没有收益且训练不稳。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#095)
 - 2026-09-27 · [固定预算探索筛查与 B 谱系续训：源码核对与冻结方案](history-budget-protocol-2026-09-27.md) · 〔已被取代 → [结果](history-budget-results-2026-09-27.md)〕 — 上一条实验的冻结方案，已执行。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#096)
@@ -167,8 +184,10 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 
 </details>
 
+## 模型用不用历史
+
 <details>
-<summary>3. 模型用不用历史</summary>
+<summary>换历史、跨局习惯、对手识别</summary>
 
 先读专题页 [模型用不用历史](../topics/history-use.md)；想看报告原文，读 [10 月总报告](history-utilization-investigation-summary-2026-10-17.md)、[机制诊断](history-root-cause-2026-11-12.md) 和 [11 月 15 日的识别诊断](history-identification-2026-11-15.md)。11 月 12–15 日及更早的报告测的都是旧主线；加宽版的换历史检查见第 1 节 large-vs-old-1300M；Sketch u16740 的换历史检查写在 12 月的计划里。
 
@@ -178,14 +197,14 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 
 - 2026-12-03 · [往模型内部加一个随机方向，能不能变出一个有自己打法的强手（2026-12-03）](latent-style-directions-2026-12-03.md) · 〔现行〕 — 更正首选动作比较。原版与自身应为零改选，方向 3 实际改选 16.4%。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#109)
 - 2026-12-03 · [哪些权重会改变接炸习惯？DanLM 与 u17856 的同牌实验](style-weights-2026-12-03.md) · 〔现行〕 — 各改最后一层的 16 个权重，有炸可接时 u17856 从 11.4% 调到 10.6% 或 12.4%，DanLM 从 19.2% 调到 14.7% 或 31.7%。256 副换座对打，DanLM 两种改法都明显变弱。
-- 2026-12-03 · [计划：让对手各有打法，教模型从前几局读出对手（2026-12-03）](opponent-styles-plan-2026-12-03.md) · 〔计划·未执行〕 — u16740 换掉前几局出牌只变 1.65%，原因是陪练没有个人习惯；计划先从基础模型分出"搏双上""防双下"两个只改算分的分支，重打检验摸清它们能不能多赢，值钱再训练读人；不用人工标注和真人牌局。
+- 2026-12-03 · [计划：让对手各有打法，教模型从前几局读出对手（2026-12-03）](opponent-styles-plan-2026-12-03.md) · 〔计划·未执行〕 — u16740 拼接等长的其他比赛历史后，出牌概率平均变化 1.65%。原因未确定。拟用不同计分方式训练陪练再测。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#111)
 
 ### 11 月 12–15 日：信息在哪一步丢了
 
 - 2026-11-15 · [u195450 / filtered：历史可识别性、逐层读取与条件行为诊断](history-identification-2026-11-15.md) · 〔现行〕 — 公开历史确实能认出对手：看 3 局能拿到 79% 的预测收益；但学出来的探针仍没有稳定收益，问题更像“怎么提取”，而不是没有信息。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#112)
 - 2026-11-15 · [u195450 / filtered 池：同手牌策略差异与隐藏手牌平均后的身份收益](filtered-identity-oracle-2026-11-15.md) · 〔历史〕 — 旧配牌含违反进还贡的样本。合法性重加权后，牌型结果方向保留。原池具体动作尚未重测。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#113)
 - 2026-11-14 · [u195450 历史读取：诊断头、query、定位与汇聚 — 2026-11-14](history-reader-mechanism-2026-11-14.md) · 〔历史〕 — 先逐条处理历史再取最大值，可恢复 94.7% 的历史事实（先平均只有 64%）；瓶颈在定位和汇总。
-- 2026-11-14 · [u195450 下一步出牌预测：读取结构 × 容量 — 2026-11-14](history-next-prediction-2026-11-14.md) · 〔负结果〕 — 换更大或改进的读取结构，仍学不会用历史预测对手下一手。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#115)
+- 2026-11-14 · [u195450 下一步出牌预测：读取结构 × 容量 — 2026-11-14](history-next-prediction-2026-11-14.md) · 〔负结果〕 — 800 场训练来自 400 个牌种子。本次验证选出的较大模型未见额外预测收益。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#115)
 - 2026-11-14 · [u195450 历史事实解码与读取模块可学习性 — 2026-11-14](history-answer-learnability-2026-11-14.md) · 〔历史〕 — 历史编码里能解出 95% 的事实，但原来的读取部分只有约 50%（等于瞎猜）。
 - 2026-11-13 · [u195450 / 当前 filtered 池：历史信息与分层利用诊断 — 2026-11-13](filtered-history-diagnosis-2026-11-13.md) · 〔负结果〕 — 当时的对手池 1,280 场：没有建立“历史对了就多赢”的证据，读历史的输出几乎不变。
 - 2026-11-12 · [u195450 matched versus shuffled opponent history — November 12, 2026](main-matched-history-2026-11-12.md) · 〔负结果〕 — 给对的对手历史不比打乱的历史赢得多（整场胜率 −3.1 个百分点，区间跨零）。
@@ -196,12 +215,12 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 
 - 2026-10-18 · [Private cross-attention on m7 and u86800 (October 18, 2026)](private-attention-audit-checkpoints-2026-10-18.md) · 〔历史〕 — m7 和 u86800 上几乎所有注意力头都卡死；归一化（QK-norm）能解开，但查询方向仍几乎相同。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#121)
 - 2026-10-18 · [Private cross-attention: multi-batch audit tooling and Q/K-norm prototype (2026-10-18)](private-attention-audit-2026-10-18.md) · 〔历史〕 — 写好注意力检查工具和归一化原型，只在随机权重上测过。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#122)
-- 2026-10-18 · [第 0b 阶段：跨局历史的决策价值（2026-10-18）](habit-crossround-value-2026-10-18.md) · 〔负结果〕 — 记住前几局，对两种弱习惯几乎不值钱（−0.57 和 0.00 个百分点，各 700 场）。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#123)
-- 2026-10-18 · [Split private fusion and the pass b=4 habit A/B (October 18, 2026)](fusion-split-habit-2026-10-18.md) · 〔历史〕 — 分开融合的强习惯对比：六个训练 10 月 19 日起在 Velocity 上跑，10 月 20 日完成四个；本文没有评测结果，仓库里也没找到。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#124)
+- 2026-10-18 · [第 0b 阶段：跨局历史的决策价值（2026-10-18）](habit-crossround-value-2026-10-18.md) · 〔负结果〕 — 两种弱习惯下的胜率差为 −0.57 和 0.00 个百分点。两组筛选出法都用过前局，结果只比较两种加权规则。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#123)
+- 2026-10-18 · [Split private fusion and the pass b=4 habit A/B (October 18, 2026)](fusion-split-habit-2026-10-18.md) · 〔历史〕 — 六组训练均到 u611，仍缺评测记录。没有双方都只看本局的对照，不能代替修订计划第一步。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#124)
 
 ### 10 月 17 日：知道对手是谁值多少
 
-- 2026-10-17 · [两端点不同融合方式的离线对照（2026-10-17）](qknorm-fusion-variants-2026-10-17.md) · 〔负结果〕 — 不训练、只改融合方式，能放大历史对出牌的影响，但不会让预测更准。
+- 2026-10-17 · [两端点不同融合方式的离线对照（2026-10-17）](qknorm-fusion-variants-2026-10-17.md) · 〔负结果〕 — 只改融合方式放大了历史对出牌的影响，未测到两版共同的预测改善。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#125)
 - 2026-10-17 · [GuanZero 跨局历史利用调查：QK-norm、融合机制与训练经历完整报告](history-utilization-investigation-summary-2026-10-17.md) · 〔现行〕 — 10 月调查总报告：公开历史有少量可预测信息，编码里也读得出，但对出牌影响很弱，没证明能多赢。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#126)
 - 2026-10-17 · [历史训练经历、收益信号与故障期 checkpoint 审计（2026-10-17）](history-training-audit-2026-10-17.md) · 〔历史〕 — 历史和出牌收益的梯度都能传到读历史部分；用得弱在数值故障之前就有，不能全怪那次故障。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#127)
 - 2026-10-17 · [更需要针对对手调整打法的中后盘筛查（2026-10-17）](history-opponent-sensitive-tasks-2026-10-17.md) · 〔负结果〕 — 换成中后盘：知道对手是谁反而 −0.68 个百分点，没过门槛，后续停止。 [12 月 26 日待核实](data/recheck-2026-12-26/corrections.md#128)
@@ -212,7 +231,7 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 - 2026-10-17 · [扩大配牌样本后的 Q 稳定性与决策价值](history-decision-stability-2026-10-17.md) · 〔已被取代 → [千副复验](history-decision-precision-2026-10-17.md)〕 — 样本加大后噪声变小，排序仍不稳，收益 +0.035 的区间跨零。 [12 月 26 日待核实](data/recheck-2026-12-26/corrections.md#133)
 - 2026-10-17 · [千副配牌下的 Q 稳定性与局部决策价值](history-decision-precision-2026-10-17.md) · 〔负结果〕 — 每个选择试打 1,024 副：知道对手是谁相对更强的基准为 −0.0008，没有收益。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#134)
 - 2026-10-17 · [第 0a 阶段：理想观察者多快能认出风格（2026-10-17）](habit-identifiability-2026-10-17.md) · 〔历史〕 — 算出理想观察者多快认出各种习惯；强习惯一局内就暴露，弱习惯 pass b=1、bomb b=2 适合测跨局记忆。
-- 2026-10-17 · [计划：先验证利用，再用条件习惯检验跨局读取（2026-10-17；10-18 修订）](habit-attention-ab-plan-2026-10-17.md) · 〔计划·未执行〕 — 改成三步检验；前置测量已做，第一步即 fusion-split-habit，后两步（条件习惯、三组跨局对比）没做。
+- 2026-10-17 · [计划：先验证利用，再用条件习惯检验跨局读取（2026-10-17；10-18 修订）](habit-attention-ab-plan-2026-10-17.md) · 〔计划·未执行〕 — 第一步要求两组都只看本局，另做正确与翻转标签的配对。独立的融合试验没有完成这一步。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#136)
 
 ### 10 月 15–16 日：注意力卡死与归一化（QK-norm）
 
@@ -232,7 +251,7 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 
 ### 9 月：第一次检查与植入习惯
 
-- 2026-09-30 · [植入习惯诊断，第 1a 阶段：ORACLE 与 ROUND（2026-09-30）](history-habit-phase1a-2026-09-30.md) · 〔负结果〕 — 直接告诉模型对手习惯，反而不如只看本局（−0.084 级 [−0.125, −0.039]）。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#150)
+- 2026-09-30 · [植入习惯诊断，第 1a 阶段：ORACLE 与 ROUND（2026-09-30）](history-habit-phase1a-2026-09-30.md) · 〔负结果〕 — 按种子分批重抽，给出习惯标签的组相对只看本局组回报差为 −0.0836 [−0.1300, −0.0401]。两组能看到的历史也不同。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#150)
 - 2026-09-30 · [植入习惯诊断，第 0 阶段：校准（2026-09-30）](history-habit-phase0-2026-09-30.md) · 〔历史〕 — 植入的习惯能从前几局认出来：理想观察者只看本局 0.69，加上前几局 0.94（pass 强度 0.5）。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#151)
 - 2026-09-29 · [Cross-round habit diagnostic: plan](history-habit-diagnostic-plan-2026-09-29.md) · 〔已被取代 → [10 月修订计划](habit-attention-ab-plan-2026-10-17.md)〕 — 植入习惯诊断的原计划，第 0 和 1a 阶段已执行。
 - 2026-09-29 · [主线终点是否在用历史流：输入消融（2026-09-29）](history-ablation-2026-09-29.md) · 〔负结果〕 — u2623 关掉历史没有变弱（−0.037，区间跨零），换掉前几局只改 0.08% 的选择。
@@ -240,8 +259,10 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 
 </details>
 
+## 出法、进贡与 Botzone
+
 <details>
-<summary>4. 出法、进贡与 Botzone</summary>
+<summary>合法出法、进还贡、上榜记录</summary>
 
 先读专题页 [出法集合与 Botzone](../topics/action-set-and-botzone.md)，包括最近核对的上榜版本。11 月 29 日五篇 play-* 依次纠正，以 play-support-review 为准。
 
@@ -266,16 +287,19 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 
 </details>
 
+## 搜索
+
 <details>
-<summary>5. 搜索（出牌时临时推演）</summary>
+<summary>残局搜索、搜索蒸馏和旧版推演</summary>
 
-[10 月汇总](strength-summary-2026-10-04.md)测的是旧模型在出牌前模拟后续打法。12 月的残局实验只在剩两家或三家时启动。两类实验的出手机会、对手和得分口径都不同。
+[10 月汇总](strength-summary-2026-10-04.md)测的是旧模型在出牌前模拟后续打法。12 月 14 日的实验只在剩两家或三家时启动，12 月 26 日按全桌剩牌数触发，各次实验的对手和得分口径也不同。
 
+- 2026-12-26 · [Borel 2 残局搜索蒸馏试验](borel2-search-distill-2026-12-26.md) · 〔负结果〕 — u10912 换座 256 副，学搜索选择相对学原首选的同牌差为每局 +0.0273 级 [−0.0195, +0.0781]。软标签组未完成对打。
 - 2026-12-14 · [多想几步，能改变几组胜负](endgame-2026-12-14.md) · 〔现行〕 — 两人残局能保证三游时才改，Theorem 这批 6,144 组最多多拿 2.5 分。三人残局加上猜牌，两条线合计在新牌上每 100 组多拿 0.081 分 [0.033, 0.138]。
-- 2026-11-30 · [暗牌什么时候是确定的，以及残局精确搜索值多少（2026-11-30）](endgame-coverage-2026-11-30.md) · 〔现行〕 — 暗牌完全确定几乎只在只剩两人时出现；这一段我们和 DanLM 都会把能赢的局面打输（各约 3%）。把“只剩两人精确求解、还剩三人抽样求解”接到出牌上和 DanLM 重打，三个模型合计每局多赢 0.043 级 [0.035, 0.052]，不用训练；三人的搜索只覆盖了约三成局面。后半局领出的丢分约九成在四家都有牌的时候，这套搜索够不着。另见第 5 节：旧主线和加宽版在今天的规则下比原记录差 0.16 和 0.27 级，新配方不变；原因是它们会选没学过的新出法（旧主线把配子报小，加宽版乱换花色、把配子白搭进炸弹），评测程序没有问题。评旧存档要用 11 月 29 日的出法设置。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#173)
+- 2026-11-30 · [暗牌什么时候是确定的，以及残局精确搜索值多少（2026-11-30）](endgame-coverage-2026-11-30.md) · 〔现行〕 — 三个模型的两人和三人搜索合计对 DanLM 每局多赢 0.043 级 [0.035, 0.052]。部分机会依赖对手出错，不能排定两种搜索的高下。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#173)
 - 2026-10-20 · [Branch B: avg4 residual-shuffle search (2026-10-20)](search-avg4-residual-2026-10-20.md) · 〔负结果〕 — 原先验使两个阈值必然给出相同选择。撤回据此排除门槛影响的结论。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#174)
 - 2026-10-18 · [设计：C++ 批量环境 + GPU 批量推理的搜索 rollout（2026-10-18）](batched-rollout-design-2026-10-18.md) · 〔历史〕 — 批量显卡推演已实现，参考模式与原版逐位一致；实际任务约 1,900 场/小时，Mac CPU 为 68 场（约 28 倍）；测速代码 11 月 29 日已删。 [12 月 26 日待核实](data/recheck-2026-12-26/corrections.md#175)
-- 2026-10-06 · [Search distillation: plan (October 6, 2026)](search-distillation-plan-2026-10-06.md) · 〔计划·未执行〕 — 把搜索的收益教给网络的计划，等用户决定。
+- 2026-10-06 · [Search distillation: plan (October 6, 2026)](search-distillation-plan-2026-10-06.md) · 〔计划·未执行〕 — 10 月的原方案。12 月另做了范围不同的 [Borel 2 离线试验](borel2-search-distill-2026-12-26.md)。
 - 2026-10-05 · [Fused test-time search: design (October 5, 2026)](fused-search-design-2026-10-05.md) · 〔计划·未执行〕 — 更便宜的搜索设计，没有实现。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#177)
 - 2026-09-24 · [C3 residual-shuffle endgame search v0 — bounded CPU probe](stage-c-search-v0.md) · 〔历史〕 — 第一版残局搜索（旧 MLP）：自对打 +0.05 级。
 - 2026-09-24 · [Residual-shuffle search: scoring audit and DanLM transfer probe](stage-c-search-transfer-2026-09-24.md) · 〔历史〕 — 同一搜索对 DanLM 4,000 副：+0.016 级，很小但可靠。
@@ -283,21 +307,25 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 
 </details>
 
+## 训练速度
+
 <details>
-<summary>6. 训练速度</summary>
+<summary>显存、编译、分项与整轮计时</summary>
 
 先读专题页 [训练速度](../topics/speed.md)（采用了什么、拒绝了什么）。加宽版的提速调查结论在 [加宽版方案](large-decision-trunk-plan-2026-11-18.md) 末尾。
 
 ### 12 月：门槛取消以后
 
+- 2026-12-26 · [Borel 2 和 Borel 3 的精度、整块编译与共享显存池](gpu-checks-2026-12-26.md) · 〔现行〕 — Borel 2 单张 L4 编译后整轮平均省 1.19 秒 [0.53, 1.84]，双 L40S 两组都在首次学习失败。Borel 3 的 T4 整轮未见加速。
+- 2026-12-26 · [Borel 2 和 Borel 3 层归一化融合和局部编译](learner-fusion-2026-12-26.md) · 〔负结果〕 — T4 上 Borel 2 三个优化组均有前向误差超限，未确认整轮提速。Borel 3 只测了前后向。
 - 2026-12-23 · [Borel 3 的 64 位置主方案在 T4 上提速](borel3-gpu-speed-2026-12-23.md) · 〔现行〕 — 四桌同牌每秒有效决策从 8.59 个增至 47.28 个。逐次达到原来的 4.13–6.92 倍。另测 16 桌，整卡采样峰值 5.04 GiB。
 - 2026-12-20 · [Borel 2 纯工程提速方案](borel2-engineering-speed-2026-12-20.md) · 〔部分执行〕 — 已找到 12 月 21 日工程交付。双卡短测有提速，四项牌力验收只有一项达到预设要求。 [12 月 26 日复核](data/recheck-2026-12-26/corrections.md#182)
 
-- 2026-12-20 · [Borel 2 提速实验计划](borel2-speed-plan-2026-12-20.md) · 〔计划·未执行〕 — 先测完整训练，再用五组分开检验候选宽度、共享局面层和出牌网学习遍数。以原版三分之一、五分之一时间的存档直接验收牌力。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#183)
+- 2026-12-20 · [Borel 2 提速实验计划](borel2-speed-plan-2026-12-20.md) · 〔计划·未执行〕 — 原计划的两组宽度还同时改变共享层设置，只能比较两套组合对学习遍数的敏感性。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#183)
 
-- 2026-12-12 · [Lemma 和 Theorem 的训练提速](speed-training-2026-12-12.md) · 〔现行〕 — 双 L40S 和双 RTX PRO 6000 的整轮计时、等量与等时对打，以及两条正式线切换前后的速度。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#184)
+- 2026-12-12 · [Lemma 和 Theorem 的训练提速](speed-training-2026-12-12.md) · 〔现行〕 — 两条正式线切换前后计时与对打。两次对打共用前 1,536 副，不能算作独立复验。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#184)
 - 2026-12-05 · [四轮军师训练栈提速摸底、`u36000` 跨局历史对照与最终工程决策（2026-12-05）](speed-diag-router4-2026-12-05.md) · 〔现行〕 — 双 L40S 正式配方六组实测：FP32 11.08 秒，零代码 TF32 9.64 秒（快 13.0%），每卡 2/1 进程慢 16.3%/41.3%；规则引擎仅占 1%，旧存档推理 1.68 秒、输入打包 0.60 秒、梯度同步 1.02 秒；Mac 测 `u36000` 256 对完整比赛跨局 +0.037 [−0.019, +0.089]；牌主批准放宽精度至 TF32（显式开关、验完存档后下一轮起用，BF16 仍不做），23810 继续跑。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#185)
-- 2026-12-04 · [在 HF 两张 RTX PRO 6000 上测速：显卡上加梯度快 23%，采样的 CUDA graph 反而慢（2026-12-04）](speed-hf-rtx6000-2026-12-04.md) · 〔现行〕 — 显卡上加梯度：每次更新 6.15 → 4.76 秒，学习 3.69 → 2.33 秒；采样 CUDA graph 慢约 0.2 秒；显卡 83% 的时间在算（学习段约 93%），所以学习阶段 graph 和同步重叠不做；集群上 TF32 快 4.4%（不用）、compile 慢 3.3%。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#186)
+- 2026-12-04 · [双 RTX PRO 6000 的梯度汇总与采样测速](speed-hf-rtx6000-2026-12-04.md) · 〔现行〕 — 整轮平均用时从 6.253 秒降至 4.942 秒，约少 21%。原文 23% 是采样和学习分项中位数相加的估算。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#186)
 - 2026-12-02 · [提速对照测试：TF32、合并小步骤、梯度分工相加（2026-12-02）](speed-arms-2026-12-02.md) · 〔已被取代 → [12 月 4 日测速](speed-hf-rtx6000-2026-12-04.md)〕 — 第三段开头自动跑四组（FP32、TF32、torch.compile、FP32）各 45 次更新，外加共享内存分工相加的 CPU 测试；结果见 12 月 4 日那篇。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#187)
 
 ### 10 月 18 日–11 月 18 日：分页注意力和采样开关
@@ -312,9 +340,9 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 ### 10 月 1–14 日：集群上的剖析与小改动
 
 - 2026-10-14 · [公共历史编码与 rank 等待诊断（2026-10-14）](training-encode-wait-2026-10-14.md) · 〔历史〕 — 拆分读历史编码和进程互等的时间，只做诊断。
-- 2026-10-14 · [Rollout 缓存分项与调用内索引复用（2026-10-14）](training-cache-reuse-2026-10-14.md) · 〔负结果〕 — 复用缓存行索引反而慢 0.4%，不采用。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#195)
+- 2026-10-14 · [Rollout 缓存分项与调用内索引复用（2026-10-14）](training-cache-reuse-2026-10-14.md) · 〔负结果〕 — 复用缓存行索引的吞吐点估计变化 −0.44% [−1.30%, +0.37%]，未确认提速。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#195)
 - 2026-10-14 · [修复基线上的公共历史缓存与归约对照（2026-10-14）](training-cache-reduce-2026-10-14.md) · 〔历史〕 — 换一种缓存取行方式快 1.2%，保留；固定内存的梯度归约没有更好。
-- 2026-10-14 · [Append 内部分项诊断（2026-10-14）](training-append-detail-2026-10-14.md) · 〔负结果〕 — 注意力最耗时，但没有可去掉的部分，停止继续找。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#197)
+- 2026-10-14 · [Append 内部分项诊断（2026-10-14）](training-append-detail-2026-10-14.md) · 〔负结果〕 — 两种计时中注意力都最耗时。此次未找到可去除的重复工作。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#197)
 - 2026-10-13 · [Page-span 基线上的投影优化（2026-10-13）](training-stack-next-2026-10-13.md) · 〔负结果〕 — 下一种投影写法通过数值检查，但训练因梯度异常中断，没有提速结论。
 - 2026-10-13 · [Training stack：profile、learner rollout 投影与 page-span（2026-10-13）](training-stack-ab-2026-10-13.md) · 〔历史〕 — page-span 在两张 L40S 上快 10.3%；另一种投影写法数值没过关。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#199)
 - 2026-10-09 · [256 宽 × 4 层：完整 PPO 更新吞吐与显存（2026-10-09）](capacity-throughput-2026-10-09.md) · 〔历史〕 — 网络加宽一倍，吞吐降 28%，48 GB 的卡几乎用满；没测棋力。
@@ -323,13 +351,13 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 
 ### 9 月 26–30 日：第一代 Transformer 提速
 
-- 2026-09-30 · [Learner CUDA benchmark — September 30, 2026](history-learner-cuda-2026-09-30.md) · 〔负结果〕 — 学习阶段的改动在 4090 上没有可靠的整体提速（−1% 到 +1.5%）。
-- 2026-09-29 · [History trainer refactor and speed options — September 29, 2026](training-stack-refactor-2026-09-29.md) · 〔历史〕 — 训练器重构并加可选提速开关：CPU 每次更新快 1.71 倍。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#204)
+- 2026-09-30 · [Learner CUDA benchmark — September 30, 2026](history-learner-cuda-2026-09-30.md) · 〔负结果〕 — 4090 固定小批的提速未稳定延伸到整轮。不分组时每秒决策数从 966 变为 954。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#203)
+- 2026-09-29 · [History trainer refactor and speed options — September 29, 2026](training-stack-refactor-2026-09-29.md) · 〔历史〕 — CPU 上开启全部组合后，速度为重构默认版的 1.71 倍、重构前的 1.68 倍。单独重构未提速。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#204)
 - 2026-09-28 · [采集提速：快照合并推理与显存回收（2026-09-28）](history-snapshot-batching-2026-09-28.md) · 〔历史〕 — 把多个旧快照对手一起算，快约 1.35 倍；旧快照调用原占采样时间 69%。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#205)
-- 2026-09-28 · [History rollout：RTX 4090 吞吐优化（2026-09-28 UTC）](history-cuda-throughput-2026-09-28.md) · 〔历史〕 — 4090 上采样最高快 3.48 倍，完整训练短循环约 1.95 倍，结果一致。
-- 2026-09-28 · [续训大模型，同时测 actor 进程与快照频率（2026-09-28）](history-actor-ranks-2026-09-28.md) · 〔历史〕 — 这里的“大模型”是 9 月 28 日通宵那一轮（旧主线开头），不是 11 月的加宽版；一张卡跑四个进程快 1.78 倍，训练过程不变。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#207)
+- 2026-09-28 · [History rollout：RTX 4090 吞吐优化（2026-09-28 UTC）](history-cuda-throughput-2026-09-28.md) · 〔历史〕 — 4090 上采样最高为原来的 3.48 倍。四家都用当前模型的短训约为原来的 1.95 倍。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#206)
+- 2026-09-28 · [续训大模型，同时测 actor 进程与快照频率（2026-09-28）](history-actor-ranks-2026-09-28.md) · 〔历史〕 — 旧主线两段末 15 次更新相比，四进程为单进程的 1.78 倍。各进程分批可能改变实际优化步数。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#207)
 - 2026-09-27 · [本地吞吐优化：第二、三轮与 CUDA 接续](history-host-throughput-round3-2026-09-27.md) · 〔历史〕 — 第二、三轮本地提速 +10% 到 +19%；再快需要 NVIDIA 显卡。
-- 2026-09-27 · [本地历史策略采样优化：第一轮](history-host-throughput-2026-09-27.md) · 〔已被取代 → [第二、三轮](history-host-throughput-round3-2026-09-27.md)〕 — 第一轮本地采样提速 +8% 到 +11.5%，结果一致。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#209)
+- 2026-09-27 · [本地历史策略采样优化：第一轮](history-host-throughput-2026-09-27.md) · 〔已被取代 → [第二、三轮](history-host-throughput-round3-2026-09-27.md)〕 — 宽池冻结采样两轮分别提速 11.52% 和 8.00%。没有测到同等幅度的整轮收益。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#209)
 - 2026-09-26 · [History stack: bounded RTX 4090 comparison, September 26, 2026 UTC](history-stack-cuda-2026-09-26.md) · 〔历史〕 — 因果注意力加历史缓存：每次更新快 1.5–1.8 倍，显存占用大降。
 - 2026-09-26 · [History stack optimization: local preparation and verification](history-stack-2026-09-26.md) · 〔已被取代 → [显卡实测](history-stack-cuda-2026-09-26.md)〕 — 上一条改动的本地准备和核对。
 - 2026-09-26 · [T7 execution placement: CPU engine with CUDA model execution](history-device-placement-2026-09-26.md) · 〔历史〕 — CPU 跑牌局、显卡跑网络最快（每秒 1,575 对 876 个决策）。
@@ -345,8 +373,10 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 
 </details>
 
+## 耽误过训练的故障
+
 <details>
-<summary>7. 耽误过训练的故障</summary>
+<summary>故障原因、恢复办法和复验</summary>
 
 最重要的一条：带遮罩的高效注意力反向计算会出错，改用 math 版后正常，[定位记录](training-fixture-backward-2026-10-14.md)。11 月 29 日存储同步卡住的事在 [from-scratch-run](from-scratch-run-2026-11-27.md) 第 11 节，原因未查明。
 
@@ -360,8 +390,10 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 
 </details>
 
+## 算力平台
+
 <details>
-<summary>8. 算力平台</summary>
+<summary>机器选择、排队与开销</summary>
 
 免费集群 Velocity 的用法看第 2 节 [velocity-nfs-staging](velocity-nfs-staging-2026-10-25.md)。价格和库存都是当天的，租机前要重新核对；付费租机要先问用户。
 
@@ -374,8 +406,10 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 
 </details>
 
+## 计划与讨论
+
 <details>
-<summary>9. 计划与讨论</summary>
+<summary>研究设想和待验证的问题</summary>
 
 - 2026-12-02 · [论文阅读：Field-Time Transformers 与我们的模型（2026-12-02）](field-time-transformer-paper-2026-12-02.md) · 〔现行〕 — MIT 新论文按 15 个点数拆开编码一局之内的历史，不涉及跨局记忆。照它的规则（首级单局、2,000 副复式）实测 u8809 对原版 DanZero +0.671 级、胜率 60.6% [59.3, 61.9]，论文是 +1.532 级、72.7%；建议训练结束后从头试一次按点数拆开的编码器（计划）。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#231)
 
@@ -392,8 +426,10 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 
 </details>
 
+## 项目记录
+
 <details>
-<summary>10. 项目记录</summary>
+<summary>工程核查、整理和交接</summary>
 
 - 2026-12-11 · [如果从零做 GuanZero，先把什么做好](greenfield-audit-2026-12-11.md) · 〔现行〕 — 修复牌桌泄露、重复提交和评测错配，增加出牌文件与整场换边。三档 400 次决策的候选分数一致。下一代模型建议尚未开训。
 - 2026-11-29 · [整理代码库和文档（2026-11-29）](repo-reorg-2026-11-29.md) · 〔现行〕 — 没有新测量：现状页、训练手册、报告索引重写，新增专题页和各目录说明，历史文件归档；修了四个会覆盖旧结果的评测命令和七个小毛病；整理前后九组指纹逐位相同；列出发现但没动的问题（规则文档与引擎不一致等）。 [12 月 26 日待核实](data/recheck-2026-12-26/corrections.md#243)
@@ -402,8 +438,10 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 
 </details>
 
+## 早期存档
+
 <details>
-<summary>11. 存档：引擎与 MLP 阶段（9 月 21–26 日）</summary>
+<summary>9 月 21–26 日的引擎和早期模型</summary>
 
 这一阶段的模型（M1、B8、B11）现在只当评测对手。最后的总结是 [Kaggle 总报告](kaggle-campaign-results-2026-09-26.md)；里程碑清单在 [docs/archive](../archive/STAGE_B_TODO.md)。
 
@@ -439,7 +477,7 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 - 2026-09-22 · [M2-memory](M2-memory.md) · 〔负结果〕 — 跨局记忆模块没有证明自己：三个种子里只有一个明确为正。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#267)
 - 2026-09-22 · [M2-belief-corrected](M2-belief-corrected.md) · 〔负结果〕 — 换上真正的 M1 后，读历史对猜手牌没有稳定收益（三个种子只有一个为正）。
 - 2026-09-21 · [Scaled styled-opponent belief probe](M2-belief-scaled.md) · 〔已被取代 → [真正 M1 的结果](M2-belief-corrected.md)〕 — 误用只练 6 次更新的测试模型采了 10 万局，留作记录。
-- 2026-09-21 · [M2 Transformer belief gate](M2-belief.md) · 〔已被取代 → [真正 M1 的结果](M2-belief-corrected.md)〕 — 第一次猜牌实验略偏向用历史，后来被更大的实验推翻。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#270)
+- 2026-09-21 · [M2 Transformer belief gate](M2-belief.md) · 〔已被取代 → [真正 M1 的结果](M2-belief-corrected.md)〕 — 小实验在当时的条件下通过。后续更换对手、测试风格、模型和训练步数后改了选型。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#270)
 - 2026-09-21 · [M1 RunPod validation and pilot](M1-runpod.md) · 〔历史〕 — 第一次付费显卡训练：M1 练到 7,130 万决策，对贪心规则 100 场全胜、每局 +1.49 级。 [12 月 26 日适用范围](data/recheck-2026-12-26/corrections.md#271)
 - 2026-09-21 · [M1 pre-training implementation report](M1-preflight.md) · 〔历史〕 — 第一版 MLP 训练流程写好并在本地检查，随后才租显卡。
 - 2026-09-21 · [M0 report: the rules engine](M0.md) · 〔历史〕 — 规则引擎达标：测试全过、一千万局随机对局无错，每核每秒 19 万决策。 [12 月 26 日勘误](data/recheck-2026-12-26/corrections.md#273)
@@ -448,8 +486,6 @@ Borel 2 的实际配置见[训练指南](../TRAINING.md#3-the-live-recipe)。下
 
 ## 怎样维护这份索引
 
-- 新报告：文件名用 `<主题>-YYYY-MM-DD.md`，在所属一节（有小标题的放最新那个小标题）最上面加一行，格式为“日期 · 标题链接 · 标签 — 一句话结论”。写发现或决定了什么，有数字就写数字；标签只用上面五个。
-- 新报告取代旧报告时，只改旧报告在这里的标签，不改旧报告的正文。
-- 同一节按日期从新到旧；一节超过约 15 篇就加小标题。
-- 每篇报告必须正好列出一次、链接必须有效，由 `scripts/check_docs.py` 检查。
-- 数据（json、csv 等）放 `data/`，图放 `assets/`；有报告正文的数据不在这里单独列。
+- 每篇报告只在一个分类里登记一行，按日期从新到旧排。用 `- YYYY-MM-DD · [标题](文件名.md) · 〔标签〕 — 一句话结论`。标题或摘要写出模型名、常用叫法和关键限制，方便搜索。
+- 原报告留存。结论有变时，改本页摘要并链接勘误，同时更新引用这项结论的专题。需要复查历史代码行号时用[原提交定位表](data/recheck-2026-12-26/receipt/code-links.csv)。
+- 数据、图片和本机原件的存放见[文档指南](../README.md#keeping-this-tree-usable)。`python scripts/check_docs.py` 核对报告登记和链接。

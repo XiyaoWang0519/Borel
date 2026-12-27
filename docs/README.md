@@ -2,11 +2,15 @@
 
 Start with [../AGENTS.md](../AGENTS.md) for shared project rules. Use this map
 to pick the documents your task needs.
-Updated December 26, 2026.
+Updated December 27, 2026.
+
+For current findings, start with the [topic pages](topics/). For a specific
+experiment, [browse or filter the report index](reports/README.md) and
+follow any correction linked at the end of its entry.
 
 Borel 1 is complete. See the [final head-to-head benchmark](reports/borel1-finals-2026-12-22.md)
 and [current ladder entry](STATUS.md). For Borel 2, start with
-[the architecture](DESIGN.md#1-summary), [formal training](TRAINING.md#3-the-live-recipe)
+[the architecture](DESIGN.md#1-summary), [formal training](TRAINING.md#3-the-live-recipe),
 [handoff checks](TRAINING.md#formal-run-handoff) and [evaluation milestones](TRAINING.md#borel-2-live-figure).
 For Borel 3 see [the reference model](../train/README.md#borel-3-reference)
 and [GPU checks](TRAINING.md#borel-3-reference-and-gpu-checks).
@@ -24,7 +28,8 @@ and [GPU checks](TRAINING.md#borel-3-reference-and-gpu-checks).
 | [STATE_SPEC.md](STATE_SPEC.md), [MOVEGEN_SPEC.md](MOVEGEN_SPEC.md), [PY_API.md](PY_API.md) | Working on engine state, move generation or the Python bindings |
 | [reports/README.md](reports/README.md) | Looking for the evidence behind a claim: every dated report, by topic, newest first, tagged |
 
-Code directories carry their own maps: [train](../train/README.md),
+Code directories have their own maps. See [train](../train/README.md),
+[training performance options](../train/PERFORMANCE.md),
 [eval](../eval/README.md), [tests](../tests/README.md),
 [bench](../bench/README.md), [scripts](../scripts/README.md),
 [play](../play/README.md).
@@ -35,6 +40,8 @@ Code directories carry their own maps: [train](../train/README.md),
 |---|---|
 | [Borel 2 design and training plan](reports/borel2-design-2026-12-18.md) | December 18 design decisions, planned training losses and validation. See the operator guide for the existing trainer. |
 | [Borel 2 Colab rehearsal](reports/borel2-colab-2026-12-20.md) | CUDA checks, the measured training recipe, restart tests, memory use with historical opponents and the reproducible launch kit. |
+| [Borel 2 recipe comparison](reports/borel2-recipe-2026-12-26.md) | Timed runs, paired games and the settings recorded by the formal run. |
+| [Speed history](archive/SPEED_HISTORY.md) | Earlier benchmarks, hardware comparisons and retired optimizations. See [training speed](topics/speed.md) for current findings. |
 | [reports/](reports/README.md) | Dated results, plans and reviews, named `<topic>-YYYY-MM-DD.md`. Data files in `reports/data/`, figures in `reports/assets/` |
 | [archive/](archive/) | Trackers and logs of finished stages: [STATUS_HISTORY](archive/STATUS_HISTORY.md) (earlier status pages), [TRAINING_EVIDENCE](archive/TRAINING_EVIDENCE.md) (dated training notes moved out of the guide), [STAGE_C_TODO](archive/STAGE_C_TODO.md) (T0–T8 milestones), [PERF_TODO](archive/PERF_TODO.md), [COMPUTE_GUIDE](archive/COMPUTE_GUIDE.md), [M0](archive/M0_TODO.md), [M1](archive/M1_TODO.md), [M2](archive/M2_TODO.md), [Stage B](archive/STAGE_B_TODO.md), [WORK_LOG](archive/WORK_LOG.md). Their "TODO" names are historical; none is an active queue |
 | [ogd_parity_probes.md](ogd_parity_probes.md), [ogd_profile_findings.md](ogd_profile_findings.md) | Evidence for the OpenGuanDan rule profile; cited by the engine config and `eval/ogd_adapter/` |
@@ -47,8 +54,8 @@ original checkout, and many of those from September and October are gone;
 that does not invalidate the report, but it prevents re-checking its
 artifacts.
 
-Use `python scripts/check_docs.py --check-work` on the machine holding the
-evidence. On December 24 the VPS lacked seven targets across the
+Use `python scripts/check_docs.py --check-work` to check explicit Markdown
+links to local evidence on that machine. On December 27 the VPS lacked seven targets across the
 [return trial](reports/back-return-trial-2026-11-29.md),
 [table checks](reports/play-information-2026-11-29.md),
 [opponent replays](reports/theorem-public-opponents-2026-12-12.md) and
@@ -83,6 +90,9 @@ Choose the smallest update that lets the next reader understand the finding.
 - **Research** — Keep the current answer in [topics/](topics/). A small
   finding, including a negative one, can be a dated paragraph with the
   measurement, uncertainty and evidence link. Routine debugging needs no report.
+- **Local evidence** — One folder such as `.work/<topic>-YYYYMMDD/` can
+  hold the logs, checkpoints and commands for a study. A local `REPORT.md`
+  can point to the tracked result without repeating it.
 - **Decisions** — For results that change a decision or a topic's conclusion,
   or a plan the owner will act on, use `reports/<topic>-YYYY-MM-DD.md`.
   Label plans clearly. Add one tagged entry under the relevant topic in the

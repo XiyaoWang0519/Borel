@@ -12,7 +12,7 @@
   <a href="https://github.com/XiyaoWang0519/Borel/releases/tag/models"><img src="docs/assets/badge-models.svg" alt="Download models"></a>
 </p>
 
-<p align="center"><a href="#棋力评测">棋力评测</a> · <a href="#borel-2-训练进度">Borel 2</a> · <a href="#上手对局">打一场牌</a> · <a href="#模型权重">下载模型</a> · <a href="#构建与测试">构建与测试</a></p>
+<p align="center"><a href="#棋力评测">棋力评测</a> · <a href="#borel-2-训练进度">Borel 2</a> · <a href="#上手对局">打一场牌</a> · <a href="#模型权重">下载模型</a> · <a href="#构建与测试">构建与测试</a> · <a href="docs/reports/README.md">实验记录</a></p>
 
 Borel 是训练和评测掼蛋 AI 的开源平台。打掼蛋时，搭档坐在你对面。你看得见他出过什么牌，却看不见他手里还剩什么。**只靠自我对弈，能学会什么时候该抢牌权，什么时候该让搭档走吗？**
 

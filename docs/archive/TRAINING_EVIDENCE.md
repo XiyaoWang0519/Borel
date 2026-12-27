@@ -1,6 +1,8 @@
 # Training implementation receipts and experiment history
 
-> Archived on 2026-11-29. Historical record, kept unchanged below; paths, commands and "pending" items may no longer exist (see [code cleanup](../reports/code-cleanup-2026-11-29.md)). Current state: [STATUS.md](../STATUS.md).
+> The original archive dates to November 29. The [Borel 1 launch and recovery records](#borel-1-launch-and-recovery-records)
+> were added on December 27. Older paths and commands may have been retired in
+> the [code cleanup](../reports/code-cleanup-2026-11-29.md). See [STATUS.md](../STATUS.md) for current work.
 
 Chronology moved from `TRAINING.md` on October 6, 2026. These are dated
 measurements and run-specific settings, not a current launch recipe. Use
@@ -906,3 +908,375 @@ two-GPU/eight-rank automatic continuation, 12-hour allocations, STOP,
 checkpoint and durable-sync checks. See the
 [transition receipt](../reports/main-filtered-next-on-2026-11-08.md) for exact
 parameters, source identity and the pre-switch checkpoint.
+
+## Borel 1 launch and recovery records
+
+Moved from [the operator guide](../TRAINING.md) on December 27, 2026.
+These commands describe retired kits. Section numbers refer to the guide at
+`571c173`. Paths and checkpoint inventories reflect the machine at the time.
+The old Lemma STOP file still protects the [Borel 2 handoff](../TRAINING.md#formal-run-handoff).
+Keep it in place.
+
+### What differs between the two runs
+
+Read the saved `config` with `HistoryPPOConfig.from_payload` before reproducing a run.
+On December 13, Lemma u33232 and Theorem u36456 round-tripped all 96 fields.
+Of these, 86 had the same value. The 10 differences are below.
+
+| Setting | Lemma | Theorem |
+|---|---|---|
+| Public history width × layers | 128 × 4 | 256 × 6 |
+| Private rank encoder width × layers | 192 × 4 | 256 × 6 |
+| Candidate router width × rounds | 384 × 4 | 512 × 6 |
+| Action width / critic width | 256 / 1536 | 384 / 2048 |
+| Seed | 2026120701 | 2026120702 |
+| Trim unused CUDA allocations between phases | auto (on with merged snapshots) | on since u31744 |
+
+Both use round summaries, the full legal action set and fixed tribute rules.
+The seed differs too. A difference in play cannot be attributed to size alone.
+
+- **Active.** The [module map](../../train/README.md#files) marks the production paths.
+  The December 7 command below is the original launch. Read the continuation settings before using it.
+- **Optional.** Learned tribute, explicit candidate context, factored scorer input, learner CUDA graphs
+  and profiling are off in both checkpoints.
+- **Retired.** [`history_config.py`](../../train/history_config.py) names 27 obsolete keys in
+  `RETIRED_SWITCHES`, `RETIRED_SETTINGS` and `RETIRED_OPTIONS`. The reader ignores inactive settings
+  and rejects unsupported behavior. The old launch flag `--obs-mask-warmup-updates` accepts only zero.
+
+Check `RESUME_OVERRIDES` in that same module for the 48 supported override keys. That list
+describes what the loader accepts. Use only the approved settings for an actual continuation.
+
+### Original Lemma launch on December 7
+
+This command records the first slice of Lemma (job 23881). The launch kit is
+`.work/velocity-bplus-2026-12-07/`. Use the continuation settings below to read the December 12 configuration.
+`$SEG` denotes the segment directory `<run dir>/segments/lr-main`.
+
+```sh
+"$PY" -m train.history_ddp --world-size 8 --spread-gpus --ddp-global-minibatch --device cuda \
+  --output "$SEG" --updates 100000000 --seed 2026120701 --width 128 --layers 4 --heads 8 --max-rounds 16 \
+  --response-mode auxiliary --response-coef 0.1 --aux-heads next,belief,outcome,lead --aux-coef 0.1 --aux-warmup-updates 0 \
+  --private-decoder-layers 3 --private-query-slots 4 --round-summary-tokens 4 --round-summary-layers 2 \
+  --private-obs-mode full --obs-mask-warmup-updates 0 \
+  --private-hidden 1024 --private-layers 3 --trunk-hidden 2048 \
+  --private-rank-layers 4 --private-rank-width 192 --private-rank-heads 8 --candidate-rank-readout \
+  --action-width 256 --fusion-width 1024 --critic-width 1536 --critic-layers 4 --negative-slope 0.01 --hidden-norm \
+  --candidate-afterstate --critic-seat-identity \
+  --candidate-router-rounds 4 --candidate-router-width 384 --candidate-router-heads 8 --candidate-router-slots 8 \
+  --candidate-router-triton --learner-chosen-response \
+  --num-envs 128 --steps-per-update 64 --minibatch-matches 8 --microbatch-matches 4 --num-threads 2 --torch-threads 1 \
+  --lr 0.00015 --critic-lr 0.0003 --entropy 0.03 --clip 0.2 --value-coef 1.0 --epochs 2 \
+  --gamma 1.0 --gae-lambda 0.95 --grad-clip 10.0 --checkpoint-updates 124 \
+  --snapshot-updates 2 --population-recent 4 --snapshot-probability 0.5 --snapshot-greedy \
+  --population-archive-every 32 --population-archive-size 16 --population-archive-share 0.5 \
+  --population-archive-filter nearest_pair --population-archive-min-tv 0.05 --population-archive-max-age-updates 40000 \
+  --population-behavior-probe-rows 128 --population-behavior-probe-seed 20261120 \
+  --causal-sdpa --rollout-kv-cache --rollout-paged-cache --rollout-page-span \
+  --rollout-batched-attention --rollout-wide-projection \
+  --batch-snapshot-policies --batch-snapshot-encoder --learner-batched-attention --learner-length-groups 2 \
+  --rollout-triton-paged-attention --rollout-decoder-kv-cache --rollout-compact-snapshot-kv \
+  --rollout-snapshot-decoder-kv-cache --tf32 --ddp-backend ipc
+```
+
+The launcher fixes the layout at two GPUs and eight processes. The original `--microbatch-matches 4`
+split eight matches into two passes. On December 9 the owner changed the archive age limit to
+`--resume-set population_archive_max_age_updates=4000` on Lemma after job 23919 and on Theorem
+from u7692. The previous limit of 40,000 had left 15 snapshots from the first 2,700 updates
+in the archive ([measurement](../topics/history-use.md)). The job unsets `NVIDIA_TF32_OVERRIDE` and exports
+`OMP_NUM_THREADS=2`, `MKL_NUM_THREADS=2` and `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`.
+
+Relative to job 23860, the December 7 launch made these changes. the 15-rank frontend and candidate rank readout are on; private hidden 1024 instead of
+512, trunk 2048 instead of 1024, action width 256 instead of 128, router width 384 instead of 256, critic `1536 × 4` instead of
+`1024 × 3`; `--microbatch-matches 4`; seed 2026120701 instead of 2026120601. Compared with the November 30 run that produced u36000:
+`--private-obs-mode full` instead of `card_counter_tribute`; the candidate router replaces `--candidate-context` and
+`--factor-scorer-input`. Round summaries, the rank frontend, the snapshot decoder cache, TF32 and `ipc` are new.
+The December 7 launch omitted learner prefill and used an open-ended update budget.
+
+| Group | In plain words | Evidence |
+|---|---|---|
+| `--world-size` … `--ddp-global-minibatch` | 8 processes over 2 GPUs. `--num-envs`, `--num-threads`, `--minibatch-matches` are **per process**. One update is 8 × 128 × 64 = 65,536 decisions | [actor ranks](../reports/history-actor-ranks-2026-09-28.md) |
+| `--width` … `--max-rounds` | The public-history reader: full match history, no window | [DESIGN](../DESIGN.md) |
+| `--response-*` | Training-only prediction of the next opponent's response | [results](../reports/history-response-results-2026-09-27.md) |
+| `--aux-*` | Training-only predictions: next event, hidden cards, round result; `lead` (who leads the next trick) on resume. `lead` has no separate strength evidence | [aux heads](../reports/aux-heads-2026-10-02.md), [lead](../reports/from-scratch-run-2026-11-27.md) |
+| `--private-decoder-*`, `--private-query-slots` | Three attention layers with four queries read the history for the acting seat | [decoder](../reports/sequence-decoder-nearest-pair-2026-11-17.md) |
+| `--round-summary-*` | The current round as raw events, every finished round as 4 per-seat summaries (section below) | [plan](../reports/route-a-round-summary-plan-2026-12-06.md), [launch](../reports/routea-run-2026-12-06.md) |
+| `--private-rank-*`, `--candidate-rank-readout` | The 15-rank frontend that reads the hand by rank, and each candidate's rank tokens fed to the router (section below) | [plan](../reports/rank-field-frontend-plan-2026-12-06.md), [launch](../reports/bplus-run-2026-12-07.md) |
+| `--private-obs-mode` | `full`: the actor sees the precomputed play summaries too (the November 30 run hid most of them with `card_counter_tribute`). The critic always sees everything | [unmasked comparison](../reports/greedy-fresh-u33728-2026-12-05.md), [masking](../reports/sequence-decoder-nearest-pair-2026-11-17.md) |
+| `--private-hidden` … `--critic-layers` | Wider decision network and critic | [plan and gate](../reports/large-decision-trunk-plan-2026-11-18.md) |
+| `--negative-slope` … `--critic-seat-identity` | Dead-unit fix; the scorer sees the hand each play leaves; the critic knows which seats are old snapshots |
+| `--candidate-router-*`, `--learner-chosen-response` | In Lemma the candidates exchange information with 8 shared slots for 4 rounds (separate weights per round, width 384). The two attentions use Triton. The response head runs on the chosen play only | [plan](../reports/loop-transformer-plan-2026-12-04.md), [speed](../topics/speed.md), [run](../reports/bplus-run-2026-12-07.md) |
+| `--num-envs` … `--checkpoint-updates` | PPO settings and save interval | [run](../reports/from-scratch-run-2026-11-27.md) |
+| `--snapshot-*`, `--population-*` | Other seats are often past versions of this same run: 4 recent ones plus an archive of 16 chosen to differ | [archive](../reports/sequence-decoder-nearest-pair-2026-11-17.md) |
+| `--snapshot-greedy` | Past-version seats play their highest-scored candidate, as in evaluation, instead of sampling (sampling measured 0.33 to 0.37 levels weaker). Seats held by the current model still sample: their plays are the training data. On average 1.5 of a table's 4 seats are past versions | [launch record](../reports/greedy-fresh-run-2026-11-30.md), [gap checks](../reports/gap-diagnostics-2026-11-27.md) |
+| `--causal-sdpa` … `--ddp-backend ipc` | Speed only; the same function up to FP32 summation order, except `--tf32` (TF32 matrix products, checked on a trained checkpoint, section 4) | [topics/speed.md](../topics/speed.md) |
+
+The Lemma configuration above has **33,068,451** actor parameters and **10,195,969** critic parameters.
+The action set contains every distinguishable legal play (`full_face_multisets_v2`,
+[details](../topics/action-set-and-botzone.md)). The November 30 run's actor had 6,879,339 and its critic 1,562,113.
+
+### Continuation settings from December 12
+
+The launchers resume the existing full `latest.pt` with `--allow-source-change`. Both retain FP32 storage,
+the existing TF32 policy, two learning epochs, the same eight matches per optimizer step per worker, all legal
+actions and a save every 124 updates. Both keep the original eight-worker IPC backend with two NCCL leaders.
+Leave NCCL transport selection at its default. The following are arguments to the existing launchers.
+
+```bash
+export GUANZERO_PINNED_UPLOAD=1
+resume_speed=(
+  --resume-set population_archive_max_age_updates=4000
+  --resume-set microbatch_matches=8
+  --resume-set microbatch_candidates=22000
+  --resume-set balance_candidates=true
+  --resume-set rollout_joint_learner=true
+  --resume-set rollout_grouped_router=true
+  --resume-set rollout_prefill_learner_cache=true
+  --resume-set learner_cuda_graphs=false
+  --resume-set fused_adam=true
+)
+# Theorem u31744 onward, matching the u36456 checkpoint.
+theorem_speed=("${resume_speed[@]}" --resume-set rollout_trim_cuda_cache=true)
+```
+
+The original December 12 Theorem release set `rollout_trim_cuda_cache=false` on a 96 GB host.
+Its u36456 checkpoint records a change back to `true` at u31744 in `config_changes`.
+Keep the full checkpoint's value on resume. Verify free memory and allocation retries
+under load before changing memory settings on another host.
+
+The exact releases on the operator machine are in
+`.work/speed-2026-12-11/deploy/fresh/lemma/` and
+`.work/speed-2026-12-11/deploy/fresh/theorem/`. The remote release
+directory is `rollout-3b83aea95caf` under the existing run root. It retains the prior launcher in
+`backup/`. The original December 7 kit on the operator machine remains a historical copy.
+The December 12 Velocity script selected `gz-speed-3b83aea95caf.tar.gz` on each slice. The CloudRift supervisor
+loads `speed-3b83aea95caf/` and checks the source and engine before starting the trainer.
+On December 12, the earlier fused build `9c77ebebf72c` did not always refresh the learner's inference
+weights. Its Lemma updates 21222–21417 and Theorem updates 26893–28019 are excluded. The clean restarts
+used u21221 and u26892. In the overlapping ranges check the source in the checkpoint's run identity
+against `3b83aea95caf` before evaluation or recovery. Update numbers and file names alone can coincide.
+The first runs and their logs remain separate under `backup/affected` in the new release directory.
+Use the W&B runs with the `-refresh` suffix for the valid continuation.
+
+Git tag `training/2026-12-12-3b83aea95caf` preserves the 131 files shared by both
+deployments and the original `source-identity.json`. It has its own history and
+excludes checkpoints, launchers and machine settings. Extract it into an empty
+directory and verify it from the repository root before using it for recovery.
+
+```sh
+src=$(mktemp -d)
+git archive training/2026-12-12-3b83aea95caf | tar -xf - -C "$src"
+python3 - "$src" <<'VERIFY'
+from pathlib import Path
+import sys
+from infra.history_artifacts import engine_digest, source_identity
+
+root = Path(sys.argv[1])
+assert source_identity(root)["source_sha256"] == "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71"
+assert engine_digest(root) == "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6"
+VERIFY
+```
+
+Git archives use different packaging. For a launcher that verifies the compressed
+file, keep the original tarball (SHA-256
+`26010ff53c563fd87125f09d458e5b5f092bc7d9833f954653f075967eb5a361`).
+
+For an emergency smaller pass, the two launchers accept `GZ_MICROBATCH_OVERRIDE=4` and disable match
+exchanges with that setting. Theorem also restores the per-phase cache trim. Check the cause of any out-of-memory error first. Never discard legal plays
+to meet the candidate target.
+
+### Previous hardware and launch kits
+
+- **Earlier Lemma configuration.**
+  The Lemma launcher requests 32 CPUs, 160 GB of host RAM and a 24-hour slice. It checks
+  both GPUs and the MPS service, then starts eight processes. MPS lets several processes use
+  one card concurrently. After a normal deadline it queues another two-GPU slice.
+  Older runs used the 1/2/3-GPU layouts in `scripts/velocity/dynamic_gpu.py`. Those layouts
+  and their [queue limits](../reports/from-scratch-run-2026-11-27.md) are historical context.
+  The December 12 launcher keeps the tested layout fixed.
+- Theorem used a prepaid two-GPU CloudRift instance. The December 11–12 temporary
+  speed rentals were released. Further rentals require [explicit authorization](../../AGENTS.md#authorization-and-live-status).
+  Keep recovery within the approved resources, budget and end time.
+
+Use the original kit only within [its approved scope](../../AGENTS.md#authorization-and-live-status). Reach the
+cluster through the kit's `vssh.sh` wrapper (`ssh 'command'`, `put FILES REMOTE_DIR`,
+`get REMOTE LOCAL`), which reuses one connection.
+
+| Kit file | Role |
+|---|---|
+| `train-auto.sbatch` | The job: staging, GPU health check, gate tests, launch, resume, resubmission |
+| `smoke.sbatch` | One GPU, four processes, 60 updates. Not in the December 7 Lemma kit, which was checked on Modal instead. Its tail is the production tail: on a deadline stop it would submit `train-auto.sbatch` with target 60. Remove that block before reuse |
+| `mps-step.sh` | Starts and probes the job-private MPS daemon; any failure trains without MPS |
+| `poll.sh`, `vssh.sh`; `source.txt`, `SHA256SUMS`, `submit.txt` | Read-only look at the run, ssh wrapper; hashes and the scheduler's reply |
+
+1. **Commit.** Package committed code only.
+2. **Source archive with its receipt.** The trainer refuses a tree that has neither `.git` nor `source-identity.json`. No script in the
+   repository does this (`infra.history_artifacts.pack_source` leaves out docs and test fixtures). These steps reproduce a clean revision's
+   `source_sha256`. For the December 12 runs use the matching compatibility archive in section 3.
+
+   ```sh
+   NAME=gz-my-run REV=$(git rev-parse HEAD) STAGE=$(mktemp -d)
+   export REV; git archive "$REV" | tar -x -C "$STAGE"
+   "$PY" - "$STAGE" <<'PYEOF'
+   import hashlib, json, os, sys; from pathlib import Path
+   from infra.history_artifacts import sha256, source_files
+   root = Path(sys.argv[1])
+   files = {str(p.relative_to(root)): sha256(p) for p in source_files(root)}
+   digest = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+   (root / "source-identity.json").write_text(json.dumps(dict(
+       revision=os.environ["REV"], dirty=False, source_sha256=digest,
+       dirty_source_sha256=None, files=files), indent=2) + "\n")
+   print("source_sha256", digest)
+   PYEOF
+   COPYFILE_DISABLE=1 tar -czf "$NAME.tar.gz" -C "$STAGE" . && shasum -a 256 "$NAME.tar.gz"
+   ```
+
+3. **Kit.** Copy the newest kit, then change the run name, job name, kit directory, source archive name and arguments everywhere they
+   appear (guard, `squeue` check, successor `sbatch`, `poll.sh`). `diff` against the old script, `bash -n`, write `source.txt` and
+   `SHA256SUMS`.
+4. **Upload** the archive and kit with `vssh.sh put`; compare checksums there (cluster only, not run here).
+5. **Gate tests.** Slice 1 runs them on the allocated GPUs before training: the cases selected by
+   `-k "(match_the_plain_rollout or refreshes_when_snapshots_change or card_counter) and cuda"` in `tests/test_history_paged_cache.py`
+   and `tests/test_history_snapshot_batch.py`, and `-k cuda` in `tests/test_history_negative_slope.py` and
+   `tests/test_history_candidate_features.py`. The first slice also runs `tests/test_history_lead_head.py` (in the November 27 run: the first resume). New GPU code needs its own gate
+   here.
+6. **Submit** (cluster only, not run here). Resources are in the `#SBATCH` lines; the output path is not, so it must be passed. The
+   exact command used for job 23390 was not recorded; this is the one used for its replacement 23393:
+
+   ```sh
+   ./vssh.sh ssh 'mkdir -p ~/guanzero/runs/<run> && sbatch --parsable \
+     --output="$HOME/guanzero/runs/<run>/slurm-%j.out" ~/guanzero/<kit>/train-auto.sbatch'
+   ```
+
+7. Stay for several polls (section 6), then write the launch report and update STATUS.
+
+### Sync settings for earlier kits
+
+- The run directory lives in `/dev/shm/$USER/runs/<run>`. It is seeded from `~/guanzero/runs/<run>` (without `update-*.pt`; a newer
+  local file is not rolled back) and copied home at least every 300 s and on exit. Logs append; other files are renamed into place. Node
+  copies of old `update-*.pt` are pruned once home has them. Since December 6, 2026 each good sync also thins the home copies: an
+  `update-*.pt` survives only if it is the first save past a multiple of 100M decisions or one of the two newest (`GZ_HOME_THIN_DECISIONS`,
+  `0` turns it off; `archive/` and `latest.pt` are untouched). Runs that finished before that were thinned by hand to the save nearest each
+  100M (the November 30 cleanup and its script are in [the reorganization record](../reports/repo-reorg-2026-11-29.md), section 11; the
+  December 6 one, for the November 30 and router4 runs, used `.work/cluster-thin-2026-12-06/`).
+- Sync trouble stops the job: each rsync step is limited to 600 s (a stalled pass therefore lasts 1,200 s), and after
+  `GZ_SHM_SYNC_MAX_FAILS` failures in a row (default 3) or `GZ_SHM_SYNC_MAX_AGE` seconds without success (default 5,400) the loop
+  writes `.gz-sync-failed` and sends TERM. Both limits are checked only when a failed pass ends, so the stop can come up to one stalled
+  pass (300 s wait plus two timeouts, about 26 minutes) after the age limit. The job makes one last attempt and exits 4. The node copy stays in memory. Until November 30,
+  2026 the age default was 1,200 s, so one stalled pass stopped the job; that happened on November 29 and 30.
+- Why a pass stalls (measured November 30): while other users' jobs on the node open and close many files, every `open()` of a file on
+  `/home` from that node takes about 0.44 s instead of a few milliseconds, and at times does not return for an hour or more. Writing is
+  not slow. The Borel 1 kit therefore sets `GZ_SHM_SYNC_MAX_AGE=14400`, `GZ_SHM_SYNC_MAX_FAILS=12` and
+  `GZ_SHM_SYNC_RANK_LOGS_EVERY=6` (per-rank logs on every 6th pass, so a pass opens 3 log files instead of 17). To test a node, time
+  `open()` on home against `/dev/shm`; scripts and numbers are in `.work/velocity-full-actions-2026-11-29/nfs-probe-2026-11-30/` and
+  the [run record](../reports/full-actions-run-2026-11-29.md).
+
+### Borel 1 monitoring examples
+
+```sh
+bash .work/velocity-bplus-2026-12-07/poll.sh   # one read-only SSH connection
+```
+
+It prints the queue, log tail, first and last four metric rows, medians over the last 50 updates, memory and non-finite updates.
+For monitoring, space out read-only checks and never contact the cluster in a retry
+loop. If live status is unavailable, record the last verified time and
+evidence and continue work that can be done independently. Confirm the job's
+state before taking actions that depend on it, including manual resubmission.
+
+| Metric | Healthy for this recipe (November 27 run) |
+|---|---|
+| `collect_seconds`, `learn_seconds` | Slice 1 (no `lead` head): 2.5 + 5.4 in the first 31 updates, 2.8 + 4.7 (7.5 s per update) once settled. Slice 2 (with `lead`): 2.9 + 5.7 (8.6 s) around u7300. The full action set has more candidates, so expect slower; how much is not established |
+| `entropy` | 1.56 → 1.07 in 31 updates, 0.54 at u600 and u4588, 0.49 near u7300. A collapse or a jump is a warning |
+| `explained_variance` | 0.5–0.6 within minutes, 0.63 near u1400, 0.70–0.71 from u4588 on |
+| `approx_kl`; `lead_accuracy` vs `lead_baseline` | 0.006–0.011 early, 0.004 near u7300; 0.65 vs 0.29 near u7300 (from slice 2) |
+| `critic_seat_lookup_misses`, `cuda_allocation_retries` | 0, 0 |
+| non-finite rows | None. The trainer raises `FloatingPointError` before stepping on a non-finite gradient |
+| allocated memory | About 1.6 GiB per process early, 2.4 GiB later |
+
+Values: [run record](../reports/from-scratch-run-2026-11-27.md), sections 7, 8 and 11, and the [launch
+record](../reports/full-actions-run-2026-11-29.md). For the December 6 recipe, the first reading (u1965, December 6) was 5.0 + 5.8 s
+per update, entropy 0.69, explained variance 0.65 and 3.7 GiB allocated per process ([launch record](../reports/routea-run-2026-12-06.md)). For the original Lemma
+recipe, the median of u22–u71 (December 7) was 4.7 + 10.6 s per update (14.8 s), entropy 1.13, explained variance 0.62 and 3.1 GiB
+allocated per process, 0 retries ([launch record](../reports/bplus-run-2026-12-07.md)). For sustained speed, take the difference in `global_decisions` divided by the difference in
+`elapsed_seconds` between two rank-zero records from the same uninterrupted segment. Keep the last complete
+record per update. This includes periodic saves. The `global_decisions_per_sec` field times collection alone,
+and the slowest collection and learning times can come from different workers. Use a separate wall clock
+to include queuing and startup delays.
+
+- Sync: the `sync … rc=0` lines in the `.out` file are authoritative. `.gz-sync-status` is written on the node and reaches home only
+  with a successful sync, so from the login node its **age** is the signal. `.gz-sync-failed` never leaves the node.
+- Slice chain: a slice stops itself 1,500 s before its time limit and saves. Since job 23440 (November 30) it then checks the node
+  checkpoint and queues the next slice at once (`afterany`, submitted from a node-local copy of the script), and only afterwards syncs,
+  compares with home and copies to `archive/u<N>.pt`; before, it queued last and with `afterok`, so a stalled end-of-slice sync broke
+  the chain. The next slice is queued only if this one stopped for the deadline and is below the target. A crash, a STOP, a TERM
+  (which is also how the sync watchdog stops a job) or a failed checkpoint check queues nothing. The Lemma two-GPU launcher
+  stops on an error and does not retry without MPS.
+- Stop: create an empty file `STOP` in `~/guanzero/runs/<run>/`. It is checked every 15 s, the trainer saves and exits, and later jobs
+  exit at once while it exists. Remove it to resume.
+- Afterwards: record update, decisions, medians, job ids, checkpoint SHA-256 and Toronto times in the run's report, and the state in
+  [STATUS.md](../STATUS.md).
+
+### Borel 1 recovery reference
+
+- **Automatic:** nothing to do; the successor seeds from home and resumes `latest.pt`.
+- **Manual** (cluster only, not run here): check that no job with that name is active and `STOP` is absent, then submit
+  `train-auto.sbatch` as in section 5 with `--export=ALL,GZ_SEQ_MIN_UPDATE=<update you expect>`. The job refuses an older, non-finite or
+  missing-metrics checkpoint. The December 12 launchers require a full `latest.pt` and refuse a fresh initialization. Older launchers can start from random weights if the file is missing.
+- **Different source:** add `--allow-source-change` to `RESUME_ARGS`; if an engine file differs but the game dynamics do not,
+  `--allow-engine-change` instead (section 3).
+- **After a sync failure with the Borel 1 kit** (job 23440 on): the normal script can be submitted. At resume it first checks the node
+  copy (update not below `GZ_SEQ_MIN_UPDATE`, finite), then waits up to 2 h for the sync loop to publish it until home and node hold the
+  same `latest.pt`, and only then trains. On November 30 the leftover of job 23393 was instead published by hand with the job's two
+  rsync commands from a short CPU job on the node.
+- **After a sync failure with an older kit**, node memory may hold a newer checkpoint. Worked example, November 29: job 23275 lost its home sync, stopped
+  with exit 4, and home held u7316 while metrics reached u7401. Do not submit the normal script: its first check fails if the two copies
+  differ, and its exit sync then publishes the unchecked node copy. Use a one-off copy like `train-recover-23275.sbatch` in
+  `.work/velocity-large-fix-2026-11-27/`: it disables sync, validates both copies, accepts the node copy only if strictly newer, syncs,
+  compares byte for byte, then trains, and refuses a random start. It was prepared but its job was cancelled, so it has not been run.
+  [Record](../reports/from-scratch-run-2026-11-27.md), section 11.
+- **Loss bound:** 124 updates (about 18 minutes) plus a sync interval while sync works. During a stall nothing reaches home, so if
+  the node is also lost the loss is the length of the stall, at most `GZ_SHM_SYNC_MAX_AGE` plus one stalled pass (4 h plus about
+  26 minutes in the Borel 1 kit).
+- **Teardown:** before anything is deleted, check that the selected checkpoints, metrics, logs and population records are local and
+  their SHA-256 match. Cluster home directories are wiped each term. Rented hosts additionally need provider confirmation that the
+  resource is gone: stopping Python does not stop billing.
+
+### Theorem credit and recovery
+
+The December 2026 CloudRift supervisor at `~/gz/kit/run-c.sh` reads the run's `deadline-epoch` on every check.
+The independent `credit.py watch` process refreshes it from the account balance after outstanding charges
+and the greater of the account rate and the current machine rate. It refreshes every five minutes and
+more often in the last hour. An unavailable reading leaves the previous stop time in force. A later
+top-up cannot extend the original allocation. Check `.credit-clock.json` and `logs/credit.log` in the run
+directory. The heartbeat's machine binding and armed state must match the existing rental.
+
+The guard normally requests a clean stop 25 minutes before projected depletion. It also respects
+the pre-existing external emergency stop. The supervisor saves, runs the final off-machine checkpoint
+upload and checks the slim and full upload receipts against the final update number. A missing receipt
+can trigger up to two more attempts within the reserve. The uploader exit code alone cannot establish
+success. The heartbeat releases the machine after its grace period. The credit guard also requests
+release three minutes before depletion if still armed. Check the final upload record and the provider's
+instance status when confirming shutdown. No top-up is part of this procedure.
+
+For a restart, inspect `HALT`, `STOP`, `EXITED`, the last complete update in every rank log and
+the latest full backup. Check the release time and available credit before a restart. The initial
+`--restore` procedure is one-time only. The installed supervisor resumes with no arguments under an
+exclusive lock. The original engine, optimizer state, population, source-change record and decision
+count must stay intact. A slim checkpoint cannot replace the full state.
+
+### Earlier checkpoint inventory
+
+Key checkpoints on this machine (checked with `ls`; local and unversioned, so a lost disk loses them). **Update numbers repeat across
+lines**: u35588 exists in two, so always name the line.
+
+| What | Path | DanLM score (levels per round, legal-play rules before Nov 29) |
+|---|---|---|
+| Old main u195450 (12.8B decisions), strongest | `.work/danlm-u195450-2026-11-12/u195450.pt` | −0.131, 20,000 deals |
+| Old main u234993 (15.4B), last | `.work/danlm-u234993-2026-11-17/u234993.pt` | −0.154, 20,000 |
+| Wider ("large") u35588 (2.33B) | `.work/large-vs-old-1300M-2026-11-23/ckpt/large-u35588.pt` (slim copy beside it) | −0.476, 20,000 |
+| New recipe u7316 (0.479B), Nov 27 run | `.work/from-scratch-2026-11-27/curve/new-u7316.pt` (slim copy beside it) | −0.276, 4,000 |
+| Old MLPs B11 and M1 | `.work/runpod-b11/results/runs/main/run/latest.pt` and `.work/runpod/artifacts/pilot/final.pt` | [historical reader](../../eval/README.md#historical-evaluations) |
+| DanLM v1 | checkout `.work/external/DanLM`, weights `ckpts/DanLM_v1/dansformer_v1_best_eval.pt` | the opponent |
+
+The large line's final u36000 was archived on the cluster (not checked); no local copy was found. `.work/lineage/main/` holds the **old
+main line only**, 75 files up to u99200 (October 17); its `archive.py` is hard-coded to that line. Cleanup must not touch it. Scores:
+[strength summary](../reports/strength-summary-2026-11-29.md).

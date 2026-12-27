@@ -1,34 +1,29 @@
 # Training and evaluation: operator guide
 
-How to set up, launch, watch, resume and evaluate the history-Transformer self-play trainer. Rules of the
-research are in [DESIGN.md](DESIGN.md); older sections of this guide are kept in
-[TRAINING_EVIDENCE.md](archive/TRAINING_EVIDENCE.md#moved-from-trainingmd-on-2026-11-29).
-
-Commands run from the repository root. `.work/` (kits, checkpoints, Python environment) is ignored by git and exists only on the
-development machine. "(cluster only, not run here)" marks a command this rewrite did not run.
+Use [STATUS.md](STATUS.md) for dated observations and [DESIGN.md](DESIGN.md)
+for the research boundary. Commands run from the repository root using the
+[project interpreter](#1-environment-and-local-checks). Run kits and private
+receipts under `.work/` are local to each machine.
 
 ## 0. Today
 
-- **Borel 2** began formal self-play from random weights on December 21, 2026.
-  Start with [the live recipe](#3-the-live-recipe), [Velocity operations](#borel-2-on-velocity),
-  [handoff checks](#formal-run-handoff) and [the evaluation schedule](#borel-2-live-figure). The earlier Colab rehearsal and
-  the two precision probes supplied no training state.
-- **Borel 1 Lemma** (43.3M parameters, `scale-bplus-2026-12-07`) finished at `u68722` on
-  December 19 on two L40S GPUs. Its [launch record](reports/bplus-run-2026-12-07.md)
-  describes the starting configuration on Velocity.
-- **Borel 1 Theorem** (92.2M parameters, `scale-c-2026-12-07`) finished at `u68722` on
-  December 17 on two RTX PRO 6000 Blackwell GPUs. That final checkpoint plays on [Botzone](topics/action-set-and-botzone.md) as confirmed on December 22. See section 7 for the backup procedure.
-  Sections 3 and 6–7 document the first generation's settings and operations.
-- Both runs resumed on December 12, 2026 with the same optimizer and rollout changes, engine `83392eeff526` and source
-  `3b83aea95caf`. See section 3 for the effective settings and [the speed topic](topics/speed.md) for measurements.
-  The release was built on each run's compatible engine. A current working-tree archive can have a different digest.
-- The completed **Borel 1 Sketch** (6.9M) reached `u36000` in `full-actions-greedy-fresh-2026-11-30`
-  ([launch](reports/greedy-fresh-run-2026-11-30.md), [evaluation](reports/greedy-fresh-u33728-2026-12-05.md)).
-- Use [STATUS.md](STATUS.md) for the latest dated observations. Check the scheduler and logs before intervening.
+| Task | Start here |
+|---|---|
+| Check Borel 2 | [Formal recipe](#3-the-live-recipe) · [Check a run](#6-check-a-run) · [Handoff and interlocks](#formal-run-handoff) |
+| Recover a segment | [Full checkpoint and recovery receipts](#7-resume-and-recover) · [Velocity operations](#borel-2-on-velocity) |
+| Evaluate or export | [Checkpoint formats](#8-checkpoints) · [Comparisons](#9-evaluate) · [Formal curve](#borel-2-live-figure) |
+| Reproduce a separate experiment | [Standalone Borel 2](#standalone-finite-runs) · [Borel 3](#borel-3-reference-and-gpu-checks) |
+
+Borel 1 is complete. [Sketch](reports/greedy-fresh-u33728-2026-12-05.md)
+(`full-actions-greedy-fresh-2026-11-30`) finished at u36000 on December 5, 2026.
+Theorem and Lemma each reached
+u68722 on separate runs on December 17 and 19, respectively. Always include
+the model name with the update. See the [final comparison](reports/borel1-finals-2026-12-22.md)
+and [launch and recovery records](archive/TRAINING_EVIDENCE.md#borel-1-launch-and-recovery-records).
 
 ### Borel 3 reference and GPU checks
 
-December 25, 2026. The [reference model](../train/README.md#borel-3-reference)
+The [reference model](../train/README.md#borel-3-reference)
 uses its own trainer. Run the focused check with the environment below.
 
 ```sh
@@ -114,29 +109,34 @@ checkpoint output use the following command on a single CUDA device.
 ```
 
 The [earlier check](topics/speed.md#borel-3-的-t4-短测) covered the 59-position
-model without the count head. TF32, sustained throughput, GPU checkpoint
-resume, Botzone timing and playing strength remain untested for Borel 3.
+model without the count head. The [December 26 depth-four runs](reports/gpu-checks-2026-12-26.md)
+on one L40S used `--tf32` in all four arms. They did not isolate its effect
+or test sustained throughput, GPU checkpoint resume, Botzone timing or
+playing strength.
 
 ## 1. Environment and local checks
 
-The Python that exists on this machine is `.work/external/danlm-venv` (Python 3.12.12, torch 2.14.0). There is no `.venv`, and `python`
-is not on `PATH`. Use:
+In the primary development checkout, select the local Python 3.12 environment.
 
 ```sh
 export PY="$PWD/.work/external/danlm-venv/bin/python" PYTHONPATH=python:oracle:.
 ```
 
-It lives in ignored `.work/`, so it can be lost. To recreate it (not run here): make a Python 3.12 virtual environment (DanLM's engine
-ships only as CPython 3.12 macOS ARM64 binaries), install `torch>=2.9,<3`, then `requirements-dev.txt` and `requirements-train.txt`.
-`onnxruntime` and `pillow` are also installed there; `eval/v1t` needs `onnxruntime`.
+For a new checkout, set `PY` to the absolute path of a virtual environment's
+Python instead. Install `torch>=2.9,<3`, then the dependencies in
+[requirements-dev.txt](../requirements-dev.txt) and
+[requirements-train.txt](../requirements-train.txt). V1T needs `onnxruntime`.
+DanLM's compiled engine requires CPython 3.12 on Apple silicon. For Linux
+use [the portable evaluator](#against-danlm-on-linux).
 
 ```sh
 ./scripts/check.sh          # routine local check, including the build
 ./scripts/check.sh --full   # full suite when needed
 ```
 
-Without `-DPython_EXECUTABLE`, a fresh configure picks the system's newest Python (Homebrew 3.14 here) and builds an extension the 3.12
-environment cannot import. `scripts/check.sh` passes the flag. It uses `$PY` if set, otherwise an active environment, `.venv`, or
+Pass `-DPython_EXECUTABLE="$PY"` on a fresh CMake configure to avoid an
+incompatible system Python. `scripts/check.sh` does this automatically. It
+uses `$PY` if set, otherwise an active environment, `.venv`, or
 `.work/external/danlm-venv`, in that order (a relative `PY` is taken from the caller's directory), then runs the build, C++ tests, oracle,
 pytest, two fuzz runs and `scripts/check_docs.py`. The [local selection](../tests/README.md#run)
 uses two pytest workers and 2,000 rounds per fuzz driver. The full run includes distributed
@@ -166,9 +166,8 @@ on runners with at least four CPUs and 12 GiB of available memory, otherwise
 two. The `build-and-test` status requires all three jobs. Push and PR checks are independent.
 Only newer runs on the same PR supersede earlier PR checks. Use `./scripts/check.sh --full`
 to run the complete release suite locally.
-**CUDA and Triton require separate GPU tests** (section 5).
-Local tests and
-smoke runs of a few updates are fine. Long local training requires explicit
+**CUDA and Triton require [separate GPU tests](../tests/README.md#skips).**
+Local tests and smoke runs of a few updates are fine. Long local training requires explicit
 authorization under [the project rules](../AGENTS.md#authorization-and-live-status).
 
 ## 2. Entry points
@@ -197,7 +196,8 @@ Ordinary training flags do not override the recipe in a checkpoint. A
 conflicting explicit value now emits a warning. Use allowed overrides such as
 `--resume-set num_envs=64` only for the intended experiment. Verify the
 manifest and confirm that `step_decisions` equals the requested tables times
-the rollout length. The formal recipe below has not changed.
+the rollout length on each rank. Check [the formal release](#3-the-live-recipe)
+separately before resuming Borel 2.
 
 In the revised trainer a positive-update restart uses separate fields for
 update and rank in the deal seed, including rank zero and a single worker.
@@ -209,183 +209,48 @@ restarts. The source transition checks still apply.
 
 ## 3. The live recipe
 
-Borel 2 uses the [grid and teaching configuration](../train/README.md#borel-2-reference-training)
-with four rounds of candidate comparison at width 384, two PPO epochs and
-65,536 decisions per update (8 processes × 128 environments × 64 decisions).
-The formal run uses seed `2026122193`. It resumed from the full u13 checkpoint
-with `--preset l40s-tf32`. Keep that preset for continuations. See the
-[precision comparison](topics/speed.md) and [launcher instructions](#borel-2-on-velocity).
+**Borel 2.** Formal self-play began from random weights on December 21,
+2026. The Colab rehearsal and precision probes supplied no training state.
+On December 26, job 27769 resumed from u12506 using
+release `204c8b1a` on `t3/release-b2-a1c2`. The settings below come from
+all eight manifests for u12507–u16824. The [local preflight](../.work/borel2-formal-20261221/compile-1227/Base-preflight.json)
+for u16824 confirms the same source, precision, batch layout and epoch overrides.
+See the [one-hour comparison](reports/borel2-recipe-2026-12-26.md)
+and [grid and teaching configuration](../train/README.md#borel-2-reference-training).
+
+| Check | Formal setting |
+|---|---|
+| Identity | Source digest prefix `b2c3a13e3571`, engine `2dc636ab06cb`, seed `2026122193`. Compare full digests against the frozen kit. |
+| Collection | Two L40S GPUs, four MPS processes per GPU, 128 tables per process × 64 decisions. Each update collects 65,536 decisions. Snapshot probability 0.50. |
+| Arithmetic | `--preset l40s-tf32` from u14 onward. Confirm `float32_precision.effective` is `tf32` on each rank. |
+| Learning | **One actor pass, two critic passes** (`--actor-epochs 1 --critic-epochs 2`). These overrides take precedence over `epochs=2`. |
+| Batches | `--resume-four-matches` keeps eight matches per optimizer minibatch per process, at most four per forward/backward pass, a 22,000-candidate target and no cross-minibatch balancing. |
+| Checkpoints | Full saves every 124 updates. For the segment ending at u16824 use the [separately verified recovery copy](#7-resume-and-recover). |
+
+Use the pinned, uncompiled release and its controller for this continuation.
+The [standalone launcher](../scripts/velocity/borel2_run.py) at `571c173`
+implements the original two-pass recipe and lacks the separate epoch options.
+Check the [handoff](#formal-run-handoff) before any intervention.
 
 ### Borel 1 reference configurations
 
-The rest of this section records the completed runs and shared trainer options.
+Lemma (`scale-bplus-2026-12-07`) and Theorem (`scale-c-2026-12-07`)
+shared an optimizer and rollout upgrade on December 12.
 
-### What differs between the two runs
+#### What differs between the two runs
 
-Read the saved `config` with `HistoryPPOConfig.from_payload` before reproducing a run.
-On December 13, Lemma u33232 and Theorem u36456 round-tripped all 96 fields.
-Of these, 86 had the same value. The 10 differences are below.
+[Lemma and Theorem settings](archive/TRAINING_EVIDENCE.md#what-differs-between-the-two-runs)
+include their dimensions, seeds and cache settings. The
+[December 7 launch](archive/TRAINING_EVIDENCE.md#original-lemma-launch-on-december-7)
+predates the archive age change and the December 12 release.
 
-| Setting | Lemma | Theorem |
-|---|---|---|
-| Public history width × layers | 128 × 4 | 256 × 6 |
-| Private rank encoder width × layers | 192 × 4 | 256 × 6 |
-| Candidate router width × rounds | 384 × 4 | 512 × 6 |
-| Action width / critic width | 256 / 1536 | 384 / 2048 |
-| Seed | 2026120701 | 2026120702 |
-| Trim unused CUDA allocations between phases | auto (on with merged snapshots) | on since u31744 |
+#### Continuation settings from December 12
 
-Both use round summaries, the full legal action set and fixed tribute rules.
-The seed differs too. A difference in play cannot be attributed to size alone.
-
-- **Active.** The [module map](../train/README.md#files) marks the production paths.
-  The December 7 command below is the original launch. Read the continuation settings before using it.
-- **Optional.** Learned tribute, explicit candidate context, factored scorer input, learner CUDA graphs
-  and profiling are off in both checkpoints.
-- **Retired.** [`history_config.py`](../train/history_config.py) names 27 obsolete keys in
-  `RETIRED_SWITCHES`, `RETIRED_SETTINGS` and `RETIRED_OPTIONS`. The reader ignores inactive settings
-  and rejects unsupported behavior. The old launch flag `--obs-mask-warmup-updates` accepts only zero.
-
-Check `RESUME_OVERRIDES` in that same module for the 48 supported override keys. That list
-describes what the loader accepts. Use only the approved settings for an actual continuation.
-
-### Original Lemma launch on December 7
-
-This command records the first slice of Lemma (job 23881). The launch kit is
-`.work/velocity-bplus-2026-12-07/`. Use the continuation settings below to read the December 12 configuration.
-`$SEG` denotes the segment directory `<run dir>/segments/lr-main`.
-
-```sh
-"$PY" -m train.history_ddp --world-size 8 --spread-gpus --ddp-global-minibatch --device cuda \
-  --output "$SEG" --updates 100000000 --seed 2026120701 --width 128 --layers 4 --heads 8 --max-rounds 16 \
-  --response-mode auxiliary --response-coef 0.1 --aux-heads next,belief,outcome,lead --aux-coef 0.1 --aux-warmup-updates 0 \
-  --private-decoder-layers 3 --private-query-slots 4 --round-summary-tokens 4 --round-summary-layers 2 \
-  --private-obs-mode full --obs-mask-warmup-updates 0 \
-  --private-hidden 1024 --private-layers 3 --trunk-hidden 2048 \
-  --private-rank-layers 4 --private-rank-width 192 --private-rank-heads 8 --candidate-rank-readout \
-  --action-width 256 --fusion-width 1024 --critic-width 1536 --critic-layers 4 --negative-slope 0.01 --hidden-norm \
-  --candidate-afterstate --critic-seat-identity \
-  --candidate-router-rounds 4 --candidate-router-width 384 --candidate-router-heads 8 --candidate-router-slots 8 \
-  --candidate-router-triton --learner-chosen-response \
-  --num-envs 128 --steps-per-update 64 --minibatch-matches 8 --microbatch-matches 4 --num-threads 2 --torch-threads 1 \
-  --lr 0.00015 --critic-lr 0.0003 --entropy 0.03 --clip 0.2 --value-coef 1.0 --epochs 2 \
-  --gamma 1.0 --gae-lambda 0.95 --grad-clip 10.0 --checkpoint-updates 124 \
-  --snapshot-updates 2 --population-recent 4 --snapshot-probability 0.5 --snapshot-greedy \
-  --population-archive-every 32 --population-archive-size 16 --population-archive-share 0.5 \
-  --population-archive-filter nearest_pair --population-archive-min-tv 0.05 --population-archive-max-age-updates 40000 \
-  --population-behavior-probe-rows 128 --population-behavior-probe-seed 20261120 \
-  --causal-sdpa --rollout-kv-cache --rollout-paged-cache --rollout-page-span \
-  --rollout-batched-attention --rollout-wide-projection \
-  --batch-snapshot-policies --batch-snapshot-encoder --learner-batched-attention --learner-length-groups 2 \
-  --rollout-triton-paged-attention --rollout-decoder-kv-cache --rollout-compact-snapshot-kv \
-  --rollout-snapshot-decoder-kv-cache --tf32 --ddp-backend ipc
-```
-
-The launcher fixes the layout at two GPUs and eight processes. The original `--microbatch-matches 4`
-split eight matches into two passes. On December 9 the owner changed the archive age limit to
-`--resume-set population_archive_max_age_updates=4000` on Lemma after job 23919 and on Theorem
-from u7692. The previous limit of 40,000 had left 15 snapshots from the first 2,700 updates
-in the archive ([measurement](topics/history-use.md)). The job unsets `NVIDIA_TF32_OVERRIDE` and exports
-`OMP_NUM_THREADS=2`, `MKL_NUM_THREADS=2` and `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`.
-
-Relative to job 23860, the December 7 launch made these changes. the 15-rank frontend and candidate rank readout are on; private hidden 1024 instead of
-512, trunk 2048 instead of 1024, action width 256 instead of 128, router width 384 instead of 256, critic `1536 × 4` instead of
-`1024 × 3`; `--microbatch-matches 4`; seed 2026120701 instead of 2026120601. Compared with the November 30 run that produced u36000:
-`--private-obs-mode full` instead of `card_counter_tribute`; the candidate router replaces `--candidate-context` and
-`--factor-scorer-input`. Round summaries, the rank frontend, the snapshot decoder cache, TF32 and `ipc` are new.
-The December 7 launch omitted learner prefill and used an open-ended update budget.
-
-| Group | In plain words | Evidence |
-|---|---|---|
-| `--world-size` … `--ddp-global-minibatch` | 8 processes over 2 GPUs. `--num-envs`, `--num-threads`, `--minibatch-matches` are **per process**. One update is 8 × 128 × 64 = 65,536 decisions | [actor ranks](reports/history-actor-ranks-2026-09-28.md) |
-| `--width` … `--max-rounds` | The public-history reader: full match history, no window | [DESIGN](DESIGN.md) |
-| `--response-*` | Training-only prediction of the next opponent's response | [results](reports/history-response-results-2026-09-27.md) |
-| `--aux-*` | Training-only predictions: next event, hidden cards, round result; `lead` (who leads the next trick) on resume. `lead` has no separate strength evidence | [aux heads](reports/aux-heads-2026-10-02.md), [lead](reports/from-scratch-run-2026-11-27.md) |
-| `--private-decoder-*`, `--private-query-slots` | Three attention layers with four queries read the history for the acting seat | [decoder](reports/sequence-decoder-nearest-pair-2026-11-17.md) |
-| `--round-summary-*` | The current round as raw events, every finished round as 4 per-seat summaries (section below) | [plan](reports/route-a-round-summary-plan-2026-12-06.md), [launch](reports/routea-run-2026-12-06.md) |
-| `--private-rank-*`, `--candidate-rank-readout` | The 15-rank frontend that reads the hand by rank, and each candidate's rank tokens fed to the router (section below) | [plan](reports/rank-field-frontend-plan-2026-12-06.md), [launch](reports/bplus-run-2026-12-07.md) |
-| `--private-obs-mode` | `full`: the actor sees the precomputed play summaries too (the November 30 run hid most of them with `card_counter_tribute`). The critic always sees everything | [unmasked comparison](reports/greedy-fresh-u33728-2026-12-05.md), [masking](reports/sequence-decoder-nearest-pair-2026-11-17.md) |
-| `--private-hidden` … `--critic-layers` | Wider decision network and critic | [plan and gate](reports/large-decision-trunk-plan-2026-11-18.md) |
-| `--negative-slope` … `--critic-seat-identity` | Dead-unit fix; the scorer sees the hand each play leaves; the critic knows which seats are old snapshots |
-| `--candidate-router-*`, `--learner-chosen-response` | In Lemma the candidates exchange information with 8 shared slots for 4 rounds (separate weights per round, width 384). The two attentions use Triton. The response head runs on the chosen play only | [plan](reports/loop-transformer-plan-2026-12-04.md), [speed](topics/speed.md), [run](reports/bplus-run-2026-12-07.md) |
-| `--num-envs` … `--checkpoint-updates` | PPO settings and save interval | [run](reports/from-scratch-run-2026-11-27.md) |
-| `--snapshot-*`, `--population-*` | Other seats are often past versions of this same run: 4 recent ones plus an archive of 16 chosen to differ | [archive](reports/sequence-decoder-nearest-pair-2026-11-17.md) |
-| `--snapshot-greedy` | Past-version seats play their highest-scored candidate, as in evaluation, instead of sampling (sampling measured 0.33 to 0.37 levels weaker). Seats held by the current model still sample: their plays are the training data. On average 1.5 of a table's 4 seats are past versions | [launch record](reports/greedy-fresh-run-2026-11-30.md), [gap checks](reports/gap-diagnostics-2026-11-27.md) |
-| `--causal-sdpa` … `--ddp-backend ipc` | Speed only; the same function up to FP32 summation order, except `--tf32` (TF32 matrix products, checked on a trained checkpoint, section 4) | [topics/speed.md](topics/speed.md) |
-
-The Lemma configuration above has **33,068,451** actor parameters and **10,195,969** critic parameters.
-The action set contains every distinguishable legal play (`full_face_multisets_v2`,
-[details](topics/action-set-and-botzone.md)). The November 30 run's actor had 6,879,339 and its critic 1,562,113.
-
-### Continuation settings from December 12
-
-The launchers resume the existing full `latest.pt` with `--allow-source-change`. Both retain FP32 storage,
-the existing TF32 policy, two learning epochs, the same eight matches per optimizer step per worker, all legal
-actions and a save every 124 updates. Both keep the original eight-worker IPC backend with two NCCL leaders.
-Leave NCCL transport selection at its default. The following are arguments to the existing launchers.
-
-```bash
-export GUANZERO_PINNED_UPLOAD=1
-resume_speed=(
-  --resume-set population_archive_max_age_updates=4000
-  --resume-set microbatch_matches=8
-  --resume-set microbatch_candidates=22000
-  --resume-set balance_candidates=true
-  --resume-set rollout_joint_learner=true
-  --resume-set rollout_grouped_router=true
-  --resume-set rollout_prefill_learner_cache=true
-  --resume-set learner_cuda_graphs=false
-  --resume-set fused_adam=true
-)
-# Theorem u31744 onward, matching the u36456 checkpoint.
-theorem_speed=("${resume_speed[@]}" --resume-set rollout_trim_cuda_cache=true)
-```
-
-The original December 12 Theorem release set `rollout_trim_cuda_cache=false` on a 96 GB host.
-Its u36456 checkpoint records a change back to `true` at u31744 in `config_changes`.
-Keep the full checkpoint's value on resume. Verify free memory and allocation retries
-under load before changing memory settings on another host.
-
-The exact releases on the operator machine are in
-`.work/speed-2026-12-11/deploy/fresh/lemma/` and
-`.work/speed-2026-12-11/deploy/fresh/theorem/`. The remote release
-directory is `rollout-3b83aea95caf` under the existing run root. It retains the prior launcher in
-`backup/`. The original December 7 kit on the operator machine remains a historical copy.
-The December 12 Velocity script selected `gz-speed-3b83aea95caf.tar.gz` on each slice. The CloudRift supervisor
-loads `speed-3b83aea95caf/` and checks the source and engine before starting the trainer.
-On December 12, the earlier fused build `9c77ebebf72c` did not always refresh the learner's inference
-weights. Its Lemma updates 21222–21417 and Theorem updates 26893–28019 are excluded. The clean restarts
-used u21221 and u26892. In the overlapping ranges check the source in the checkpoint's run identity
-against `3b83aea95caf` before evaluation or recovery. Update numbers and file names alone can coincide.
-The first runs and their logs remain separate under `backup/affected` in the new release directory.
-Use the W&B runs with the `-refresh` suffix for the valid continuation.
-
-Git tag `training/2026-12-12-3b83aea95caf` preserves the 131 files shared by both
-deployments and the original `source-identity.json`. It has its own history and
-excludes checkpoints, launchers and machine settings. Extract it into an empty
-directory and verify it from the repository root before using it for recovery.
-
-```sh
-src=$(mktemp -d)
-git archive training/2026-12-12-3b83aea95caf | tar -xf - -C "$src"
-python3 - "$src" <<'VERIFY'
-from pathlib import Path
-import sys
-from infra.history_artifacts import engine_digest, source_identity
-
-root = Path(sys.argv[1])
-assert source_identity(root)["source_sha256"] == "3b83aea95caf9355069a0bffeda86b8bfb4f8ed46d200315e763f13a4a37db71"
-assert engine_digest(root) == "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6"
-VERIFY
-```
-
-Git archives use different packaging. For a launcher that verifies the compressed
-file, keep the original tarball (SHA-256
-`26010ff53c563fd87125f09d458e5b5f092bc7d9833f954653f075967eb5a361`).
-
-For an emergency smaller pass, the two launchers accept `GZ_MICROBATCH_OVERRIDE=4` and disable match
-exchanges with that setting. Theorem also restores the per-phase cache trim. Check the cause of any out-of-memory error first. Never discard legal plays
-to meet the candidate target.
+[The archived release](archive/TRAINING_EVIDENCE.md#continuation-settings-from-december-12)
+records the original commands, source tag and checksums. For Lemma u21222–21417
+and Theorem u26893–28019, exclude the superseded `9c77ebebf72c` build, which
+could reuse stale inference weights. The clean reruns used source `3b83aea95caf`
+and engine `83392eeff526`. Check the source when update numbers overlap.
 
 ### Optional training speed settings
 
@@ -431,10 +296,10 @@ These options default to off. A checkpoint stores the chosen values. On a resume
   `--rollout-triton-paged-attention`, it also groups projections of new public
   events when streams have very different lengths or group sizes. Every live
   position keeps its own history, causal attention and decoder K/V.
-  It needs `--batch-snapshot-policies`,
-  `--candidate-router-triton`, `--tf32` and an NVIDIA GPU with compute capability
-  8.0 or higher. The resume key is `rollout_grouped_router`. This setting is
-  independent of `rollout_joint_learner`.
+  It needs `--batch-snapshot-policies` and `--candidate-router-triton`.
+  Grouped projections use IEEE FP32 by default. Enabling `--tf32` requires
+  NVIDIA compute capability 8.0 or higher. The resume key is
+  `rollout_grouped_router`, independent of `rollout_joint_learner`.
 * `--learner-cuda-graphs` captures the forward and backward of the rank encoder, public
   stream and round summarizer on CUDA. This requires the rank encoder, round summaries and
   causal SDPA. The trainer uses the live parameters and falls back to eager execution for
@@ -459,9 +324,11 @@ See the [benchmark procedure](../bench/README.md#comparing-training-options) and
 
 ### What a resume may change
 
-`--resume CKPT` **ignores the recipe flags on its command line**: settings come from the checkpoint's saved `config`. Only `--updates`
+For the mainline trainer at `571c173`, `--resume CKPT` takes the recipe from the
+checkpoint's saved `config`. Only `--updates`
 (an absolute target), `--resume-set KEY=VALUE`, and the launch arguments that are not saved (`--output`, `--device`, `--world-size`,
 `--spread-gpus`) take effect. Changes are recorded in `config_changes`.
+For the separately released Borel 2 epoch overrides, see [the live recipe](#3-the-live-recipe).
 
 - Allowed keys: `RESUME_OVERRIDES` in `train/history_config.py`. They cover batch layout, checkpoint cadence, speed options, population
   settings and auxiliary losses. Architecture fields are refused, with two exceptions: `aux_heads` may gain a head,
@@ -535,33 +402,20 @@ paged cache, round summaries, the router (Triton included) and fully merged snap
   is scarce. Consider 16 CPUs for a future CPU-constrained window if the queue
   advantage exceeds the measured cost for that workload. Recheck throughput after
   recipe changes. Preserve existing queue positions and approved continuation settings.
-- **Earlier Lemma configuration.**
-  The Lemma launcher requests 32 CPUs, 160 GB of host RAM and a 24-hour slice. It checks
-  both GPUs and the MPS service, then starts eight processes. MPS lets several processes use
-  one card concurrently. After a normal deadline it queues another two-GPU slice.
-  Older runs used the 1/2/3-GPU layouts in `scripts/velocity/dynamic_gpu.py`. Those layouts
-  and their [queue limits](reports/from-scratch-run-2026-11-27.md) are historical context.
-  The December 12 launcher keeps the tested layout fixed.
-- Theorem used a prepaid two-GPU CloudRift instance. The December 11–12 temporary
-  speed rentals were released. Further rentals require [explicit authorization](../AGENTS.md#authorization-and-live-status).
-  Keep recovery within the approved resources, budget and end time.
-
-- Choosing hardware: measure the real workload with long histories, snapshots and the intended process count; parameter counts and GPU
-  model names predict little. CPU speed decides collection speed (the same GPU with a faster CPU was 1.61 times faster overall). Compare
-  alternating warm runs on one host. Precision policy (updated December 5, 2026): **TF32 is permitted** once implemented as an explicit
-  checkpoint-recorded flag and verified on a trained `router4` checkpoint (jobs 23810 and 23854 ran pure FP32; jobs 23860 and 23881 run `--tf32`); BF16/FP8 remain off.
-  Measurements and settled decisions are in [topics/speed.md](topics/speed.md) and
-  [speed-diag-router4-2026-12-05](reports/speed-diag-router4-2026-12-05.md).
+- For hardware comparisons, alternate warm runs on one host with the actual
+  histories, snapshots and process layout. Confirm precision and fallbacks on
+  every run. See [measured results](topics/speed.md) and the
+  [earlier hardware and kits](archive/TRAINING_EVIDENCE.md#previous-hardware-and-launch-kits).
 - `--tf32` (implemented December 6, 2026; default off, resume key `tf32`) sets `torch.backends.cuda.matmul.allow_tf32`,
   `torch.backends.cudnn.allow_tf32` and `torch.set_float32_matmul_precision("high")`; off sets them to IEEE (`"highest"`). The
-  Triton attention kernels keep `input_precision="ieee"` either way. The opt-in grouped
-  linear projections round both inputs to TF32 and accumulate in FP32.
+  Triton attention kernels keep `input_precision="ieee"` either way. With TF32
+  enabled, grouped linear projections round both inputs to TF32 and accumulate in FP32.
   The flag and `NVIDIA_TF32_OVERRIDE` must agree. Using `--tf32` with
   `NVIDIA_TF32_OVERRIDE=0`, or the flag off with the variable set to anything but `0`, refuses to start; a job that turns on
   `--tf32` must drop `NVIDIA_TF32_OVERRIDE=0` from its environment. Data-parallel ranks must all report the same precision.
   The effective precision is printed at start, stored as `float32_precision` in `manifest.json` and the checkpoint, and logged per
   update. It passed its gate on a trained `router4` checkpoint on December 6, 2026 (0 non-tie first-choice flips; the
-  one-off checker `bench/tf32_check.py` was removed on December 9, 2026, see [speed](topics/speed.md)).
+  one-off checker `bench/tf32_check.py` was removed on December 9, 2026, see the [historical measurements](archive/SPEED_HISTORY.md#试过什么结果怎样)).
 - `--rollout-snapshot-decoder-kv-cache` (implemented December 6, 2026; default off, resume key) stores the private decoder's
   projected key/value in the snapshot seats' paged pool, as `--rollout-decoder-kv-cache` does for the learner. Requires
   `--rollout-paged-cache` and a private decoder; same function up to FP32 summation order; opponent sampling and population
@@ -573,59 +427,13 @@ paged cache, round summaries, the router (Triton included) and fully merged snap
 
 ## 5. Package and launch
 
-Use one kit directory per run under `.work/`. Leave the launched kit intact and
-make a named copy for changes. Submit or recover an authorized run within
-[its approved scope](../AGENTS.md#authorization-and-live-status). Reach the
-cluster through the kit's `vssh.sh` wrapper (`ssh 'command'`, `put FILES REMOTE_DIR`,
-`get REMOTE LOCAL`), which reuses one connection.
-
-| Kit file | Role |
-|---|---|
-| `train-auto.sbatch` | The job: staging, GPU health check, gate tests, launch, resume, resubmission |
-| `smoke.sbatch` | One GPU, four processes, 60 updates. Not in the December 7 Lemma kit, which was checked on Modal instead. Its tail is the production tail: on a deadline stop it would submit `train-auto.sbatch` with target 60. Remove that block before reuse |
-| `mps-step.sh` | Starts and probes the job-private MPS daemon; any failure trains without MPS |
-| `poll.sh`, `vssh.sh`; `source.txt`, `SHA256SUMS`, `submit.txt` | Read-only look at the run, ssh wrapper; hashes and the scheduler's reply |
-
-1. **Commit.** Package committed code only.
-2. **Source archive with its receipt.** The trainer refuses a tree that has neither `.git` nor `source-identity.json`. No script in the
-   repository does this (`infra.history_artifacts.pack_source` leaves out docs and test fixtures). These steps reproduce a clean revision's
-   `source_sha256`. For the December 12 runs use the matching compatibility archive in section 3.
-
-   ```sh
-   NAME=gz-my-run REV=$(git rev-parse HEAD) STAGE=$(mktemp -d)
-   export REV; git archive "$REV" | tar -x -C "$STAGE"
-   "$PY" - "$STAGE" <<'PYEOF'
-   import hashlib, json, os, sys; from pathlib import Path
-   from infra.history_artifacts import sha256, source_files
-   root = Path(sys.argv[1])
-   files = {str(p.relative_to(root)): sha256(p) for p in source_files(root)}
-   digest = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
-   (root / "source-identity.json").write_text(json.dumps(dict(
-       revision=os.environ["REV"], dirty=False, source_sha256=digest,
-       dirty_source_sha256=None, files=files), indent=2) + "\n")
-   print("source_sha256", digest)
-   PYEOF
-   COPYFILE_DISABLE=1 tar -czf "$NAME.tar.gz" -C "$STAGE" . && shasum -a 256 "$NAME.tar.gz"
-   ```
-
-3. **Kit.** Copy the newest kit, then change the run name, job name, kit directory, source archive name and arguments everywhere they
-   appear (guard, `squeue` check, successor `sbatch`, `poll.sh`). `diff` against the old script, `bash -n`, write `source.txt` and
-   `SHA256SUMS`.
-4. **Upload** the archive and kit with `vssh.sh put`; compare checksums there (cluster only, not run here).
-5. **Gate tests.** Slice 1 runs them on the allocated GPUs before training: the cases selected by
-   `-k "(match_the_plain_rollout or refreshes_when_snapshots_change or card_counter) and cuda"` in `tests/test_history_paged_cache.py`
-   and `tests/test_history_snapshot_batch.py`, and `-k cuda` in `tests/test_history_negative_slope.py` and
-   `tests/test_history_candidate_features.py`. The first slice also runs `tests/test_history_lead_head.py` (in the November 27 run: the first resume). New GPU code needs its own gate
-   here.
-6. **Submit** (cluster only, not run here). Resources are in the `#SBATCH` lines; the output path is not, so it must be passed. The
-   exact command used for job 23390 was not recorded; this is the one used for its replacement 23393:
-
-   ```sh
-   ./vssh.sh ssh 'mkdir -p ~/guanzero/runs/<run> && sbatch --parsable \
-     --output="$HOME/guanzero/runs/<run>/slurm-%j.out" ~/guanzero/<kit>/train-auto.sbatch'
-   ```
-
-7. Stay for several polls (section 6), then write the launch report and update STATUS.
+Check [authorization and budget](../AGENTS.md#authorization-and-live-status)
+before submitting. Keep each launched kit intact under `.work/`. Use a new
+directory and a committed source revision for a separate experiment.
+For the formal run, check [the existing controller](#formal-run-handoff)
+before considering any manual action. The [standalone examples](#standalone-finite-runs)
+and [earlier launch kits](archive/TRAINING_EVIDENCE.md#previous-hardware-and-launch-kits)
+use different settings.
 
 ### Borel 2 on Velocity
 
@@ -637,32 +445,21 @@ each launch supplies the starting update plus one billion as a placeholder.
 Only the actual last update determines the next start. There is no cumulative
 target or end date.
 
-After the December 23 out-of-memory failure, the prepared continuation uses
-`--resume-four-matches` for the first recovery and every later handoff.
-This resume-only monitor option keeps eight matches per optimizer minibatch,
-accumulates gradients across passes of at most four whole matches, keeps the
-22,000-candidate target and turns off cross-minibatch candidate balancing.
-Disabling balancing can change which matches share a step. The trainer keeps
-all legal plays, the same two epochs, precision, process count and seed.
-The monitor accepts the original layout or its own four-match output. It
-records the two overrides in the segment arguments. The timed wrapper stages
-the monitor outside the frozen trainer source and checks its digest. The
-u3720 CPU preflight does not establish GPU memory headroom or throughput.
-
-For failed jobs, a final log update and a file digest do not establish the
-update inside `latest.pt`. Use the verified numbered recovery point and its
-matching checkpoint progress. Rebuild counters through that point only.
-Only a successful reviewed handoff can register a non-periodic final save.
-Preserve the failed allocation's files and keep its failure receipt.
+The four-match limit was introduced at the u3720 recovery after an
+out-of-memory failure. It preserves every legal play. Disabling candidate
+balancing can change which matches share an optimizer step. Keep the
+[release settings](#3-the-live-recipe) on continuation. The timed wrapper
+checks the separately staged monitor's digest.
 
 The timed wrapper verifies each numbered checkpoint against shared storage
 before releasing older tmpfs copies. It retains the shared checkpoints through
 final verification and checks their file identities at exit. Use the paired
-checkpoint journal alongside the monitor's list of remaining node files. The controller requires the
+checkpoint journal alongside the monitor's list of remaining node files.
+An ordinary handoff requires the
 scheduled stop receipt, successful trainer and Slurm exits, contiguous
 eight-rank logs, verified digests, an empty queue, over 160 GiB free and no
 stop request. Low space during a run requests a save and stops the chain.
-Inspect the controller and scheduler before manual recovery.
+For failed jobs see [the reviewed recoveries](#7-resume-and-recover).
 
 After the controller has reviewed a job and handed off to its successor, a
 separate VPS worker can retire superseded full files from completed jobs.
@@ -681,16 +478,19 @@ cleanup independently of the training controller.
 
 #### Formal run handoff
 
-The controller, evaluator and retention worker each have one writer. Paths
-below are relative to the private formal run directory. The running jobs use
-frozen copies. Editing this checkout does not deploy a replacement.
+The controller, evaluator and retention worker each have one writer. Local
+paths below start at `.work/borel2-formal-20261221/`. Read
+[STATE.md](../.work/borel2-formal-20261221/STATE.md) and the subsequent
+[u16824 handoff](../.work/borel2-formal-20261221/compile-1227/HANDOFF.md)
+on the operator machine. Check the scheduler and controller for current state.
+Editing this checkout does not deploy a replacement.
 
 | Owner | Inputs and receipts | When to stop |
 |---|---|---|
 | `chain.py` and `chain_check.py` | `chain/lock`, `state.json` inside `chain/`, scheduler record, `review.json`, `verified.sha256` and `paired.json` for timed runs | A local `chain/STOP`, a current `intent-<job>` or an uncertain submission requires reconciliation with the scheduler and submission receipt. Never retry a missing reply blindly. |
 | `continuation.sh` | `kit-tf1/SHA256SUMS`, frozen archive, previous latest file and digest, Slurm receipt in `chain-after-<job>/job.id` on the cluster | Keep the **positive** Lemma interlock `../runs/scale-bplus-2026-12-07/STOP` on the cluster. It must exist. The formal root, previous segment and sibling `../borel2-formal-20261221` must have **no** STOP. |
 | `live/driver.py` and `live/actions_eval.py` | `live/lock`, `actions/dispatch.lock`, `actions/revision`, slim receipt, per-request `run.json`, shards, merged result, `point.json` | `live/STOP` stops the loop. `PAUSE_EVAL` suspends evaluation. `LOCAL_ONLY` selects local shards. Check outstanding requests before cleanup. |
-| `retention/manage.py` and `remote.py` | `retention/lock`, reviewed handoffs, completed scores, slim receipts, `last-job` and the remote removal journal | Respect `retention/STOP`, `PAUSED` and remote `retention-v1/STOP`. Keep **all** files from recovered job 26769. Its last logged step exceeded the recovered u3720. |
+| `retention/manage.py` and `remote.py` | `retention/lock`, reviewed handoffs, completed scores, slim receipts, `last-job` and the remote removal journal | Respect `retention/STOP`, `PAUSED` and remote `retention-v1/STOP`. Keep **all** files from recovered job 26769. The December 26 handoff also protects all remaining shared checkpoints through job 27769. |
 
 For offline inspection run `python -m scripts.velocity.borel2_audit RUN_DIRECTORY`
 from the repository root. This reads the local journal, checks eight ranks
@@ -700,16 +500,20 @@ MPS, 128 tables per rank, consistent manifests, and finite training metrics
 with positive gradient norms. See [the recorded flags](reports/data/recheck-2026-12-26/receipt/flags.csv).
 This offline check does not monitor a live job or change its stop conditions.
 
-For a planned
-trainer upgrade, pin both source digests in `chain/source-after-<parent>.json`
+**Audit limitation at `571c173`.** Once job 27769 enters the reviewed history,
+the stock checker rejects its failed Slurm exit. The local recovery checker
+in `compile-1227/borel2_audit.py` accepts only this exact exception with the
+matching review and manifest digest. Keep the failure receipt and verify the
+[recovery copy](#7-resume-and-recover) before interpreting either result.
+
+For an approved trainer upgrade, pin both source digests in `chain/source-after-<parent>.json`
 under `previous_source_sha256` and `source_sha256`. The next reviewed segment
 must record the same change at its starting update. The rules engine and
 lineage must stay unchanged. After job 27457 the timed wrapper checks the
 separate release archive before submission and again at startup. Only the
 first transition uses `--allow-source-change`.
 
-The audit lists
-unscored directories even if no evaluation is running. It cannot establish
+The audit lists unscored directories even if no evaluation is running. It cannot establish
 remote file presence or authorize a submission or removal. The private
 workers' `preview` commands can write files and contact remote services.
 
@@ -833,9 +637,10 @@ compare equal windows, with diagnostic timing off.
 
 ### Node-local staging rules
 
-Home directories are network storage with fast bulk reads but about 0.1 s per file open, so Python must never run from there. The
-scripts in `scripts/velocity/` (deployed on the cluster as `~/guanzero/bench-kit/`; whether the deployed copy equals today's files is
-not established) handle it, and every job must source `gz_job_env.sh` or its wrapper `shm_stage.sh`:
+Run Python from node-local storage to avoid slow or stalled opens on network
+home directories. Each job sources [gz_job_env.sh](../scripts/velocity/gz_job_env.sh)
+or its compatibility wrapper. Verify the deployed kit's identity before
+assuming that its behavior matches this checkout.
 
 - The Python environment is built from the internet into `/dev/shm/$USER` (Python 3.12.14, `requirements-velocity.txt`, torch
   2.11.0+cu128, about 30 s). There is no fallback to a home-directory environment. `/dev/shm/$USER` must be owned by the job's user with
@@ -844,24 +649,16 @@ not established) handle it, and every job must source `gz_job_env.sh` or its wra
   environment key. The legacy `gz-env-local` directory belongs to frozen kits.
 - Source is unpacked under a name keyed by its hash, checked file by file against `source-identity.json`, and the engine is built there
   unless the archive ships one. A changed archive gets a new stage; a stage in use is never replaced.
-- The run directory lives in `/dev/shm/$USER/runs/<run>`. It is seeded from `~/guanzero/runs/<run>` (without `update-*.pt`; a newer
-  local file is not rolled back) and copied home at least every 300 s and on exit. Logs append; other files are renamed into place. Node
-  copies of old `update-*.pt` are pruned once home has them. Since December 6, 2026 each good sync also thins the home copies: an
-  `update-*.pt` survives only if it is the first save past a multiple of 100M decisions or one of the two newest (`GZ_HOME_THIN_DECISIONS`,
-  `0` turns it off; `archive/` and `latest.pt` are untouched). Runs that finished before that were thinned by hand to the save nearest each
-  100M (the November 30 cleanup and its script are in [the reorganization record](reports/repo-reorg-2026-11-29.md), section 11; the
-  December 6 one, for the November 30 and router4 runs, used `.work/cluster-thin-2026-12-06/`).
-- Sync trouble stops the job: each rsync step is limited to 600 s (a stalled pass therefore lasts 1,200 s), and after
-  `GZ_SHM_SYNC_MAX_FAILS` failures in a row (default 3) or `GZ_SHM_SYNC_MAX_AGE` seconds without success (default 5,400) the loop
-  writes `.gz-sync-failed` and sends TERM. Both limits are checked only when a failed pass ends, so the stop can come up to one stalled
-  pass (300 s wait plus two timeouts, about 26 minutes) after the age limit. The job makes one last attempt and exits 4. The node copy stays in memory. Until November 30,
-  2026 the age default was 1,200 s, so one stalled pass stopped the job; that happened on November 29 and 30.
-- Why a pass stalls (measured November 30): while other users' jobs on the node open and close many files, every `open()` of a file on
-  `/home` from that node takes about 0.44 s instead of a few milliseconds, and at times does not return for an hour or more. Writing is
-  not slow. The Borel 1 kit therefore sets `GZ_SHM_SYNC_MAX_AGE=14400`, `GZ_SHM_SYNC_MAX_FAILS=12` and
-  `GZ_SHM_SYNC_RANK_LOGS_EVERY=6` (per-rank logs on every 6th pass, so a pass opens 3 log files instead of 17). To test a node, time
-  `open()` on home against `/dev/shm`; scripts and numbers are in `.work/velocity-full-actions-2026-11-29/nfs-probe-2026-11-30/` and
-  the [run record](reports/full-actions-run-2026-11-29.md).
+- The run directory lives in `/dev/shm/$USER/runs/<run>`. The
+  [Borel 2 launcher](../scripts/velocity/borel2.sh) and the frozen wrapper
+  for job 27769 disable home-directory thinning (`GZ_HOME_THIN_DECISIONS=0`).
+  They copy `rank-*/` logs every third periodic pass and on final sync,
+  with a 120-second timeout per rsync step. Three consecutive failures or
+  a failed pass beyond the age limit trigger the sync watchdog.
+  Check the sync log and final verification separately. A stalled pass can
+  delay the watchdog. [Older kits](archive/TRAINING_EVIDENCE.md#sync-settings-for-earlier-kits)
+  used different limits and retention rules.
+
 - Only the GPUs SLURM allocated are visible, matched by UUID. An unallocated card may look free; never use it.
 - A job exits 2 if Python, torch or native libraries resolve under `/home`. `infra/node_local.py` repeats the check in every rank.
 
@@ -871,114 +668,69 @@ Evidence: [staging report](reports/velocity-nfs-staging-2026-10-25.md); full ear
 
 ## 6. Check a run
 
-For Borel 2, compare the scheduler state with the controller’s recorded job,
-start and target updates. Check the segment log and verified checkpoint before
-treating a segment as complete. A pending successor can follow a successful save.
+Compare the controller's job and start update against the scheduler and
+submission receipt. Space out read-only checks. Never contact the cluster in
+a retry loop. If live status is unavailable, record the last verified time
+and evidence. Defer actions that depend on that state, especially submissions.
+
+- Compare the [formal settings](#3-the-live-recipe) with the manifests, check
+  contiguous updates on all eight ranks and look for non-finite metrics,
+  allocation retries and unexpected fallbacks. Verify the checkpoint before
+  treating a segment as complete.
+- Check `sync … rc=0` in the job output. The copy of `.gz-sync-status` on
+  shared storage reflects only the last successful sync. The failure marker
+  `.gz-sync-failed` stays on the node.
+- For sustained speed, divide the change in `global_decisions` by the change
+  in `elapsed_seconds` between complete rank-zero records in one uninterrupted
+  segment. This includes periodic saves. `global_decisions_per_sec` measures
+  collection alone. Measure queueing and startup separately.
+- Record the update, decision count, job ID, checkpoint SHA-256 and Toronto
+  observation time. Follow [the documentation map](README.md#keeping-this-tree-usable)
+  for changes to status or findings.
 
 ### Borel 1 monitoring examples
 
-```sh
-bash .work/velocity-bplus-2026-12-07/poll.sh   # one read-only SSH connection
-```
-
-It prints the queue, log tail, first and last four metric rows, medians over the last 50 updates, memory and non-finite updates.
-For monitoring, space out read-only checks and never contact the cluster in a retry
-loop. If live status is unavailable, record the last verified time and
-evidence and continue work that can be done independently. Confirm the job's
-state before taking actions that depend on it, including manual resubmission.
-
-| Metric | Healthy for this recipe (November 27 run) |
-|---|---|
-| `collect_seconds`, `learn_seconds` | Slice 1 (no `lead` head): 2.5 + 5.4 in the first 31 updates, 2.8 + 4.7 (7.5 s per update) once settled. Slice 2 (with `lead`): 2.9 + 5.7 (8.6 s) around u7300. The full action set has more candidates, so expect slower; how much is not established |
-| `entropy` | 1.56 → 1.07 in 31 updates, 0.54 at u600 and u4588, 0.49 near u7300. A collapse or a jump is a warning |
-| `explained_variance` | 0.5–0.6 within minutes, 0.63 near u1400, 0.70–0.71 from u4588 on |
-| `approx_kl`; `lead_accuracy` vs `lead_baseline` | 0.006–0.011 early, 0.004 near u7300; 0.65 vs 0.29 near u7300 (from slice 2) |
-| `critic_seat_lookup_misses`, `cuda_allocation_retries` | 0, 0 |
-| non-finite rows | None. The trainer raises `FloatingPointError` before stepping on a non-finite gradient |
-| allocated memory | About 1.6 GiB per process early, 2.4 GiB later |
-
-Values: [run record](reports/from-scratch-run-2026-11-27.md), sections 7, 8 and 11, and the [launch
-record](reports/full-actions-run-2026-11-29.md). For the December 6 recipe, the first reading (u1965, December 6) was 5.0 + 5.8 s
-per update, entropy 0.69, explained variance 0.65 and 3.7 GiB allocated per process ([launch record](reports/routea-run-2026-12-06.md)). For the original Lemma
-recipe, the median of u22–u71 (December 7) was 4.7 + 10.6 s per update (14.8 s), entropy 1.13, explained variance 0.62 and 3.1 GiB
-allocated per process, 0 retries ([launch record](reports/bplus-run-2026-12-07.md)). For sustained speed, take the difference in `global_decisions` divided by the difference in
-`elapsed_seconds` between two rank-zero records from the same uninterrupted segment. Keep the last complete
-record per update. This includes periodic saves. The `global_decisions_per_sec` field times collection alone,
-and the slowest collection and learning times can come from different workers. Use a separate wall clock
-to include queuing and startup delays.
-
-- Sync: the `sync … rc=0` lines in the `.out` file are authoritative. `.gz-sync-status` is written on the node and reaches home only
-  with a successful sync, so from the login node its **age** is the signal. `.gz-sync-failed` never leaves the node.
-- Slice chain: a slice stops itself 1,500 s before its time limit and saves. Since job 23440 (November 30) it then checks the node
-  checkpoint and queues the next slice at once (`afterany`, submitted from a node-local copy of the script), and only afterwards syncs,
-  compares with home and copies to `archive/u<N>.pt`; before, it queued last and with `afterok`, so a stalled end-of-slice sync broke
-  the chain. The next slice is queued only if this one stopped for the deadline and is below the target. A crash, a STOP, a TERM
-  (which is also how the sync watchdog stops a job) or a failed checkpoint check queues nothing. The Lemma two-GPU launcher
-  stops on an error and does not retry without MPS.
-- Stop: create an empty file `STOP` in `~/guanzero/runs/<run>/`. It is checked every 15 s, the trainer saves and exits, and later jobs
-  exit at once while it exists. Remove it to resume.
-- Afterwards: record update, decisions, medians, job ids, checkpoint SHA-256 and Toronto times in the run's report, and the state in
-  [STATUS.md](STATUS.md).
+The [old poll script, baselines and stop procedure](archive/TRAINING_EVIDENCE.md#borel-1-monitoring-examples)
+belong to the completed runs. Keep the Lemma STOP interlock in place.
 
 ## 7. Resume and recover
 
-For Borel 2, follow [the segment procedure](#borel-2-on-velocity) with the
-verified full checkpoint and its matching digest. Preserve the formal seed,
-eight processes and TF32 preset. Keep diagnostic branches separate.
+For Borel 2 inspect the [handoff records](#formal-run-handoff) first. A log
+line or file digest alone cannot establish the update inside a checkpoint.
+Check its saved progress, lineage, full digest and matching logs. Preserve
+the failed allocation's files and receipt. Rebuild counters only through the
+verified update. A non-periodic final save needs a reviewed handoff.
+
+- **Job 26769.** Training logs extend beyond the recovered numbered save at
+  u3720. Keep the later rows out of the resumed trajectory.
+- **Job 27769.** The trainer reached u16824 on all ranks, but both final
+  syncs timed out and Slurm reported `FAILED 4:0`. The original shared
+  `runs/borel2-27769/train/latest.pt` is u16740. The verified full u16824
+  is `compile-1227/train/latest.pt` under the cluster run root. In the
+  operator's local `compile-1227/` directory, compare
+  [the review](../.work/borel2-formal-20261221/compile-1227/review.json) with
+  [the file digests](../.work/borel2-formal-20261221/compile-1227/pause/verified.sha256)
+  and `pause/train/latest.pt`. The one-time handoff checks
+  the exact recovery receipt and the queue under the controller lock.
+  Leave the stop marker for the controller to consume. Preserve the
+  [release and seed](#3-the-live-recipe) without another source change.
 
 ### Borel 1 recovery reference
 
-- **Automatic:** nothing to do; the successor seeds from home and resumes `latest.pt`.
-- **Manual** (cluster only, not run here): check that no job with that name is active and `STOP` is absent, then submit
-  `train-auto.sbatch` as in section 5 with `--export=ALL,GZ_SEQ_MIN_UPDATE=<update you expect>`. The job refuses an older, non-finite or
-  missing-metrics checkpoint. The December 12 launchers require a full `latest.pt` and refuse a fresh initialization. Older launchers can start from random weights if the file is missing.
-- **Different source:** add `--allow-source-change` to `RESUME_ARGS`; if an engine file differs but the game dynamics do not,
-  `--allow-engine-change` instead (section 3).
-- **After a sync failure with the Borel 1 kit** (job 23440 on): the normal script can be submitted. At resume it first checks the node
-  copy (update not below `GZ_SEQ_MIN_UPDATE`, finite), then waits up to 2 h for the sync loop to publish it until home and node hold the
-  same `latest.pt`, and only then trains. On November 30 the leftover of job 23393 was instead published by hand with the job's two
-  rsync commands from a short CPU job on the node.
-- **After a sync failure with an older kit**, node memory may hold a newer checkpoint. Worked example, November 29: job 23275 lost its home sync, stopped
-  with exit 4, and home held u7316 while metrics reached u7401. Do not submit the normal script: its first check fails if the two copies
-  differ, and its exit sync then publishes the unchecked node copy. Use a one-off copy like `train-recover-23275.sbatch` in
-  `.work/velocity-large-fix-2026-11-27/`: it disables sync, validates both copies, accepts the node copy only if strictly newer, syncs,
-  compares byte for byte, then trains, and refuses a random start. It was prepared but its job was cancelled, so it has not been run.
-  [Record](reports/from-scratch-run-2026-11-27.md), section 11.
-- **Loss bound:** 124 updates (about 18 minutes) plus a sync interval while sync works. During a stall nothing reaches home, so if
-  the node is also lost the loss is the length of the stall, at most `GZ_SHM_SYNC_MAX_AGE` plus one stalled pass (4 h plus about
-  26 minutes in the Borel 1 kit).
-- **Teardown:** before anything is deleted, check that the selected checkpoints, metrics, logs and population records are local and
-  their SHA-256 match. Cluster home directories are wiped each term. Rented hosts additionally need provider confirmation that the
-  resource is gone: stopping Python does not stop billing.
+The [first-generation recovery notes](archive/TRAINING_EVIDENCE.md#borel-1-recovery-reference)
+include the failed-sync cases and the older launchers' behavior if a file is missing.
 
 ### Theorem credit and recovery
 
-The December 2026 CloudRift supervisor at `~/gz/kit/run-c.sh` reads the run's `deadline-epoch` on every check.
-The independent `credit.py watch` process refreshes it from the account balance after outstanding charges
-and the greater of the account rate and the current machine rate. It refreshes every five minutes and
-more often in the last hour. An unavailable reading leaves the previous stop time in force. A later
-top-up cannot extend the original allocation. Check `.credit-clock.json` and `logs/credit.log` in the run
-directory. The heartbeat's machine binding and armed state must match the existing rental.
-
-The guard normally requests a clean stop 25 minutes before projected depletion. It also respects
-the pre-existing external emergency stop. The supervisor saves, runs the final off-machine checkpoint
-upload and checks the slim and full upload receipts against the final update number. A missing receipt
-can trigger up to two more attempts within the reserve. The uploader exit code alone cannot establish
-success. The heartbeat releases the machine after its grace period. The credit guard also requests
-release three minutes before depletion if still armed. Check the final upload record and the provider's
-instance status when confirming shutdown. No top-up is part of this procedure.
-
-For a restart, inspect `HALT`, `STOP`, `EXITED`, the last complete update in every rank log and
-the latest full backup. Check the release time and available credit before a restart. The initial
-`--restore` procedure is one-time only. The installed supervisor resumes with no arguments under an
-exclusive lock. The original engine, optimizer state, population, source-change record and decision
-count must stay intact. A slim checkpoint cannot replace the full state.
+The [retired rental supervisor](archive/TRAINING_EVIDENCE.md#theorem-credit-and-recovery)
+used a credit deadline and separate upload receipts. A stopped process does
+not establish that a rental was released. Verify the provider's record.
 
 ## 8. Checkpoints
 
-- Files in a segment: `latest.pt` (atomically replaced), `update-NNNNNN.pt` (every 124 updates), and `archive/u<N>.pt` in the run
-  directory (slice ends). A full file in the earlier Sketch run is about 0.8–0.9 GB, mostly stored opponents, so 36,000 updates would leave
-  roughly 240 GB of `update-*.pt` at home.
+- In a Borel 2 training segment, `train/latest.pt` is replaced atomically and
+  `train/update-NNNNNN.pt` is periodic. Check the [recovery exceptions](#7-resume-and-recover)
+  and the [retention journal](#borel-2-on-velocity) before selecting a file.
 - Keys: `stage` (`history_ppo`), `lineage`, `init`, `teacher`, `token_schema`, `seed`, `model_config`, `model`, `critic`, `optimizer`,
   `config`, `progress`, `rng`, `population`, `run_identity`, `resume_count`, `source_changes`, `config_changes`, `schema_version`; only
   when used: `averaged_from` (older checkpoints may also carry `init_checkpoint`, `habit`, `habit_init`).
@@ -996,24 +748,14 @@ count must stay intact. A slim checkpoint cannot replace the full state.
   checks the policy ID and refuses to replace an existing file. This keeps prediction heads and the trained
   tribute choice. It omits the critic, optimizer, population and RNG. Keep a slim copy for diagnostics that
   use the critic. A training resume requires the full file. Botzone still has its own NumPy export.
-- **Averaging** is evaluation-only; the trainer refuses to resume the result. Inputs must share lineage and architecture:
+- **Averaging** creates an evaluation-only file. The trainer refuses to resume it.
+  For compatible checkpoints from one lineage, run
   `"$PY" -m train.checkpoint_average --output AVG.pt A.pt B.pt`.
+  See [automatic selection and weighting](../eval/README.md#model-soup).
 
-Key checkpoints on this machine (checked with `ls`; local and unversioned, so a lost disk loses them). **Update numbers repeat across
-lines**: u35588 exists in two, so always name the line.
-
-| What | Path | DanLM score (levels per round, legal-play rules before Nov 29) |
-|---|---|---|
-| Old main u195450 (12.8B decisions), strongest | `.work/danlm-u195450-2026-11-12/u195450.pt` | −0.131, 20,000 deals |
-| Old main u234993 (15.4B), last | `.work/danlm-u234993-2026-11-17/u234993.pt` | −0.154, 20,000 |
-| Wider ("large") u35588 (2.33B) | `.work/large-vs-old-1300M-2026-11-23/ckpt/large-u35588.pt` (slim copy beside it) | −0.476, 20,000 |
-| New recipe u7316 (0.479B), Nov 27 run | `.work/from-scratch-2026-11-27/curve/new-u7316.pt` (slim copy beside it) | −0.276, 4,000 |
-| Old MLPs B11 and M1 | `.work/runpod-b11/results/runs/main/run/latest.pt` and `.work/runpod/artifacts/pilot/final.pt` | [historical reader](../eval/README.md#historical-evaluations) |
-| DanLM v1 | checkout `.work/external/DanLM`, weights `ckpts/DanLM_v1/dansformer_v1_best_eval.pt` | the opponent |
-
-The large line's final u36000 was archived on the cluster (not checked); no local copy was found. `.work/lineage/main/` holds the **old
-main line only**, 75 files up to u99200 (October 17); its `archive.py` is hard-coded to that line. Cleanup must not touch it. Scores:
-[strength summary](reports/strength-summary-2026-11-29.md).
+The [historical inventory](archive/TRAINING_EVIDENCE.md#earlier-checkpoint-inventory)
+records old local paths and their original rules. Check file presence before
+use. The protected `.work/lineage/main/` belongs to the old main line only.
 
 ## 9. Evaluate
 
