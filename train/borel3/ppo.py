@@ -424,6 +424,8 @@ class Trainer:
     @classmethod
     def resume(cls, path: Path | str, device: str = "cpu") -> Trainer:
         p = _read(path)
+        if p.get("averaged_from"):
+            raise ValueError("averaged checkpoints are for evaluation only")
         if p["run_identity"]["source"]["source_sha256"] != source_identity()["source_sha256"]:
             raise ValueError("source mismatch for Borel 3 resume")
         if p["rng"]["sampler_device"] != torch.device(device).type:
