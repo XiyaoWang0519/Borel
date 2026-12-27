@@ -1,4 +1,4 @@
-# 主线启动失败与 page-span 复测（2026-10-13）
+# 主线启动失败与 page-span 复测
 
 状态：作业 7174 已完成（exit 0）。四张分配卡中三张通过 CUDA 检查，
 GPU 1 复现不可纠正 ECC；使用三张健康 L40S 的 page-span 完整 PPO 吞吐提高 8.50%。未修改主线配置、源码或 checkpoint，

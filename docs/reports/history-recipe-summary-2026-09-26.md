@@ -1,4 +1,4 @@
-# History Transformer recipe campaign: summary, September 26, 2026 UTC
+# 历史 Transformer 五轮训练配方试验汇总
 
 Goal: move the from-scratch history Transformer's development curve above the
 plateau of the batch-size runs (-2.1..-2.4 net levels/round against frozen B11,

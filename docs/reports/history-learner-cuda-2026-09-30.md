@@ -1,4 +1,4 @@
-# Learner CUDA benchmark — September 30, 2026
+# 在 RTX 4090 上比较固定小批学习与完整训练的速度
 
 Measured result: no reliable complete-PPO speedup from the reviewed learner changes on this RTX 4090 workload. Chosen-only response prediction improved the grouped fixed-batch learner probe by about 10%, but the grouped complete update improved by only 1.5%, inside process-to-process variation. The fastest complete-update setup was the ungrouped baseline. No flags were promoted and no playing-strength claim follows.
 

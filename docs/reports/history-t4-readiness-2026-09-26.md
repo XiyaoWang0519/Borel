@@ -1,4 +1,4 @@
-# T4 remote pilot: prelaunch contract
+# 历史 Transformer 在 T4 上首次试跑的准备与验收计划
 
 This document preserves the preparation state. The subsequently approved run
 completed; see the [pilot receipt](history-t4-pilot-2026-09-26.md) for measured

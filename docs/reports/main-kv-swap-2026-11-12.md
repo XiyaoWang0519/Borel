@@ -1,4 +1,4 @@
-# Main u184140 versus u195450 cross-round history swap — November 12, 2026
+# 换掉前几局的记录，旧主线 u184140 和 u195450 会改变出法吗？
 
 Both frozen checkpoints scored the same 707 archived decision contexts
 from 64 match seeds, using the October 16 history-swap sample and donor

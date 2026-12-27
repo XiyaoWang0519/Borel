@@ -1,4 +1,4 @@
-# Learner staging and reference skip: two exact PPO speedups
+# 把数据预先放到显卡并跳过不需要的参考模型打分，PPO 能快多少？
 
 Date: September 24, 2026. Code: `train/rollout_buffer.py` (`StagedSamples`),
 `train/ppo.py`, `train/ppo_actors.py`, `bench/ppo_throughput.py`. Tests:

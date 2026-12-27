@@ -1,4 +1,4 @@
-# T4: completed bounded cold-start Transformer pilot
+# 历史 Transformer 在 T4 上从零训练的首次短测
 
 September 25 Toronto / September 26 UTC. One approved RTX 4090 Secure run
 completed 200 PPO updates, a real save/resume and Transformer snapshot play.

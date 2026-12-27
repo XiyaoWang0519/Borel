@@ -1,4 +1,4 @@
-# Private cross-attention on m7 and u86800 (October 18, 2026)
+# 检查 m7 和 u86800 的手牌交叉注意力与 QK 归一化效果
 
 Status: measured on CPU. No training, no GPU, no change to the default
 `private_qk_norm` (`none`). m9 is not on this machine and was not replaced

@@ -1,4 +1,4 @@
-# Recipe run 1: five one-variable arms on CPU, September 26, 2026 UTC
+# 历史 Transformer 配方试验 1，在 CPU 上逐项比较五种改动
 
 The plateau at -2.1..-2.4 net levels/round against frozen B11 is the level of
 the engine's greedy heuristic, not a hard ceiling of the history route. One

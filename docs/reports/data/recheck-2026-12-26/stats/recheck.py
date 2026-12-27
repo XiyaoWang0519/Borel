@@ -105,7 +105,7 @@ def sketch() -> dict:
     scores = {}
     for step in (16740, 25792, 33728, 36000):
         n = 4000 if step == 16740 else 20000
-        path, = DATA.glob(f"greedy-fresh-u*/danlm-u{step}-{n}.json.gz")
+        path, = DATA.glob(f"sketch-u*/danlm-u{step}-{n}.json.gz")
         with gzip.open(path) as f:
             report = json.load(f)
         assert report["deal_set_sha256"] == digest(cards[:n])
@@ -141,7 +141,7 @@ def swap() -> dict:
 
 
 def returns() -> dict:
-    with gzip.open(DATA / "back-return-2026-11-29/raw-rounds.jsonl.gz") as f:
+    with gzip.open(DATA / "back-return-trial-2026-11-29/raw-rounds.jsonl.gz") as f:
         raw = [r for r in map(json.loads, f) if r["split"] == "confirm"
                and r["name"].startswith("opponent-")]
     good = [r for r in raw if not any(x[0] == 2 for x in r["public"]["prefix"])]

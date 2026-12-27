@@ -1,4 +1,4 @@
-# RTX 4090: in-process rollout pipeline, actors, two arms per GPU
+# RTX 4090 上的进程内流水线、采样进程数与双组并行测速
 
 Date: September 25, 2026 (00:39–01:01 UTC). One RTX 4090 secure pod, EUR-IS-1,
 about 22 minutes and $0.27. Source: commit cbc3a4a (`rollout_pipeline`).
@@ -49,7 +49,7 @@ to 35 s for identical work, worst in the first run of each arm.
 
 - **Pipeline:** collect is 1.4–2.2× *slower* than one shard.
 - **Actors:** 4 actor processes are 1.4–1.7× faster, as in
-  [perf-gpu-2026-09-24b](perf-gpu-2026-09-24b.md).
+  [perf-gpu-2026-09-24b](perf-gpu-2026-09-24-02.md).
 
 **Why the pipeline fails.** The limit is the one Python thread, not the GPU
 waiting on the engine. A step costs about 300 kernel launches plus the host

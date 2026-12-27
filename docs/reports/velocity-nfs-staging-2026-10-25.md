@@ -1,4 +1,4 @@
-# Velocity NFS relief: node-local env and GPU allocation (October 25–26, 2026)
+# Velocity 共享盘读文件太慢，怎样改用节点本地环境并分配显卡？
 
 Scope: operational change on Velocity `max-compute-11`, triggered by another
 user's report that small-file reads from `/home` were very slow (`import numpy`

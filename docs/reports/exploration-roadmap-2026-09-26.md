@@ -1,4 +1,4 @@
-# Exploration roadmap after the T7 entropy diagnosis (September 26, 2026)
+# T7 出牌过早固定后的探索实验计划
 
 Status: discussion record, not an implementation or result claim. Written while
 the T7 campaign (`.work/history-response-speed-2026-09-26/`) was on seed 2.

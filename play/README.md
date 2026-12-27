@@ -14,7 +14,7 @@ exchanges and 提示 works for the player's own tribute and return.
 The default checkpoint, in both `play/server.py` and `play/share.sh`, is
 `.work/velocity-greedy-fresh-2026-11-30/eval/u36000.slim.pt`: **Borel 1
 Sketch**, the final checkpoint of the November 30 run, +0.200 levels per deal
-against DanLM ([evaluation](../docs/reports/greedy-fresh-u33728-2026-12-05.md)).
+against DanLM ([evaluation](../docs/reports/sketch-u33728-2026-12-05.md)).
 It is local evidence, not tracked in git. `CHECKPOINT` swaps it, for example
 for `u33728.slim.pt` from the
 [`models` release](https://github.com/XiyaoWang0519/Borel/releases/tag/models)

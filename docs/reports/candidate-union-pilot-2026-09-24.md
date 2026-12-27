@@ -1,4 +1,4 @@
-# Stage C candidate-union and advantage-filter pilot — September 24, 2026
+# 早期 MLP 增加随机候选与按优势过滤的初步试验
 
 The top-32 plus eight uniformly sampled candidates did **not** establish a playing-strength gain over the top-32 control. Its head-to-head duplicate result was +0.0020 net levels per round, 95% paired bootstrap CI [−0.0353, +0.0411], on 4,000 deals. It won 490 of 1,000 full matches (49.0%, Wilson 95% CI [45.9%, 52.1%]). The advantage-filter arm clearly failed this internal comparison: −0.3284 [−0.3660, −0.2894] levels per round and 197/1,000 full-match wins (19.7%, Wilson CI [17.4%, 22.3%]). Neither experimental arm qualifies to replace the control under G7/G8. These are house-rules results, not an external DanLM or state-of-the-art claim.
 

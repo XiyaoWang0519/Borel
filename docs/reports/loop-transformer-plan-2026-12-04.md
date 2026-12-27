@@ -1,10 +1,10 @@
-# 计划（v2 定稿）：经 8 位军师的 4 轮深层候选交互网络（含共享 Loop 开关）与 Scale-up 方案（2026-12-04）
+# 八位军师参与四轮候选交互的网络设计与扩展计划
 
 > **状态：`〔计划·未执行〕`（已完成 GPT 与 Claude 双审并按牌主决定修订为 v2 定稿）。**
 >
-> **2026-12-05 补记：** 代码已写好并提交（3c27b05 之前的 141fb6d，默认关）。12 月 4 日 Modal 两张 L40S 测速：3 轮是现行每次更新的 1.75 倍，4 轮 2.07 倍（[速度专题](../topics/speed.md)）。牌主 12 月 5 日原话：“4 轮”。宽度按测速时的 256。集群启动包在本机 `.work/velocity-router4-2026-12-05/`（4 轮、critic 1024×3、`--ddp-backend ipc`，观察方式待定，默认遮挡），尚未提交。
+> **2026-12-05 补记：** 代码已写好并提交（3c27b05 之前的 141fb6d，默认关）。12 月 4 日 Modal 两张 L40S 测速：3 轮是现行每次更新的 1.75 倍，4 轮 2.07 倍（[速度专题](../topics/training-speed.md)）。牌主 12 月 5 日原话：“4 轮”。宽度按测速时的 256。集群启动包在本机 `.work/velocity-router4-2026-12-05/`（4 轮、critic 1024×3、`--ddp-backend ipc`，观察方式待定，默认遮挡），尚未提交。
 >
-> **2026-12-05 再补：** 牌主选了不遮挡（`--private-obs-mode full`），并说“一直训练吧，也不设置目标了”。16:15 提交作业 23810（运行 `router4-fresh-2026-12-05`），源码提交 6a78bd8，加开 Gemini 写的 Triton 加速（`--candidate-router-triton --learner-chosen-response`，同款卡上 4 轮每次更新 14.5 → 11.0 秒，见[速度专题](../topics/speed.md)）。目标设为 1 亿次更新，等于不设，靠 `STOP` 文件停。
+> **2026-12-05 再补：** 牌主选了不遮挡（`--private-obs-mode full`），并说“一直训练吧，也不设置目标了”。16:15 提交作业 23810（运行 `router4-fresh-2026-12-05`），源码提交 6a78bd8，加开 Gemini 写的 Triton 加速（`--candidate-router-triton --learner-chosen-response`，同款卡上 4 轮每次更新 14.5 → 11.0 秒，见[速度专题](../topics/training-speed.md)）。目标设为 1 亿次更新，等于不设，靠 `STOP` 文件停。
 > 本文件是面向下一轮完整自博弈训练的架构设计与工程落地规格，**不是**实验结果，也**不构成**启动长训或租用算力的授权。
 >
 > **v1 → v2 修订摘要（2026-12-04）**：
@@ -82,9 +82,9 @@
 
 ### 2.2 当前在跑基线与性能位置（截至 2026-12-04）
 
-- **11 月 30 日主线（`full-actions-greedy-fresh-2026-11-30`）**：第三段终点附近 `u25792`（16.90 亿决策）在 20,000 副复式牌上对 DanLM 每局 **+0.093 级 [+0.078, +0.110]，胜率 50.98% [50.59%, 51.34%]**（[u25792 评测](greedy-fresh-u25792-2026-12-04.md)）；u20212 → u25792 每新增 1 亿次决策提升 +0.021 级 [0.009, 0.034]（[近期训练复盘](recent-training-runs-2026-12-04.md)）。预计 12 月 5 日跑完 36,000 次更新。
+- **11 月 30 日主线（`full-actions-greedy-fresh-2026-11-30`）**：第三段终点附近 `u25792`（16.90 亿决策）在 20,000 副复式牌上对 DanLM 每局 **+0.093 级 [+0.078, +0.110]，胜率 50.98% [50.59%, 51.34%]**（[u25792 评测](sketch-u25792-2026-12-04.md)）；u20212 → u25792 每新增 1 亿次决策提升 +0.021 级 [0.009, 0.034]（[近期训练复盘](recent-training-runs-2026-12-04.md)）。预计 12 月 5 日跑完 36,000 次更新。
 - **12 月 4 日并行分支（撤掉公开统计遮挡 `private_obs_mode=full`）**：前 4.06 亿决策与 11 月 30 日线接近（差 −0.012 级 [−0.058, +0.034]），待 12 月 5 日下午收官后根据同牌结果决定新架构采用哪种 `private_obs_mode`。
-- **速度底座**：`--ddp-backend ipc` 在双 RTX PRO 6000 上已将每次更新从 6.15 秒降到 **4.76 秒**（学习段 3.69 → 2.33 秒），GPU 学习段利用率约 93%（[速度专题](../topics/speed.md)），保持 FP32（`NVIDIA_TF32_OVERRIDE=0`）。
+- **速度底座**：`--ddp-backend ipc` 在双 RTX PRO 6000 上已将每次更新从 6.15 秒降到 **4.76 秒**（学习段 3.69 → 2.33 秒），GPU 学习段利用率约 93%（[速度专题](../topics/training-speed.md)），保持 FP32（`NVIDIA_TF32_OVERRIDE=0`）。
 
 ### 2.3 关键实测纠偏：真实对局的候选数长尾（双审共同发现）
 
@@ -284,7 +284,7 @@ logits = score_head(X_out).squeeze(-1)                    # 固定两层 D -> D 
 2. **若启用共享 Loop 模式，增测同存档步数收益**：
    - 提前锁定 `K=4` 对 `K=2`（若含 1 轮则对 `K=1`）为主比较，用独立新牌报告各步数净级差与单手延迟；`K=6, 8` 归类为外推实验单列。
 3. **实战行为拆解（看改对了什么、也看改坏了什么）**：
-   - 在独立牌局上抽取新模型与基线（或 Loop 模式不同 `K`）意见不同的关键决策，固定暗牌与后续策略做单步反事实重打，重点观察中后盘领出、拆牌与双下配合，**一律以最终净级差而非手工启发式判优劣**（参见 [u25792 过牌复盘](finish-or-pass-u25792-2026-12-04.md)）。
+   - 在独立牌局上抽取新模型与基线（或 Loop 模式不同 `K`）意见不同的关键决策，固定暗牌与后续策略做单步反事实重打，重点观察中后盘领出、拆牌与双下配合，**一律以最终净级差而非手工启发式判优劣**（参见 [u25792 过牌复盘](sketch-finish-or-pass-u25792-2026-12-04.md)）。
 
 ---
 
@@ -292,5 +292,5 @@ logits = score_head(X_out).squeeze(-1)                    # 固定两层 D -> D 
 
 - 仓库设计边界与历史设计：[docs/DESIGN.md](../DESIGN.md)（§1.1、§7.5、§7.6）
 - 现行模型与训练实现：[train/history_model.py](../../train/history_model.py)、[train/history_attention.py](../../train/history_attention.py)、[train/history_ppo.py](../../train/history_ppo.py)、[train/history_ddp.py](../../train/history_ddp.py)、[train/history_snapshot_batch.py](../../train/history_snapshot_batch.py)、[train/history_decision_graphs.py](https://github.com/XiyaoWang0519/GuanZero/blob/63dfff1ed5a029f7f5a88780d0eff25875448c8a/train/history_decision_graphs.py)（2026-12-07 已从仓库删除）、[train/advantages.py](../../train/advantages.py)、[cpp/src/state.cpp](../../cpp/src/state.cpp)
-- 近期基线与诊断报告：[u25792 评测](greedy-fresh-u25792-2026-12-04.md)、[近期训练复盘](recent-training-runs-2026-12-04.md)、[u25792 过牌复盘](finish-or-pass-u25792-2026-12-04.md)、[速度专题](../topics/speed.md)、[历史利用专题](../topics/history-use.md)
+- 近期基线与诊断报告：[u25792 评测](sketch-u25792-2026-12-04.md)、[近期训练复盘](recent-training-runs-2026-12-04.md)、[u25792 过牌复盘](sketch-finish-or-pass-u25792-2026-12-04.md)、[速度专题](../topics/training-speed.md)、[历史利用专题](../topics/history-use.md)
 - 外部结构参考：Set Transformer ISAB（[Lee et al., ICML 2019](https://proceedings.mlr.press/v97/lee19d.html)）；GLM-5.4 官方说明（[Z.ai Blog](https://z.ai/blog/glm-5.4?lang=en)）；Huginn（见 [DESIGN.md §2](../DESIGN.md#2-evidence-and-research-questions)）

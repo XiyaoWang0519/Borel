@@ -1,4 +1,4 @@
-# 整理代码库和文档（2026-11-29）
+# 整理代码库和文档
 
 这是一次整理的记录，没有新的棋力测量，也没有改动规则引擎、模型结构或训练配方。
 目的：让文档和代码更有条理、更好读、更好查，也让以后的 AI 更容易接手。
@@ -13,7 +13,7 @@
 | 现状页 `docs/STATUS.md` | 219 行，不断往开头追加，同一页里说法互相矛盾（既说没有作业在排队，又说 23390 在排队） | 112 行：在跑什么、一张包含四条训练线的强度表、没弄清的事、等牌主决定的事。旧文原样存进 `docs/archive/STATUS_HISTORY.md` |
 | 训练手册 `docs/TRAINING.md` | 682 行按日期堆的备注，没有一条能直接跑的训练或评测命令 | 398 行操作手册：环境、当前作业的完整命令行、打包和提交、怎么查、怎么续、存档在哪、标准评测。旧段落原样移到 `docs/archive/TRAINING_EVIDENCE.md` |
 | 报告索引 `docs/reports/README.md` | 202 篇都在，但第一节混了 70 篇，19 篇排在页尾说明之后，计划和结果分不清 | 按问题分 11 节，新的在前，每篇一行：日期、标题、标签（现行／历史／负结果／已被取代／计划·未执行）、一句话结论 |
-| 专题页 `docs/topics/` | 没有 | 三页“今天知道什么”：[会不会用前几局](../topics/history-use.md)、[训练速度](../topics/speed.md)、[出法与 Botzone](../topics/action-set-and-botzone.md) |
+| 专题页 `docs/topics/` | 没有 | 三页“今天知道什么”：[会不会用前几局](../topics/history-use.md)、[训练速度](../topics/training-speed.md)、[出法与 Botzone](../topics/action-set-and-botzone.md) |
 | 历史文件 | 和在用的文档混在 `docs/` 和根目录 | 十个移到 `docs/archive/`（M0–M2、Stage B、Stage C、STATUS_HISTORY、TRAINING_EVIDENCE、PERF_TODO、COMPUTE_GUIDE、WORK_LOG），各加一行“已归档”说明 |
 | 报告的数据文件 | 52 个 JSON/CSV 和 202 篇报告混在一个目录 | 移到 `docs/reports/data/`，文件内容逐字节没变 |
 | 坏链接 | 120 处（73 处指向 11 月 29 日删掉的脚本，46 处是旧项目目录的绝对路径） | 全部修好：删掉的脚本改为指向提交 `767f7f9` 里的那个文件；绝对路径改成相对路径 |
@@ -41,7 +41,7 @@
 
 **防止误操作。** 四个评测命令（`eval.danlm.arena`、`eval.danlm.batched_arena`、`eval.crossplay`、`eval.stage_b_baseline`）
 以前不写 `--output` 就会把结果写进 `docs/reports/` 里已经入库的历史结果文件，等于悄悄覆盖旧证据。现在不写 `--output` 直接报错。
-`eval/ogd_adapter/probe_rules.py` 同理：以前一运行就重写 `docs/ogd_parity_probes.md`，现在必须写明输出位置。
+`eval/ogd_adapter/probe_rules.py` 同理：以前一运行就重写[规则探测记录](../OGD_PARITY_PROBES.md)，现在必须写明输出位置。
 
 **七个小毛病**，每个都配了“改之前失败、改之后通过”的测试：
 
@@ -130,7 +130,7 @@
 2. 10 月 18 到 20 日的“分开融合＋习惯”实验，六次训练跑完了四次，但没有任何文件记下评测结果。
 3. 报告里提到的 461 个 `.work/` 路径，有 253 个在这台机器上已经不存在。
 4. 仓库是公开的；入库的 37 个历史数据文件（多数是 JSON）里含有本机的个人目录路径。这些是历史凭据，没有改。
-5. 两个入库的数据文件超过 1 MB（`data/back-return-2026-11-29/raw-rounds.jsonl.gz` 2.2 MB、`data/filtered-identity-oracle-2026-11-15.json` 1.1 MB）。
+5. 两个入库的数据文件超过 1 MB（`data/back-return-trial-2026-11-29/raw-rounds.jsonl.gz` 2.2 MB、`data/filtered-identity-oracle-2026-11-15.json` 1.1 MB）。
    照现在的节奏，原始对局记录继续入库会让仓库越来越大。
 
 ## 八、过程中的一次失误

@@ -3,7 +3,7 @@
 The default ``gloo`` backend copies every rank's flat gradient to host memory,
 sums it there and copies it back, once per minibatch step. With several ranks
 per GPU (``--world-size 8 --spread-gpus`` on two cards) that host round trip
-was about 37% of the learn phase (docs/topics/speed.md).
+was about 37% of the learn phase (docs/topics/training-speed.md).
 
 ``SharedGpuReducer`` keeps the sum on the devices:
 

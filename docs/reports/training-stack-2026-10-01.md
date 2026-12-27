@@ -1,4 +1,4 @@
-# Training stack optimization — October 1, 2026
+# 减少 PPO 训练循环外围的 CPU 工作并检查结果一致性
 
 The host work around PPO is faster without changing the model, precision,
 public-history horizon, canonical candidates, sampling order, PPO/GAE, rewards,

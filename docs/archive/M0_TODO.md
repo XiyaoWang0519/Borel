@@ -6,7 +6,7 @@ Original M0 acceptance: the engine passes every test in RULES.md, replays
 OpenGuanDan traces without divergence and meets the throughput target
 (at least 100,000 decisions per second per core, random play, canonical mode).
 
-**Status: complete.** Report: `docs/reports/M0.md`. Current model work is
+**Status: complete.** Report: `docs/reports/m0-rules-engine-2026-09-21.md`. Current model work is
 tracked in [STAGE_C_TODO.md](STAGE_C_TODO.md); these engine results are retained.
 
 | # | Task | Check | Evidence | Status |

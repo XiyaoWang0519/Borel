@@ -1,4 +1,4 @@
-# Recipe run 4: two epochs as the reference, one addition per arm, September 26, 2026 UTC
+# 历史 Transformer 配方试验 4，在每批学两遍的基础上逐项改配置
 
 Two PPO epochs had passed its A/B in runs 1-3, so it became the reference
 recipe for new arms. This run adds one change per arm on top of it and keeps

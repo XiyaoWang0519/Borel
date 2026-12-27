@@ -1,4 +1,4 @@
-# Paired DanLM rerun: u86800, m7 and a four-checkpoint average (October 18, 2026)
+# 在 Mac 上复测 m7、u86800 和四份存档平均版对 DanLM 的表现
 
 Status: done on CPU. These numbers are the real main-lineage checkpoints, not
 the synthetic smoke test in

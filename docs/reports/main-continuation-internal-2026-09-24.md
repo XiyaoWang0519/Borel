@@ -1,4 +1,4 @@
-# B11 main continuation: internal evaluation, September 24, 2026
+# 早期 MLP 从 B11 续训后的内部对打评测
 
 The five-hour continuation beat its B11 starting checkpoint in the internal house-rules arena. On 4,000 swapped duplicate deals, it gained **+0.1386 net levels per round**, 95% paired bootstrap CI **[+0.0979, +0.1779]**. It won **594 of 1,000 full matches** (59.4%; Wilson 95% CI [56.3%, 62.4%]). This supports a real internal improvement over that frozen B11 baseline at this seed and evaluation setup. It does not establish strength against DanLM or another external opponent.
 

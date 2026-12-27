@@ -1,4 +1,4 @@
-# 长跑第一段：两个学习率同卡对照（2026-09-25）
+# 长跑第一段：两个学习率同卡对照
 
 一张 RTX 4090 secure（EUR，实际 CPU 配额 13.6）上同时跑两组，起点都是五小时终点
 （`.work/overnight-20260924/final/main-final.pt`），对手池为 overnight 主跑的

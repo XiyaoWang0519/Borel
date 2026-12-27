@@ -1,4 +1,4 @@
-# Botzone search deployment — October 4, 2026
+# Botzone 搜索版 v5 至 v7 的部署与耗时记录
 
 ## Model and configuration
 

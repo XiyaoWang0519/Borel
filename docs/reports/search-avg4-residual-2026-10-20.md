@@ -1,4 +1,4 @@
-# Branch B: avg4 residual-shuffle search (2026-10-20)
+# 四份存档平均版 avg4 的剩余暗牌重排搜索试验
 
 Status: **measured.** First fixed-budget residual on the frozen avg4 parent
 (self-play vs plain avg4). Positive but tiny; not a promote signal for student

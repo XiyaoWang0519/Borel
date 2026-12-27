@@ -1,4 +1,4 @@
-# Cross-round habit diagnostic: plan
+# 跨局习惯识别实验计划，模型能否从前几局认出固定打法？
 
 Status: **plan only** (September 29 2026). Nothing is implemented or run.
 Phase 0 needs no rule exception; phase 1 waits for the user's approval of the

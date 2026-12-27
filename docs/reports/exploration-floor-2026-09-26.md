@@ -1,4 +1,4 @@
-# Exploration floor for learner seats (2026-09-26)
+# 用出牌温度和随机出牌控制训练时的探索
 
 Code and tests only; no training run was launched and no result is claimed.
 

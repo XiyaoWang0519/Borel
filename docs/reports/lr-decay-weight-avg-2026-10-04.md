@@ -1,4 +1,4 @@
-# Learning-rate decay and weight averaging (October 3-4, 2026)
+# 降低学习率和平均存档权重能否提高牌力？
 
 Status: done. Both arms ran one 8 h night on RTX 5090s; evaluation on the Mac.
 

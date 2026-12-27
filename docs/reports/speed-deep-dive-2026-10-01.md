@@ -1,4 +1,4 @@
-# Training speed deep dive — October 1, 2026
+# 一次训练更新中，采样和学习分别花了多少时间？
 
 Status: code reading, the counters of the last main-lineage run and CPU
 measurements on the Mac. No GPU was used. The savings named below are

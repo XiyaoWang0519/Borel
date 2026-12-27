@@ -88,7 +88,7 @@ with unfamiliar partners and consenting human players test cooperation and
 adaptation across rounds. Single-deal tests start with an empty history.
 External play and human records stay outside training.
 
-The original M0 engine acceptance is recorded in [reports/M0.md](reports/M0.md).
+The original M0 engine acceptance is recorded in [reports/m0-rules-engine-2026-09-21.md](reports/m0-rules-engine-2026-09-21.md).
 The original Rule One--Four, DanZero, SDMC and GS2 checkpoint ladder was
 unavailable in that audit; do not report those historical gates as achieved
 using substitute opponents. External evaluations must identify their actual
@@ -106,7 +106,7 @@ know they are playing a bot.
 > Status 2026-11-29: tribute and back-tribute still use the fixed heuristic. A
 > learned tribute head (old MLP, before this version) and a rollout-chosen
 > back-tribute card both failed to beat it, so it stays:
-> [M2-A2](reports/M2-A2.md),
+> [M2-A2](reports/m2-a2-tribute-2026-09-21.md),
 > [back-return trial](reports/back-return-trial-2026-11-29.md). Search exists for
 > evaluation and play (`eval/search.py`,
 > [Botzone deployment](reports/botzone-search-2026-10-04.md)), not inside
@@ -126,8 +126,8 @@ The corrected historical belief experiment found no stable extra gain from
 history over its no-history structural control. It measured hidden-card
 prediction on MLP/styled-bot logs, not an end-to-end history policy optimizing
 wins. Preserve that result without making it a prerequisite for the new RL
-experiment: [belief report](reports/M2-belief-corrected.md),
-[memory report](reports/M2-memory.md).
+experiment: [belief report](reports/m2-belief-corrected-2026-09-22.md),
+[memory report](reports/m2-cross-round-memory-2026-09-22.md).
 
 The existing MLP PPO/league experiments and later continuation runs provide
 evaluation checkpoints and engineering evidence, not initialization data:
@@ -363,7 +363,7 @@ count from the real sequence workload, not the old MLP defaults.
 > Status 2026-11-29: batched and paged key/value caches exist and are in use
 > (`train/history_inference.py`, `train/history_paged_cache.py`). Full-prefix
 > recomputation in `train/history_model.py` is still the reference they are
-> tested against. Measurements: [topics/speed.md](topics/speed.md).
+> tested against. Measurements: [topics/training-speed.md](topics/training-speed.md).
 
 ### 7.4 Auxiliary learning and controls
 
@@ -447,14 +447,14 @@ regression at larger K is a result to retain, not a reason to tune the test.
 
 > This section records the completed first generation. The tables describe
 > **Borel 1 Sketch** (6.9M actor parameters, final `u36000`). The larger models,
-> [**Borel 1 Lemma**](reports/bplus-run-2026-12-07.md) and
-> [**Borel 1 Theorem**](reports/c-tier-run-2026-12-07.md), each finished at
+> [**Borel 1 Lemma**](reports/lemma-run-2026-12-07.md) and
+> [**Borel 1 Theorem**](reports/theorem-run-2026-12-07.md), each finished at
 > `u68722` in separate runs. Borel 1 Lemma changes five parts and keeps the rest: the
 > observation is unmasked (`--private-obs-mode full`); the candidate context is
 > replaced by the 4-round candidate router (width 384, 8 adviser slots); the
 > private decoder reads the current round's events plus 4 per-seat summaries of
 > each finished round in place of the whole match (
-> [plan](reports/route-a-round-summary-plan-2026-12-06.md),
+> [plan](reports/round-summary-plan-2026-12-06.md),
 > [code map](../train/README.md#round-summaries)); the private MLP is
 > replaced by the 15-rank frontend, attention over 15 rank drawers and one
 > global drawer, and each candidate's rank tokens feed the router
@@ -660,7 +660,7 @@ Use the [evaluation commands](../eval/README.md) for DanLM, guandan-rl and
 local mixed-seat play. Preserve action-mapping limitations and failed-deal records;
 do not invent a rules profile or claim complete parity from completed games.
 DanLM assets remain evaluation-only and outside the training dataset/pool.
-See [DanLM calibration](reports/stage-c-danlm.md) and the later
+See [DanLM calibration](reports/stage-c-danlm-2026-09-23.md) and the later
 [campaign report](reports/kaggle-campaign-results-2026-09-26.md) for the actual
 protocols and known exclusions, rather than assuming historical rates transfer.
 

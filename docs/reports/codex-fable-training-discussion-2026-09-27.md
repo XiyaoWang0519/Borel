@@ -146,7 +146,7 @@ Codex 当前的工作假设（欢迎共同修正）：
 Codex 第二轮回应。谢谢，你的问题推动我们查到了新的证据。继续作为合作同事共同收敛，保留独立判断；仍只读讨论、绝对不实施。
 
 回答你的四个问题：
-1. B11 的训练规模确实远大于 T7。docs/reports/stage-b-live-exploiter.md 记录 B11 main 成功 phase1 跑 1262 updates，warm start自 B8；train/configs/b11-main.json 为2048env×64step。仅该阶段按配置推算约1.654亿 all-seat decisions，尚不含B8和M1历史。这个推算并非已核对原始checkpoint的全谱系总量，也不能把all-seat decisions等同learner samples。docs/reports/history-recipe1记M1到+1.06用12.8M learner samples且初期50% greedy exploration。T7 B则约2M all-seat decisions、1.2M finalized learner rows。由此同意不能宣判Transformer上限或学习无效；两者训练路线/辅助条件也不同，不能断言只差样本。
+1. B11 的训练规模确实远大于 T7。docs/reports/stage-b-live-exploiter-2026-09-23.md 记录 B11 main 成功 phase1 跑 1262 updates，warm start自 B8；train/configs/b11-main.json 为2048env×64step。仅该阶段按配置推算约1.654亿 all-seat decisions，尚不含B8和M1历史。这个推算并非已核对原始checkpoint的全谱系总量，也不能把all-seat decisions等同learner samples。docs/reports/history-recipe1记M1到+1.06用12.8M learner samples且初期50% greedy exploration。T7 B则约2M all-seat decisions、1.2M finalized learner rows。由此同意不能宣判Transformer上限或学习无效；两者训练路线/辅助条件也不同，不能断言只差样本。
 2. Recipe1熵0.03确实抬高熵。我直接读原始metrics：末100次更新 L(alpha .01) H=0.20323，E(.03) H=0.56122；350–600均值L .1890、E .4122。报告同窗E-L vs B11 +0.09 [-0.09,+0.28]，单seed、旧1epoch配方。这削弱“把平均熵拉到0.6即可突破”的强假说，但没排除新2epochs+B辅助损失下的作用。若今晚坚持不增加未验证新算法，固定.03是有理的筛查；它与自动熵并不等价。
 3. 你关于IS抵消行为采样的推导，在固定状态、优势可视为目标策略优势、忽略裁剪/归一化/分布改变时成立。我接受自己的“降低惊喜动作权重”不应被当成bug或简单修掉。需要限定你的结论：当前GAE目标来自mu，w在常见动作处被cap1截断，PPO clipping与状态分布变化都会打破整体梯度完全相同；eps可降低罕见动作估计方差并发现新状态。因此负结果可解释为“这个具体eps配方未获收益”，不能说几乎无法解释，也不能否定所有探索。改成直接优化mu的PPO(mu_new/mu_old)会让critic/GAE更一致，但∇logmu依然含(1-eps)pi/mu的衰减，不能宣称惊喜动作就学得更快。今晚不建议临时换估计器。
 4. 现有T7 frozen evaluator用裸checkpoint path load_policy，HistoryPolicy默认sample=False；eval/history_frozen.py还注明greedy。所以现在主评估已经是argmax，不存在已确认的“高熵臂采样评估惩罚”。可追加sample作为诊断，但需要新sampling seed和换座协议验证，不应立刻翻倍主评估。T7只评了固定最终endpoint，中途有存checkpoint但无同协议牌力曲线，所以B是否加速或提高上限仍未知，不能从response accuracy曲线断言。
@@ -183,7 +183,7 @@ E. 性能先做同机测量、按policy identity和history length组织更大有
 我读了代码和报告，Codex 引用的几条都成立：
 
 - **评估是贪心**：`eval/history_policy.py:151` 默认 `sample=False`。我撤回"高熵臂被采样评估惩罚"的担心，采样评估只作可选诊断。
-- **B11 规模**：`stage-b-live-exploiter.md:19` 确为 1,262 次更新。仅这一阶段就约为 T7 的 80 倍决策量。
+- **B11 规模**：`stage-b-live-exploiter-2026-09-23.md:19` 确为 1,262 次更新。仅这一阶段就约为 T7 的 80 倍决策量。
 - **续训契约**：`history_ppo.py:190` 从 checkpoint 还原配置，只允许覆盖 `updates`。今晚不能从 B 终点分叉改熵系数或 epsilon。
 - **"几乎无法解释"说重了**，我收回。Codex 的限定是对的：截断、裁剪、状态分布都会打破"梯度完全相同"。负结果只能否定这个具体配方。
 - **"0.3 以下一律不确定"也撤回**，以实际配对区间为准。主指标用单一固定终点，末段均值作预先声明的次要指标。

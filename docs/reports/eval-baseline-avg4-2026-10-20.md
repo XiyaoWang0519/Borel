@@ -1,4 +1,4 @@
-# Shared eval baseline: m7, u86800, avg4 (October 20, 2026)
+# 核对 m7、u86800 和四份存档平均版的评测基线
 
 Status: checkpoint inventory and avg4 rebuild done on cloud + Velocity;
 **Mac holdout DanLM 4k completed** (seed `20261020`). Selection DanLM 4k

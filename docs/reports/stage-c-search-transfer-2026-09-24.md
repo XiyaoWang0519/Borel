@@ -1,4 +1,4 @@
-# Residual-shuffle search: scoring audit and DanLM transfer probe
+# 早期 MLP 暗牌重排搜索的计分复核与对 DanLM 的评测
 
 Date: September 24, 2026. This evaluates the fixed `e8fc714` search v0
 configuration; it is not the learned-belief C3 arm or G9 acceptance test.
@@ -49,9 +49,9 @@ All 500 deals (1,000 legs) scored in both arms; neither arm had a mirror
 failure. In the direct paired difference, 11 deals improved, 1 worsened, and
 488 tied. Both arms logged the same 26 `our_candidate_unmatched` and 3
 `their_choice_reading` divergences, with no reward mismatch. The raw records
-and summary are `data/search-danlm-transfer-500.raw.json.gz` (SHA-256
+and summary are [`search-danlm-transfer-500.raw.json.gz`](data/stage-c-search-transfer-2026-09-24/search-danlm-transfer-500.raw.json.gz) (SHA-256
 `fa47714ab8ec67a052617ac6aa368b70870f82abcd20fda051f9b994b63220f0`)
-and `data/search-danlm-transfer-500.summary.json` beside this report.
+and [`search-danlm-transfer-500.summary.json`](data/stage-c-search-transfer-2026-09-24/search-danlm-transfer-500.summary.json) beside this report.
 
 > December 13, 2026 correction. Local directories in the published data now use relative paths. The digest above refers to the original file. The 500-deal archive now has SHA-256 `073354a88244c374fc216be14f7c7e1a59a68aa47a9d2deb5b51858ef13dd367`. All plays and scores are unchanged.
 
@@ -105,5 +105,5 @@ protocol, while leaving the large absolute gap to DanLM. It does not establish
 full-match strength, unfamiliar-partner performance, or G9. No search latency
 claim for this external matchup is inferred from the internal timing sample.
 The final raw legs and summary are retained alongside this report as
-`data/search-danlm-transfer-4000.raw.json.gz` and
-`data/search-danlm-transfer-4000.summary.json`.
+[`search-danlm-transfer-4000.raw.json.gz`](data/stage-c-search-transfer-2026-09-24/search-danlm-transfer-4000.raw.json.gz) and
+[`search-danlm-transfer-4000.summary.json`](data/stage-c-search-transfer-2026-09-24/search-danlm-transfer-4000.summary.json).

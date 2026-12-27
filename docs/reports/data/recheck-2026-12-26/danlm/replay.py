@@ -82,8 +82,8 @@ def play(deal, i, j, policy, dan, old_back=False, old_count=False):
 
 
 def archives():
-    old = read("greedy-fresh-u33728-2026-12-05/danlm-u36000-20000.json.gz")
-    new = read("borel1-final-2026-12-19.json.gz")["danlm"]["Sketch"]
+    old = read("sketch-u33728-2026-12-05/danlm-u36000-20000.json.gz")
+    new = read("borel1-head-to-head-2026-12-19.json.gz")["danlm"]["Sketch"]
     deals = rounds.generate_deals(old["deals"], SEED)
     for report in (old, new):
         assert report["seed"] == SEED and report["tribute_fraction"] == 0.5

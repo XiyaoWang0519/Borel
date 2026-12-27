@@ -1,4 +1,4 @@
-# Recipe run 5: continuing the best lineages across pods, September 26, 2026 UTC
+# 历史 Transformer 配方试验 5，换机器续训两条表现较好的训练线
 
 Run 4's two-epoch arms with current-policy-only self-play (SP) and 3-rank data
 parallel (DP) led the development curves, but their lead over the two-epoch

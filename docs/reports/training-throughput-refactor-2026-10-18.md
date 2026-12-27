@@ -1,4 +1,4 @@
-# Training throughput refactor — October 18, 2026
+# 训练吞吐优化重构与 CPU 整轮测速
 
 ## Result and scope
 

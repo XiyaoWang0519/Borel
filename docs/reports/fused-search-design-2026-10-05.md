@@ -1,4 +1,4 @@
-# Fused test-time search: design (October 5, 2026)
+# 结合暗牌抽样和有限步续打降低搜索开销的设计方案
 
 Goal: make one search several times cheaper without losing its gain, so that
 search can later be distilled back into the policy. The design combines our

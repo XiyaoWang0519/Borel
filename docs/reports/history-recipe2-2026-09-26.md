@@ -1,4 +1,4 @@
-# Recipe run 2: data-parallel collection versus two in-pod controls, September 26, 2026 UTC
+# 历史 Transformer 配方试验 2，并行采样与同机两组对照
 
 Run 1 left open whether the plateau is simply sample-limited. This run adds an
 opt-in data-parallel trainer (`train/history_ddp.py`) and compares it with two

@@ -1,4 +1,4 @@
-# Botzone bot, steps 1 to 4 (October 3, 2026)
+# Botzone 对局协议、NumPy 推理、规则引擎与本地裁判
 
 Goal: enter the main lineage (u15094, `aux-full/latest.pt`, id `98b489f5…`) on
 the Botzone GuanDan ladder, where DanLM ranked first in April 2026. Done here:

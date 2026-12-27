@@ -79,10 +79,10 @@ of cold-start training. Investigate correctness and exploration before scaling.
 
 | Historical item | Record | Role now |
 |---|---|---|
-| C0 / G6 DanLM calibration | [report](../reports/stage-c-danlm.md) | External evaluation infrastructure; no gate on whether history RL may start |
-| C1 pruning audit/union pilot | [audit](../reports/stage-c-pruning-audit.md), [pilot](../reports/candidate-union-pilot-2026-09-24.md) | Explains old MLP action support; no frozen-reference pruning in the new actor |
+| C0 / G6 DanLM calibration | [report](../reports/stage-c-danlm-2026-09-23.md) | External evaluation infrastructure; no gate on whether history RL may start |
+| C1 pruning audit/union pilot | [audit](../reports/stage-c-pruning-audit-2026-09-23.md), [pilot](../reports/candidate-union-pilot-2026-09-24.md) | Explains old MLP action support; no frozen-reference pruning in the new actor |
 | C2 and continuation experiments | [continuation](../reports/kaggle-campaign-results-2026-09-26.md) | Frozen evaluation candidates and engineering evidence; no warm start |
-| C3 search prototype | [prototype](../reports/stage-c-search-v0.md), [transfer](../reports/stage-c-search-transfer-2026-09-24.md) | Retained separately; search deferred |
+| C3 search prototype | [prototype](../reports/stage-c-search-v0-2026-09-24.md), [transfer](../reports/stage-c-search-transfer-2026-09-24.md) | Retained separately; search deferred |
 | Old belief/memory experiments | [M2 index](M2_TODO.md) | Historical supervised results; no history-policy gate |
 | Old C7 distillation proposal | Superseded by T6 | No action-ranking imitation prerequisite or MLP initialization |
 

@@ -1,4 +1,4 @@
-# Main u184140 versus u155248 on 20,000 fresh DanLM deals — November 10, 2026
+# 旧主线 u184140 和 u155248 对 DanLM 的 2 万副新牌对照
 
 On 19,954 jointly scored deals, u184140 gained +0.00253 net levels per
 round and lost 0.073 percentage points of round wins relative to u155248.

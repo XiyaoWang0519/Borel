@@ -43,6 +43,10 @@ Each directory corresponds to a distinct evidence source.
 
 The [report map](receipt/reports.csv) links the original document hashes to
 related script batches. A shared batch can check only part of a report.
+Paths in that table and the [code references](receipt/code-links.csv) belong
+to `db24f42`. Use the report number in [corrections](corrections.md) to find
+the current file after renaming. Run the scripts here against the current
+data paths.
 The [43 pairs of hashes](receipt/replays.csv) identify a separate replay of
 the local audit scripts at the original revision. They are receipts only.
 Private models, raw training kits, machine-specific paths and local logs are

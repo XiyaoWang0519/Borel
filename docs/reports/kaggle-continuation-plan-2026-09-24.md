@@ -1,4 +1,4 @@
-# Kaggle 约 30 小时续训计划 — 2026-09-24
+# Kaggle 约 30 小时续训计划
 
 > Historical record. The proposals, budgets and next steps below belong to
 > this dated experiment. The active route is now random-start Transformer

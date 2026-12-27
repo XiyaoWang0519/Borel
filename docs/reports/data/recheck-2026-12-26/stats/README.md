@@ -43,7 +43,7 @@ The intervals condition on the fitted policies. They omit training variability.
   On the fresh sample the three contributions were +0.0391 [−0.1484, +0.2188],
   +0.0234 [−0.1094, +0.1484] and −0.1094 [−0.3594, +0.1328] levels per round.
   None established a gain.
-- [025](../../../greedy-fresh-u33728-2026-12-05.md) uses the same 4,000 deals
+- [025](../../../sketch-u33728-2026-12-05.md) uses the same 4,000 deals
   at all three checkpoints, verified by reconstructing both deal digests.
   Compute both slopes and their difference within each deal.
 - [033](../../../decision-replay-review-2026-11-29.md) uses 100,000 draws

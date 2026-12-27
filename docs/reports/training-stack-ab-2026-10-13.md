@@ -1,4 +1,4 @@
-# Training stack：profile、learner rollout 投影与 page-span（2026-10-13）
+# 训练耗时拆解、学习和采样的投影计算与分页跨度对照
 
 状态：profile、page-span 完整 PPO 对照及投影诊断测速均已完成；
 投影数值 gate 未通过。主线训练配置未修改。用户授权按 profile →

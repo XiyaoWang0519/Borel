@@ -54,7 +54,7 @@
 | T7 的 B−A 为 +0.294 级/轮，区间约 [−0.044, +0.601]；C−B 为 −0.158，区间约 [−0.346, +0.041] | 暂以 B 为基础，显式连接 C 降低优先级 | [T7 结果](history-response-results-2026-09-27.md)；仅三个训练种子，尚非确定机制结论 |
 | 旧 recipe1 最后 100 更新，熵系数 0.01 的平均熵约 0.203，0.03 的约 0.561；棋力收益未明确 | 先复查固定熵干预，再决定是否投入自动熵 | [Recipe1 报告](history-recipe1-2026-09-26.md)及其 `arm-L/train/metrics.jsonl`、`arm-E/train/metrics.jsonl`；旧单 epoch、单种子配方 |
 | T7 三个 B 运行最后 100 更新的平均 collect/learn 秒数为 4.028/0.959、3.794/0.881、3.808/1.210 | 采样占这两项合计时间约 76%–81%，优先分析采样端 | `.work/history-response-speed-2026-09-26/seed-*/local/results/arm-B/train/metrics.jsonl`；没有在本次运行详细阶段分析 |
-| T7 约 200 万次总决策；B11 某一后期阶段按 1,262×2,048×64 推算约 1.65 亿次 | 将更长训练的斜率测量提高优先级 | [B11 报告](stage-b-live-exploiter.md)与 `train/configs/b11-main.json`；推算并非完整谱系总量，训练路线不同，不能断言只差训练量 |
+| T7 约 200 万次总决策；B11 某一后期阶段按 1,262×2,048×64 推算约 1.65 亿次 | 将更长训练的斜率测量提高优先级 | [B11 报告](stage-b-live-exploiter-2026-09-23.md)与 `train/configs/b11-main.json`；推算并非完整谱系总量，训练路线不同，不能断言只差训练量 |
 | 三个 T7 源码包均通过 archive SHA 和内部 191 个源文件哈希核对，身份与各自 manifest 一致 | 原配方续训有可追溯的源码基础 | 源码身份 `d730650da1edd3ad360e1d9bb1babc798772fcf4296e6726b81c01875b8700dd`；仍需实际恢复预检 |
 
 性能研究优先定位历史整理、按策略身份组织的推理批次、KV 追加和设备同步。任何新提速幅度尚未实测；既有 CPU/GPU 组合的[同机测量](history-device-placement-2026-09-26.md)只适用于当时的硬件和并发负载。

@@ -71,8 +71,8 @@ Do not provision resources merely to complete a documentation update.
 
 | Evidence | What it supports | Boundary |
 |---|---|---|
-| [M1 GPU pilot](../reports/M1-runpod.md) | Old MLP update/resume and resource measurements | No history or loop throughput claim |
-| [GPU profile](../reports/perf-gpu-2026-09-24b.md) | Host/kernel overhead and old PPO component measurements | Re-profile new actor/sequence replay |
+| [M1 GPU pilot](../reports/m1-runpod-2026-09-21.md) | Old MLP update/resume and resource measurements | No history or loop throughput claim |
+| [GPU profile](../reports/perf-gpu-2026-09-24-02.md) | Host/kernel overhead and old PPO component measurements | Re-profile new actor/sequence replay |
 | [Pipeline rejection](../reports/perf-pipeline-2026-09-25.md) | That in-process pipeline was slower on its tested workload | Not a general rejection of batching or all actor designs |
 | [CPU isolation survey](../reports/compute-cpu-isolation-2026-09-24.md) | Host quota and placement considerations at that date | Prices/inventory require live verification |
 | [Kaggle continuation](../reports/kaggle-campaign-results-2026-09-26.md) | Completed MLP campaign under its measured quota/protocol | Neither a ban on nor an endorsement of Kaggle for Transformer training |

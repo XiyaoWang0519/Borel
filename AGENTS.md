@@ -259,7 +259,8 @@ standard: if the engine and that document disagree, one of them has a bug.
    with their scope and uncertainty. Explain what you infer and why it matters.
    A short test supports a claim about that test. Proposals, implemented
    features and verified behavior are distinct.
-4. **Keep one home for each answer.** Follow the [documentation map](docs/README.md).
+4. **Keep one home for each answer.** Follow the [documentation map](docs/README.md)
+   and [naming rules](docs/README.md#document-names).
    Update the owning guide when behavior changes. Link evidence, keep historical
    reports intact and publish dated corrections where readers will find them.
 5. **Respect the owner's intent in context.** Apply instructions to the task,

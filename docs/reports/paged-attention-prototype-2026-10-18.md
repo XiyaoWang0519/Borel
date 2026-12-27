@@ -1,4 +1,4 @@
-# Opt-in FP32 paged rollout-attention prototype — October 18, 2026
+# L40S 上用于采样的 FP32 分页注意力原型
 
 ## Status and scope
 

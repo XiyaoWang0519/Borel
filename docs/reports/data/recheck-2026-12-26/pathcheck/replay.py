@@ -33,7 +33,7 @@ LEG = 1
 def archive(work: Path) -> tuple:
     with gzip.open(DATA / "theorem-reruns-2026-12-17.json.gz") as stream:
         before = json.load(stream)["standard"]
-    with gzip.open(DATA / "borel1-final-2026-12-19.json.gz") as stream:
+    with gzip.open(DATA / "borel1-head-to-head-2026-12-19.json.gz") as stream:
         after = json.load(stream)["danlm"]["Theorem"]
     keys = ("checkpoint_id", "policy_id", "checkpoint_sha256", "danlm_weights_sha256",
             "deal_set_sha256", "seed", "tribute_fraction", "deals")

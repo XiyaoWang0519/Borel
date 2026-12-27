@@ -1,4 +1,4 @@
-# Opponent diversity: plan (October 3, 2026)
+# 引入不同打法的训练对手，检验对手多样性的实验计划
 
 Goal (user, Oct 3): general strength above DanLM, not a DanLM exploiter. The
 v3 vision, learning opponents' playing habits, needs opponents that have

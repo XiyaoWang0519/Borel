@@ -293,7 +293,7 @@ Pending: final diff review and commit. No cloud resource or local long training 
   `.venv` interpreter. Ran no training, GPU job, cloud call, or paid inference.
 - Passed 81 C++ cases and 47 targeted Python tests. Scalar arena two-deal
   smoke completed. Small 64-deal B11 comparison and measured latency are in
-  `docs/reports/stage-c-search-v0.md` and adjacent JSON files.
+  `docs/reports/stage-c-search-v0-2026-09-24.md` and adjacent JSON files.
 - Next work, if this arm is continued: adapt the batched evaluator or retain
   scalar, add calibrated marginal/learned beliefs, measure the required three
   budgets, and run G9's larger paired evaluation. The current interval

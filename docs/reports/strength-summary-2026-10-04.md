@@ -1,4 +1,4 @@
-# Strength against DanLM, summary (October 4, 2026, updated with u20264, the October 5 search curve, m1 and m2 on October 6, m3 and m4 on October 8, m5 to m7 on October 12)
+# 截至 m7 的 DanLM 对打成绩与搜索效果汇总
 
 This collects the DanLM numbers behind the README chart
 (`docs/assets/progress-m7.svg`) in one place. Every row comes from an
@@ -42,7 +42,7 @@ on from u15094; its learning-rate-decay sibling scored -1.357.
 
 Reference: B11, the strongest MLP agent, -2.033 [-2.065, -2.000]. DanZero V1T,
 DanLM's own reproduction of the earlier DanZero MLP agent, scores -0.483 on
-990 deals ([stage-c-danlm](stage-c-danlm.md)).
+990 deals ([stage-c-danlm](stage-c-danlm-2026-09-23.md)).
 
 ## On top of u15094
 

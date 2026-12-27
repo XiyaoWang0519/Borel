@@ -1,4 +1,4 @@
-# Search distillation: plan (October 6, 2026)
+# 搜索蒸馏实验计划，模型能否学会搜索选出的出法？
 
 Goal: move part of the test-time search gain into the plain network, so the
 model plays better without search and search starts from a stronger blueprint.

@@ -52,7 +52,7 @@ archived, so exact weight identity is unknown. To parallelize the latter
 on Linux, add `--workers 6`. Only frozen model outputs and the fitted
 readouts were recomputed. No new games or policy training were run.
 
-## [109](../../../latent-style-directions-2026-12-03.md)
+## [109](../../../latent-style-2026-12-03.md)
 
 [Recount](style.py) reads `latent-style-2026-12-03/calib.jsonl` and
 `main.jsonl`. The recorder compared the selected candidate index with

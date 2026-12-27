@@ -1,4 +1,4 @@
-# History stack: bounded RTX 4090 comparison, September 26, 2026 UTC
+# 在 RTX 4090 上测试因果注意力和历史缓存的整轮开销
 
 Causal SDPA and batched public KV caching passed the CUDA equivalence tests
 and improved this small, fixed-compute workload. Pooled full-update throughput

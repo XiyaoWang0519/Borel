@@ -1,4 +1,4 @@
-# Recipe run 3: replicating two PPO epochs and testing optimizer-step variants, September 26, 2026 UTC
+# 历史 Transformer 配方试验 3，复测每批学两遍并比较不同更新方式
 
 Run 1's only positive arm was two PPO epochs; run 2 showed that 5x the samples
 with the same optimizer steps gains little. This run replicates two epochs on

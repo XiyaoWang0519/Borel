@@ -290,7 +290,7 @@ separate from native evaluations, including historical Mac scores.
 | `danlm/pure.py`, `danlm/pure_arena.py` | DanLM v1 without DanLM's binaries (network, tokens and legal plays rebuilt; torch and numpy only), and its duplicate arena with our engine as referee; runs on Linux | DanLM v1's weight file (`DANLM_V1_WEIGHTS`, or a DanLM checkout at `DANLM_ROOT`) |
 | `danlm/pure_verify.py` | Decision-for-decision check of `pure.py` against the compiled agent; `--fixture` records the rounds `tests/test_danlm_pure.py` replays | macOS DanLM |
 | `ogd_adapter/__init__.py`, `ogd_adapter/bridge.py`, `ogd_adapter/normalize.py` | OpenGuanDan simulator adapter: locate the clone, map its actions to ours | clone at `OGD_ROOT` (required, no default); `normalize.py` is pure Python |
-| `ogd_adapter/probe_rules.py` | Regenerate the [rule probes](../docs/ogd_parity_probes.md) with the required `--output` | clone and Java jar |
+| `ogd_adapter/probe_rules.py` | Regenerate the [rule probes](../docs/OGD_PARITY_PROBES.md) with the required `--output` | clone and Java jar |
 
 ## Diagnostics and one-off studies
 

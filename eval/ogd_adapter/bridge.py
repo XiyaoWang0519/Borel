@@ -63,7 +63,7 @@ def legal_moves(
     This is the differential-testing primitive: `hand` is a list of card
     strings (`"S5"`, `"SB"`, `"HR"`, ...), `hearts_num` is the number of wild
     heart-of-`current_rank` cards physically held in `hand` (see
-    docs/ogd_parity_probes.md for what this argument actually controls),
+    docs/OGD_PARITY_PROBES.md for what this argument actually controls),
     `current_rank` is the round level as a rank character (`"7"`, `"T"`,
     `"A"`, ...), and `greater` is the `(type, rank, cards)` tuple of the top
     play to beat, or `None` to enumerate a leading player's moves.

@@ -29,7 +29,7 @@ STYLE_SEED, DEAL_SEED = 2026122601, 2026122602
 STYLES = [f"style{i}" for i in range(1, 6)]
 OPPONENTS = STYLES + ["ppo_b", "b9_m1", "direct"]
 SOURCE = "33c51c8aef0355451db36087dadc04cdca93536f"
-G3 = json.loads((HERE.parents[1] / "stage-b-g3-suite.json").read_text())
+G3 = json.loads((HERE.parents[1] / "stage-b-league-2026-09-23/stage-b-g3-suite.json").read_text())
 
 
 def summarize(path: Path, seen: bool) -> dict:
@@ -87,7 +87,7 @@ def replay(root: Path, n: int, seen: bool) -> None:
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
     history = json.loads((HERE / "history.json").read_text())["b8"]
-    cross = json.loads((HERE.parents[1] / "stage-b-crossplay-b8-league.json").read_text())
+    cross = json.loads((HERE.parents[1] / "stage-b-league-2026-09-23/stage-b-crossplay-b8-league.json").read_text())
     frozen_id = cross["partners"][".work/runpod-b8/results/runs/frozen/run/latest.pt"]["partner"]
     identities = {"league": cross["model"]["model_digest"], "frozen": frozen_id["model_digest"],
                   "ppo_b": "92fbf21a8131ff00cacf0c0208bab579cc527718fdf6ee260fd9669946c62491",

@@ -1,4 +1,4 @@
-# Main bounded resume — November 4, 2026
+# 旧主线从 u111202 在 Velocity 上恢复并分段续训
 
 Velocity job 19346 resumed main from u111202 (7,287,734,272 decisions).
 The durable and staged checkpoint both matched the SHA-256 in the

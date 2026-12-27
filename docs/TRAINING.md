@@ -14,11 +14,11 @@ receipts under `.work/` are local to each machine.
 | Evaluate or export | [Checkpoint formats](#8-checkpoints) · [Comparisons](#9-evaluate) · [Formal curve](#borel-2-live-figure) |
 | Reproduce a separate experiment | [Standalone Borel 2](#standalone-finite-runs) · [Borel 3](#borel-3-reference-and-gpu-checks) |
 
-Borel 1 is complete. [Sketch](reports/greedy-fresh-u33728-2026-12-05.md)
+Borel 1 is complete. [Sketch](reports/sketch-u33728-2026-12-05.md)
 (`full-actions-greedy-fresh-2026-11-30`) finished at u36000 on December 5, 2026.
 Theorem and Lemma each reached
 u68722 on separate runs on December 17 and 19, respectively. Always include
-the model name with the update. See the [final comparison](reports/borel1-finals-2026-12-22.md)
+the model name with the update. See the [final comparison](reports/borel1-round-and-match-2026-12-22.md)
 and [launch and recovery records](archive/TRAINING_EVIDENCE.md#borel-1-launch-and-recovery-records).
 
 ### Borel 3 reference and GPU checks
@@ -100,7 +100,7 @@ The [64-position T4 check](reports/borel3-gpu-speed-2026-12-23.md) included
 the count head, `--depth 0` and two epochs. The larger measured preset uses
 `--fast --batch-rows 64 --batch-history 8192`. Use `--fast` with the default
 batch limits for a smaller memory footprint. Both keep the 4,096 move budget.
-The [32-table learner check](topics/speed.md#borel-3-的学习阶段提速) adds
+The [32-table learner check](topics/training-speed.md#borel-3-的学习阶段提速) adds
 `--fast-learner` to the larger preset. For bounded timing without any
 checkpoint output use the following command on a single CUDA device.
 
@@ -108,7 +108,7 @@ checkpoint output use the following command on a single CUDA device.
 "$PY" -m bench.borel3_speed --output fresh.jsonl --tables 32 --updates 4 --arms fast64 learner --verify
 ```
 
-The [earlier check](topics/speed.md#borel-3-的-t4-短测) covered the 59-position
+The [earlier check](topics/training-speed.md#borel-3-的-t4-短测) covered the 59-position
 model without the count head. The [December 26 depth-four runs](reports/gpu-checks-2026-12-26.md)
 on one L40S used `--tf32` in all four arms. They did not isolate its effect
 or test sustained throughput, GPU checkpoint resume, Botzone timing or
@@ -320,7 +320,7 @@ These options default to off. A checkpoint stores the chosen values. On a resume
   that machine supports a change.
 
 See the [benchmark procedure](../bench/README.md#comparing-training-options) and
-[measured results](topics/speed.md) before applying the settings to a long run.
+[measured results](topics/training-speed.md) before applying the settings to a long run.
 
 ### What a resume may change
 
@@ -359,7 +359,7 @@ For the separately released Borel 2 epoch overrides, see [the live recipe](#3-th
 
 `--round-summary-tokens 4 [--round-summary-layers 2]` with `--private-decoder-layers >= 1` makes the actor read the
 current round as raw events and every finished round as 4 per-seat summary vectors, instead of the whole match
-([design](reports/route-a-round-summary-plan-2026-12-06.md), [code map](../train/README.md#round-summaries)). It is an
+([design](reports/round-summary-plan-2026-12-06.md), [code map](../train/README.md#round-summaries)). It is an
 architecture choice: `--resume-set` refuses it, a resume keeps the checkpoint's value, and the default 0 leaves the model, its
 config record and old checkpoints unchanged. It runs with `--rollout-kv-cache`, `--rollout-paged-cache`, `--rollout-page-span`,
 `--rollout-decoder-kv-cache`, `--rollout-snapshot-decoder-kv-cache`, `--batch-snapshot-policies`, `--batch-snapshot-encoder`,
@@ -397,14 +397,14 @@ paged cache, round summaries, the router (Triton included) and fully merged snap
   host RAM are free **together**. Compare CPU-hours, GPU-hours and time to finish
   the same work. For a fixed update count, a smaller CPU allocation wins on elapsed
   time only if the earlier start covers its additional runtime. In the
-  [December 22 comparison](topics/speed.md#borel-2-的-cpu-核数和排队时间), that difference
+  [December 22 comparison](topics/training-speed.md#borel-2-的-cpu-核数和排队时间), that difference
   was 12–15 minutes per 800 updates. Prefer the faster layout when GPU time
   is scarce. Consider 16 CPUs for a future CPU-constrained window if the queue
   advantage exceeds the measured cost for that workload. Recheck throughput after
   recipe changes. Preserve existing queue positions and approved continuation settings.
 - For hardware comparisons, alternate warm runs on one host with the actual
   histories, snapshots and process layout. Confirm precision and fallbacks on
-  every run. See [measured results](topics/speed.md) and the
+  every run. See [measured results](topics/training-speed.md) and the
   [earlier hardware and kits](archive/TRAINING_EVIDENCE.md#previous-hardware-and-launch-kits).
 - `--tf32` (implemented December 6, 2026; default off, resume key `tf32`) sets `torch.backends.cuda.matmul.allow_tf32`,
   `torch.backends.cudnn.allow_tf32` and `torch.set_float32_matmul_precision("high")`; off sets them to IEEE (`"highest"`). The
@@ -855,7 +855,7 @@ result (8–10.5 minutes of play each; about 1.1 s per round per runner core aga
 Both workflows take up to 20 runners, GitHub's concurrent-job limit for this account (other workflows queue meanwhile).
 The historical `danlm-eval-bplus-auto` workflow is manual only in this tree.
 Use the model's prefix and update for a Borel 1 replay. The push publisher and
-rental watchdog are retired. The [final results](reports/borel1-finals-2026-12-22.md)
+rental watchdog are retired. The [final results](reports/borel1-round-and-match-2026-12-22.md)
 and revision `62ea0a3` preserve the old procedure. For Borel 2 use the
 [formal handoff](#formal-run-handoff). Models with round summaries need
 `pure_arena` for these Linux runs.

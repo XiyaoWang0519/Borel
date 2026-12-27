@@ -1,4 +1,4 @@
-# History stack optimization: local preparation and verification
+# 因果注意力和历史缓存优化的本地准备与验证
 
 This document preserves the pre-approval local evidence. The subsequently
 approved comparison is complete; see the [CUDA receipt](history-stack-cuda-2026-09-26.md)

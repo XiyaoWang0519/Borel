@@ -1,4 +1,4 @@
-# Paired per-deal evaluation, exclusion audit and checkpoint averaging (October 18, 2026)
+# 逐副配对评测、排除记录核查与存档平均工具
 
 Status: implemented and tested on CPU. **Every number here comes from
 synthetic random-init checkpoints.** No real lineage checkpoint (m7, u86800,

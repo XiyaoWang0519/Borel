@@ -1,4 +1,4 @@
-# DanLM on Linux / Velocity: feasibility (October 20, 2026)
+# 当时的 DanLM 程序能否在 Velocity 的 Linux 节点上运行？
 
 Status: **blocked for a native Linux path.** Investigation only; no research-boundary
 change; no new DanLM paired numbers. Sibling baseline inventory:

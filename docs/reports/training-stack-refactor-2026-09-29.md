@@ -1,4 +1,4 @@
-# History trainer refactor and speed options — September 29, 2026
+# 历史 Transformer 训练循环重构与可选加速组合的对照
 
 Status: code and CPU measurements only. No GPU was used. Nothing here is a
 GPU speed claim or a playing-strength claim. The base is the production

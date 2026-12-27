@@ -24,8 +24,8 @@ are not project dependencies, and the font files:
   /tmp/fontenv/bin/python scripts/readme_figures.py FONT_DIR docs/assets
 
 The numbers are the tables of docs/reports/strength-summary-2026-11-29.md and,
-for Borel 1 Sketch (the November 30 run), the greedy-fresh-u*.md reports
-through docs/reports/greedy-fresh-u33728-2026-12-05.md.
+for Borel 1 Sketch (the November 30 run), the sketch-u*.md reports
+through docs/reports/sketch-u33728-2026-12-05.md.
 GitHub caches images by name: give a changed figure a new file name.
 """
 from __future__ import annotations

@@ -394,10 +394,10 @@ Items marked decided are house rules chosen by the owner. They are final for the
 
 | ID | Question | Resolution | Status | Config field |
 |---|---|---|---|---|
-| O1 | Double tribute with equal cards | Clockwise tribute, each loser pays its upstream neighbour: the Banker's downstream seat `(B + 1) % 4` pays the Banker and leads, the other loser pays the Follower. Before 2026-09-22 the house rule was the reverse (`upstream`), which checkpoints trained earlier (M1, B6) used. See `docs/reports/rules-web-check.md` item 1. | Decided, aligned with the official rules, owner approved 2026-09-22 | `tribute_tie = downstream` |
+| O1 | Double tribute with equal cards | Clockwise tribute, each loser pays its upstream neighbour: the Banker's downstream seat `(B + 1) % 4` pays the Banker and leads, the other loser pays the Follower. Before 2026-09-22 the house rule was the reverse (`upstream`), which checkpoints trained earlier (M1, B6) used. See `docs/reports/rules-web-check-2026-09-22.md` item 1. | Decided, aligned with the official rules, owner approved 2026-09-22 | `tribute_tie = downstream` |
 | O2 | Level cards as back-tribute | Not allowed. Natural rank 2 to 10 and not a level card. Fallback if nothing qualifies: any lowest power card. | Decided | `back_tribute_level_cards = false` |
 | O3 | Joker pair inside a full house | Allowed. The simulator agrees: probed at M0, it offers the `ThreeWithTwo` with both `SB SB` and `HR HR` as the pair. | Decided, parity closed | `full_house_joker_pair = true` |
-| O4 | Passing A | Only in a round the team owns. Every owned A round that does not pass is a failure, cumulative, but no reset follows: a team at A keeps playing A until it passes or the other team wins the match. The three-failure reset to level 2 (Nanjing or 翻山 variant) is kept as an option. Before 2026-09-22 the reset was the house rule, which checkpoints trained earlier (M1, B6) used. See `docs/reports/rules-web-check.md` item 2. | Decided, aligned with official rules, owner approved 2026-09-22; the three-failure reset is kept as an option | `a_fail_limit = 0` (variant: `a_fail_limit = 3` with `a_fail_reset_level = 0`; the reset level is a rank index, and index 0 is level 2). Passing only in an owned round is fixed in the engine and has no field. The unread `pass_a_requires_owner` field was removed on 2026-12-09, as the owner decided on 2026-11-29. |
+| O4 | Passing A | Only in a round the team owns. Every owned A round that does not pass is a failure, cumulative, but no reset follows: a team at A keeps playing A until it passes or the other team wins the match. The three-failure reset to level 2 (Nanjing or 翻山 variant) is kept as an option. Before 2026-09-22 the reset was the house rule, which checkpoints trained earlier (M1, B6) used. See `docs/reports/rules-web-check-2026-09-22.md` item 2. | Decided, aligned with official rules, owner approved 2026-09-22; the three-failure reset is kept as an option | `a_fail_limit = 0` (variant: `a_fail_limit = 3` with `a_fail_reset_level = 0`; the reset level is a rank index, and index 0 is level 2). Passing only in an owned round is fixed in the engine and has no field. The unread `pass_a_requires_owner` field was removed on 2026-12-09, as the owner decided on 2026-11-29. |
 | O7 | Card count visibility | Declaration at ten cards or fewer. Governs the human interface only. Agents use exact counts derived from public plays, which any player could keep track of. | Decided | None. An interface convention, not an engine setting (owner, 2026-11-29); the engine always exposes exact counts. |
 | O10 | Dweller paying tribute to a Banker on the same team | Tribute and back-tribute proceed as usual | Decided | `tribute_between_partners = true` |
 | O5 | Order of the last two players after a double win | By seat from `next(Follower)`. No rule depends on it. | Parity | none |
@@ -410,8 +410,8 @@ Items marked decided are house rules chosen by the owner. They are final for the
 ### 13.1 What the OpenGuanDan simulator does (the `ogd` profile)
 
 Recorded in M0 by reading the simulator's sources and by probing its move
-generator. Evidence per item is in `docs/ogd_profile_findings.md` and
-`docs/ogd_parity_probes.md`. These values are the `ogd` profile in
+generator. Evidence per item is in `docs/OGD_RULE_PROFILE.md` and
+`docs/OGD_PARITY_PROBES.md`. These values are the `ogd` profile in
 `cpp/include/gd/config.h`. They do not change any house decision; they exist so
 that the differential tests of DESIGN.md 5.4 can run under the simulator's own
 rules.
@@ -462,7 +462,7 @@ its content, not by its index into `actionList`.
 
 Anti-tribute, the level gain of 3, 2 and 1, and the cap at A agree with this
 document. O3 and O8 were settled by probing the move generator, which lives in a
-compiled jar and cannot be read; see `docs/ogd_parity_probes.md`. The
+compiled jar and cannot be read; see `docs/OGD_PARITY_PROBES.md`. The
 simulator also passes the wild count to the generator as a caller-supplied
 `heartsNum` rather than deriving it, which the adapter must get right.
 

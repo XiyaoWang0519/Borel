@@ -1,4 +1,4 @@
-# T7 execution placement: CPU engine with CUDA model execution
+# T7 牌局模拟、模型推理和学习怎样分配给 CPU 和显卡更快？
 
 The measured choice is **CPU game simulation, CUDA rollout inference and CUDA
 actor/critic learning**. With A/B/C sharing one RunPod host, this configuration

@@ -1,4 +1,4 @@
-# VRPO / Q-boosting for the history trainer: design, October 4, 2026
+# 用各候选出法的估值降低训练噪声的 VRPO 方案与离线检查
 
 Status: design only. Nothing here is implemented in the trainer, and nothing
 has been trained. The estimator core and its tests are the first code

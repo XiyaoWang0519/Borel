@@ -4,7 +4,7 @@ Closes parity check O9 of docs/RULES.md section 13. The jar's action tuples
 are `[type_str, rank_str, card_strings]`, e.g. `["Single", "5", ["D5"]]`,
 `["ThreeWithTwo", "5", ["S5", "C5", "D5", "SB", "SB"]]` or
 `["PASS", "PASS", "PASS"]`. Verified live against the jar (see
-`probe_rules.py` and `docs/ogd_parity_probes.md`); the type-string set is
+`probe_rules.py` and `docs/OGD_PARITY_PROBES.md`); the type-string set is
 `Single Pair Trips ThreePair ThreeWithTwo TwoTrips Straight StraightFlush
 Bomb FourKings tribute back PASS` (13 strings, matching README.md section 5.2
 plus `FourKings`, which is the joker bomb -- absent from RULES.md O9's

@@ -23,7 +23,7 @@
 | 修正来源的 100,000 局监督实验中，history 相对 no_history 赢一个 seed、输两个；平均 CE 0.336681 vs 0.336602 | 当前 history 配方没有通过既定监督门槛 | 不能据此排除 Transformer 直接优化决策、不同目标或不同数据分布的收益 |
 | 跨局 memory 的收益不稳定，三个 seed 的 adaptation 区间都跨零 | 跨局记忆暂时低于局内决策实验的优先级 | 不是证明对手习惯没有价值 |
 
-来源：[B6](stage-b-ppo.md)、[B8](stage-b-league.md)、[B9](stage-b-exploiter.md)、[修正后的局内 history 实验](M2-belief-corrected.md)、[跨局 memory 实验](M2-memory.md)。这些数值来自本次读取的报告；没有重新运行实验。
+来源：[B6](stage-b-ppo-2026-09-22.md)、[B8](stage-b-league-2026-09-23.md)、[B9](stage-b-exploiter-2026-09-23.md)、[修正后的局内 history 实验](m2-belief-corrected-2026-09-22.md)、[跨局 memory 实验](m2-cross-round-memory-2026-09-22.md)。这些数值来自本次读取的报告；没有重新运行实验。
 
 当前实际出牌模型仍是 `train/model.py` 的状态 MLP、动作 MLP 和融合评分头。`no_history` 监督对照中的 query tower，并没有因此自动成为 Stage B 出牌模型。`train/ppo.py` 已有完美信息 critic、手牌和名次辅助损失；B11 的实时 exploiter 导入代码也已经存在。这些不应被当作本次新增建议重复实现。
 

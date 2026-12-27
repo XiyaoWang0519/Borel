@@ -1,4 +1,4 @@
-# GuanZero Kaggle 免费 GPU campaign 总报告 — 2026-09-26
+# GuanZero Kaggle 免费 GPU campaign 总报告
 
 **三轮训练、内部最终验证和 DanLM 最终对照全部完成。** 预先固定的 R2 lineage 主模型在内部测试中优于五小时基线及自己的父模型；对 DanLM 的配对提升区间跨零，未能确认外部对手表现改善。独立 R1 lineage 对父模型的净级差也未确认改善，low-lead 风格弱点仍在。默认模型未由本任务替换。
 

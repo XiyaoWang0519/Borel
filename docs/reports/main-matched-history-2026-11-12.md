@@ -1,4 +1,4 @@
-# u195450 matched versus shuffled opponent history — November 12, 2026
+# 旧主线 u195450 看到正确和打乱的对手历史时，整场表现有何不同？
 
 The correctly matched history did not improve the point estimates for
 match wins or net levels per round. Both paired 95% intervals include zero.

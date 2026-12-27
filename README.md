@@ -44,7 +44,7 @@ We’re training **Borel 2** from scratch. **Borel 1** has finished training, an
   <img src="docs/assets/benchmark-finals-en-light.svg" alt="Final models against DanLM v1, in net levels per round. Theorem +0.792, Lemma +0.761, Sketch +0.227. Full match win rates were 54.4% for Theorem against Lemma, 81.9% for Theorem against Sketch and 82.4% for Lemma against Sketch." width="100%">
 </picture>
 
-Each team used two copies of one model, without search. For single rounds we replayed each deal with teams swapped. Full matches started at level 2 and continued through ace, with teams swapping sides for a second match from the same seed. [Scores, intervals and data](docs/reports/borel1-finals-2026-12-22.md) · [Playing with unfamiliar partners](docs/reports/local-ladder-2026-12-14.md)
+Each team used two copies of one model, without search. For single rounds we replayed each deal with teams swapped. Full matches started at level 2 and continued through ace, with teams swapping sides for a second match from the same seed. [Scores, intervals and data](docs/reports/borel1-round-and-match-2026-12-22.md) · [Playing with unfamiliar partners](docs/reports/local-ladder-2026-12-14.md)
 
 ## Borel 2 in training
 
@@ -65,7 +65,7 @@ Borel 2 has 41 million parameters. On each turn it scores every legal play, incl
 - **Compare plays.** The model weighs the alternatives over four rounds. After the first and third, it reviews each player’s history separately.
 - **Learn from the result.** We train with PPO against current and earlier versions of the same model. A critic sees all four hands during training. The policy learns to predict the critic’s assessment using only what a player can see. Its reward is the team’s net level gain for that round.
 
-[Model design](docs/DESIGN.md) · [Trainer](train/README.md#borel-2-reference-training) · [Two-GPU benchmark](docs/topics/speed.md)
+[Model design](docs/DESIGN.md) · [Trainer](train/README.md#borel-2-reference-training) · [Two-GPU benchmark](docs/topics/training-speed.md)
 
 ## Play against it
 

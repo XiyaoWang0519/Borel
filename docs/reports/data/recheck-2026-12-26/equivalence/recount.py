@@ -159,8 +159,8 @@ def main() -> None:
     parser.add_argument("--root", type=Path)
     parser.add_argument("--export", type=Path)
     args = parser.parse_args()
-    with zipfile.ZipFile(DATA/"borel2-architecture-extension-2026-12-18.zip") as ext, \
-         zipfile.ZipFile(DATA/"borel2-architecture-traces-2026-12-18.zip") as traces:
+    with zipfile.ZipFile(DATA/"borel2-architecture-2026-12-18/borel2-architecture-extension-2026-12-18.zip") as ext, \
+         zipfile.ZipFile(DATA/"borel2-architecture-2026-12-18/borel2-architecture-traces-2026-12-18.zip") as traces:
         timings = {k.removesuffix("/timing.jsonl"): z.read(k) for z in (traces, ext)
                    for k in z.namelist() if k.endswith("/timing.jsonl") and k.split("/")[0] in GROUPS}
         runs = (extract(args.root, timings) if args.root else

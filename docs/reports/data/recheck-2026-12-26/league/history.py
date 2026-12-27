@@ -51,8 +51,8 @@ def counters(run: Path) -> tuple:
 
 
 def g3(work: Path, counts: dict) -> dict:
-    historical = read(DATA / "stage-b-league.json")
-    suite = read(DATA / "stage-b-g3-suite.json")
+    historical = read(DATA / "stage-b-league-2026-09-23/stage-b-league.json")
+    suite = read(DATA / "stage-b-league-2026-09-23/stage-b-g3-suite.json")
     assert historical == read(work / "evaluation.json") and suite == read(work / "g3_suite.json")
     h = historical["headline"]
     direct = h["league_vs_frozen"]
@@ -77,7 +77,7 @@ def g3(work: Path, counts: dict) -> dict:
                          difference=diff, reported_ci95=item["ci"])
     numerical = all(row["reported_ci95"][1] >= 0 for row in rows.values())
     assert numerical == suite["pass_suite"]
-    cross = read(DATA / "stage-b-crossplay-b8-league.json")
+    cross = read(DATA / "stage-b-league-2026-09-23/stage-b-crossplay-b8-league.json")
     mean = "mean_net_levels_per_round"
     synergy = {}
     for name, partner in cross["partners"].items():
@@ -143,8 +143,8 @@ def main(root: Path) -> dict:
                 assert name == "main"
                 imports[key] = dict(first=first[key], last=point, last_win_rate=round(point[2]/point[1], 8))
     curve = {u: gain_difference(read(b11 / f"curve/update-{u}.json")) for u in (500, 1000)}
-    curve[1500] = gain_difference(read(DATA / "stage-b-live-exploiter-g5.json"))
-    duel = read(DATA / "stage-b-live-exploiter-h2h.json")
+    curve[1500] = gain_difference(read(DATA / "stage-b-live-exploiter-2026-09-23/stage-b-live-exploiter-g5.json"))
+    duel = read(DATA / "stage-b-live-exploiter-2026-09-23/stage-b-live-exploiter-h2h.json")
     guard = duel["pairs"]["main vs control"]
     return dict(bootstrap_intervals="reported, no per-deal archive in these files",
                 b8=dict(source=SOURCE, league=league, frozen=frozen, fixed_entries=fixed,

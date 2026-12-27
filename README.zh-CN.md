@@ -46,7 +46,7 @@ Borel 是训练和评测掼蛋 AI 的开源平台。打掼蛋时，搭档坐在�
   <img src="docs/assets/benchmark-finals-zh-light.svg" alt="最终存档对 DanLM v1 每局净升级数分别为 Theorem +0.792、Lemma +0.761、Sketch +0.227。整场对打中，Theorem 对 Lemma 胜率 54.4%，Theorem 对 Sketch 为 81.9%，Lemma 对 Sketch 为 82.4%。" width="100%">
 </picture>
 
-每队两席用同一个模型，双方都不开搜索。单局评测把同一副牌换座打两遍，净升级数是己方升级数减去对方升级数。整场从打 2 开始，按同一个随机种子交换双方再打一场。[成绩、区间和数据](docs/reports/borel1-finals-2026-12-22.md) · [换搭档评测](docs/reports/local-ladder-2026-12-14.md)
+每队两席用同一个模型，双方都不开搜索。单局评测把同一副牌换座打两遍，净升级数是己方升级数减去对方升级数。整场从打 2 开始，按同一个随机种子交换双方再打一场。[成绩、区间和数据](docs/reports/borel1-round-and-match-2026-12-22.md) · [换搭档评测](docs/reports/local-ladder-2026-12-14.md)
 
 ## Borel 2 训练进度
 
@@ -67,7 +67,7 @@ Borel 2 有 4,100 万个参数。轮到它时，它会比较所有合法出法�
 - **比出法。** 模型把可选的出法放在一起比较四轮。第一轮和第三轮结束后，再分别回看各家的出牌记录。
 - **从输赢里学。** 我们用 PPO 训练模型，让它和自己及过去的版本打牌。训练时，裁判能看四家手牌。出牌网络只凭玩家能看到的信息，练习预测裁判对局面的判断。奖励按本局团队净升级数计算。
 
-[模型设计](docs/DESIGN.md) · [训练代码](train/README.md#borel-2-reference-training) · [双卡测速](docs/topics/speed.md)
+[模型设计](docs/DESIGN.md) · [训练代码](train/README.md#borel-2-reference-training) · [双卡测速](docs/topics/training-speed.md)
 
 ## 上手对局
 

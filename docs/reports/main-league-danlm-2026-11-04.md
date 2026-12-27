@@ -1,4 +1,4 @@
-# Main and league endpoints versus DanLM — November 4, 2026
+# 旧主线和两个联赛版本分别对 DanLM 表现如何？
 
 Three frozen checkpoints played the original DanLM v1 against the same
 4,000 newly seeded deals (20261104, tribute fraction 0.5). Each deal

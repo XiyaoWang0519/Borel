@@ -1,4 +1,4 @@
-# Training speed pass without a GPU (October 18, 2026)
+# 仅用 CPU 测试的训练提速改动
 
 Status: **implemented and CPU-verified; GPU throughput not measured.** No GPU
 was rented, no cluster job was submitted, and the main lineage was not touched.

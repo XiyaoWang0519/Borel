@@ -1,4 +1,4 @@
-# Train-time `next_coef` knob (2026-10-20)
+# 给下一手预测任务增加独立的训练权重开关
 
 Status: **implemented, not yet trained.** Lands the single-knob next-token
 coefficient proposed by

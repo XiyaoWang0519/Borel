@@ -9,7 +9,7 @@ so a run on another machine uses exactly the same vectors. ``sample`` draws
 directions with the covariance of the model's own decision states in self-play
 (directions along which real positions differ); an isotropic random direction
 of the same size barely changes play
-(docs/reports/latent-style-directions-2026-12-03.md).
+(docs/reports/latent-style-2026-12-03.md).
 
     python -m eval.steering sample CHECKPOINT OUT.npz --count 12 [--matches 6] [--seed-base 1]
 

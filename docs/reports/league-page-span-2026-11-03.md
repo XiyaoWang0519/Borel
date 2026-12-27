@@ -1,4 +1,4 @@
-# League page-span validation and adoption — November 3, 2026
+# 联赛训练的分页缓存读取优化与验证
 
 ## Scope
 

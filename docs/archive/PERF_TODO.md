@@ -77,7 +77,7 @@ codebase. Their original reports define what was tested:
 - [Initial scan](../reports/perf-scan-2026-09-23.md).
 - [Implementation follow-up](../reports/perf-followup-2026-09-24.md).
 - [GPU validation](../reports/perf-gpu-2026-09-24.md) and
-  [later GPU profile](../reports/perf-gpu-2026-09-24b.md).
+  [later GPU profile](../reports/perf-gpu-2026-09-24-02.md).
 - [Old learner measurements](../reports/perf-learner-2026-09-24.md).
 - [Rejected rollout pipeline](../reports/perf-pipeline-2026-09-25.md).
 

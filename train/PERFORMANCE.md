@@ -3,7 +3,7 @@
 Use this reference for implementation details, compatibility and fallback
 behavior. For the active switches, check the [formal recipe](../docs/TRAINING.md#3-the-live-recipe)
 and the run manifest. See the [training map](README.md#files),
-[measurement tools](../bench/README.md) and [speed results](../docs/topics/speed.md).
+[measurement tools](../bench/README.md) and [speed results](../docs/topics/training-speed.md).
 
 | Area | Options and implementation |
 |---|---|

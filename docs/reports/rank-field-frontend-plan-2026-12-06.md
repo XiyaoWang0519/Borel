@@ -1,6 +1,6 @@
-# 计划（v2 定稿，对齐 B 档 Scale-up）：面向掼蛋的 15 点数结构化前端 + 候选直读点数抽屉（2026-12-06）
+# 按 15 个点数编码手牌并让候选出法直接读取的设计计划
 
-> **状态：`〔现行〕`（已于 2026-12-07 以一步到位 B+ 方案合入 `main` 提交 `cf3b254`，并通过 Modal 2× L40S 终审验收后在集群作业 23881 开训，见 [B+ 启动记录](bplus-run-2026-12-07.md)）。**
+> **状态：`〔现行〕`（已于 2026-12-07 以一步到位 B+ 方案合入 `main` 提交 `cf3b254`，并通过 Modal 2× L40S 终审验收后在集群作业 23881 开训，见 [B+ 启动记录](lemma-run-2026-12-07.md)）。**
 >
 > **实现补充（2026-12-07）**：按 Claude/GPT 二轮双审意见，`cand_rank_norm` 输出后显式乘 `has_cards` 确保 `Pass` 贡献严格为 0；开启直读但缺少点数抽屉时直接报错；学习端每次从活参数 `B_power_rel` 现算双序偏置以保留梯度；最终实测参数量 Actor 33,068,451 + Critic 10,195,969 = 43,264,420（前端 5,056,832 + 直读 75,264）。牌主最终拍板不拆两步、直接合体上集群无上限长跑。
 >
@@ -146,6 +146,6 @@
 
 - [MIT FTT 论文阅读与首级实测对照（2026-12-02）](field-time-transformer-paper-2026-12-02.md)
 - [军师 4 轮候选交互网络计划（2026-12-04）](loop-transformer-plan-2026-12-04.md)
-- [路线 A：本局原流 + 过往局按座位高维摘要计划（2026-12-06）](route-a-round-summary-plan-2026-12-06.md)
-- [速度专题](../topics/speed.md) · [STATUS.md](../STATUS.md)
+- [路线 A：本局原流 + 过往局按座位高维摘要计划（2026-12-06）](round-summary-plan-2026-12-06.md)
+- [速度专题](../topics/training-speed.md) · [STATUS.md](../STATUS.md)
 - 现行代码契约：[cpp/include/gd/cards.h](../../cpp/include/gd/cards.h) · [cpp/include/gd/encoder.h](../../cpp/include/gd/encoder.h) · [cpp/src/encoder.cpp](../../cpp/src/encoder.cpp) · [train/history_model.py](../../train/history_model.py) · [train/history_decoder.py](../../train/history_decoder.py) · [train/history_candidate_router.py](../../train/history_candidate_router.py) · [train/history_snapshot_batch.py](../../train/history_snapshot_batch.py) · [train/README.md](../../train/README.md)

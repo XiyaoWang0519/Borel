@@ -1,4 +1,4 @@
-# Main strength curve — November 8, 2026
+# 旧主线四个存档对 DanLM 的同牌成绩曲线
 
 Four main checkpoints were compared against original DanLM v1 on the same
 4,000 fixed deals (seed 20261104, tribute fraction 0.5), each played twice
@@ -12,7 +12,7 @@ the separate endpoint reports. Arena source and deal hashes match across
 all four inputs. The added runs excluded 4 and 7 deals respectively for
 their_choice_missing; raw failed-leg records remain available.
 
-![Main strength curve](data/main-curve-2026-11-08.png)
+![Main strength curve](assets/main-curve-2026-11-08.png)
 
 | Update | Cumulative decisions, billions | Net levels/round | Round wins |
 |---|---:|---:|---:|

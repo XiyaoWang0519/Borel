@@ -1,4 +1,4 @@
-# Velocity league continuation — November 3, 2026
+# 在 Velocity 上恢复两种联赛对手池的对照训练
 
 ## Scope and authorization
 
@@ -134,7 +134,7 @@ crash retries remain disabled. Only the two league arms are included.
 ## November 3, 19:11 UTC progress and handoff
 
 Live scheduler and node-local metrics were checked at 19:11 UTC (14:11 Toronto).
-The [machine-readable snapshot](data/league-progress-2026-11-03T1911Z.json)
+The [machine-readable snapshot](data/league-resume-2026-11-03.json)
 preserves the exact counters, sampling windows and timing caveats.
 
 | Arm | Running job | Current update | Cumulative decisions | Measured decisions/s | Seconds/update | Queued successor |

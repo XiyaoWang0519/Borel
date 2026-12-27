@@ -9,7 +9,7 @@ schedule a larger MLP run or gate Transformer RL on a belief experiment.
 
 RunPod validation and a 20.5-minute pilot completed under the approved
 $5/two-hour cap. Artifacts are downloaded and verified; the pod is deleted.
-See `reports/M1-runpod.md` for measurements, costs and remaining research gates.
+See `reports/m1-runpod-2026-09-21.md` for measurements, costs and remaining research gates.
 
 | Prerequisite | Status | Evidence |
 |---|---|---|
@@ -22,7 +22,7 @@ See `reports/M1-runpod.md` for measurements, costs and remaining research gates.
 | Duplicate arena, match intervals, Elo and behavior probes | done | Determinism/statistics tests and real checkpoint evaluation |
 | Public history logs and matched-parameter belief experiment | done | Match-separated splits, causal-mask tests and real logged-data smoke |
 | Launch image/scripts, optional durable sync, budget/time watchdog | done | Official CUDA image/bootstrap verified; artifacts retrieved; owned pod deleted and provider readback confirmed |
-| CPU preflight, regression tests and updated operator guide | done | `reports/M1-preflight.md` (legacy MLP preflight) |
+| CPU preflight, regression tests and updated operator guide | done | `reports/m1-preflight-2026-09-21.md` (legacy MLP preflight) |
 
 GPU validation on the chosen node:
 

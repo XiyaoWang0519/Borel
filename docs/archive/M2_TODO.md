@@ -12,16 +12,16 @@ steps no longer control future work.
 
 | Work | Recorded result | Evidence |
 |---|---|---|
-| Initial belief prototype | Small supervised experiment; did not establish playing strength | [report](../reports/M2-belief.md) |
-| Smoke-source scaled probe | Collected with a six-update smoke checkpoint; distinct dataset from corrected M1 collection | [historical report](../reports/M2-belief-scaled.md) |
-| Corrected scaled belief probe | 100,000 rounds from trained M1 (34,496 updates). Mean test CE: flat 0.342105, no_history 0.336602, history 0.336681; history won one seed and lost two | [corrected report](../reports/M2-belief-corrected.md) |
-| Cross-round summary-memory probe | All three adaptation intervals crossed zero; original `v3_not_yet_justified` result retained | [memory report](../reports/M2-memory.md) |
-| Public history cache | Single-environment inference prototype with prefix parity checks; not a batched PPO integration | `train/history_cache.py`, [initial report](../reports/M2-belief.md) |
-| Counterfactual tribute experiment | Three learned heads failed to improve on the fixed heuristic on the shared paired evaluation | [A2 report](../reports/M2-A2.md) |
-| Perfect-information critic and PPO | Historical G1/G2 passed under their protocols | [critic](../reports/stage-b-critic.md), [PPO](../reports/stage-b-ppo.md) |
-| League | Historical G3 passed as revised; active-model cap affected snapshot participation | [league](../reports/stage-b-league.md) |
-| Exploiters | G4 passed with the secondary clause at the margin; live-exploiter G5 not passed | [exploiter](../reports/stage-b-exploiter.md), [live exploiter](../reports/stage-b-live-exploiter.md) |
-| Artifact and rental lifecycle | Recorded checkpoint/archive verification and completed teardown for those runs | [run record](../reports/M2-next-run.md) |
+| Initial belief prototype | Small supervised experiment; did not establish playing strength | [report](../reports/m2-belief-2026-09-21.md) |
+| Smoke-source scaled probe | Collected with a six-update smoke checkpoint; distinct dataset from corrected M1 collection | [historical report](../reports/m2-belief-scaled-2026-09-21.md) |
+| Corrected scaled belief probe | 100,000 rounds from trained M1 (34,496 updates). Mean test CE: flat 0.342105, no_history 0.336602, history 0.336681; history won one seed and lost two | [corrected report](../reports/m2-belief-corrected-2026-09-22.md) |
+| Cross-round summary-memory probe | All three adaptation intervals crossed zero; original `v3_not_yet_justified` result retained | [memory report](../reports/m2-cross-round-memory-2026-09-22.md) |
+| Public history cache | Single-environment inference prototype with prefix parity checks; not a batched PPO integration | `train/history_cache.py`, [initial report](../reports/m2-belief-2026-09-21.md) |
+| Counterfactual tribute experiment | Three learned heads failed to improve on the fixed heuristic on the shared paired evaluation | [A2 report](../reports/m2-a2-tribute-2026-09-21.md) |
+| Perfect-information critic and PPO | Historical G1/G2 passed under their protocols | [critic](../reports/stage-b-critic-2026-09-22.md), [PPO](../reports/stage-b-ppo-2026-09-22.md) |
+| League | Historical G3 passed as revised; active-model cap affected snapshot participation | [league](../reports/stage-b-league-2026-09-23.md) |
+| Exploiters | G4 passed with the secondary clause at the margin; live-exploiter G5 not passed | [exploiter](../reports/stage-b-exploiter-2026-09-23.md), [live exploiter](../reports/stage-b-live-exploiter-2026-09-23.md) |
+| Artifact and rental lifecycle | Recorded checkpoint/archive verification and completed teardown for those runs | [run record](../reports/m2-belief-and-memory-2026-09-22.md) |
 
 ## Interpretation that remains valid
 

@@ -1,4 +1,4 @@
-# Next-coefficient endpoint evaluation — November 4, 2026
+# 四种下一手预测权重练出的版本与共同起点 u96596 同牌对打
 
 Four existing endpoints played the shared u96596 fork checkpoint on
 2,000 fixed deals (seed 2026100301), twice per deal with team seats swapped.

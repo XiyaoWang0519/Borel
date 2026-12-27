@@ -1,4 +1,4 @@
-# Overnight training and parallel development plan — September 24, 2026
+# 早期 MLP 夜间续训与并行开发计划
 
 > Historical record. The proposals, budgets and next steps below belong to
 > this dated experiment. The active route is now random-start Transformer

@@ -10,7 +10,7 @@
 已重新核对本地实验报告：
 
 - [CPU 配额调查](compute-cpu-isolation-2026-09-24.md)：曾有标称 64 vCPU 的 RunPod，实际 cgroup 配额只有 13.6 或 17.85；同一工作负载在不同主机和时段有明显波动。不能据此断言每一台 RunPod 都存在 CPU 争用。
-- [CUDA profile](perf-gpu-2026-09-24b.md)：旧 PPO 每个采集 step 约 281–342 次 kernel launch，包含 Python 调度、数据整理、上传、引擎和 GPU 运算。相同 learner 工作曾出现 19–70 ms 的波动。四 actor 在特定旧模型试验中提升了吞吐，不代表新 Transformer 已支持同样拓扑。
+- [CUDA profile](perf-gpu-2026-09-24-02.md)：旧 PPO 每个采集 step 约 281–342 次 kernel launch，包含 Python 调度、数据整理、上传、引擎和 GPU 运算。相同 learner 工作曾出现 19–70 ms 的波动。四 actor 在特定旧模型试验中提升了吞吐，不代表新 Transformer 已支持同样拓扑。
 - [流水线试验](perf-pipeline-2026-09-25.md)：一台 54.4 CPU 配额、未观察到明显主机争用的 4090 上，单 Python 控制流仍是限制。拆成更多流水线组反而变慢；四 actor 的 GPU SM busy 也只有 24–33%。不能把所有慢都归咎于平台或 GPU 型号。
 
 ## 最新训练需求不同

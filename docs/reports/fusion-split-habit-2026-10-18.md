@@ -1,4 +1,4 @@
-# Split private fusion and the pass b=4 habit A/B (October 18, 2026)
+# 拆分手牌信息融合路径与过牌习惯 b=4 的对照试验
 
 Status: **implemented and locally tested; training PLANNED, not launched.** The
 six Vast runs need about $21.6 of worst-case credit; the account had $2.19 at

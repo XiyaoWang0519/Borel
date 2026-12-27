@@ -18,7 +18,7 @@ def historical_counts() -> dict:
     """Earlier mirrors could lose a reading. Only aggregates survive here."""
     results = {}
     for name in ("duplicate", "v1t-calibration"):
-        report = json.loads((DATA / f"stage-c-danlm-{name}.json").read_text())
+        report = json.loads((DATA / f"stage-c-danlm-2026-09-23/stage-c-danlm-{name}.json").read_text())
         failed = report["deals"] - report["scored_deals"]
         samples = report["divergences"]["samples"]["their_choice_missing"]
         assert len(samples) == failed == report["excluded_deals_mirror_failed"]
@@ -35,8 +35,8 @@ def historical_counts() -> dict:
 def recount(work: Path) -> dict:
     src = work / "habit-reading-2026-12-03/u16740.jsonl"
     digest = sha256(src.read_bytes()).hexdigest()
-    assert digest == read("u16740-straight-leads-2026-12-03/replays.json.gz")["manifest"]["record_sha256"]
-    ref = read("greedy-fresh-u16740-2026-12-03/danlm-u16740-4000.json.gz")
+    assert digest == read("sketch-straight-leads-u16740-2026-12-03/replays.json.gz")["manifest"]["record_sha256"]
+    ref = read("sketch-u16740-2026-12-03/danlm-u16740-4000.json.gz")
     folder = DATA / "danlm-on-linux-2026-12-03"
     linux = json.loads((folder / "linux-github-4000-summary.json").read_text())
     verify = json.loads((folder / "verify-600.json").read_text())

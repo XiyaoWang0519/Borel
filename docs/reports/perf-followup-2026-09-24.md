@@ -1,4 +1,4 @@
-# Training and evaluation performance follow-up
+# 早期 MLP 训练与评测的第二轮性能排查
 
 Implemented a second performance pass on top of `4154ba4`, which already
 includes shared-reference league inference and batched internal evaluation.

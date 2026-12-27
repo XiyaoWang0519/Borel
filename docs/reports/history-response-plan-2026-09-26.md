@@ -1,4 +1,4 @@
-# T7: shared representation versus explicit response input
+# T7 对手回应预测的三组对照计划
 
 Status: **complete** (September 27 2026 UTC); see
 [results](history-response-results-2026-09-27.md). The primary run used CPU game

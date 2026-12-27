@@ -1,4 +1,4 @@
-# Aux-loss balance screen: next vs PPO on real minibatches (2026-10-20)
+# 下一手预测和 PPO 对历史编码器的梯度各有多大？
 
 Status: **CPU screen complete.** On four Velocity-saved PPO minibatches from the
 fault-period main run, weighted next-token gradients on the public encoder

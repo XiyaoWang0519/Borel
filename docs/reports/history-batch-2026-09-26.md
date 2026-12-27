@@ -1,4 +1,4 @@
-# Batch-size recipe test: bounded RTX 4090 run, September 26, 2026 UTC
+# 历史 Transformer 在 RTX 4090 上增大训练批量的短测
 
 One approved RTX 4090 Secure allocation ran three fresh random-start history
 Transformer arms for 300 PPO updates each, then a local CPU evaluator scored

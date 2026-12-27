@@ -1,4 +1,4 @@
-# Main next-on / filtered continuation — November 8, 2026
+# 旧主线保留下一手预测，改用按牌力和打法筛选的对手池续训
 
 The user authorized keeping next loss at 0.1, changing main to the
 strength/behavior-filtered population, and retaining long-running automatic

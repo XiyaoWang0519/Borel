@@ -1,4 +1,4 @@
-# T7 results: shared versus explicit opponent-response connection
+# T7 对手回应预测的三组对照结果
 
 Status: complete, September 27 2026 UTC. Development-split diagnostic only; no
 playing-strength promotion, final-test material unopened. Protocol, arms and

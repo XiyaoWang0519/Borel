@@ -245,7 +245,7 @@ with [page storage](history_summary_pages.py). Optimizer steps can use
 [Adam replay](history_adam_graph.py) or [shared state](history_shared_adam.py).
 
 Each of these must compute the same function as `history_model.py` (some differ only in
-floating-point summation order). Background: [docs/topics/speed.md](../docs/topics/speed.md).
+floating-point summation order). Background: [docs/topics/training-speed.md](../docs/topics/training-speed.md).
 
 | File | Status | What it is |
 |---|---|---|
@@ -471,7 +471,7 @@ Steps, in order:
 `--round-summary-tokens K` (a positive multiple of 4, 4 recommended; default 0 = off) turns the
 private decoder's whole-match memory into **the current round as raw events plus K summary vectors
 per finished round**. Design and measurement plan:
-[docs/reports/route-a-round-summary-plan-2026-12-06.md](../docs/reports/route-a-round-summary-plan-2026-12-06.md).
+[docs/reports/round-summary-plan-2026-12-06.md](../docs/reports/round-summary-plan-2026-12-06.md).
 A decision of round `r` that has seen `p` events of its round reads
 
 ```

@@ -260,7 +260,7 @@ Known to be out of date in the text below (found when it was moved):
 - The next-trick-leader head **is** in use: from the second slice of the
   November 27 run, and on every resume of the November 29 run.
 - The wider decision path has since been trained, timed and scored
-  ([November 27 report](../reports/large-vs-old-2332M-2026-11-27.md)).
+  ([November 27 report](../reports/large-vs-old-2332m-2026-11-27.md)).
 - `train/ppo_actors.py` was removed; only `train/history_ddp.py` calls
   `infra/node_local.py`.
 - `.work/lineage/archive.py` covers only the old main line.
@@ -892,7 +892,7 @@ are not substitutes for independent playing strength.
 
 DanLM remains external evaluation only. Its platform-specific runtime,
 mapping failures and rule limitations are documented in
-[the original calibration](../reports/stage-c-danlm.md) and
+[the original calibration](../reports/stage-c-danlm-2026-09-23.md) and
 [the later campaign](../reports/kaggle-campaign-results-2026-09-26.md). Keep
 failures/exclusions visible and do not claim the adapter makes legal sets
 identical. Historical training commands/results remain in Git history and
@@ -999,16 +999,16 @@ The December 7 launch omitted learner prefill and used an open-ended update budg
 | `--response-*` | Training-only prediction of the next opponent's response | [results](../reports/history-response-results-2026-09-27.md) |
 | `--aux-*` | Training-only predictions: next event, hidden cards, round result; `lead` (who leads the next trick) on resume. `lead` has no separate strength evidence | [aux heads](../reports/aux-heads-2026-10-02.md), [lead](../reports/from-scratch-run-2026-11-27.md) |
 | `--private-decoder-*`, `--private-query-slots` | Three attention layers with four queries read the history for the acting seat | [decoder](../reports/sequence-decoder-nearest-pair-2026-11-17.md) |
-| `--round-summary-*` | The current round as raw events, every finished round as 4 per-seat summaries (section below) | [plan](../reports/route-a-round-summary-plan-2026-12-06.md), [launch](../reports/routea-run-2026-12-06.md) |
-| `--private-rank-*`, `--candidate-rank-readout` | The 15-rank frontend that reads the hand by rank, and each candidate's rank tokens fed to the router (section below) | [plan](../reports/rank-field-frontend-plan-2026-12-06.md), [launch](../reports/bplus-run-2026-12-07.md) |
-| `--private-obs-mode` | `full`: the actor sees the precomputed play summaries too (the November 30 run hid most of them with `card_counter_tribute`). The critic always sees everything | [unmasked comparison](../reports/greedy-fresh-u33728-2026-12-05.md), [masking](../reports/sequence-decoder-nearest-pair-2026-11-17.md) |
+| `--round-summary-*` | The current round as raw events, every finished round as 4 per-seat summaries (section below) | [plan](../reports/round-summary-plan-2026-12-06.md), [launch](../reports/round-summary-run-2026-12-06.md) |
+| `--private-rank-*`, `--candidate-rank-readout` | The 15-rank frontend that reads the hand by rank, and each candidate's rank tokens fed to the router (section below) | [plan](../reports/rank-field-frontend-plan-2026-12-06.md), [launch](../reports/lemma-run-2026-12-07.md) |
+| `--private-obs-mode` | `full`: the actor sees the precomputed play summaries too (the November 30 run hid most of them with `card_counter_tribute`). The critic always sees everything | [unmasked comparison](../reports/sketch-u33728-2026-12-05.md), [masking](../reports/sequence-decoder-nearest-pair-2026-11-17.md) |
 | `--private-hidden` … `--critic-layers` | Wider decision network and critic | [plan and gate](../reports/large-decision-trunk-plan-2026-11-18.md) |
 | `--negative-slope` … `--critic-seat-identity` | Dead-unit fix; the scorer sees the hand each play leaves; the critic knows which seats are old snapshots |
-| `--candidate-router-*`, `--learner-chosen-response` | In Lemma the candidates exchange information with 8 shared slots for 4 rounds (separate weights per round, width 384). The two attentions use Triton. The response head runs on the chosen play only | [plan](../reports/loop-transformer-plan-2026-12-04.md), [speed](../topics/speed.md), [run](../reports/bplus-run-2026-12-07.md) |
+| `--candidate-router-*`, `--learner-chosen-response` | In Lemma the candidates exchange information with 8 shared slots for 4 rounds (separate weights per round, width 384). The two attentions use Triton. The response head runs on the chosen play only | [plan](../reports/loop-transformer-plan-2026-12-04.md), [speed](../topics/training-speed.md), [run](../reports/lemma-run-2026-12-07.md) |
 | `--num-envs` … `--checkpoint-updates` | PPO settings and save interval | [run](../reports/from-scratch-run-2026-11-27.md) |
 | `--snapshot-*`, `--population-*` | Other seats are often past versions of this same run: 4 recent ones plus an archive of 16 chosen to differ | [archive](../reports/sequence-decoder-nearest-pair-2026-11-17.md) |
-| `--snapshot-greedy` | Past-version seats play their highest-scored candidate, as in evaluation, instead of sampling (sampling measured 0.33 to 0.37 levels weaker). Seats held by the current model still sample: their plays are the training data. On average 1.5 of a table's 4 seats are past versions | [launch record](../reports/greedy-fresh-run-2026-11-30.md), [gap checks](../reports/gap-diagnostics-2026-11-27.md) |
-| `--causal-sdpa` … `--ddp-backend ipc` | Speed only; the same function up to FP32 summation order, except `--tf32` (TF32 matrix products, checked on a trained checkpoint, section 4) | [topics/speed.md](../topics/speed.md) |
+| `--snapshot-greedy` | Past-version seats play their highest-scored candidate, as in evaluation, instead of sampling (sampling measured 0.33 to 0.37 levels weaker). Seats held by the current model still sample: their plays are the training data. On average 1.5 of a table's 4 seats are past versions | [launch record](../reports/sketch-run-2026-11-30.md), [gap checks](../reports/gap-diagnostics-2026-11-27.md) |
+| `--causal-sdpa` … `--ddp-backend ipc` | Speed only; the same function up to FP32 summation order, except `--tf32` (TF32 matrix products, checked on a trained checkpoint, section 4) | [topics/training-speed.md](../topics/training-speed.md) |
 
 The Lemma configuration above has **33,068,451** actor parameters and **10,195,969** critic parameters.
 The action set contains every distinguishable legal play (`full_face_multisets_v2`,
@@ -1194,9 +1194,9 @@ state before taking actions that depend on it, including manual resubmission.
 
 Values: [run record](../reports/from-scratch-run-2026-11-27.md), sections 7, 8 and 11, and the [launch
 record](../reports/full-actions-run-2026-11-29.md). For the December 6 recipe, the first reading (u1965, December 6) was 5.0 + 5.8 s
-per update, entropy 0.69, explained variance 0.65 and 3.7 GiB allocated per process ([launch record](../reports/routea-run-2026-12-06.md)). For the original Lemma
+per update, entropy 0.69, explained variance 0.65 and 3.7 GiB allocated per process ([launch record](../reports/round-summary-run-2026-12-06.md)). For the original Lemma
 recipe, the median of u22–u71 (December 7) was 4.7 + 10.6 s per update (14.8 s), entropy 1.13, explained variance 0.62 and 3.1 GiB
-allocated per process, 0 retries ([launch record](../reports/bplus-run-2026-12-07.md)). For sustained speed, take the difference in `global_decisions` divided by the difference in
+allocated per process, 0 retries ([launch record](../reports/lemma-run-2026-12-07.md)). For sustained speed, take the difference in `global_decisions` divided by the difference in
 `elapsed_seconds` between two rank-zero records from the same uninterrupted segment. Keep the last complete
 record per update. This includes periodic saves. The `global_decisions_per_sec` field times collection alone,
 and the slowest collection and learning times can come from different workers. Use a separate wall clock

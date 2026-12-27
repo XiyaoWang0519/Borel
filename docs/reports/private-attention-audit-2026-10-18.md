@@ -1,4 +1,4 @@
-# Private cross-attention: multi-batch audit tooling and Q/K-norm prototype (2026-10-18)
+# 手牌交叉注意力的多批检查工具与 QK 归一化原型
 
 Status: **implemented and measured on random-init and synthetic actors only**
 on the CPU VM that wrote this page. The trained-checkpoint measurement is
