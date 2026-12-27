@@ -11,6 +11,7 @@ from torch import Tensor, nn
 from train.history_activation import module_slope
 from train.history_candidate_router import router_parameter_dict, router_parameters, validate_router
 from train.history_decoder import PrivateCrossDecoder, PrivateDecoderLayer, REL_STEP_BUCKETS
+from train.history_graph_pool import GraphPool
 from train.history_grid import AxisMix, BeliefGrid, GridLayer
 from train.history_model import HistoryActor, require_history_actor
 from train.history_rank_encoder import rank_encoder_values, validate_rank_encoder
@@ -543,7 +544,7 @@ class SnapshotHeads:
     def __init__(self, capacity: int = 4, *, encoder: bool = False, append_graph: bool = False,
                  decoder_graph: bool = False, router_columns: bool = False,
                  summary_graph: bool = False, summary_pages: bool = False, shared_router=None,
-                 reserve_slots: bool = False,
+                 reserve_slots: bool = False, graph_pool: GraphPool | None = None,
                  device: str | torch.device | None = None) -> None:
         if capacity < 1:
             raise ValueError("slot capacity must be positive")
@@ -562,6 +563,7 @@ class SnapshotHeads:
         self.tensors: dict[str, Tensor] | None = None
         self.by_span: dict[int, dict[str, Tensor]] = {}
         # Bound to the backing weight storage. In-place writes are visible on replay.
+        self.graph_pool = graph_pool or GraphPool()
         self.router_graph = None
         self.graph_attempts = self.graph_replays = self.graph_captures = 0
         self.short_graph_replays = self.short_graph_captures = 0

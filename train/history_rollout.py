@@ -21,6 +21,7 @@ from train.common.buffer import (  # noqa: F401
     MatchEventStore, SequenceRolloutBuffer, TrainingBatch, Trajectory,
     balance_full_batches, compute_gae, ragged_index,
 )
+from train.history_graph_pool import GraphPool
 from train.history_model import HistoryActor, require_history_actor
 from train.history_transfers import download_tensors as _download_tensors, upload_arrays
 from train.public_history import PublicStream
@@ -150,6 +151,7 @@ class HistoryCollector:
         self.caches: dict[int, BatchedHistoryCache] = {}
         self.kv_pool: KVPagePool | None = None
         self.learner_pool: KVPagePool | None = None
+        self.graph_pool = GraphPool()
         self.snapshot_heads: SnapshotHeads | None = None
         self._frozen_stack: ExitStack | None = None
         self._frozen_caches: set = set()

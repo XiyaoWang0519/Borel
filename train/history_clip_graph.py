@@ -6,6 +6,7 @@ from collections.abc import Iterable
 import torch
 
 from train.history_gradients import ActorGradientClipper
+from train.history_graph_pool import GraphPool
 
 
 def clip_critic(params: tuple[torch.nn.Parameter, ...], limit: float, q_params: int) -> torch.Tensor:
@@ -26,7 +27,9 @@ class GradientClipGraph:
     """
 
     def __init__(self, actor: ActorGradientClipper, critic: Iterable[torch.nn.Parameter],
-                 max_norm: float, *, fixed_grads: bool, q_params: int = 0) -> None:
+                 max_norm: float, *, fixed_grads: bool, q_params: int = 0,
+                 graph_pool: GraphPool | None = None) -> None:
+        self.pool = graph_pool or GraphPool()
         self.actor = actor
         self.critic = tuple(critic)
         self.q_params = q_params
@@ -59,21 +62,18 @@ class GradientClipGraph:
         return True
 
     def _capture(self) -> None:
-        self.stream = torch.cuda.Stream(device=self.device)
-        current = torch.cuda.current_stream(self.device)
-        self.stream.wait_stream(current)
-        with torch.cuda.stream(self.stream):
-            self.graph = torch.cuda.CUDAGraph()
-            self.graph.capture_begin()
-            try:
-                self.outputs = self._eager()
-            finally:
-                self.graph.capture_end()
-        current.wait_stream(self.stream)
+        # Pack the diagnostics in caller storage before Adam can reuse scratch.
+        count = sum(p.grad is not None for p in self.actor.encoder_parameters)
+        norms = self.inputs[0].new_empty(2 + count)
+        self.outputs = norms[0], norms[1], norms[2:].unbind()
+        self.graph = torch.cuda.CUDAGraph()
+        with self.pool.capture_stream(), self.pool.record(self.graph):
+            actor, critic, encoder = self._eager()
+            torch.stack((actor, critic, *encoder), out=norms)
 
     @torch.no_grad()
     def __call__(self) -> tuple[torch.Tensor, torch.Tensor, tuple[torch.Tensor, ...]]:
-        if not self.enabled or not self.warm:
+        if not self.enabled or not self.warm or not self.pool.accepts(self.device):
             self.warm = True
             return self._eager()
         grads = [p.grad for p in self.params]

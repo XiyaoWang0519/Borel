@@ -77,6 +77,7 @@ def snapshot_slots(
 
     if rollout.snapshot_heads is None:
         rollout.snapshot_heads = SnapshotHeads(
+            graph_pool=rollout.graph_pool,
             encoder=rollout.batch_snapshot_encoder,
             reserve_slots=rollout.reserve_slots,
             shared_router=rollout.shared_router,

@@ -13,6 +13,7 @@ import torch
 from torch import Tensor
 
 from train.common import precision
+from train.history_graph_pool import GraphPool
 from train.history_round_summary import summarize_stacked
 from train.history_transfers import upload_arrays
 
@@ -30,10 +31,10 @@ def _fits(span: int, repeats: int, length: int) -> bool:
 
 
 class _Summaries:
-    def __init__(self, memory: Tensor, length: int = LENGTH) -> None:
-        self.caller = torch.cuda.current_stream(memory.device)
-        self.stream = torch.cuda.Stream(device=memory.device)
-        self.pool = torch.cuda.graph_pool_handle()
+    def __init__(self, memory: Tensor, length: int = LENGTH, *,
+                 graph_pool: GraphPool | None = None) -> None:
+        self.pool = graph_pool or GraphPool()
+        self.output = memory.new_empty(ROWS, 4, memory.shape[-1])
         self.precision = precision.current()
         self.tf32 = bool(torch.backends.cuda.matmul.allow_tf32)
         self.deterministic = torch.are_deterministic_algorithms_enabled()
@@ -60,24 +61,29 @@ class _Summaries:
     def _compute(self, heads: SnapshotHeads, span: int, repeats: int) -> Tensor | tuple[Tensor, ...]:
         return self._body(heads, span, repeats)
 
+    def _destination(self, count: int) -> Tensor | tuple[Tensor, ...]:
+        return self.output[:count]
+
     def _capture(self, heads: SnapshotHeads, span: int, repeats: int) -> None:
         graph = torch.cuda.CUDAGraph()
-        self.stream.wait_stream(self.caller)
-        with torch.cuda.stream(self.stream):
+        output = self._destination(span * repeats)
+        with self.pool.capture_stream():
             self._compute(heads, span, repeats)
-            graph.capture_begin(pool=self.pool)
-            try:
-                output = self._compute(heads, span, repeats)
-            finally:
-                graph.capture_end()
-        self.caller.wait_stream(self.stream)
+            with self.pool.record(graph):
+                result = self._compute(heads, span, repeats)
+                if isinstance(output, Tensor):
+                    output.copy_(result)
+                else:
+                    for dst, src in zip(output, result, strict=True):
+                        dst.copy_(src.view_as(dst))
         self.graphs[span, repeats] = graph, output
 
     def run(self, heads: SnapshotHeads, index_host: np.ndarray, span: int, repeats: int,
             memory: Tensor, lengths: Tensor, seats: Tensor, rounds: Tensor) -> Tensor | None:
+        if not self.pool.accepts(memory.device):
+            return None
         t = memory.shape[1]
-        if (self.caller != torch.cuda.current_stream(memory.device)
-                or self.checked.get((span, repeats, t)) is False
+        if (self.checked.get((span, repeats, t)) is False
                 or ((span, repeats) not in self.graphs and len(self.graphs) >= MAX_GRAPHS)):
             return None
         index, = upload_arrays((index_host,), memory.device)
@@ -114,7 +120,9 @@ def replay_summaries(heads: SnapshotHeads, index_host: np.ndarray, span: int, re
         if (graph is None or graph.precision != precision.current()
                 or graph.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
                 or graph.deterministic != torch.are_deterministic_algorithms_enabled()):
-            graph = heads.summary_graph = _Summaries(memory)
+            if not heads.graph_pool.accepts(memory.device):
+                return None
+            graph = heads.summary_graph = _Summaries(memory, graph_pool=heads.graph_pool)
         try:
             return graph.run(heads, index_host, span, repeats, memory, lengths, seats, rounds)
         except BaseException:

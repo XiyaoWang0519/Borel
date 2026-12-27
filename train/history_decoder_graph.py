@@ -19,6 +19,7 @@ from train.history_attention import private_sdpa
 from train.history_decoder import (
     MAX_SUMMARY_ROUND, REL_SEAT_BUCKETS, _bias_indices, _compute_rel_buckets, _gather_attn_bias,
 )
+from train.history_graph_pool import GraphPool
 from train.history_transfers import upload_arrays
 
 if TYPE_CHECKING:
@@ -59,15 +60,16 @@ def _tiles(slots: Sequence[int], bounds: list[tuple[int, int]]) -> np.ndarray:
 
 
 class _DecoderGraph:
-    def __init__(self, pool: Tensor) -> None:
+    def __init__(self, pool: Tensor, *, graph_pool: GraphPool | None = None) -> None:
         from train.history_grouped_router import _TileProjection
 
         self.device = pool.device
-        self.caller = torch.cuda.current_stream(self.device)
+        self.pool = graph_pool or GraphPool()
         self.precision = precision.current()
         self.tf32 = bool(torch.backends.cuda.matmul.allow_tf32)
         self.deterministic = torch.are_deterministic_algorithms_enabled()
-        self.pool = weakref.ref(pool)
+        self.kv = weakref.ref(pool)
+        self.output = pool.new_empty(ROWS, 1024)
         self.address = pool.data_ptr()
         self.private = pool.new_zeros((ROWS, 1, 1024))
         self.meta = torch.zeros((4, ROWS), dtype=torch.long, device=self.device)
@@ -132,22 +134,16 @@ class _DecoderGraph:
         return norm(self.private + linear(hidden, "t1"), "sn")[:, 0]
 
     def _capture(self, heads: SnapshotHeads, pool: Tensor) -> None:
-        stream = torch.cuda.Stream(device=self.device)
-        stream.wait_stream(self.caller)
         graph = torch.cuda.CUDAGraph()
-        with torch.cuda.stream(stream):
+        with self.pool.capture_stream():
             self._body(heads, pool)
-            graph.capture_begin()
-            try:
-                self.output = self._body(heads, pool)
-            finally:
-                graph.capture_end()
-        self.caller.wait_stream(stream)
+            with self.pool.record(graph):
+                self.output.copy_(self._body(heads, pool))
         self.graph = graph
         heads.decoder_graph_captures += 1
 
     def run(self, heads, layout, slots, fields, private, ps, pr, kv):
-        if self.caller != torch.cuda.current_stream(self.device):
+        if not self.pool.accepts(private.device):
             return None
         n, length = len(layout.rows), kv.size
         pad = fields["row_pad"]
@@ -206,9 +202,11 @@ def replay_decoder(heads: SnapshotHeads, layout: MergedLayout, slots: Sequence[i
         graph = heads.decoder_graph
         if (graph is None or graph.precision != precision.current()
                 or graph.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
-                or graph.pool() is not pool or graph.address != pool.data_ptr()
+                or graph.kv() is not pool or graph.address != pool.data_ptr()
                 or graph.deterministic != torch.are_deterministic_algorithms_enabled()):
-            graph = _DecoderGraph(pool)
+            if not heads.graph_pool.accepts(private.device):
+                return None
+            graph = _DecoderGraph(pool, graph_pool=heads.graph_pool)
             heads.decoder_graph = graph
         try:
             return graph.run(heads, layout, slots, fields, private, pos_seat, pos_round, kv)

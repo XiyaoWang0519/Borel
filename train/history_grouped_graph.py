@@ -15,6 +15,7 @@ from torch import Tensor
 
 from train.common import precision
 from train.history_candidates import afterstate_features
+from train.history_graph_pool import GraphPool
 from train.history_transfers import upload_arrays
 
 if TYPE_CHECKING:
@@ -59,11 +60,12 @@ def _make_tiles(slots, layout, shapes=_SHAPES) -> np.ndarray:
 
 
 class _RouterGraph:
-    """One private pool per weight table, for a single serialized collection stream."""
+    """All row counts and both candidate capacities reuse the same staging buffers."""
 
     def __init__(self, fields, state, ranks, grid_kv, four_warps, tiled_feedback=False,
                  grouped_tiles=False, review_shared=False, fused_readout=False,
-                 fused_residual=False, live_norm=False, split_report=False):
+                 fused_residual=False, live_norm=False, split_report=False, *,
+                 graph_pool: GraphPool | None = None):
         self.four_warps = four_warps
         self.review_shared = review_shared
         self.tiled_feedback = tiled_feedback
@@ -96,9 +98,8 @@ class _RouterGraph:
         self.row_slot = self.fields["seat"].new_zeros(ROWS, dtype=torch.long)
         self.offsets = torch.zeros(ROWS + 1, device=self.device, dtype=torch.long)
         self.boundaries = torch.arange(ROWS + 1, device=self.device)
-        self.pool = torch.cuda.graph_pool_handle()
-        self.stream = torch.cuda.Stream(device=self.device)
-        self.caller = torch.cuda.current_stream(self.device)
+        self.pool = graph_pool or GraphPool()
+        self.bias = state.new_empty(CANDIDATES)
         self.graphs = {}
         self.short_graphs = {}
         self.replays = 0
@@ -123,8 +124,6 @@ class _RouterGraph:
         return c
 
     def _body(self, params, cfg, eps, layout, capacity, readout, shared_router):
-        if self.score_terms is None:
-            self.score_terms = self.state.new_empty(CANDIDATES, cfg.candidate_router_width)
         from train.history_grouped_router import _grouped_body, _TileProjection
         from train.history_snapshot_batch import _merged_grid_exchange, _merged_grid_init
 
@@ -181,25 +180,23 @@ class _RouterGraph:
             return ref
 
         graph = torch.cuda.CUDAGraph()
-        self.stream.wait_stream(self.caller)
-        with torch.cuda.stream(self.stream):
+        if self.score_terms is None:
+            self.score_terms = self.state.new_empty(CANDIDATES, heads.config.candidate_router_width)
+        output = self.bias[:capacity]
+        with self.pool.capture_stream():
             # Exercise the exact fixed strides and launch options before capture.
             self._body(heads.tensors, heads.config, heads.eps, layout, capacity,
                        verify if self.fused_readout else rank_readout, heads.shared_router)
-            graph.capture_begin(pool=self.pool)
-            try:
-                output = self._body(heads.tensors, heads.config, heads.eps, layout, capacity,
-                                    readout, heads.shared_router)
-            finally:
-                graph.capture_end()
-        self.caller.wait_stream(self.stream)
+            with self.pool.record(graph):
+                output.copy_(self._body(heads.tensors, heads.config, heads.eps, layout, capacity,
+                                        readout, heads.shared_router))
         heads.graph_captures += 1
         return graph, output, readout is fused_rank_readout
 
     def run(self, heads, layout, slots, fields, state, ranks, grid_kv, positions, short_graph):
-        n = len(layout.rows)
-        if self.caller != torch.cuda.current_stream(self.device):
+        if not self.pool.accepts(state.device):
             return None
+        n = len(layout.rows)
         # Share one pool and input storage. The extra captures never evict
         # regular ones and the exact row count stays part of both keys.
         short = (short_graph and len(fields["cand_row"]) <= SHORT_CANDIDATES
@@ -262,9 +259,11 @@ def replay_grouped(heads: SnapshotHeads, layout: MergedLayout, slots: Sequence[i
                 or graph.fused_readout != fused_readout
                 or graph.fused_residual != fused_residual or graph.live_norm != live_norm
                 or graph.deterministic != torch.are_deterministic_algorithms_enabled()):
+            if not heads.graph_pool.accepts(state.device):
+                return None
             graph = _RouterGraph(fields, state, ranks, grid_kv, four_warps, tiled_feedback,
                                  grouped_tiles, review_shared, fused_readout, fused_residual, live_norm,
-                                 split_report=split_report)
+                                 split_report=split_report, graph_pool=heads.graph_pool)
             heads.router_graph = graph
         try:
             return graph.run(heads, layout, slots, fields, state, ranks, grid_kv, positions, short_graph)

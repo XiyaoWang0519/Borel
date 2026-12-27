@@ -609,13 +609,14 @@ class HistoryLearner:
         if cfg.learner_clip_graph:
             from train.history_clip_graph import GradientClipGraph
             clip_graph = GradientClipGraph(clip_actor, critic_params, cfg.grad_clip, q_params=q_params,
-                                           fixed_grads=fixed)
+                                           fixed_grads=fixed, graph_pool=self.collector.graph_pool)
         adam_graph = None
         shared_adam = getattr(self, "shared_adam", None)
         if cfg.learner_adam_graph:
             from train.history_adam_graph import AdamStepGraph
             adam_graph = AdamStepGraph(self.actor_optimizer, self.critic_optimizer,
-                                       fixed_grads=fixed or clip_graph is not None)
+                                       fixed_grads=fixed or clip_graph is not None,
+                                       graph_pool=self.collector.graph_pool)
         actor_epochs = cfg.actor_epochs or cfg.epochs
         critic_epochs = cfg.critic_epochs or cfg.epochs
         # Reuse the last permutation, including DDP padding, without consuming actor RNG.

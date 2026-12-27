@@ -15,7 +15,8 @@ from torch import Tensor
 from torch.nn import functional as F
 
 from train.common import precision
-from train.history_rank_encoder import RANKS, TOKENS, _stacked_body
+from train.history_graph_pool import GraphPool
+from train.history_rank_encoder import RANKS, RANK_SLOTS, TOKENS, _stacked_body
 from train.history_transfers import upload_arrays
 
 if TYPE_CHECKING:
@@ -64,7 +65,8 @@ def _fits(layout: MergedLayout, grouped: bool) -> bool:
 
 
 class _RankGraph:
-    def __init__(self, heads: SnapshotHeads, obs: Tensor, grouped: bool) -> None:
+    def __init__(self, heads: SnapshotHeads, obs: Tensor, grouped: bool, *,
+                 graph_pool: GraphPool | None = None) -> None:
         from train.history_grouped_router import _TileProjection
 
         self.grouped = grouped
@@ -72,8 +74,9 @@ class _RankGraph:
         self.tf32 = bool(torch.backends.cuda.matmul.allow_tf32)
         self.deterministic = torch.are_deterministic_algorithms_enabled()
         self.device = obs.device
-        self.caller = torch.cuda.current_stream(self.device)
+        self.pool = graph_pool or GraphPool()
         self.span = min(heads.capacity, DENSE_SLOTS)
+        self.outputs = (obs.new_empty(ROWS, 1, 1024), obs.new_empty(ROWS, 1, RANK_SLOTS, 192))
         self.obs = obs.new_zeros(ROWS, obs.size(1))
         self.slot = torch.zeros(ROWS, dtype=torch.long, device=obs.device)
         self.pad = torch.zeros_like(self.slot)
@@ -118,22 +121,17 @@ class _RankGraph:
                              cfg.private_rank_layers, cfg.private_rank_heads, cfg.negative_slope)
 
     def _capture(self, heads: SnapshotHeads) -> None:
-        stream = torch.cuda.Stream(device=self.device)
-        stream.wait_stream(self.caller)
         graph = torch.cuda.CUDAGraph()
-        with torch.cuda.stream(stream):
+        with self.pool.capture_stream():
             self._body(heads)
-            graph.capture_begin()
-            try:
-                self.outputs = self._body(heads)
-            finally:
-                graph.capture_end()
-        self.caller.wait_stream(stream)
+            with self.pool.record(graph):
+                for dst, src in zip(self.outputs, self._body(heads), strict=True):
+                    dst.copy_(src)
         self.graph = graph
         heads.rank_graph_captures += 1
 
     def run(self, heads, layout, slots, obs, pad):
-        if self.caller != torch.cuda.current_stream(self.device):
+        if not self.pool.accepts(obs.device):
             return None
         n, m = len(obs), layout.rows_per_slot
         plan, = upload_arrays((_tiles(slots, layout.group_rows, self.grouped),), obs.device)
@@ -171,7 +169,9 @@ def replay_ranks(heads: SnapshotHeads, layout: MergedLayout, slots: Sequence[int
         if (graph is None or graph.precision != precision.current()
                 or graph.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
                 or graph.deterministic != torch.are_deterministic_algorithms_enabled()):
-            graph = _RankGraph(heads, obs, grouped)
+            if not heads.graph_pool.accepts(obs.device):
+                return None
+            graph = _RankGraph(heads, obs, grouped, graph_pool=heads.graph_pool)
             heads.rank_graphs[grouped] = graph
         try:
             return graph.run(heads, layout, slots, obs, pad)

@@ -1072,6 +1072,41 @@ independent of tiled feedback and merged collection. Scratch storage per
 backward call is at most 64 MiB. Above 131,072 candidates the original
 backward processes the entire batch. Inference is unchanged. Default off.
 
+## Borel 2 CUDA graph memory
+
+Each history collector owns one lazy [GraphPool](history_graph_pool.py).
+Its snapshot table and the optimizer wrappers in each `learn()` share one
+capture stream and one scratch pool across all live buckets. Capture waits
+for the caller and the caller waits for capture. Only the original thread
+and caller stream can replay. Other calls fall back to eager. Standalone
+wrappers have their own pool. After the last graph dies the next capture
+gets a new pool handle. Separate trainers, ranks, compiled learner blocks
+and forward/backward graphs remain independent.
+
+No tensor allocated during capture carries data between replays. Staging
+buffers, weights and page storage are allocated before capture.
+
+* Public append writes directly into the current page table's storage. At
+  round boundaries the summarizer writes into fixed buffers per width.
+  Ordinary summaries select fresh rows. The paged path checks or scatters
+  the summary and both projections before the next wave reuses those
+  buffers. Only the host verdict and event survive the check.
+* Rank can run before or after public encoding. It copies both results to
+  fixed buffers and clones the live rows. Decoder reads the public pages
+  and scatters its staged state into a fresh tensor. Grouped scoring copies
+  these inputs and uses one bias and product buffer across both capacities.
+  The real-row sum and bias addition produce fresh logits before sampling.
+* After collection and gradient reduction, clipping updates fixed views or
+  staged gradients and packs diagnostics outside scratch. The host checks
+  the norms before fused Adam updates existing parameters, moments and
+  counters in place. The first optimizer step initializes state eagerly.
+
+The [pool tests](../tests/test_history_graph_pool.py) poison simulated scratch
+on CPU. The CUDA case interleaves public work between decoder and scoring,
+checks bit patterns against eager and independent captures, and compares
+live reserved bytes after cache trimming. Measure peak reservation and
+decisions per second separately on the target training configuration.
+
 ## Merged grid and router graph
 
 `--rollout-router-columns` (resume with `--resume-set rollout_router_columns=true`)
@@ -1142,7 +1177,7 @@ Each graph retains its real decision count to preserve board attention
 geometry. It writes the final FP32 score products and bias separately.
 Only the real candidate rows enter the final sum, since padding can change
 the reduction order on small hands. The products are cleared after use.
-Up to 16 decision counts share a private pool on one replay stream.
+Up to 16 decision counts share the collector's pool on one replay stream.
 Larger or unsupported layouts take the complete ordinary grouped path. This
 includes more than 128 rows, 8,192 candidates, 256 history positions or 32
 groups, and shared or reordered streams. These are capture capacities, never

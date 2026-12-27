@@ -9,12 +9,15 @@ from __future__ import annotations
 import torch
 from torch.optim import optimizer as _optim
 
+from train.history_graph_pool import GraphPool
+
 
 class AdamStepGraph:
     """Scoped to one update. No graph or gradient references enter a checkpoint."""
 
     def __init__(self, actor: torch.optim.Adam, critic: torch.optim.Adam, *,
-                 fixed_grads: bool) -> None:
+                 fixed_grads: bool, graph_pool: GraphPool | None = None) -> None:
+        self.pool = graph_pool or GraphPool()
         self.optimizers = (actor, critic)
         self.fixed_grads = fixed_grads
         self.graph: torch.cuda.CUDAGraph | None = None
@@ -73,33 +76,26 @@ class AdamStepGraph:
         # private inputs, since zero_grad(set_to_none=True) replaces p.grad.
         original = [p.grad for p in self.active]
         self.inputs = original if self.fixed_grads else [torch.empty_like(g) for g in original]
-        self.stream = torch.cuda.Stream(device=self.device)
-        current = torch.cuda.current_stream(self.device)
-        self.stream.wait_stream(current)
-        with torch.cuda.stream(self.stream):
+        with self.pool.capture_stream():
             self.graph = torch.cuda.CUDAGraph()
             for p, grad in zip(self.active, self.inputs):
                 p.grad = grad
             for group in self.groups:
                 group["capturable"] = True
             try:
-                self.graph.capture_begin()
-                try:
+                with self.pool.record(self.graph):
                     for opt in self.optimizers:
                         opt.step()
-                finally:
-                    self.graph.capture_end()
             finally:
                 for group in self.groups:
                     group["capturable"] = False
                 for p, grad in zip(self.active, original):
                     p.grad = grad
-        current.wait_stream(self.stream)
         return True
 
     def _replay(self) -> bool | None:
         """True for one replay, None for one eager pair, False to stop using the graph."""
-        if self.device.type != "cuda" or not self._unchanged():
+        if self.device.type != "cuda" or not self._unchanged() or not self.pool.accepts(self.device):
             return False
         grads = [p.grad for p in self.params]
         if self.graph is None:

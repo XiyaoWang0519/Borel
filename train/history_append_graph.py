@@ -14,6 +14,7 @@ import numpy as np
 import torch
 
 from train.common import precision
+from train.history_graph_pool import GraphPool
 from train.history_paged_attention import PagedAttentionLayout, paged_attention
 from train.history_transfers import upload_arrays
 from train.public_history import TOKEN_DIM
@@ -76,12 +77,12 @@ def _pack(slots, tokens, rounds, phases, table, starts, ends, batch, local,
 
 
 class _AppendGraph:
-    def __init__(self, pool: KVPagePool) -> None:
+    def __init__(self, pool: KVPagePool, *, graph_pool: GraphPool | None = None) -> None:
         from train.history_grouped_router import _TileProjection
 
         # A pool grows by replacing every storage, even for unchanged weights.
         self.memory = weakref.ref(pool.memory)
-        self.caller = torch.cuda.current_stream(pool.device)
+        self.pool = graph_pool or GraphPool()
         self.precision = precision.current()
         self.tf32 = bool(torch.backends.cuda.matmul.allow_tf32)
         self.deterministic = torch.are_deterministic_algorithms_enabled()
@@ -141,24 +142,18 @@ class _AppendGraph:
         store_rows(dest, number.to(torch.uint8), pool.pos_round, P)
 
     def _capture(self, heads, pool, layout):
-        stream = torch.cuda.Stream(device=pool.device)
-        stream.wait_stream(self.caller)
         graph = torch.cuda.CUDAGraph()
-        with torch.cuda.stream(stream):
+        with self.pool.capture_stream():
             # The first pass precompiles on the same append. Each encoder layer
             # overwrites its own new K/V rows before any attention reads them.
             self._body(heads, pool, layout)
-            graph.capture_begin()
-            try:
+            with self.pool.record(graph):
                 self._body(heads, pool, layout)
-            finally:
-                graph.capture_end()
-        self.caller.wait_stream(stream)
         self.graph = graph
         heads.append_graph_captures += 1
 
     def run(self, heads, pool, positions, packed, tiles):
-        if torch.cuda.current_stream(pool.device) != self.caller:
+        if not self.pool.accepts(pool.device):
             return False
         uploaded = upload_arrays((*packed, tiles), pool.device)
         for dst, src in zip((self.fields, self.tokens, self.bounds, self.tiles), uploaded, strict=True):
@@ -201,7 +196,9 @@ def replay_append(heads: SnapshotHeads, cache: PagedHistoryCache, slots: list[in
                 or graph.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
                 or graph.memory() is not pool.memory
                 or graph.deterministic != torch.are_deterministic_algorithms_enabled()):
-            graph = _AppendGraph(pool)
+            if not heads.graph_pool.accepts(pool.device):
+                return False
+            graph = _AppendGraph(pool, graph_pool=heads.graph_pool)
             heads.append_graph = graph
         try:
             positions, _ = cache._position_buffers(capacity)

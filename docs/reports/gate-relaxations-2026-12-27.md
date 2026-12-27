@@ -6,6 +6,8 @@
 
 **续训参数补记**　[启动器](../../scripts/velocity/borel2_run.py)支持在两种 TF32 预设下配合编译显式指定 `--snapshot-probability 0.25` 或 `--gae-lambda 0.90`，也可用 `--set` 指定同名下划线字段。未指定时沿用存档，实际变化由训练器在续训更新点写入 `config_changes`。新训练默认值仍为 `snapshot_probability=0.5`、`gae_lambda=0.95`、`compile_learner=False`。
 
+**显存补记**　以 `25a7a97` 为基点，采样图、梯度裁剪和 Adam 在同一训练进程内[共用捕获流和临时显存池](../../train/README.md#borel-2-cuda-graph-memory)。跨图使用的结果都写到池外。学习阶段的编译和前反向图独立管理。保留原来的计算形状、逐位校验和回退条件。[混合回放测试](../../tests/test_history_graph_pool.py)需要 CUDA 才能比较显存；本机只核对了 CPU 路径和模拟捕获，尚未测量快速预设的显存或速度变化。
+
 ## 门槛总表
 
 文件均相对仓库根目录。行号指本次变更后的入口，方法名用于后续追查。旧版可用 `git show 80a4470:<路径>` 核对。

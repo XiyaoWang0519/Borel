@@ -15,6 +15,7 @@ import torch
 from torch import Tensor
 
 from train.common import precision
+from train.history_graph_pool import GraphPool
 from train.history_summary_graph import ROWS, _Summaries
 from train.history_transfers import upload_arrays
 
@@ -97,9 +98,14 @@ def _describe(entries: list[PagedEntry], index: np.ndarray, count: int) -> np.nd
 
 
 class _PageGraphs(_Summaries):
-    def __init__(self, memory: Tensor, width: int) -> None:
-        super().__init__(memory, width)
+    def __init__(self, memory: Tensor, width: int, *, graph_pool: GraphPool | None = None) -> None:
+        super().__init__(memory, width, graph_pool=graph_pool)
+        self.decoder = memory.new_empty(ROWS * 4, 3, 2, 128)
+        self.grid = memory.new_empty(ROWS * 4, 256)
         self.pending: dict[Shape, tuple[torch.cuda.Event, Tensor]] = {}
+
+    def _destination(self, count: int) -> tuple[Tensor, Tensor, Tensor]:
+        return self.output[:count], self.decoder[:count * 4], self.grid[:count * 4]
 
     def _compute(self, heads: SnapshotHeads, span: int, repeats: int) -> tuple[Tensor, Tensor, Tensor]:
         from train.history_snapshot_batch import _linear, _norm
@@ -156,7 +162,7 @@ class PageRun:
             matches.append((ref.view(torch.int32) == actual.view(torch.int32)).all())
         verdict = torch.empty((), dtype=torch.bool, pin_memory=True)
         verdict.copy_(torch.stack(matches).all(), non_blocking=True)
-        self.graphs.pending[self.shape] = (self.graphs.caller.record_event(), verdict)
+        self.graphs.pending[self.shape] = (self.graphs.pool.caller.record_event(), verdict)
         heads.summary_page_checks += 1
 
 
@@ -181,16 +187,17 @@ def prepare_pages(cache: PagedHistoryCache, heads: SnapshotHeads, entries: list[
     if width is None or any(e.length < 1 or not 0 <= e.round < 255 for e in entries):
         return None
     with torch.cuda.device(pool.device):
-        if torch.cuda.is_current_stream_capturing():
+        if torch.cuda.is_current_stream_capturing() or not heads.graph_pool.accepts(pool.device):
             return None
         graphs = heads.summary_page_graphs.get(width)
         if (graphs is None or graphs.precision != precision.current()
                 or graphs.tf32 != bool(torch.backends.cuda.matmul.allow_tf32)
                 or graphs.deterministic != torch.are_deterministic_algorithms_enabled()):
             require_page_stack(pool.device)
-            graphs = heads.summary_page_graphs[width] = _PageGraphs(pool.memory, width)
+            graphs = heads.summary_page_graphs[width] = _PageGraphs(
+                pool.memory, width, graph_pool=heads.graph_pool)
         key = span, repeats
-        if (graphs.caller != torch.cuda.current_stream(pool.device) or not graphs.ready(heads, shape)
+        if (not graphs.ready(heads, shape)
                 or (key not in graphs.graphs and len(graphs.graphs) >= MAX_GRAPHS)):
             return None
         cache._reserve_summary_pages(entries)
