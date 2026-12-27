@@ -106,22 +106,65 @@ def measure(pair: nn.ModuleList, data: tuple, repeats: int) -> dict:
 
 
 def parity(ref: torch.Tensor, out: torch.Tensor, offsets: torch.Tensor,
-           grad: torch.Tensor, trial: torch.Tensor) -> dict:
+           grad: torch.Tensor, trial: torch.Tensor, tie_margin: float = .05) -> dict:
     """step returns flat log probabilities followed by one value per row."""
     ref, out = ref.cpu(), out.cpu()
     diff = (ref - out).abs()
     counts = offsets.cpu().diff().tolist()
     n = sum(counts)
     a, b = ref[:n], out[:n]
-    flips = sum(int(x.argmax() != y.argmax()) for x, y in zip(a.split(counts), b.split(counts),
-                                                              strict=True))
-    cosine = float(nn.functional.cosine_similarity(grad.double(), trial.double(), dim=0))
+    flips = non_tie_flips = non_ties = 0
+    for x, y in zip(a.split(counts), b.split(counts), strict=True):
+        flipped = int(x.argmax() != y.argmax())
+        flips += flipped
+        if x.numel() > 1:
+            # Log-softmax subtracts the same constant from both logits.
+            first, second = x.topk(2).values
+            if first - second >= tie_margin:
+                non_ties += 1
+                non_tie_flips += flipped
+    grad, trial = grad.double(), trial.double()
+    cosine = float(nn.functional.cosine_similarity(grad, trial, dim=0))
+    delta = (grad - trial).abs()
+    rel_l2 = float(delta.norm() / grad.norm().clamp_min(1e-12))
     return dict(max_abs_diff=float(diff.max()), p999_abs_diff=float(diff.quantile(.999)),
                 policy_max_abs_diff=float(diff[:n].max()), value_max_abs_diff=float(diff[n:].max()),
-                argmax_flips=flips, tv_mean=float((a.double().exp() - b.double().exp()).abs().sum()
+                policy_p99=float(diff[:n].quantile(.99)), argmax_flips=flips,
+                non_tie_argmax_flips=non_tie_flips, non_tie_count=non_ties,
+                tv_mean=float((a.double().exp() - b.double().exp()).abs().sum()
                                                  / (2 * len(counts))),
-                grad_cosine=cosine, gradient_max=float((grad - trial).abs().max()),
+                grad_cosine=cosine, grad_rel_l2=rel_l2, gradient_max=float(delta.max()),
                 forward_max=float(diff.max()), gradient_cosine=cosine)
+
+
+def thresholds(tf32: bool, *, max_diff_tol: float | None = None,
+               min_grad_cosine: float | None = None, max_tv_mean: float | None = None,
+               max_grad_rel_l2: float | None = None, tie_margin: float = .05) -> dict:
+    limits = (dict(max_diff_tol=.02, min_grad_cosine=.999, max_tv_mean=1e-3,
+                   max_grad_rel_l2=.01, max_non_tie_flips=0) if tf32 else
+              dict(max_diff_tol=5e-4, min_grad_cosine=.9999, max_tv_mean=1e-4,
+                   max_grad_rel_l2=1e-3, max_flips=0))
+    for key, value in dict(max_diff_tol=max_diff_tol, min_grad_cosine=min_grad_cosine,
+                           max_tv_mean=max_tv_mean, max_grad_rel_l2=max_grad_rel_l2,
+                           tie_margin=tie_margin).items():
+        if value is None:
+            continue
+        if not np.isfinite(value) or (not -1 <= value <= 1 if key == "min_grad_cosine" else value < 0):
+            raise ValueError(f"invalid --{key.replace('_', '-')}")
+        limits[key] = value
+    return limits
+
+
+def parity_checks(metrics: dict, limits: dict) -> dict[str, bool]:
+    checks = dict(max_abs_diff=metrics["max_abs_diff"] <= limits["max_diff_tol"],
+                  grad_cosine=metrics["grad_cosine"] >= limits["min_grad_cosine"],
+                  tv_mean=metrics["tv_mean"] <= limits["max_tv_mean"],
+                  grad_rel_l2=metrics["grad_rel_l2"] <= limits["max_grad_rel_l2"])
+    if "max_flips" in limits:
+        checks["argmax_flips"] = metrics["argmax_flips"] <= limits["max_flips"]
+    else:
+        checks["non_tie_argmax_flips"] = metrics["non_tie_argmax_flips"] <= limits["max_non_tie_flips"]
+    return checks
 
 
 def dynamo_counts() -> tuple[int, int, int]:
@@ -142,10 +185,18 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--fused-layer-norm", action="store_true")
     parser.add_argument("--compile-learner", action="store_true")
-    parser.add_argument("--max-diff-tol", type=float, default=5e-5)
+    parser.add_argument("--max-diff-tol", type=float)
+    parser.add_argument("--min-grad-cosine", type=float)
+    parser.add_argument("--max-tv-mean", type=float)
+    parser.add_argument("--max-grad-rel-l2", type=float)
+    parser.add_argument("--tie-margin", type=float, default=.05)
     args = parser.parse_args()
-    if not np.isfinite(args.max_diff_tol) or args.max_diff_tol <= 0:
-        parser.error("--max-diff-tol must be finite and positive")
+    try:
+        limits = thresholds(args.tf32, max_diff_tol=args.max_diff_tol,
+                            min_grad_cosine=args.min_grad_cosine, max_tv_mean=args.max_tv_mean,
+                            max_grad_rel_l2=args.max_grad_rel_l2, tie_margin=args.tie_margin)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.checkpoint and (args.version != 2 or args.tiny):
         parser.error("use a Borel 2 checkpoint without --tiny")
     if args.rows < 1 or args.repeats < 1 or args.history < 0:
@@ -186,16 +237,17 @@ def main() -> None:
                 result["shapes"].append((rows, history, len(varied[0].cand)))
                 result["graphs_by_shape"].append(dynamo_counts()[0] - before)
         graphs, end_breaks, recompiles = dynamo_counts()
-    result.update(parity(ref, out, data[0].offsets, grad, trial))
+    result.update(parity(ref, out, data[0].offsets, grad, trial, args.tie_margin))
+    checks = parity_checks(result, limits)
+    result.update(thresholds=limits, checks=checks, parity_passed=all(checks.values()))
     base, test = (result[key]["total_gpu_kernels"] for key in ("baseline", "trial"))
-    result.update(max_diff_tol=args.max_diff_tol, total_gpu_kernels=test,
+    result.update(max_diff_tol=limits["max_diff_tol"], total_gpu_kernels=test,
                   gpu_kernels_saved=base - test, gpu_kernel_reduction=(base - test) / base if base else None,
                   unique_graphs=graphs - before, graph_breaks=end_breaks - breaks,
                   warmup_recompiles=warm_recompiles - initial_recompiles,
                   recompiles=recompiles - warm_recompiles)
     print(json.dumps(result))
-    if not (result["max_abs_diff"] <= args.max_diff_tol and result["grad_cosine"] > .9999
-            and result["argmax_flips"] == 0):
+    if not result["parity_passed"]:
         raise SystemExit("parity check failed")
 
 

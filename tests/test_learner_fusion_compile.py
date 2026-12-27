@@ -246,3 +246,56 @@ def test_borel3_initial_prefix_padding():
     for x, y in zip(ref, got, strict=True):
         torch.testing.assert_close(x[mask], y[valid], atol=0, rtol=0)
     assert read()[1].shape == mask.shape
+
+
+def test_precision_aware_parity_checks():
+    from bench.learner_fusion_bench import parity_checks, thresholds
+
+    # One close pair, one clear pair at the boundary, one forced action.
+    logits = [torch.tensor([0., .0001]), torch.tensor([.125, 0.]), torch.zeros(1)]
+    ref = torch.cat([x.log_softmax(0) for x in logits] + [torch.zeros(3)])
+    out = ref.clone()
+    out[:2] = ref[:2].flip(0)
+    offsets = torch.tensor([0, 2, 4, 5])
+    grad = torch.ones(3)
+    report = parity(ref, out, offsets, grad, grad * 1.005, tie_margin=.125)
+    assert report["argmax_flips"] == report["non_tie_count"] == 1
+    assert report["non_tie_argmax_flips"] == 0
+    assert report["grad_rel_l2"] == pytest.approx(.005)
+    assert report["policy_p99"] == pytest.approx(.0001, abs=1e-7)
+    assert all(parity_checks(report, thresholds(True, tie_margin=.125)).values())
+    ieee = parity_checks(report, thresholds(False))
+    assert not ieee["argmax_flips"] and not ieee["grad_rel_l2"]
+    out[2:4] = ref[2:4].flip(0)
+    report = parity(ref, out, offsets, grad, grad, tie_margin=.125)
+    assert report["argmax_flips"] == 2
+    assert not parity_checks(report, thresholds(True, tie_margin=.125))["non_tie_argmax_flips"]
+    assert thresholds(True) == dict(max_diff_tol=.02, min_grad_cosine=.999, max_tv_mean=.001,
+                                    max_grad_rel_l2=.01, max_non_tie_flips=0, tie_margin=.05)
+    assert thresholds(False) == dict(max_diff_tol=.0005, min_grad_cosine=.9999, max_tv_mean=.0001,
+                                     max_grad_rel_l2=.001, max_flips=0, tie_margin=.05)
+
+
+def test_parity_cli_overrides(monkeypatch, capsys):
+    from bench import learner_fusion_bench as bench
+
+    args = ["bench", "--tiny", "--max-diff-tol", "0.00005", "--max-grad-rel-l2", "0",
+            "--min-grad-cosine", ".99", "--max-tv-mean", "0", "--tie-margin", ".125"]
+    monkeypatch.setattr(sys, "argv", args)
+    original = bench.parity
+
+    def mismatch(*values):
+        return {**original(*values), "max_abs_diff": .0001}
+
+    monkeypatch.setattr(bench, "parity", mismatch)
+    with pytest.raises(SystemExit, match="parity check failed"):
+        bench.main()
+    result = json.loads(capsys.readouterr().out)
+    assert result["thresholds"] == dict(max_diff_tol=5e-5, min_grad_cosine=.99, max_tv_mean=0,
+                                        max_grad_rel_l2=0, max_flips=0, tie_margin=.125)
+    assert result["checks"] == dict(max_abs_diff=False, grad_cosine=True, tv_mean=True,
+                                    grad_rel_l2=True, argmax_flips=True)
+    assert not result["parity_passed"]
+    for key in ("max_diff_tol", "min_grad_cosine", "max_tv_mean", "max_grad_rel_l2", "tie_margin"):
+        with pytest.raises(ValueError):
+            bench.thresholds(True, **{key: float("nan")})
