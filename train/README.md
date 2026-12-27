@@ -404,8 +404,10 @@ keeping the recipe fixed. These fields form `history_config.RUNTIME_FLAGS`.
 Each caller checks its own recipe and precision constraints. General
 `--resume-set` eligibility comes from the config fields' `resume` metadata.
 
-On resume, explicit `--actor-epochs` and `--critic-epochs` also select these
-overrides directly. Omitted values inherit the saved counts. Zero uses the
+On resume, explicit `--snapshot-probability` and `--gae-lambda` (each in [0, 1])
+change seat sampling and advantage estimation. The Borel 2 launcher also accepts
+`--set snapshot_probability=0.25 --set gae_lambda=0.90`. Omitted flags inherit
+the saved values. For `--actor-epochs` and `--critic-epochs`, zero uses the
 shared `epochs` count. Changes appear in `config_changes` at the resume update.
 Extra critic epochs require unshared Adam state.
 

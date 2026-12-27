@@ -143,7 +143,7 @@ while (( $# )); do
             options+=(--resume "$K/input/model.pt")
             shift 2 ;;
         --preset) preset=$2; options+=("$1" "$2"); shift 2 ;;
-        --set|--checkpoint-sha256|--actor-epochs|--critic-epochs) options+=("$1" "$2"); shift 2 ;;
+        --set|--checkpoint-sha256|--actor-epochs|--critic-epochs|--snapshot-probability|--gae-lambda) options+=("$1" "$2"); shift 2 ;;
         --parallel-verify) parallel_verify=1; shift ;;
         --amp-bf16|--fast-masked-attention|--fp8-ffn|--ddp-shared-adam) options+=("$1"); shift ;;
         --compile-learner|--no-compile-learner) options+=("$1"); shift ;;

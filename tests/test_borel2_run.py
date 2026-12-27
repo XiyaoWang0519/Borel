@@ -358,7 +358,8 @@ raise SystemExit(8)
         previous.write_bytes(b"prior")
         (tmp_path / "manifest.json").write_text(json.dumps(manifest))
         argv.extend(["--resume", str(previous), "--checkpoint-sha256", run.sha256(previous),
-                     "--allow-source-change", "--resume-four-matches"])
+                     "--allow-source-change", "--resume-four-matches",
+                     "--snapshot-probability", "0.25", "--gae-lambda", "0.9"])
         monkeypatch.setattr(run, "load_checkpoint", lambda path, device: state)
     if mode == "tf32-fast":
         argv.append("--compile-learner")
@@ -413,6 +414,7 @@ raise SystemExit(8)
     receipt = json.loads(capsys.readouterr().out)
     if mode == "resume":
         assert receipt["microbatch_matches"] == 4 and not receipt["balance_candidates"]
+        assert (receipt["snapshot_probability"], receipt["gae_lambda"]) == (.25, .9)
     assert receipt["tf32"] is mode.startswith("tf32")
     assert receipt["runtime"]["compile_learner"] is (mode == "tf32-fast")
     assert receipt["preset"] == preset and receipt["start"] == (42 if mode == "resume" else 0)
@@ -532,6 +534,12 @@ def test_fast_resume_epochs_and_shared_adam(tmp_path, monkeypatch, capsys):
              "--preset", "l40s-tf32-fast", "--output", str(tmp_path / "out"),
              "--resume", str(path), "--checkpoint-sha256", run.sha256(path),
              "--allow-source-change", "--check-only"]
+    for extra in (["--set", "snapshot_probability=0.25", "--set", "gae_lambda=0.90"],
+                  ["--snapshot-probability", "0.25", "--gae-lambda", "0.90"], []):
+        assert run.main(flags + extra) == 0
+        record = json.loads(capsys.readouterr().out)
+        assert (record["snapshot_probability"], record["gae_lambda"]) == (.25, .9)
+        state["config"].update(snapshot_probability=.25, gae_lambda=.9)
     for extra in (["--set", "actor_epochs=1", "--set", "critic_epochs=2"],
                   ["--actor-epochs", "1", "--critic-epochs", "2"], []):
         assert run.main(flags + extra) == 0
@@ -564,10 +572,12 @@ def test_fast_compile_four_match_preflight(tmp_path, capsys, gpus, ranks):
              "--preset", "l40s-tf32-fast", "--output", str(tmp_path / "out"),
              "--resume", str(path), "--checkpoint-sha256", run.sha256(path),
              "--allow-source-change", "--check-only", "--resume-four-matches",
-             "--compile-learner", "--actor-epochs", "1", "--critic-epochs", "2"]
+             "--compile-learner", "--actor-epochs", "1", "--critic-epochs", "2",
+             "--snapshot-probability", "0.25"]
     assert run.main(flags) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["start"] == 42 and report["tf32"]
+    assert (report["snapshot_probability"], report["gae_lambda"]) == (.25, .95)
     assert (report["actor_epochs"], report["critic_epochs"]) == (1, 2)
     assert report["microbatch_matches"] == 4 and not report["balance_candidates"]
     active = report["runtime"]
