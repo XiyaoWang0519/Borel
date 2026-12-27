@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Guard documentation links, heading anchors, report indexing and data layout."""
+"""Guard document names, links, heading anchors, report indexing and data layout."""
 
 import argparse
 import collections
+from datetime import date
 import gzip
 import os
 from pathlib import Path
@@ -24,6 +25,20 @@ REFERENCE = re.compile(r'^\s*\[[^\]]+\]:\s*(?:<([^>]+)>|(\S+))')
 ABSOLUTE = re.compile(r'/(?:Users/|home/[^/\s]+/|(?<=file:/)/)', re.IGNORECASE)
 LIST_ENTRY = re.compile(r'^\s*(?:[-+*]|\d+[.)])\s+')
 FENCE = re.compile(r'^\s*(`{3,}|~{3,})')
+SLUG = r'[a-z0-9]+(?:-[a-z0-9]+)*'
+DAY = r'[0-9]{4}-[0-9]{2}-[0-9]{2}'
+DATED = re.compile(rf'({SLUG})-({DAY})(?:-(?:0[2-9]|[1-9][0-9]+))?')
+
+
+def _report_date(stem: str) -> str | None:
+    """Return the date in a valid report or evidence name, including repeat runs."""
+    match = DATED.fullmatch(stem)
+    if not match or {'new', 'latest', 'final'}.intersection(match[1].split('-')):
+        return None
+    try:
+        return date.fromisoformat(match[2]).isoformat()
+    except ValueError:
+        return None
 
 
 def files():
@@ -144,6 +159,15 @@ def main(*, check_work: bool = False) -> int:
         print(f'{path}:{line}: {message}')
 
     for p in markdown:
+        path = Path(p)
+        if path.parent.as_posix() in {'docs', 'docs/archive'} and not (ROOT / p).is_symlink():
+            if not re.fullmatch(r'[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*', path.stem):
+                report(p, 1, 'use UPPER_SNAKE_CASE.md for guides and archives')
+        if path.parent.as_posix() == 'docs/topics':
+            if not re.fullmatch(SLUG, path.stem) or re.search(DAY, path.stem):
+                report(p, 1, 'use a lowercase hyphenated topic without a date')
+        if p in reports and not _report_date(path.stem):
+            report(p, 1, 'use subject-YYYY-MM-DD.md with an optional repeat number from -02')
         # Absolute local paths in plain Markdown or code are not portable.
         for i, line in enumerate((ROOT / p).read_text(encoding='utf-8').splitlines(), 1):
             if ABSOLUTE.search(line):
@@ -170,6 +194,14 @@ def main(*, check_work: bool = False) -> int:
                         and resolved in reports):
                     listed[resolved] += 1
                     entry_counted = True
+                    day = re.match(rf'^\s*[-+*]\s+({DAY})\b', line)
+                    expected = _report_date(Path(resolved).stem)
+                    if expected and (not day or day[1] != expected):
+                        report(p, i, f'index date differs from report name: {resolved}')
+                    with (ROOT / resolved).open(encoding='utf-8') as source:
+                        heading = source.readline().strip()
+                    if not heading.startswith('# ') or f'[{heading[2:]}]({target})' not in line:
+                        report(p, i, f'index title differs from report heading: {resolved}')
                 actual = ROOT / resolved
                 if not actual.exists():
                     report(p, i, f'missing link target: {target}')
@@ -187,9 +219,18 @@ def main(*, check_work: bool = False) -> int:
     for p in sorted(reports):
         if listed[p] != 1:
             report(INDEX, 1, f'{p} occurs in {listed[p]} list entries (expected 1)')
+    evidence = set()
     for p in paths:
         if re.fullmatch(r'docs/reports/[^/]+', p) and not p.endswith('.md'):
             report(p, 1, 'report data belongs under docs/reports/data/')
+        if p.startswith(('docs/reports/data/', 'docs/reports/assets/')):
+            # Only the bundle directory or standalone file carries the date.
+            root = '/'.join(p.split('/')[:4])
+            if root not in evidence:
+                evidence.add(root)
+                name = Path(root).name
+                if not _report_date(name.split('.')[0] if root == p else name):
+                    report(root, 1, 'use a subject-YYYY-MM-DD evidence filename or directory')
         if p.startswith('docs/reports/data/') and p.endswith(('.json', '.csv', '.txt', '.gz')):
             opener = gzip.open if p.endswith('.gz') else open
             with opener(ROOT / p, 'rt', encoding='utf-8') as data:
