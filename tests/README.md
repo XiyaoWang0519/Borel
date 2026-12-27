@@ -1,5 +1,7 @@
 # tests/: test map
 
+[Run](#run) · [Shared fixtures](#layout) · [Rules](#engine-and-rules-cross-checked-against-the-oracle) · [Model](#transformer-model) · [Training](#training-loop) · [Performance](#caches-and-speed-paths) · [Evaluation](#evaluation) · [Opponents and play](#external-opponents-botzone-and-play) · [Infrastructure](#infrastructure)
+
 ## Run
 
 Run from the repo root. The script builds the extension and caps BLAS threads.
@@ -147,7 +149,9 @@ All names are `tests/<name>`.
 | `test_history_grid_rollout.py` | Borel 2 merged snapshots and joint learner parity, paged grid K/V, and learner slot invalidation |
 | `test_history_critic_rank.py` | 16-slot critic, `q_offline compare` with disjoint deals, GAE lambdas, variance, slope and Spearman rank correlation, calibration against realized team returns with GAE and VRPO, parameter count, lossless hidden-card features, privacy, train/resume/`make_slim.py`/`exploration_audit`, calibration totals across two ranks with nonempty samples |
 | `test_history_vrpo.py` | VRPO / Q-boosting (`--vrpo`), offline policy expectations for sampled and greedy seats, config refusals, zero-init `Q == V`, reduction to GAE when Q is constant, hand-computed two-team sign flips, stored candidate probabilities across `next_iteration` and coexistence with branch learning, flat and structured Critic train/resume/`make_slim.py`, two-rank DDP with exact critic agreement against the final checkpoint |
+| `test_borel2_speed_units.py` | FP32 equivalence of learner operations |
 | `test_borel2_bench.py` | CPU benchmark output with both measured and profiled learner steps, backward dispatch and trace checks |
+| `test_borel2_off_state.py` | Initial weights, precision, pool lineage and metric filters in the all-off comparison |
 | `test_borel2_off_equivalence.py` | `scripts/borel2_off_equivalence.py`: two dumps of the same tree agree, a changed dump is reported |
 | `test_history_private_sdpa.py` | Private attention dispatch and its CUDA workaround |
 | `test_history_sequence_decoder.py` | The decoder through caches, masking, PPO and evaluation together |
@@ -161,6 +165,7 @@ All names are `tests/<name>`.
 | `test_learned_tribute_train.py` | Learned tribute/back-tribute training (`--tribute-policy learned`): simultaneous invisibility gate across caches, order-invariant simultaneous GAE gate, forced single-candidate skip, aux-head filtering, exchange metrics and resume contract |
 | `test_history_ppo.py`, `test_history_ddp.py`, `test_history_microbatch.py` | End-to-end update, resume, per-epoch global advantage statistics, whole-match and candidate limits, shuffling and balancing, microbatch gradient accumulation, two-rank shutdown and saved counters |
 | [test_history_losses.py](test_history_losses.py) | Policy clipping with global advantage statistics, single-row gradients and response masks for exchanges |
+| `test_history_environment_seed.py`, `test_history_population_resume.py` | Independent deal streams on restart, archive age and participation across ranks |
 | `test_history_checkpoint_writer.py` | CPU staging on the update boundary, a blocked writer during learning, resume, orderly shutdown and write failures |
 | `test_borel2_learner_opt.py` | Packed inputs, backward order, refreshed values on completed rows, prefetch across microbatches, auxiliary label reuse and invalidation, two complete updates, two-rank resume and padding |
 | `test_borel2_trajectory.py` | Exact replay including completed and retained rounds, state digests, mismatch detection, and truncated traces |
@@ -197,6 +202,7 @@ All names are `tests/<name>`.
 | `test_history_parallel_norm.py` | Runtime-only LayerNorm controls, sliced head tensors, cutoff shapes, gradient parity and fresh CUDA graph replays |
 | `test_history_small_attention.py` | Ordered FP32 rank and board products, layout fallbacks, gradients and CUDA graph replays |
 | `test_history_candidate_gate.py` | Candidate FFN residual and channel gate, gradients, layout fallbacks and CUDA graph replays |
+| `test_history_summary_pages.py` | Summary page padding, unused pages, sparse slots and version changes |
 | `test_history_candidate_ffn.py` | FP32 hidden derivative, five FFN gradients, hook and layout fallbacks, CUDA graph replays |
 | `test_history_candidate_report.py` | Long-list report tiles, FP32 sums and gradients, stale rows on changing graph replays |
 | `test_borel2_wall.py` | Global effective sample accounting, periodic save timing, paired throughput and GPU cost intervals, duration-weighted process totals, Slurm calendar and storage projections and rejection of unmatched, mixed or profiled runs |
@@ -211,6 +217,7 @@ All names are `tests/<name>`.
 | Files | Covers |
 |---|---|
 | `test_evaluation.py`, `test_batched_evaluation.py` | Duplicate scoring, probes, scalar against batched |
+| `test_average_checkpoints.py` | Weighted evaluation copies, input compatibility and provenance |
 | `test_history_eval.py`, `test_lineage_eval.py`, `test_paired.py`, `test_checkpoint_average.py` | History-aware evaluators, head to head, paired differences, averaging |
 | `test_ladder.py` | Reverse seating with fresh cards, duplicate controls, scoring several lineups on the same pairs, resampling by seat, illegal readings and input identity. Native replay and low declarations require the optional [guandan-rl build](../eval/README.md#local-ladder) |
 | `test_actor_artifact.py` | Inference-only export, policy identity, prediction heads, lineage and invalid files |
@@ -227,8 +234,10 @@ All names are `tests/<name>`.
 |---|---|
 | `test_danlm_bridge.py`, `test_danlm_platform.py`, `test_danlm_hand_cache.py`, `test_danlm_fast_obs.py`, `test_danlm_batched_arena.py` | DanLM adapters (the last two partly need DanLM) |
 | `test_steering.py` | Steering directions and the DanLM style arena (the end-to-end test needs DanLM) |
+| `test_danlm_declarations.py`, `test_danlm_workflow.py` | Wild-card declarations and offline checks of the evaluation workflow |
 | `test_danlm_pure.py` | DanLM v1 run by our own code against recorded decisions of the compiled agent (inputs anywhere; Q values, choices and the Linux arena need DanLM's weight file) |
 | `test_v1t.py`, `test_ogd_adapter.py` | V1T player; OpenGuanDan adapter |
+| `test_botzone_judge.py` | Local referee openings and public resistance information |
 | `test_botzone.py`, `test_botzone_engine.py`, `test_botzone_fallback.py` | Botzone protocol, NumPy parity, Python rules against `gd`, fallbacks |
 | `test_play_support.py` ‡ | Specific endgame and tribute readings at the training, web table and Botzone entry points |
 | `test_play_sessions.py`, `play_client.cjs` | Public views, wild declarations, simultaneous submissions, table locks, hand projections and late client responses (Node.js when available) |
@@ -240,6 +249,7 @@ All names are `tests/<name>`.
 
 | Files | Covers |
 |---|---|
+| `test_check_docs.py` | UTF-8 and gzip evidence scans, missing and empty linked data |
 | `test_engine_digest.py`, `test_cpu_budget.py`, `test_node_local.py`, `test_velocity_scripts.py`, `test_velocity_dynamic_gpu.py` | Engine digest, CPU planning, cluster staging guards, dynamic 1/2/3-GPU SLURM planner |
 
 `test_borel2_live.py` checks the README curve schedule, score identity, and four SVG variants.

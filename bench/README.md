@@ -16,6 +16,7 @@ Recompute both sides of a revision comparison if one report predates
 | File | Measures | Invoke |
 |---|---|---|
 | `borel3_speed.py` | Paired whole-round Borel 3 CUDA updates from identical in-memory starting states, including optional same-sample gradient checks | `--output FRESH.jsonl --tables 4 --updates 5 --arms reference fast16 fast64 tf32 --verify` |
+| [borel2_gpu_bench.py](borel2_gpu_bench.py) | PPO updates from the same seed, with a fixed synthetic pool at full scale. Profiled updates are separate | `--scale tiny --device cpu --arms ref --output OUT.json` |
 | `borel2_wall.py` | Effective new training rows, decisions and GPU hours from complete, unprofiled FP32 runs, with paired block intervals | `--single DIR` or repeated `--pair BASE CANDIDATE` |
 | `borel2_schedule.py` | Finite Slurm segments with queuing, startup, recovery, periodic saves and optional storage budgets | [Slurm slice estimates](#slurm-slice-estimates) |
 | `borel2_trajectory.py` | Deterministic validation of all seats, learner rows, parameters, optimizer states and full checkpoints | `record` with trainer arguments or `compare BASE CANDIDATE REPORT` |
