@@ -115,8 +115,11 @@ def test_save_resume(tmp_path, version):
 
 def test_precision_guard():
     for config in (HistoryPPOConfig, TrainConfig):
+        assert config(compile_learner=True, amp_bf16=True).amp_bf16
         with pytest.raises(ValueError, match="FP32"):
-            config(compile_learner=True, amp_bf16=True)
+            config(fused_layer_norm=True, amp_bf16=True)
+        with pytest.raises(ValueError, match="fp8_ffn"):
+            config(compile_learner=True, fp8_ffn=True)
 
 
 def test_tiny():
@@ -299,3 +302,40 @@ def test_parity_cli_overrides(monkeypatch, capsys):
     for key in ("max_diff_tol", "min_grad_cosine", "max_tv_mean", "max_grad_rel_l2", "tie_margin"):
         with pytest.raises(ValueError):
             bench.thresholds(True, **{key: float("nan")})
+
+
+@pytest.mark.parametrize("version", [2, 3])
+def test_compiled_bf16_projections(version):
+    from dataclasses import replace
+    from train.borel3.model import Borel3Actor
+    from train.common import precision
+    from train.common.critic import HistoryCritic
+    from train.history_model import HistoryActor
+
+    torch.manual_seed(5)
+    torch._dynamo.reset()
+    pair = models(version, True)
+    # Cross the actual BF16 eligibility threshold, including packed router K/V.
+    if version == 2:
+        pair[0] = HistoryActor(replace(pair[0].config, candidate_router_width=192))
+    else:
+        pair[0] = Borel3Actor(Borel3Config(width=192, head_dim=32))
+    pair[1] = HistoryCritic(replace(pair[1].config, critic_rank_width=192))
+    data = batch(2, 3, "cpu")
+    ieee = step(pair, data)
+    mode = precision.Precision(amp_bf16=True)
+    precision.prepare(mode, pair)
+    with precision.scope(mode):
+        ref = step(pair, data)
+        grad = gradients(pair)
+        assert not torch.equal(ieee, ref)
+        before, breaks, _ = dynamo_counts()
+        with accelerated(pair, fused_layer_norm=False, compile_learner=True):
+            out = step(pair, data)
+            got = gradients(pair)
+        assert dynamo_counts()[:2] == (before + (6 if version == 2 else 3), breaks)
+        assert out.dtype == got.dtype == torch.float32
+        torch.testing.assert_close(out, ref, atol=1e-5, rtol=1e-5)
+        torch.testing.assert_close(got, grad, atol=1e-5, rtol=1e-5)
+    assert not any(hasattr(m, "_learner_precision") for m in pair.modules())
+    assert torch.equal(step(pair, data), ieee)

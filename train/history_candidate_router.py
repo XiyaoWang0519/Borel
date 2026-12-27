@@ -111,9 +111,10 @@ _Layer = Callable[[str, Tensor], Tensor]
 
 
 def _module_layer(module: nn.Module) -> _Layer:
-    # Compiled learners only accept FP32/TF32. Keep pointwise math visible
-    # to Inductor instead of specializing on eager kernel height cutoffs.
-    linear = F.linear if torch.compiler.is_compiling() else precision.linear
+    # Packed projections bypass nn.Linear.forward. Use the same scoped mode
+    # as prepared layers without reading a ContextVar inside the graph.
+    def linear(x: Tensor, weight: Tensor, bias: Tensor) -> Tensor:
+        return precision.linear(x, weight, bias, mode=getattr(module, "_learner_precision", None))
 
     def apply(name: str, x: Tensor) -> Tensor:
         if (name == "cand_ffn" and not torch.compiler.is_compiling()

@@ -22,8 +22,10 @@ if TYPE_CHECKING:
 def validate_updates(cfg: Any) -> None:
     if type(cfg.compile_learner) is not bool or type(cfg.fused_layer_norm) is not bool:
         raise ValueError("compile_learner and fused_layer_norm require booleans")
-    if (cfg.compile_learner or cfg.fused_layer_norm) and (cfg.amp_bf16 or cfg.fp8_ffn):
-        raise ValueError("learner fusion and compilation require FP32 or TF32")
+    if cfg.fused_layer_norm and (cfg.amp_bf16 or cfg.fp8_ffn):
+        raise ValueError("fused_layer_norm requires FP32 or TF32")
+    if cfg.compile_learner and cfg.fp8_ffn:
+        raise ValueError("compile_learner does not support fp8_ffn")
     if (cfg.compile_learner or cfg.fused_layer_norm) and getattr(cfg, "learner_cuda_graphs", False):
         raise ValueError("learner fusion and compilation require learner_cuda_graphs off")
     if (cfg.optimizer not in ("adam", "muon") or cfg.muon_ns_steps < 1
@@ -78,8 +80,6 @@ def _check_training_kernels(c: HistoryPPOConfig) -> None:
         raise ValueError("ddp_shared_snapshots requires batch_snapshot_encoder")
     if c.ddp_shared_adam and c.learner_cuda_graphs:
         raise ValueError("ddp_shared_adam changes parameter addresses inside learner_cuda_graphs")
-    if (c.learner_head_grad or c.learner_head_stats) and c.tf32:
-        raise ValueError("learner_head_grad and learner_head_stats require IEEE FP32")
     if c.learner_small_attention and c.tf32:
         raise ValueError("learner_small_attention requires IEEE FP32")
     if c.ddp_overlap_router and (

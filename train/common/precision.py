@@ -129,8 +129,9 @@ class _Projection(torch.autograd.Function):
                 grad.sum(0) if ctx.bias else None, None, None)
 
 
-def linear(x: Tensor, weight: Tensor, bias: Tensor | None = None, *, ffn: bool = False) -> Tensor:
-    mode = current()
+def linear(x: Tensor, weight: Tensor, bias: Tensor | None = None, *, ffn: bool = False,
+           mode: Precision | None = None) -> Tensor:
+    mode = current() if mode is None else mode
     fp8 = (ffn and mode.fp8_ffn and x.is_cuda and min(weight.shape) >= 384
            and all(d % 16 == 0 for d in weight.shape))
     if (fp8 or mode.amp_bf16 and large(*weight.shape)) and x.dtype == weight.dtype == torch.float32:
@@ -140,7 +141,8 @@ def linear(x: Tensor, weight: Tensor, bias: Tensor | None = None, *, ffn: bool =
 
 
 def _forward(self, input):
-    return linear(input, self.weight, self.bias, ffn=self._precision_ffn)
+    return linear(input, self.weight, self.bias, ffn=self._precision_ffn,
+                  mode=getattr(self, "_learner_precision", None))
 
 
 def prepare(mode: Precision, *models: nn.Module) -> None:

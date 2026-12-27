@@ -86,8 +86,9 @@ def accelerated(*models: nn.Module, fused_layer_norm: bool, compile_learner: boo
                         device = next(module.parameters()).device.type
                         fn = _compiled(getattr(type(module), name), device, history)
                         install(module, name, MethodType(fn, module))
-                    if kind in ("PrivateCrossDecoder", "RoundSummarizer", "PublicHistory",
-                                "Borel3Actor"):
+                    if (kind in ("PrivateCrossDecoder", "RoundSummarizer", "PublicHistory",
+                                 "Borel3Actor", "CandidateBoardRound")
+                            or hasattr(module, "_precision_ffn")):
                         install(module, "_learner_precision", mode)
                 if fused_layer_norm and hasattr(module, "ln_b_sa"):
                     install(module, "_residual_norm", MethodType(add_norm, module))

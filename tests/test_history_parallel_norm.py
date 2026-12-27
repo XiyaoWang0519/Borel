@@ -18,9 +18,7 @@ def test_opt_in_is_runtime_only(key):
     assert config_dict(active)[key]
     assert active.policy_config() == old.policy_config()
     assert getattr(HistoryPPOConfig.from_payload(config_dict(old), updates=1), key) is False
-    if key.startswith("learner_head"):
-        with pytest.raises(ValueError, match=key):
-            HistoryPPOConfig(tf32=True, **request)
+    assert getattr(HistoryPPOConfig(tf32=True, **request), key)
     with pytest.raises(ValueError, match="CUDA"):
         enable_parallel_norm(torch.device("cpu"))
 
@@ -155,3 +153,21 @@ def test_unaligned_head_input_falls_back(no_tf32):
     for a, b in zip(torch.autograd.grad(out, inputs, dy), torch.autograd.grad(ref, inputs, dy),
                     strict=True):
         assert torch.equal(a.view(torch.int32), b.view(torch.int32))
+
+
+@cuda
+def test_head_norm_tf32_matches_native():
+    from tests.helpers import torch_mode
+
+    with torch_mode(tf32=True):
+        norm = nn.LayerNorm(24, device="cuda")
+        x = torch.randn(8192, 24, device="cuda", requires_grad=True)
+        dy = torch.randn_like(x)
+        inputs = (x, *norm.parameters())
+        out = head_norm(norm, x, affine=False, input_grad=True, stats=True)
+        ref = norm(x)
+        assert "ParallelNorm" in type(out.grad_fn).__name__
+        assert torch.equal(out, ref)
+        for got, expected in zip(torch.autograd.grad(out, inputs, dy),
+                                 torch.autograd.grad(ref, inputs, dy), strict=True):
+            assert torch.equal(got, expected)
