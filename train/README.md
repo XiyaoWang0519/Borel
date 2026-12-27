@@ -888,7 +888,7 @@ evaluation. A table resize discards the graphs. The flag defaults to off
 and is also available as `--resume-set rollout_summary_graph=true`.
 
 `--rollout-summary-pages` adds direct public page reads and writes to
-that graph option on L40S with PyTorch 2.11.0+cu128 and Triton 3.6.0.
+that graph option on NVIDIA SM89+ with Triton.
 It needs the snapshot decoder cache, three decoder layers, a 128-wide
 grid and the standard 64-token pages. Only 65–192 positions are eligible,
 in two width buckets of 128 and 192. Each bucket holds at most 48 graphs.
@@ -1045,12 +1045,11 @@ and width 384. The switch is off by default. It applies to the learner,
 live grouped collection and replay of the merged graph.
 
 `--candidate-split-report` (resume with `--resume-set candidate_split_report=true`)
-parallelizes the opposite direction on the gated L4 and L40S stack.
-The Velocity `l40s-tf32-fast` preset enables this option. At actor setup
-`require_gate_stack` checks for NVIDIA L40S or L4, PyTorch 2.11.0+cu128
-and Triton 3.6.0. Other preset kernels require L40S specifically. The
-Colab T4 environment (PyTorch 2.14.1+cu130, Triton 3.8.0) fails all three
-checks. A launcher preview cannot validate the installed GPU stack.
+parallelizes the opposite direction. The Velocity `l40s-tf32-fast` preset
+enables this option. At actor setup `require_gate_stack` requires NVIDIA CUDA
+compute capability 8.9 or newer and Triton. T4 remains ineligible. This check
+does not establish numerical parity or successful compilation on a new stack.
+The formal job wrapper retains its own device and library checks.
 Each 64-candidate tile computes scores independently. One-tile decisions
 finish in the same kernel. Longer decisions update the running maximum,
 denominator and value sum in their original order. The final offset bounds
@@ -1178,8 +1177,8 @@ Both default to off and support `--resume-set`.
   logical policy slot even when the weight matrix is shared. This avoids
   expanding all four gates over every padded candidate. The two branches
   of CUDA `lerp` retain their separate FP32 rounding. This path requires
-  four 384-wide rounds on L40S or L4 with PyTorch 2.11.0+cu128 and
-  Triton 3.6.0. The separate `--learner-candidate-gate` controls PPO.
+  four 384-wide rounds on NVIDIA SM89+ with Triton. The separate
+  `--learner-candidate-gate` controls PPO.
 
 Switching either option invalidates existing router captures. Oversize
 layouts still use the ordinary grouped path with every legal candidate.
@@ -1269,8 +1268,8 @@ view of the projection and write token-major output directly. There are
 separate accumulation orders for the two forward products and their four
 derivatives. Bias assembly, scaling and softmax stay in PyTorch.
 
-The implementation targets L40S and L4 on PyTorch 2.11.0+cu128 and Triton
-3.6.0 with IEEE FP32. Other stacks reject the opt-in. Batches outside
+The implementation requires NVIDIA SM89+, Triton and IEEE FP32. It replaces
+matrix products whose native path can use TF32. Batches outside
 128–512 decisions, unrecognized shapes or layouts, and inference without
 gradients use the ordinary products. Preserve the stack guard when changing
 libraries or kernels. Recheck the forward pass, all gradients and the
@@ -1283,7 +1282,7 @@ the channel gate, saving the rounded difference for the backward pass.
 The per-channel weight gradient still uses the PyTorch reduction. This
 first-order training option defaults to off. Resume experiments can use
 `--resume-set learner_candidate_gate=true`. The implementation requires
-the same FP32 stack as the small attention products and a 384-wide router.
+NVIDIA SM89+, Triton and a 384-wide FP32 router. TF32 matmuls are allowed.
 It applies to contiguous candidate tensors with at least 4,096 rows.
 Strided upstream gradients use PyTorch products to preserve the reduction
 order. Other layouts, small batches, inference and the board use ordinary operations.
@@ -1298,13 +1297,13 @@ IEEE remains the default. Recheck numerical agreement on the target GPU.
 `--learner-hidden-grad` fuses the FP32 multiplication by the second
 weight matrix during backpropagation with the derivative of the in-place
 LeakyReLU. Each candidate saves one write and one read of 1,536 floats.
-The forward uses PyTorch by default. The independent L40S-only option
+The forward uses PyTorch by default. The independent option
 `--learner-hidden-forward` fuses the first projection with the bias and
 LeakyReLU, avoiding another temporary of the same size. Both options
 keep the second projection, parameter gradients and first input gradient
 in PyTorch.
-Both first-order options are off by default. They require the same library
-versions as the gate, width 384 and a negative slope of 0.01. Use
+Both first-order options are off by default. They require the same device
+and Triton support as the gate, width 384 and a negative slope of 0.01. Use
 `--resume-set learner_hidden_grad=true` and/or
 `--resume-set learner_hidden_forward=true` for a controlled comparison.
 
@@ -1324,7 +1323,8 @@ They select the Welford forward and the input gradient respectively for
 aligned FP32 heads of width 16, 24, 32 or 48, with 8,192 to 4,194,304 rows.
 Both follow the vector grouping of [PyTorch 2.11 CUDA](https://github.com/pytorch/pytorch/blob/v2.11.0/aten/src/ATen/native/cuda/layer_norm_kernel.cu#L124-L277)
 and its [aligned input gradient](https://github.com/pytorch/pytorch/blob/v2.11.0/aten/src/ATen/native/cuda/layer_norm_kernel.cu#L433-L542).
-The statistics path saves contiguous Q/K inputs for backward. Check peak
+Both use FP32 elementwise operations and reductions even when CUDA matmuls
+allow TF32. The statistics path saves contiguous Q/K inputs for backward. Check peak
 memory before increasing the number of ranks. Inference keeps native LayerNorm.
 
 `--learner-parallel-norm` is an opt-in training implementation switch. For a
@@ -1385,7 +1385,10 @@ the Velocity Borel 2 launcher or Borel 3 PPO. History resume accepts
 the same keys with `false`. Borel 3 and the Velocity launcher also accept
 `--no-fused-layer-norm` and `--no-compile-learner`. The normal source checks
 still apply. Neither switch changes model fields, optimizer parameters, legal
-lists or inference. Use FP32 or TF32 and disable learner CUDA graph replay.
+lists or inference. Disable learner CUDA graph replay and FP8 FFNs. Fused
+LayerNorm requires FP32 or TF32. Compilation alone also accepts `--amp-bf16`.
+The learner binds its precision mode before capture for prepared projections
+and packed router projections. See the [verification limits](../docs/reports/gate-relaxations-2026-12-27.md).
 
 * `--fused-layer-norm` uses [row kernels](common/fused_norms.py) on contiguous
   NVIDIA FP32 inputs of width 128, 192, 256, 384 or 512 with Triton installed.

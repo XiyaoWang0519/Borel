@@ -6,17 +6,17 @@ nothing about GPU speed. Topic page: [docs/topics/speed.md](../docs/topics/speed
 Files here are part of the [source identity](../train/README.md#source-identity).
 
 The Borel 2 wall-time and trajectory comparisons share the implementation
-switch list in [training configuration](../train/history_config.py). Wall-time
-measurements require IEEE FP32. Trajectory comparisons require matching
-precision between inputs. For cross-tree runs keep `state_fingerprint.py`
-beside the two benchmark scripts. Both use the trajectory byte format.
+switch list in [training configuration](../train/history_config.py). Both
+default to IEEE FP32. For TF32 logs pass `--allow-tf32` to the wall-time tool
+or to both trajectory subcommands. Every input must use the same precision.
+For cross-tree runs keep `state_fingerprint.py` beside the two benchmark scripts. Both use the trajectory byte format.
 Recompute both sides of a revision comparison if one report predates
 `fingerprint_format: trajectory-v1`. The old harness is available at `62ea0a3`.
 
 | File | Measures | Invoke |
 |---|---|---|
 | `borel3_speed.py` | Paired whole-round Borel 3 CUDA updates from identical in-memory starting states, including optional same-sample gradient checks | `--output FRESH.jsonl --tables 4 --updates 5 --arms reference fast16 fast64 tf32 --verify` |
-| `borel2_wall.py` | Effective new training rows, decisions and GPU hours from complete, unprofiled FP32 runs, with paired block intervals | `--single DIR` or repeated `--pair BASE CANDIDATE` |
+| `borel2_wall.py` | Effective new training rows, decisions and GPU hours from complete, unprofiled IEEE or TF32 runs, with paired block intervals | `--single DIR` or repeated `--pair BASE CANDIDATE` |
 | `borel2_schedule.py` | Finite Slurm segments with queuing, startup, recovery, periodic saves and optional storage budgets | [Slurm slice estimates](#slurm-slice-estimates) |
 | `borel2_trajectory.py` | Deterministic validation of all seats, learner rows, parameters, optimizer states and full checkpoints | `record` with trainer arguments or `compare BASE CANDIDATE REPORT` |
 | `bench_engine.cpp` | Rules engine decisions per second and candidate counts under random play | CMake with `-DGD_BUILD_BENCH=ON`, then `./build/bench/gd_bench [--seconds S] [--threads N]` |
@@ -141,6 +141,11 @@ trainer. Include `--world-size` only for the distributed launcher.
     --allow-source-change --resume-set learner_reuse_labels=true
 "$PY" "$AUDIT" compare "$BASE" "$OPT" comparison.json
 ```
+
+For TF32 diagnostics unset `NVIDIA_TF32_OVERRIDE`, use a TF32 trainer configuration
+on both sides and pass `record --allow-tf32` and `compare --allow-tf32`. This
+permits the recorded mode without changing trainer settings, deterministic
+algorithms or exact mismatch reporting. Old untagged rows are IEEE only.
 
 Run the comparison from the new checkout with both runs available. The
 recorder hashes all legal lists in order and every seat's selected actions
@@ -296,10 +301,15 @@ include the resident model. Compare `total_gpu_kernels` and
 counts can overlap and must not be added to the device count. CPU has no GPU
 reduction measurement.
 
-The benchmark prints JSON before enforcing `--max-diff-tol` (default 5e-5),
-gradient cosine above 0.9999 and unchanged first argmax per legal list. Maximum
-and 99.9th percentile errors cover policy log probabilities and critic values.
-Mean total variation compares the two probability distributions per decision.
+The benchmark prints `thresholds`, per-metric `checks` and `parity_passed`
+before exiting. Override individual limits with `--max-diff-tol`,
+`--min-grad-cosine`, `--max-tv-mean`, `--max-grad-rel-l2` and `--tie-margin`.
+See the [gate ledger](../docs/reports/gate-relaxations-2026-12-27.md) for both
+sets of defaults. IEEE checks every first choice. TF32 checks flips where the
+reference top two log probabilities differ by at least the margin. Forced
+moves have no second choice. Maximum and 99.9th percentile errors include
+critic values. `policy_p99` covers only policy log probabilities. Mean total
+variation averages the probability distance over decisions.
 With compilation enabled, two extra batches vary rows, history and legal lists
 after timing. `graphs_by_shape` reports cumulative Dynamo graph counts.
 `recompiles` counts recompile events after warmup, alongside separate warmup
