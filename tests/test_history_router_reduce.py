@@ -205,3 +205,42 @@ def test_final_chunk_waits_for_each_leaf_even_with_existing_gradients(monkeypatc
         assert torch.all(overlap.early[0].grad == 2) and torch.all(overlap.early[1].grad == 1)
     finally:
         overlap.close()
+
+
+@pytest.mark.usefixtures("single_thread")
+def test_compiled_router_publishes_complete_gradients(monkeypatch):
+    from bench.learner_fusion_bench import batch, dynamo_counts, models
+    from train.common.learner_fusion import accelerated
+
+    torch.manual_seed(13)
+    torch._dynamo.reset()
+    actor = models(2, False)[0]
+    inputs, _ = batch(2, 3, "cpu")
+    with torch.no_grad():
+        rank = actor.rank_out()
+        state = actor.decision_states(None, inputs, rank_out=rank)
+    args = state, inputs.cand, inputs.offsets, inputs.rows, inputs.obs, actor.rank_tokens(rank), True
+    params = list(actor.parameters())
+    early, _ = _partition(actor, params)
+
+    def loss():
+        logits, features, _ = actor.router_core(*args)
+        return logits.sum() + features.square().mean()
+
+    reference = torch.autograd.grad(loss(), early)
+    before, breaks, _ = dynamo_counts()
+    with accelerated(actor, fused_layer_norm=False, compile_learner=True):
+        objective = loss()
+        assert dynamo_counts()[:2] == (before + 1, breaks)
+        # Install the real post-accumulate hooks after Dynamo traces the forward.
+        overlap = _cpu_reducer(monkeypatch, actor, params)
+        try:
+            with overlap.watch():
+                objective.backward()
+            assert overlap.pending is not None
+            assert overlap.average(True) == 1
+            assert overlap.counts == dict(early=1, deferred=0, padding=0)
+            for param, expected in zip(early, reference, strict=True):
+                torch.testing.assert_close(param.grad, expected, atol=1e-5, rtol=1e-5)
+        finally:
+            overlap.close()

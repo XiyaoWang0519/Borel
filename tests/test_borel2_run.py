@@ -360,6 +360,8 @@ raise SystemExit(8)
         argv.extend(["--resume", str(previous), "--checkpoint-sha256", run.sha256(previous),
                      "--allow-source-change", "--resume-four-matches"])
         monkeypatch.setattr(run, "load_checkpoint", lambda path, device: state)
+    if mode == "tf32-fast":
+        argv.append("--compile-learner")
     if mode == "invalid":
         argv += ["--epochs", "1"]
     if mode in ("parallel", "bad_copy") or interrupted:
@@ -412,6 +414,7 @@ raise SystemExit(8)
     if mode == "resume":
         assert receipt["microbatch_matches"] == 4 and not receipt["balance_candidates"]
     assert receipt["tf32"] is mode.startswith("tf32")
+    assert receipt["runtime"]["compile_learner"] is (mode == "tf32-fast")
     assert receipt["preset"] == preset and receipt["start"] == (42 if mode == "resume" else 0)
     saved = tmp_path / "runs/borel2-2048"
     assert (saved / "verified.sha256").read_text().split() == [
@@ -539,3 +542,49 @@ def test_fast_resume_epochs_and_shared_adam(tmp_path, monkeypatch, capsys):
         state["config"].update(actor_epochs=1, critic_epochs=2)
     assert run.main(flags + ["--ddp-shared-adam", "--actor-epochs", "2"]) == 0
     assert json.loads(capsys.readouterr().out)["runtime"]["ddp_shared_adam"]
+
+
+@pytest.mark.parametrize("gpus,ranks", [(1, 1), (2, 8)])
+def test_fast_compile_four_match_preflight(tmp_path, capsys, gpus, ranks):
+    from train.ckpt import save_checkpoint
+
+    state, manifest = _saved()
+    if ranks == 1:
+        manifest.pop("distributed")
+    else:
+        manifest["distributed"]["world_size"] = ranks
+    base = run.recipe(627, 42, ranks)
+    live = replace(base, **run.tf32_switches(base, gpus, ranks),
+                   microbatch_matches=4, balance_candidates=False)
+    state.update(config=config_dict(live), model={}, model_config=vars(live.policy_config()))
+    path = tmp_path / "latest.pt"
+    save_checkpoint(path, state)
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    flags = ["--seed", "627", "--updates", "82", "--gpus", str(gpus), "--ranks", str(ranks),
+             "--preset", "l40s-tf32-fast", "--output", str(tmp_path / "out"),
+             "--resume", str(path), "--checkpoint-sha256", run.sha256(path),
+             "--allow-source-change", "--check-only", "--resume-four-matches",
+             "--compile-learner", "--actor-epochs", "1", "--critic-epochs", "2"]
+    assert run.main(flags) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["start"] == 42 and report["tf32"]
+    assert (report["actor_epochs"], report["critic_epochs"]) == (1, 2)
+    assert report["microbatch_matches"] == 4 and not report["balance_candidates"]
+    active = report["runtime"]
+    assert active["ddp_shared_snapshots"] == (ranks > gpus)
+    assert active["ddp_overlap_router"] == (ranks > 1)
+    assert not active["ddp_shared_adam"] and not active["learner_cuda_graphs"]
+    for name in ("grouped", "rank", "append", "decoder", "summary", "short"):
+        assert active[f"rollout_{name}_graph"]
+    for name in ("compile_learner", "learner_adam_graph", "learner_clip_graph",
+                 "microbatch_adaptive", "candidate_tiled_feedback", "candidate_split_report",
+                 "learner_candidate_partials", "learner_grid_init_partials",
+                 "learner_review_partials", "grid_review_shared", "rollout_summary_pages"):
+        assert active[name]
+    compiled = replace(live, **active, actor_epochs=1, critic_epochs=2)
+    assert compiled.policy_config() == live.policy_config() and compiled.candidate_router_triton
+    inherited = run.fast_tf32_switches(compiled, gpus, ranks)
+    eager = run.fast_tf32_switches(compiled, gpus, ranks, compile_learner=False)
+    for key in ("learner_candidate_gate", "learner_hidden_grad", "learner_hidden_forward"):
+        assert not active[key] and not inherited[key] and eager[key]
+    assert not (tmp_path / "out").exists()

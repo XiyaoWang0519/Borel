@@ -103,12 +103,20 @@ def l40s_switches(config: HistoryPPOConfig, gpus: int, ranks: int) -> dict[str, 
     return switches([f"{key}=true" for key in sorted(selected)])
 
 
-def fast_tf32_switches(config: HistoryPPOConfig, gpus: int, ranks: int) -> dict[str, bool]:
+def fast_tf32_switches(config: HistoryPPOConfig, gpus: int, ranks: int, *,
+                       compile_learner: bool | None = None) -> dict[str, bool]:
     """Keep compatible L40S kernels. Transition saved IEEE settings in one override."""
     base = replace(config, ddp_shared_snapshots=False, microbatch_adaptive=False,
                    amp_bf16=False, fast_masked_attention=False, fp8_ffn=False)
     controls = l40s_switches(base, gpus, ranks)
     controls.update(learner_small_attention=False, microbatch_adaptive=True, ddp_shared_adam=False)
+    if compile_learner is None:
+        compile_learner = config.compile_learner
+    if compile_learner:
+        # router_core exposes these operations to Inductor. Keep the registered
+        # attention operators and the independent rollout/optimizer graphs.
+        controls.update(learner_candidate_gate=False, learner_hidden_grad=False,
+                        learner_hidden_forward=False)
     if ranks > gpus:
         controls.update(ddp_shared_router=False, ddp_shared_snapshots=True)
     return {"tf32": True, **controls}
@@ -338,7 +346,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.preset == "l40s":
         controls = l40s_switches(config, args.gpus, args.ranks)
     elif args.preset == "l40s-tf32-fast":
-        controls = fast_tf32_switches(config, args.gpus, args.ranks)
+        controls = fast_tf32_switches(config, args.gpus, args.ranks,
+                                      compile_learner=args.compile_learner)
     elif args.preset == "l40s-tf32":
         controls = tf32_switches(config, args.gpus, args.ranks)
     for key in ("fused_layer_norm", "compile_learner"):
