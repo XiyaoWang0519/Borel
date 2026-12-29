@@ -55,6 +55,29 @@ def step():
         version=1, rule_choice=np.array([0, 1]), cand_probs=np.array([1, .6, .4], np.float32))
 
 
+@pytest.mark.parametrize("phase", [gd.Phase.Play, gd.Phase.Tribute, gd.Phase.BackTribute])
+def test_targets_follow_interleaved_rows_and_ignore_unfinished_positions(phase):
+    buffer = SequenceRolloutBuffer(obs_dim=3, act_dim=4)
+    for i, env in enumerate([0, 2, 0]):
+        data = step()
+        data["env_id"][0] = env
+        data["seat"][1] = [2, 0, 2][i]
+        if i < 2:
+            data["phase"][1] = int(phase)
+        buffer.add_step(**data)
+    buffer.finish_round(1, 0, 0, [2., -2.])
+    buffer.finish_round(2, 0, 0, [-1., 1.])
+    # The unfinished table owns rows 0 and 4. Table 1 has three decisions
+    # but its first two count as a single step only during exchanges.
+    values = np.array([np.nan, .25, .125, -.5, np.nan, 1.], np.float32)
+    assert buffer.finalize(values, gamma=.5, lam=1.) == 4
+    np.testing.assert_array_equal(buffer.samples, [1, 3, 5, 2])
+    np.testing.assert_array_equal(np.flatnonzero(buffer.done), [2, 5])
+    first = .5 if phase == gd.Phase.Play else 1.
+    np.testing.assert_array_equal(buffer.returns, [0., first, -1., 1., 0., 2.])
+    np.testing.assert_array_equal(buffer.advantage, [0., first - .25, -1.125, 1.5, 0., 1.])
+
+
 @pytest.mark.parametrize("change,error", [
     ({"rule_choice": [0, 2]}, ValueError),
     ({"cand_probs": [1, .5, float("nan")]}, FloatingPointError),

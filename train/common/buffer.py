@@ -395,24 +395,15 @@ class SequenceRolloutBuffer:
         complete = self._prepare_targets(values)
         if not complete:
             return 0
-        longest = max(len(t.rows) for t in complete)
-        shape = (len(complete), longest)
-        v = np.zeros(shape, np.float32)
-        r = np.zeros(shape, np.float32)
-        d = np.zeros(shape, bool)
-        m = np.zeros(shape, bool)
-        ph = np.full(shape, PLAY_PHASE, np.int64)
-        st = np.full(shape, -1, np.int64)
-        data = self.data
-        for i, t in enumerate(complete):
-            rows = np.asarray(t.rows, np.int64)
-            n = rows.size
-            v[i, :n] = values[rows]
-            r[i, :n] = self.reward[rows]
-            d[i, :n] = self.done[rows]
-            m[i, :n] = True
-            ph[i, :n] = data["phase"][rows]
-            st[i, :n] = data["seat"][rows]
+        # samples already lists each completed trajectory in time order.
+        # Gather through one padded index and scatter back with the same
+        # mask. Even the padding only indexes a completed row.
+        lengths = np.array([len(t.rows) for t in complete])
+        m = np.arange(lengths.max()) < lengths[:, None]
+        rows = np.full(m.shape, self.samples[0], np.int64)
+        rows[m] = self.samples
+        v, r, d = values[rows], self.reward[rows], self.done[rows]
+        ph, st = self.data["phase"][rows], self.data["seat"][rows]
         # A row continues the previous row's time step when both are exchange
         # rows of the same phase taken by different seats (the two teammates).
         joined = ((ph[:, 1:] == ph[:, :-1]) & np.isin(ph[:, 1:], EXCHANGE_PHASES)
@@ -423,10 +414,8 @@ class SequenceRolloutBuffer:
             adv, ret = compute_gae_simultaneous(v, r, d, steps, gamma, lam, mask=m)
         else:
             adv, ret = compute_gae(v, r, d, gamma, lam, mask=m)
-        for i, t in enumerate(complete):
-            rows = np.asarray(t.rows, np.int64)
-            self.advantage[rows] = adv[i, :rows.size]
-            self.returns[rows] = ret[i, :rows.size]
+        self.advantage[self.samples] = adv[m]
+        self.returns[self.samples] = ret[m]
         return int(self.samples.size)
 
     def finalize_vrpo(self, q_chosen: np.ndarray, v_pi: np.ndarray,
