@@ -32,7 +32,9 @@ import argparse
 from copy import copy
 from functools import partial
 import json
+import os
 from pathlib import Path
+import platform
 import random
 import time
 from typing import Any
@@ -58,6 +60,19 @@ def _init_worker(checkpoint: str, weights: str | None, torch_threads: int) -> No
     torch.set_num_threads(torch_threads)
     _WORKER["policy"] = load_policy(checkpoint)
     _WORKER["danlm"] = DanLMPlayer(PureDanLM(weights))
+
+
+def _cpu_runtime() -> dict:
+    """Capture settings in the process that played. MKL_CBWR is a request, not a kernel trace."""
+    import torch
+
+    return {"system": platform.system(), "machine": platform.machine(),
+            "python": platform.python_version(), "numpy": np.__version__,
+            "torch": str(torch.__version__), "torch_threads": torch.get_num_threads(),
+            "cpu_capability": torch.backends.cpu.get_cpu_capability(),
+            "matmul_precision": torch.get_float32_matmul_precision(),
+            "mkldnn_enabled": torch.backends.mkldnn.enabled,
+            "mkl_available": torch.backends.mkl.is_available(), "MKL_CBWR": os.getenv("MKL_CBWR")}
 
 
 def _play_batch(cases: list[tuple], policy, model: PureDanLM, *, danlm_cache: bool = False) -> list[dict]:
@@ -128,7 +143,8 @@ def _run_deals(job: list[dict], *, batched: bool = False,
             "danlm_declared_wild": r["declared_wild"],
             "divergences": {"counts": {}, "samples": {}}}
            for (name, seats), r in zip(labels, results, strict=True)]
-    return {"checkpoint_name": policy.name, "checkpoint_id": getattr(policy, "checkpoint_id", None),
+    return {"cpu_runtime": _cpu_runtime(),
+            "checkpoint_name": policy.name, "checkpoint_id": getattr(policy, "checkpoint_id", None),
             "policy_id": getattr(policy, "policy_id", None)}, out
 
 
@@ -167,6 +183,7 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, workers: int = 1,
                                  initargs=(checkpoint, weights, torch_threads)) as pool:
             identity, records = collect_chunks(pool.map(run, jobs))
     elapsed = time.monotonic() - started
+    runtime = identity.pop("cpu_runtime")
     summary = {"mode": "duplicate", "checkpoint": checkpoint, **identity,
                "engine_digest": engine_digest(),
                **{key: file.digest() for key, file in files.items()},
@@ -187,7 +204,8 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, workers: int = 1,
                           "including the last play of a hand. Earlier reports without per-leg "
                           "danlm_declared_wild did not count engine-provided declarations.",
                "evaluator": {"backend": "eval.danlm.pure_arena", "device": "cpu",
-                             "workers": workers, "torch_threads": torch_threads}}
+                             "workers": max(1, workers), "torch_threads": runtime["torch_threads"],
+                             "cpu_runtime": runtime}}
     if batch_size is not None:
         summary["evaluator"].update(batch_size=batch_size, kv_cache=True)
     if danlm_cache:
@@ -251,11 +269,18 @@ def merge(reports: list[dict], bootstrap_samples: int = 2000, *,
             per_deal.append(dict(entry, deal=expected + entry["deal"]))
         expected += report["deals"]
     out = {k: v for k, v in first.items() if k not in ("deal_set_note", "per_deal")}
+    # Shards may run on different CPUs. A setting is global only if all shards
+    # recorded the same value. Keep the original details even after a second merge.
+    if "evaluator" in first:
+        out["evaluator"] = {k: v for k, v in first["evaluator"].items()
+                            if all(k in r.get("evaluator", {}) and r["evaluator"][k] == v
+                                   for r in reports)}
     out.update({
         "deals": total, "deal_offset": 0, "deal_set_sha256": deal_set_sha256(deal_specs),
         "elapsed_seconds": sum(r["elapsed_seconds"] for r in reports),
-        "shards": [{"deal_offset": r.get("deal_offset", 0), "deals": r["deals"],
-                    "elapsed_seconds": r["elapsed_seconds"]} for r in reports],
+        "shards": [dict(deal_offset=r.get("deal_offset", 0), deals=r["deals"],
+                        elapsed_seconds=r["elapsed_seconds"],
+                        **{k: r[k] for k in ("evaluator", "shards") if k in r}) for r in reports],
         **summarize(per_deal, first["seed"], bootstrap_samples),
         "decisions": sum(r.get("decisions", 0) for r in reports),
         "danlm_declared_wild_choices": sum(r.get("danlm_declared_wild_choices", 0) for r in reports)})

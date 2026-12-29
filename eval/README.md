@@ -185,6 +185,13 @@ time. Memory grows with the group size and worker count. The report records
 the batch size and cache setting under `evaluator`. Use the same settings
 on every shard. As with the ladder, near ties can change with batch shape.
 
+The worker records its CPU architecture, Python, NumPy, PyTorch and
+floating-point settings in `evaluator.cpu_runtime`. `MKL_CBWR` is the
+requested environment setting. The report cannot identify the kernel
+used for a given operation. When merging, only settings shared across all
+shards appear in `evaluator`. Inspect `shards[i].evaluator` for differences.
+Older reports may lack these fields.
+
 `--danlm-cache` works independently of `--batch-size` and defaults to off.
 During play it encodes only the new public tokens when a seat sees the
 same prefix. Each seat has a different relative numbering and its own

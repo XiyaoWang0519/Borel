@@ -14,7 +14,7 @@ def collect_chunks(chunks: Iterable[tuple[dict, list[dict]]]) -> tuple[dict, lis
     records = []
     for policy, rows in chunks:
         if identity is not None and policy != identity:
-            raise ValueError("evaluation workers used different policies")
+            raise ValueError("evaluation workers used different policies or runtimes")
         identity = policy
         records.extend(rows)
     if identity is None:

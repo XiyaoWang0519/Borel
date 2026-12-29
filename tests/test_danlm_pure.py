@@ -292,9 +292,16 @@ def test_arena_uses_worker_identity_once_across_chunks(opponent, tmp_path, monke
     loader = Mock(return_value=policy)
     monkeypatch.setattr(policies, "load_policy", loader)
     if opponent == "danlm":
+        import torch
+
+        monkeypatch.setenv("MKL_CBWR", "COMPATIBLE")
         monkeypatch.setattr(pure_arena, "_WORKER", {})
         monkeypatch.setattr(pure_arena, "PureDanLM", lambda path: ZeroModel())
         report = pure_arena.run_duplicate(str(checkpoint), 2, 11, weights=str(model), chunk=1)
+        runtime = report["evaluator"]["cpu_runtime"]
+        assert runtime["torch"] == str(torch.__version__) and runtime["numpy"] == np.__version__
+        assert runtime["torch_threads"] == report["evaluator"]["torch_threads"] == 1
+        assert runtime["MKL_CBWR"] == "COMPATIBLE"
     else:
         monkeypatch.setattr(arena, "_WORKER", {})
         model_stub = Mock(side_effect=lambda rows: np.zeros(len(rows), np.float32))
@@ -315,6 +322,9 @@ def test_arena_rejects_mixed_worker_identities():
 
     with pytest.raises(ValueError, match="different policies"):
         collect_chunks([({"policy_id": "a"}, [{}]), ({"policy_id": "b"}, [{}])])
+    with pytest.raises(ValueError, match="runtimes"):
+        collect_chunks([({"policy_id": "a", "cpu_runtime": {"torch_threads": n}}, [{}])
+                        for n in (1, 2)])
 
 
 def test_arena_report_shards_and_compare(tmp_path: Path):
@@ -446,6 +456,18 @@ def test_borel_batch_reports_chunks_and_refuses_incompatible_shards(tmp_path, mo
     assert merged["per_deal"] == whole["per_deal"] == scalar["per_deal"]
     assert whole["decisions"] == scalar["decisions"]
     assert merged["evaluator"]["batch_size"] == 2 and merged["evaluator"]["kv_cache"]
+    assert merged["evaluator"]["cpu_runtime"] == first["evaluator"]["cpu_runtime"]
+    for runtime in (None, {"torch": "another build"}):
+        other = dict(last["evaluator"], workers=3)
+        if runtime is None:
+            del other["cpu_runtime"]
+        else:
+            other["cpu_runtime"] = runtime
+        mixed = pure_arena.merge([dict(last, evaluator=other), first])
+        assert "cpu_runtime" not in mixed["evaluator"] and "workers" not in mixed["evaluator"]
+        assert mixed["evaluator"]["batch_size"] == 2
+        assert [s["evaluator"] for s in mixed["shards"]] == [first["evaluator"], other]
+        assert pure_arena.merge([mixed])["shards"][0]["shards"] == mixed["shards"]
     assert "batch_size" not in scalar["evaluator"]
     for incompatible in (scalar, dict(last, evaluator=dict(last["evaluator"], batch_size=1))):
         with pytest.raises(ValueError, match="batch_size"):
