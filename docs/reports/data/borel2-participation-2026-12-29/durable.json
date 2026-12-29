@@ -1,0 +1,11 @@
+{
+  "changes": [
+    13,
+    12506
+  ],
+  "source": "b2c3a13e35710742ea2e7a3c0042343edbda3e1c0f3be09dc3a02f264b944ee5",
+  "updates": 16824,
+  "global_snapshot_counts_since_update": 12506,
+  "global_snapshot_decisions": 104395927,
+  "global_snapshot_seat_matches": 452307
+}

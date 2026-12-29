@@ -1,0 +1,100 @@
+{
+  "runs": {
+    "first": {
+      "source": "b2c3a13e35710742ea2e7a3c0042343edbda3e1c0f3be09dc3a02f264b944ee5",
+      "update": 1,
+      "local": 36,
+      "step": 36,
+      "written_global": 36,
+      "progress": {
+        "global_snapshot_counts_since_update": 0,
+        "global_snapshot_decisions": 36,
+        "global_snapshot_seat_matches": 6
+      },
+      "seats": 6,
+      "changes": []
+    },
+    "middle": {
+      "source": "f81adbe56e490d7e80cc874f3cec80efa15a0ebaff2b2374372510ab36d35d7e",
+      "update": 2,
+      "local": 71,
+      "step": 35,
+      "written_global": null,
+      "progress": {
+        "global_snapshot_counts_since_update": 0,
+        "global_snapshot_decisions": 36,
+        "global_snapshot_seat_matches": 6
+      },
+      "seats": 12,
+      "changes": [
+        1
+      ]
+    },
+    "origin": {
+      "source": "7fd2a167e470cc3da9003d877dc88343070b78315bbcabc158d1146911518f0a",
+      "update": 3,
+      "local": 106,
+      "step": 35,
+      "written_global": 71,
+      "progress": {
+        "global_snapshot_counts_since_update": 0,
+        "global_snapshot_decisions": 71,
+        "global_snapshot_seat_matches": 12
+      },
+      "seats": 18,
+      "changes": [
+        1,
+        2
+      ]
+    },
+    "fixed": {
+      "source": "30b9027f71b72bf2609404d2c3cd4f17123761d69d9f15824ea7e8509fe539ed",
+      "update": 3,
+      "local": 106,
+      "step": 35,
+      "written_global": 35,
+      "progress": {
+        "global_snapshot_counts_since_update": 2,
+        "global_snapshot_decisions": 35,
+        "global_snapshot_seat_matches": 6,
+        "global_snapshot_counts_through_update": 3
+      },
+      "seats": 18,
+      "changes": [
+        1,
+        2
+      ]
+    },
+    "direct": {
+      "source": "30b9027f71b72bf2609404d2c3cd4f17123761d69d9f15824ea7e8509fe539ed",
+      "update": 2,
+      "local": 76,
+      "step": 40,
+      "written_global": 76,
+      "progress": {
+        "global_snapshot_counts_since_update": 0,
+        "global_snapshot_decisions": 76,
+        "global_snapshot_seat_matches": 12,
+        "global_snapshot_counts_through_update": 2
+      },
+      "seats": 12,
+      "changes": [
+        1
+      ]
+    }
+  },
+  "equal_tensors": {
+    "model": 48,
+    "critic": 8,
+    "population": 48,
+    "rng": 2
+  },
+  "common_progress": {
+    "updates": 3,
+    "decisions": 144,
+    "rounds": 0,
+    "matches": 0,
+    "samples": 0,
+    "learner_rows": 38
+  }
+}

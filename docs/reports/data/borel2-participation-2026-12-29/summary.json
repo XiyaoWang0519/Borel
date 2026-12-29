@@ -1,0 +1,662 @@
+{
+  "segments": {
+    "26381": {
+      "start": 13,
+      "reviewed_through": 800,
+      "assigned_tables": 71960,
+      "decisions": 51576832,
+      "learner_rows": 31143886,
+      "update_samples": 31123579,
+      "snapshot_decisions": 18656414,
+      "snapshot_seat_matches": 107642,
+      "carried_rows": 20307,
+      "rule_decisions": 1776532,
+      "mix": {
+        "tables_by_snapshot_count": [
+          9142,
+          26999,
+          26814,
+          9005
+        ],
+        "learner_by_mate_and_rival_count": [
+          [
+            36568,
+            53998,
+            17860
+          ],
+          [
+            26999,
+            35768,
+            9005
+          ]
+        ],
+        "learner_seats": 180198,
+        "learners_per_table": 2.50414118954975,
+        "all_current": 0.12704280155642023,
+        "partner_snapshot": 0.3982952086038691,
+        "any_rival_snapshot": 0.6472380381580262,
+        "partner_and_rival_snapshot": 0.248465576754459
+      },
+      "seats_by_pool": {
+        "recent_only": 52502,
+        "archive_only": 49407,
+        "overlap": 5733
+      },
+      "ages": {
+        "at_most_seven": 58235,
+        "above_thousand": 0,
+        "above_four_thousand": 0,
+        "maximum": 767,
+        "quantiles": [
+          3.0,
+          7.0,
+          128.0,
+          456.0
+        ]
+      },
+      "update_seconds": 9491.220788266168,
+      "first_update": {
+        "collected": 39696,
+        "used": 24332,
+        "carry": 15364
+      },
+      "update_samples_range": [
+        24332,
+        42763
+      ],
+      "rate_quantiles": [
+        3078.484577974229,
+        3266.2275887622395,
+        3554.2963148208646
+      ],
+      "learned_per_update_second": 3279.196606455256
+    },
+    "26427": {
+      "start": 800,
+      "reviewed_through": 1600,
+      "assigned_tables": 66672,
+      "decisions": 52428800,
+      "learner_rows": 31654144,
+      "update_samples": 31632378,
+      "snapshot_decisions": 19112087,
+      "snapshot_seat_matches": 99956,
+      "carried_rows": 21766,
+      "rule_decisions": 1662569,
+      "mix": {
+        "tables_by_snapshot_count": [
+          8300,
+          24980,
+          25200,
+          8192
+        ],
+        "learner_by_mate_and_rival_count": [
+          [
+            33200,
+            49960,
+            16776
+          ],
+          [
+            24980,
+            33624,
+            8192
+          ]
+        ],
+        "learner_seats": 166732,
+        "learners_per_table": 2.5007799376049915,
+        "all_current": 0.12449004079673626,
+        "partner_snapshot": 0.40061895736871145,
+        "any_rival_snapshot": 0.6510567857399899,
+        "partner_and_rival_snapshot": 0.2507976873065758
+      },
+      "seats_by_pool": {
+        "recent_only": 46856,
+        "archive_only": 49172,
+        "overlap": 3928
+      },
+      "ages": {
+        "at_most_seven": 50784,
+        "above_thousand": 11636,
+        "above_four_thousand": 0,
+        "maximum": 1567,
+        "quantiles": [
+          3.0,
+          7.0,
+          677.0,
+          1241.0
+        ]
+      },
+      "update_seconds": 10008.701998417055,
+      "first_update": {
+        "collected": 38796,
+        "used": 18498,
+        "carry": 20298
+      },
+      "update_samples_range": [
+        18498,
+        42265
+      ],
+      "rate_quantiles": [
+        3007.9837122185113,
+        3160.97514922187,
+        3330.7557652127016
+      ],
+      "learned_per_update_second": 3160.487544239291
+    },
+    "26434": {
+      "start": 1600,
+      "reviewed_through": 2400,
+      "assigned_tables": 65677,
+      "decisions": 52428800,
+      "learner_rows": 31735513,
+      "update_samples": 31713179,
+      "snapshot_decisions": 19062794,
+      "snapshot_seat_matches": 98397,
+      "carried_rows": 22334,
+      "rule_decisions": 1630493,
+      "mix": {
+        "tables_by_snapshot_count": [
+          8313,
+          24634,
+          24427,
+          8303
+        ],
+        "learner_by_mate_and_rival_count": [
+          [
+            33252,
+            49268,
+            16194
+          ],
+          [
+            24634,
+            32660,
+            8303
+          ]
+        ],
+        "learner_seats": 164311,
+        "learners_per_table": 2.501804284604961,
+        "all_current": 0.12657399089483382,
+        "partner_snapshot": 0.3992246410769821,
+        "any_rival_snapshot": 0.647704657630956,
+        "partner_and_rival_snapshot": 0.24930162922750151
+      },
+      "seats_by_pool": {
+        "recent_only": 46124,
+        "archive_only": 48272,
+        "overlap": 4001
+      },
+      "ages": {
+        "at_most_seven": 50125,
+        "above_thousand": 34816,
+        "above_four_thousand": 0,
+        "maximum": 2367,
+        "quantiles": [
+          3.0,
+          7.0,
+          1377.0,
+          2040.0
+        ]
+      },
+      "update_seconds": 9161.124882472039,
+      "first_update": {
+        "collected": 40579,
+        "used": 12074,
+        "carry": 28505
+      },
+      "update_samples_range": [
+        12074,
+        42173
+      ],
+      "rate_quantiles": [
+        3310.010030197528,
+        3465.6791622806168,
+        3617.7084215720974
+      ],
+      "learned_per_update_second": 3461.7123341126767
+    },
+    "26687": {
+      "start": 2400,
+      "reviewed_through": 3200,
+      "assigned_tables": 64584,
+      "decisions": 52428800,
+      "learner_rows": 31804732,
+      "update_samples": 31783250,
+      "snapshot_decisions": 19018879,
+      "snapshot_seat_matches": 97021,
+      "carried_rows": 21482,
+      "rule_decisions": 1605189,
+      "mix": {
+        "tables_by_snapshot_count": [
+          7933,
+          24293,
+          24346,
+          8012
+        ],
+        "learner_by_mate_and_rival_count": [
+          [
+            31732,
+            48586,
+            16100
+          ],
+          [
+            24293,
+            32592,
+            8012
+          ]
+        ],
+        "learner_seats": 161315,
+        "learners_per_table": 2.4977548618852965,
+        "all_current": 0.12283228044097609,
+        "partner_snapshot": 0.40229984812323716,
+        "any_rival_snapshot": 0.6526981371850107,
+        "partner_and_rival_snapshot": 0.2517062889377925
+      },
+      "seats_by_pool": {
+        "recent_only": 45438,
+        "archive_only": 47729,
+        "overlap": 3854
+      },
+      "ages": {
+        "at_most_seven": 49292,
+        "above_thousand": 42459,
+        "above_four_thousand": 0,
+        "maximum": 3167,
+        "quantiles": [
+          3.0,
+          7.0,
+          2181.0,
+          2836.0
+        ]
+      },
+      "update_seconds": 9859.934036320177,
+      "first_update": {
+        "collected": 41052,
+        "used": 10814,
+        "carry": 30238
+      },
+      "update_samples_range": [
+        10814,
+        43945
+      ],
+      "rate_quantiles": [
+        3073.62455680473,
+        3233.023656114373,
+        3356.6481792095187
+      ],
+      "learned_per_update_second": 3223.474911994626
+    },
+    "26769": {
+      "start": 3200,
+      "reviewed_through": 3720,
+      "assigned_tables": 41950,
+      "decisions": 34078720,
+      "learner_rows": 20703937,
+      "update_samples": 20681189,
+      "snapshot_decisions": 12336801,
+      "snapshot_seat_matches": 62985,
+      "carried_rows": 22748,
+      "rule_decisions": 1037982,
+      "mix": {
+        "tables_by_snapshot_count": [
+          5172,
+          15818,
+          15713,
+          5247
+        ],
+        "learner_by_mate_and_rival_count": [
+          [
+            20688,
+            31636,
+            10612
+          ],
+          [
+            15818,
+            20814,
+            5247
+          ]
+        ],
+        "learner_seats": 104815,
+        "learners_per_table": 2.4985697258641237,
+        "all_current": 0.1232896305125149,
+        "partner_snapshot": 0.3995515908982493,
+        "any_rival_snapshot": 0.6517101559891237,
+        "partner_and_rival_snapshot": 0.24863807661117207
+      },
+      "seats_by_pool": {
+        "recent_only": 29113,
+        "archive_only": 31093,
+        "overlap": 2779
+      },
+      "ages": {
+        "at_most_seven": 31892,
+        "above_thousand": 29232,
+        "above_four_thousand": 0,
+        "maximum": 3687,
+        "quantiles": [
+          3.0,
+          7.0,
+          2860.0,
+          3444.0
+        ]
+      },
+      "update_seconds": 5891.309231120336,
+      "first_update": {
+        "collected": 40895,
+        "used": 12108,
+        "carry": 28787
+      },
+      "update_samples_range": [
+        12108,
+        42572
+      ],
+      "rate_quantiles": [
+        3328.3645888806846,
+        3521.6072773292994,
+        3659.5949552051698
+      ],
+      "learned_per_update_second": 3510.457215647991
+    },
+    "27296": {
+      "start": 3720,
+      "reviewed_through": 10241,
+      "assigned_tables": 492108,
+      "decisions": 427360256,
+      "learner_rows": 255776351,
+      "update_samples": 255752099,
+      "snapshot_decisions": 159029899,
+      "snapshot_seat_matches": 738380,
+      "carried_rows": 24252,
+      "rule_decisions": 12554006,
+      "mix": {
+        "tables_by_snapshot_count": [
+          61348,
+          184295,
+          185310,
+          61155
+        ],
+        "learner_by_mate_and_rival_count": [
+          [
+            245392,
+            368590,
+            122432
+          ],
+          [
+            184295,
+            248188,
+            61155
+          ]
+        ],
+        "learner_seats": 1230052,
+        "learners_per_table": 2.4995570078112936,
+        "all_current": 0.12466369170994984,
+        "partner_snapshot": 0.40131474116541416,
+        "any_rival_snapshot": 0.6506757437896934,
+        "partner_and_rival_snapshot": 0.2514877419816398
+      },
+      "seats_by_pool": {
+        "recent_only": 345738,
+        "archive_only": 364038,
+        "overlap": 28604
+      },
+      "ages": {
+        "at_most_seven": 374342,
+        "above_thousand": 236597,
+        "above_four_thousand": 3147,
+        "maximum": 4031,
+        "quantiles": [
+          3.0,
+          7.0,
+          1608.0,
+          3668.0
+        ]
+      },
+      "update_seconds": 81769.85208767996,
+      "first_update": {
+        "collected": 41002,
+        "used": 11879,
+        "carry": 29123
+      },
+      "update_samples_range": [
+        11879,
+        43031
+      ],
+      "rate_quantiles": [
+        2854.01445415526,
+        3136.5868085057987,
+        3406.0384427571057
+      ],
+      "learned_per_update_second": 3127.7065137131813
+    },
+    "27457": {
+      "start": 10241,
+      "reviewed_through": 12506,
+      "assigned_tables": 165483,
+      "decisions": 148439040,
+      "learner_rows": 89018079,
+      "update_samples": 88993880,
+      "snapshot_decisions": 55167334,
+      "snapshot_seat_matches": 247639,
+      "carried_rows": 24199,
+      "rule_decisions": 4253627,
+      "mix": {
+        "tables_by_snapshot_count": [
+          21003,
+          61891,
+          62019,
+          20570
+        ],
+        "learner_by_mate_and_rival_count": [
+          [
+            84012,
+            123782,
+            41328
+          ],
+          [
+            61891,
+            82710,
+            20570
+          ]
+        ],
+        "learner_seats": 414293,
+        "learners_per_table": 2.5035381277835187,
+        "all_current": 0.12691938144703685,
+        "partner_snapshot": 0.39868160939238656,
+        "any_rival_snapshot": 0.6478265382229484,
+        "partner_and_rival_snapshot": 0.24929216762050047
+      },
+      "seats_by_pool": {
+        "recent_only": 116206,
+        "archive_only": 121636,
+        "overlap": 9797
+      },
+      "ages": {
+        "at_most_seven": 126003,
+        "above_thousand": 102345,
+        "above_four_thousand": 701,
+        "maximum": 4031,
+        "quantiles": [
+          3.0,
+          7.0,
+          2293.0,
+          3525.0
+        ]
+      },
+      "update_seconds": 27804.25154419476,
+      "first_update": {
+        "collected": 40962,
+        "used": 8084,
+        "carry": 32878
+      },
+      "update_samples_range": [
+        8084,
+        45118
+      ],
+      "rate_quantiles": [
+        3011.596651492338,
+        3209.6532407494637,
+        3380.1517411144537
+      ],
+      "learned_per_update_second": 3200.7292071338275
+    },
+    "27769": {
+      "start": 12506,
+      "reviewed_through": 16824,
+      "assigned_tables": 301167,
+      "decisions": 282984448,
+      "learner_rows": 170741453,
+      "update_samples": 170718337,
+      "snapshot_decisions": 104395927,
+      "snapshot_seat_matches": 452307,
+      "carried_rows": 23116,
+      "rule_decisions": 7847068,
+      "mix": {
+        "tables_by_snapshot_count": [
+          37517,
+          112945,
+          112753,
+          37952
+        ],
+        "learner_by_mate_and_rival_count": [
+          [
+            150068,
+            225890,
+            75426
+          ],
+          [
+            112945,
+            150080,
+            37952
+          ]
+        ],
+        "learner_seats": 752361,
+        "learners_per_table": 2.498152187988724,
+        "all_current": 0.12457208127052433,
+        "partner_snapshot": 0.40004333026299876,
+        "any_rival_snapshot": 0.650416488892965,
+        "partner_and_rival_snapshot": 0.2499225770607461
+      },
+      "seats_by_pool": {
+        "recent_only": 211877,
+        "archive_only": 222975,
+        "overlap": 17455
+      },
+      "ages": {
+        "at_most_seven": 229332,
+        "above_thousand": 151383,
+        "above_four_thousand": 1653,
+        "maximum": 4031,
+        "quantiles": [
+          3.0,
+          7.0,
+          1736.0,
+          3580.0
+        ]
+      },
+      "update_seconds": 40953.857122464746,
+      "first_update": {
+        "collected": 41197,
+        "used": 5969,
+        "carry": 35228
+      },
+      "update_samples_range": [
+        5969,
+        46362
+      ],
+      "rate_quantiles": [
+        3785.345691577299,
+        4197.576668419339,
+        4522.498306226232
+      ],
+      "learned_per_update_second": 4168.553318177069
+    }
+  },
+  "overall": {
+    "assigned_tables": 1269601,
+    "decisions": 1101725696,
+    "learner_rows": 662578095,
+    "update_samples": 662397891,
+    "snapshot_decisions": 406780135,
+    "snapshot_seat_matches": 1904327,
+    "carried_rows": 180204,
+    "rule_decisions": 32367466,
+    "mix": {
+      "tables_by_snapshot_count": [
+        158728,
+        475855,
+        476582,
+        158436
+      ],
+      "learner_by_mate_and_rival_count": [
+        [
+          634912,
+          951710,
+          316728
+        ],
+        [
+          475855,
+          636436,
+          158436
+        ]
+      ],
+      "learner_seats": 3174077,
+      "learners_per_table": 2.5000586798529616,
+      "all_current": 0.12502195571679606,
+      "partner_snapshot": 0.4003453602417333,
+      "any_rival_snapshot": 0.6500503926023219,
+      "partner_and_rival_snapshot": 0.25042618688834584
+    }
+  },
+  "design": {
+    "0.5": {
+      "tables_by_snapshot_count": [
+        0.125,
+        0.375,
+        0.375,
+        0.125
+      ],
+      "learner_by_mate_and_rival_count": [
+        [
+          0.5,
+          0.75,
+          0.25
+        ],
+        [
+          0.375,
+          0.5,
+          0.125
+        ]
+      ],
+      "learner_seats": 2.5,
+      "learners_per_table": 2.5,
+      "all_current": 0.125,
+      "partner_snapshot": 0.4,
+      "any_rival_snapshot": 0.65,
+      "partner_and_rival_snapshot": 0.25
+    },
+    "0.25": {
+      "tables_by_snapshot_count": [
+        0.421875,
+        0.421875,
+        0.140625,
+        0.015625
+      ],
+      "learner_by_mate_and_rival_count": [
+        [
+          1.6875,
+          0.84375,
+          0.09375
+        ],
+        [
+          0.421875,
+          0.1875,
+          0.015625
+        ]
+      ],
+      "learner_seats": 3.25,
+      "learners_per_table": 3.25,
+      "all_current": 0.421875,
+      "partner_snapshot": 0.19230769230769232,
+      "any_rival_snapshot": 0.35096153846153844,
+      "partner_and_rival_snapshot": 0.0625
+    }
+  }
+}

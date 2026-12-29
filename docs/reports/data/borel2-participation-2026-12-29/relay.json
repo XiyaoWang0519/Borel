@@ -1,0 +1,154 @@
+{
+  "runs": {
+    "first": {
+      "source": "b2c3a13e35710742ea2e7a3c0042343edbda3e1c0f3be09dc3a02f264b944ee5",
+      "update": 1,
+      "local": 235,
+      "step": 235,
+      "written_global": 235,
+      "progress": {
+        "global_snapshot_counts_since_update": 0,
+        "global_snapshot_decisions": 235,
+        "global_snapshot_seat_matches": 6
+      },
+      "samples": 67,
+      "minibatches": 1,
+      "seats": 6,
+      "changes": []
+    },
+    "middle": {
+      "source": "f81adbe56e490d7e80cc874f3cec80efa15a0ebaff2b2374372510ab36d35d7e",
+      "update": 2,
+      "local": 462,
+      "step": 227,
+      "written_global": null,
+      "progress": {
+        "global_snapshot_counts_since_update": 0,
+        "global_snapshot_decisions": 235,
+        "global_snapshot_seat_matches": 6
+      },
+      "samples": 76,
+      "minibatches": 1,
+      "seats": 12,
+      "changes": [
+        1
+      ]
+    },
+    "origin": {
+      "source": "7fd2a167e470cc3da9003d877dc88343070b78315bbcabc158d1146911518f0a",
+      "update": 3,
+      "local": 711,
+      "step": 249,
+      "written_global": 484,
+      "progress": {
+        "global_snapshot_counts_since_update": 0,
+        "global_snapshot_decisions": 484,
+        "global_snapshot_seat_matches": 12
+      },
+      "samples": 56,
+      "minibatches": 1,
+      "seats": 18,
+      "changes": [
+        1,
+        2
+      ]
+    },
+    "fixed": {
+      "source": "30b9027f71b72bf2609404d2c3cd4f17123761d69d9f15824ea7e8509fe539ed",
+      "update": 3,
+      "local": 711,
+      "step": 249,
+      "written_global": 249,
+      "progress": {
+        "global_snapshot_counts_since_update": 2,
+        "global_snapshot_decisions": 249,
+        "global_snapshot_seat_matches": 6,
+        "global_snapshot_counts_through_update": 3
+      },
+      "samples": 56,
+      "minibatches": 1,
+      "seats": 18,
+      "changes": [
+        1,
+        2
+      ]
+    },
+    "direct": {
+      "source": "30b9027f71b72bf2609404d2c3cd4f17123761d69d9f15824ea7e8509fe539ed",
+      "update": 2,
+      "local": 468,
+      "step": 233,
+      "written_global": 468,
+      "progress": {
+        "global_snapshot_counts_since_update": 0,
+        "global_snapshot_decisions": 468,
+        "global_snapshot_seat_matches": 12,
+        "global_snapshot_counts_through_update": 2
+      },
+      "samples": 53,
+      "minibatches": 1,
+      "seats": 12,
+      "changes": [
+        1
+      ]
+    },
+    "old_again": {
+      "source": "f81adbe56e490d7e80cc874f3cec80efa15a0ebaff2b2374372510ab36d35d7e",
+      "update": 4,
+      "local": 944,
+      "step": 233,
+      "written_global": null,
+      "progress": {
+        "global_snapshot_counts_since_update": 2,
+        "global_snapshot_decisions": 249,
+        "global_snapshot_seat_matches": 6,
+        "global_snapshot_counts_through_update": 3
+      },
+      "samples": 72,
+      "minibatches": 1,
+      "seats": 24,
+      "changes": [
+        1,
+        2,
+        3
+      ]
+    },
+    "fixed_again": {
+      "source": "30b9027f71b72bf2609404d2c3cd4f17123761d69d9f15824ea7e8509fe539ed",
+      "update": 5,
+      "local": 1180,
+      "step": 236,
+      "written_global": 236,
+      "progress": {
+        "global_snapshot_counts_since_update": 4,
+        "global_snapshot_decisions": 236,
+        "global_snapshot_seat_matches": 6,
+        "global_snapshot_counts_through_update": 5
+      },
+      "samples": 60,
+      "minibatches": 1,
+      "seats": 30,
+      "changes": [
+        1,
+        2,
+        3,
+        4
+      ]
+    }
+  },
+  "equal_tensors": {
+    "model": 48,
+    "critic": 8,
+    "optimizer": 168,
+    "population": 192,
+    "rng": 2
+  },
+  "common_progress": {
+    "updates": 3,
+    "decisions": 960,
+    "rounds": 12,
+    "matches": 0,
+    "samples": 199,
+    "learner_rows": 221
+  }
+}
