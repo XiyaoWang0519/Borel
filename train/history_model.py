@@ -174,11 +174,12 @@ class HistoryActor(nn.Module):
                                                  scorer_width, bias=False)
                 nn.init.zeros_(self.response_bridge.weight)
         # Preserve the original head order and fork the RNG so the base actor
-        # and critic are initialised exactly as without heads.
+        # and critic are initialised exactly as without heads. These forks
+        # save only CPU state, so seed only the CPU generator inside them.
         heads = config.aux_head_names
         if heads:
             with torch.random.fork_rng(devices=[]):
-                torch.manual_seed(0x4175)
+                torch.random.default_generator.manual_seed(0x4175)
                 if "next" in heads:
                     self.next_head = nn.Sequential(mlp(width, width, 1, slope), nn.Linear(width, NEXT_LOGITS))
                 if "belief" in heads:
@@ -202,7 +203,7 @@ class HistoryActor(nn.Module):
         # The round summarizer uses its own seed to preserve the other draws.
         if config.round_summary_tokens > 0:
             with torch.random.fork_rng(devices=[]):
-                torch.manual_seed(0x52534D59)
+                torch.random.default_generator.manual_seed(0x52534D59)
                 self.round_summarizer = RoundSummarizer(
                     width, config.heads, config.round_summary_tokens, config.round_summary_layers,
                     config.max_rounds, negative_slope=slope)
@@ -213,7 +214,7 @@ class HistoryActor(nn.Module):
         self.cand_rank_proj = self.cand_rank_norm = self.cand_rank_gate = None
         if config.private_rank_layers > 0:
             with torch.random.fork_rng(devices=[]):
-                torch.manual_seed(0x52414E4B)
+                torch.random.default_generator.manual_seed(0x52414E4B)
                 self.rank_encoder = RankFieldPrivateEncoder(
                     state_width, config.private_rank_width, config.private_rank_layers,
                     config.private_rank_heads, negative_slope=slope)
@@ -230,24 +231,24 @@ class HistoryActor(nn.Module):
         # load_extended_optimizers remaps the parameters that follow these heads.
         if "lead" in heads:
             with torch.random.fork_rng(devices=[]):
-                torch.manual_seed(0x4C454144)
+                torch.random.default_generator.manual_seed(0x4C454144)
                 self.lead_head = nn.Sequential(mlp(scorer_width, width, 2, slope),
                                                nn.Linear(width, LEAD_CLASSES))
         # Borel 2 heads follow the lead head in AUX_HEADS order, each from its own seed.
         if "rank_count" in heads:
             with torch.random.fork_rng(devices=[]):
-                torch.manual_seed(0x524B4354)
+                torch.random.default_generator.manual_seed(0x524B4354)
                 self.rank_count_head = nn.Sequential(mlp(state_width, width, 1, slope),
                                                      nn.Linear(width, RANK_COUNT_LOGITS))
         if "can_beat" in heads:
             with torch.random.fork_rng(devices=[]):
-                torch.manual_seed(0x43424541)
+                torch.random.default_generator.manual_seed(0x43424541)
                 self.can_beat_head = nn.Sequential(mlp(scorer_width, width, 2, slope),
                                                    nn.Linear(width, CAN_BEAT_LOGITS))
         if "branch" in heads:
             # Candidate value for the branch targets (train/history_branch.py).
             with torch.random.fork_rng(devices=[]):
-                torch.manual_seed(0x4252414E)
+                torch.random.default_generator.manual_seed(0x4252414E)
                 self.branch_head = nn.Sequential(mlp(scorer_width, width, 2, slope),
                                                  nn.Linear(width, 1))
 

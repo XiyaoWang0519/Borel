@@ -39,7 +39,7 @@ class HistoryCritic(nn.Module):
         if config.vrpo:
             q_width = config.vrpo_q_width
             with torch.random.fork_rng(devices=[]):
-                torch.manual_seed(0x5652504F)
+                torch.random.default_generator.manual_seed(0x5652504F)
                 self.q_project = nn.Linear(feature_width, q_width)
                 self.q_candidate = nn.Sequential(
                     nn.Linear(config.act_dim, q_width),

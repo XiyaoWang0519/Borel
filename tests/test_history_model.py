@@ -18,6 +18,7 @@ import torch
 
 from eval.policies import load_policy
 from tests.support.history import PLAY, Rollout, Snapshot, valid_token
+from tests.support.models import rank_config
 from train import ckpt, history_model as hm
 from train.ckpt import save_checkpoint
 from train.history_model import (
@@ -102,6 +103,40 @@ def test_fresh_player_never_touches_disk_and_is_seed_deterministic(monkeypatch):
             assert torch.equal(s1[key], s2[key]), key
         assert any(s1[k].dtype.is_floating_point and not torch.equal(s1[k], s3[k]) for k in s1)
     assert isinstance(a1, HistoryActor) and isinstance(c1, HistoryCritic)
+
+
+def optional_config() -> HistoryPolicyConfig:
+    return rank_config(round_summary_tokens=4, vrpo=True, vrpo_q_width=16,
+                       aux_heads="next,belief,outcome,lead,rank_count,can_beat,branch")
+
+
+@pytest.mark.parametrize("device", ["cpu", "meta"])
+def test_optional_layers_preserve_device_seed(monkeypatch, device):
+    # Capture all-device seeding on hosts without an accelerator.
+    seeds = []
+
+    def seed_all(seed):
+        seeds.append(seed)
+        return torch.random.default_generator.manual_seed(seed)
+
+    monkeypatch.setattr(torch, "manual_seed", seed_all)
+    monkeypatch.setattr(torch.random, "manual_seed", seed_all)
+    with torch.device(device):
+        actor, critic = fresh_player(optional_config(), 11)
+    assert seeds == [11]
+    assert all(p.device.type == device for model in (actor, critic) for p in model.parameters())
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_cpu_construction_preserves_cuda_rng_state():
+    cfg = optional_config()
+    with torch.random.fork_rng(devices=[torch.cuda.current_device()]):
+        torch.rand(17, device="cuda")
+        state = torch.cuda.get_rng_state()
+        HistoryActor(cfg)
+        assert torch.equal(torch.cuda.get_rng_state(), state)
+        HistoryCritic(cfg)
+        assert torch.equal(torch.cuda.get_rng_state(), state)
 
 
 # ---- 2. every canonical candidate selectable ------------------------------------------
