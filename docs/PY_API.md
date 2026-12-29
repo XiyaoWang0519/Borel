@@ -94,17 +94,25 @@ candidate list is in [MOVEGEN_SPEC.md](MOVEGEN_SPEC.md).
 | `hash()` | Platform-independent state hash ([coverage](STATE_SPEC.md#hashing-and-serialization)) |
 | `serialize()`, `MatchState.deserialize(blob)` | Native layout with zeroed padding on write. Only the length is checked on read ([contract](STATE_SPEC.md#hashing-and-serialization)) |
 | `determinize_uniform(observer, seed)` | Copy with the unseen cards reshuffled among the other seats, consistent with public information |
-| `determinize_weighted(observer, seed, weights)` | The same with 162 weights, `weights[(r - 1) * 54 + card]` for the seat `r` places after the observer |
+| `determinize_weighted(observer, seed, weights, *, conditional=False)` | The same with 162 weights, `weights[(r - 1) * 54 + card]` for the seat `r` places after the observer |
 
 Both samplers run in the play phase. They reserve publicly known copies
 and respect the maximum power a payer could have kept, excluding wilds.
 Paying a red joker rules out keeping another. An anti-tribute fixes both
 red jokers until played. The uniform sampler gives equal probability to
-each compatible permutation of the remaining copies. The weighted sampler
+each compatible permutation of the remaining copies. By default, the weighted sampler
 deals restricted copies first, weighting a seat by its compatible placements
 times its card weight, then draws by card weight among seats with room.
-Zero weights cannot force an impossible deal. These constraints describe
-the built-in rule profiles. A `MatchState` does not store custom rule overrides.
+If all feasible seats have zero weight for the current copy, this mode
+falls back to the unweighted draw for that copy.
+
+With `conditional=True`, each legal assignment of **remaining physical
+copies** has mass proportional to the product of the selected seat weights.
+Known holdings are fixed first. The sampler sums over all compatible ways
+to fill the remaining seats. A zero total mass raises `ValueError`.
+Both modes require 162 finite nonnegative weights. The public constraints
+describe the built-in rule profiles. A `MatchState` does not store custom
+rule overrides.
 
 | `Engine` | What |
 |---|---|

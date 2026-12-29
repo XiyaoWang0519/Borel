@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <random>
 #include <stdexcept>
 #include <vector>
@@ -102,8 +103,8 @@ int draw_seat(CardId card, const Odds& base, const SeatWeights* weights, std::mt
 // RULES 9. The returned card is already fixed (or publicly played). Every
 // residual copy for a payer must have been in its hand *before* the exchange.
 int deal_restricted(Residual& residual, const RoundState& round, int observer, Room& room,
-                    const SeatWeights* weights, std::mt19937_64& rng) {
-  if (!round.num_tribute_moves) return 0;
+                    const SeatWeights* weights, bool conditional, std::mt19937_64& rng) {
+  if (!conditional && !round.num_tribute_moves) return 0;
   const auto wild = wild_id(round.level);
   auto natural_level = [&](CardId c) { return c != wild && rank_of(c) == round.level; };
   std::array<int, kNumCardIds> forbidden{};  // bits by relative seat
@@ -133,7 +134,8 @@ int deal_restricted(Residual& residual, const RoundState& round, int observer, R
   auto levels_end = pool.begin();
   if (needs_level) levels_end = std::partition(pool.begin(), pool.end(), natural_level);
   const int levels = static_cast<int>(levels_end - pool.begin());
-  const auto end = std::partition(levels_end, pool.end(), [&](CardId c) { return forbidden[c]; });
+  const auto end = conditional ? pool.end() :
+      std::partition(levels_end, pool.end(), [&](CardId c) { return forbidden[c]; });
   const int count = static_cast<int>(end - pool.begin());
   if (needs_level && !levels) throw std::invalid_argument("wild tribute without natural level");
   if (!count) return 0;
@@ -145,37 +147,83 @@ int deal_restricted(Residual& residual, const RoundState& round, int observer, R
   const Room initial = room;
   int size = 1;
   for (int n : initial) size *= 1 + std::min(n, count);
-  std::vector<double> cache(size, -1);
+  // Condition on all the copies at once. Each complete allocation has
+  // the same slot factor, so only the product of its weights matters.
+  // Bound every suffix from its smallest positive factors and sums.
+  // Reserve headroom for the next float factor and use log space when
+  // an ordinary double could underflow or overflow.
+  bool log_space = false;
+  if (conditional) {
+    double lower = 1, upper = 1;
+    for (CardId card : pool) {
+      double smallest = 1, sum = 0;
+      for (int r = 0; r < 3; ++r) {
+        if (!room[r] || (forbidden[card] & (1 << r))) continue;
+        const double w = (*weights)[r][card];
+        if (w > 0) smallest = std::min(smallest, w);
+        sum += w;
+      }
+      lower *= smallest;
+      upper *= std::max(1.0, sum);
+      if (lower < 1e-250 || upper > 1e250) {
+        log_space = true;
+        break;
+      }
+    }
+  }
+  constexpr double zero_mass = -std::numeric_limits<double>::infinity();
+  const double impossible = log_space ? zero_mass : 0.0;
+  std::vector<double> cache(size, std::numeric_limits<double>::quiet_NaN());
+  auto options = [&](auto&& ways, int i, Room left) {
+    Odds w;
+    w.fill(impossible);
+    for (int r = 0; r < 3; ++r) {
+      if (!left[r] || (forbidden[pool[i]] & (1 << r))) continue;
+      Room next = left;
+      --next[r];
+      if (conditional) {
+        const double weight = (*weights)[r][pool[i]];
+        if (!weight) continue;
+        const double suffix = ways(ways, i + 1, next);
+        w[r] = log_space ? std::log(weight) + suffix : weight * suffix;
+      } else {
+        w[r] = left[r] * ways(ways, i + 1, next);
+      }
+    }
+    return w;
+  };
+  auto rescale = [](Odds& log_mass) {
+    const double peak = *std::max_element(log_mass.begin(), log_mass.end());
+    if (std::isfinite(peak))
+      for (double& x : log_mass) x = std::exp(x - peak);
+    return peak;
+  };
   auto ways = [&](auto&& self, int i, Room left) -> double {
     if (i == levels && needs_level) {
       for (int r = 0; r < 3; ++r)
-        if ((needs_level & (1 << r)) && left[r] == initial[r]) return 0;
+        if ((needs_level & (1 << r)) && left[r] == initial[r]) return impossible;
     }
-    if (i == count) return 1;
+    if (i == count) return log_space ? 0.0 : 1.0;
     int key = 0;
     for (int r = 0; r < 3; ++r)
       key = key * (1 + std::min(initial[r], count)) + initial[r] - left[r];
     double& total = cache[key];
-    if (total < 0) {
-      total = 0;
-      for (int r = 0; r < 3; ++r) {
-        if (!left[r] || (forbidden[pool[i]] & (1 << r))) continue;
-        Room next = left;
-        --next[r];
-        total += left[r] * self(self, i + 1, next);
+    if (std::isnan(total)) {
+      Odds w = options(self, i, left);
+      if (log_space) {
+        const double peak = rescale(w);
+        total = peak == zero_mass ? zero_mass : peak + std::log(w[0] + w[1] + w[2]);
+      } else {
+        total = w[0] + w[1] + w[2];
       }
     }
     return total;
   };
   for (int i = 0; i < count; ++i) {
-    Odds base{};
-    for (int r = 0; r < 3; ++r) {
-      if (!room[r] || (forbidden[pool[i]] & (1 << r))) continue;
-      Room next = room;
-      --next[r];
-      base[r] = room[r] * ways(ways, i + 1, next);
-    }
-    const int r = draw_seat(pool[i], base, weights, rng);
+    Odds base = options(ways, i, room);
+    if (conditional && (log_space ? rescale(base) == zero_mass : base == Odds{}))
+      throw std::invalid_argument("no legal deal has positive weight");
+    const int r = draw_seat(pool[i], base, conditional ? nullptr : weights, rng);
     residual.sampled[(observer + r + 1) % 4].add(pool[i]);
     --room[r];
   }
@@ -183,7 +231,7 @@ int deal_restricted(Residual& residual, const RoundState& round, int observer, R
 }
 
 MatchState determinize(const MatchState& source, int observer, uint64_t seed,
-                       const SeatWeights* weights) {
+                       const SeatWeights* weights, bool conditional = false) {
   Residual residual = residual_cards(source, observer);
   auto& [sampled, pool] = residual;
   Room room{};
@@ -193,7 +241,7 @@ MatchState determinize(const MatchState& source, int observer, uint64_t seed,
   }
   std::mt19937_64 rng(seed);
   std::shuffle(pool.begin(), pool.end(), rng);
-  size_t at = deal_restricted(residual, source.round, observer, room, weights, rng);
+  size_t at = deal_restricted(residual, source.round, observer, room, weights, conditional, rng);
   // Keep the existing seed-to-deal mapping when no restrictions apply.
   if (weights) {
     for (; at < pool.size(); ++at) {
@@ -225,12 +273,12 @@ MatchState determinize_uniform(const MatchState& source, int observer, uint64_t 
 }
 
 MatchState determinize_weighted(const MatchState& source, int observer, uint64_t seed,
-                                const SeatWeights& weights) {
+                                const SeatWeights& weights, bool conditional) {
   for (const auto& row : weights)
     for (const float w : row)
       if (!(w >= 0.0f) || !std::isfinite(w))
         throw std::invalid_argument("seat weights must be finite and nonnegative");
-  return determinize(source, observer, seed, &weights);
+  return determinize(source, observer, seed, &weights, conditional);
 }
 
 }  // namespace gd

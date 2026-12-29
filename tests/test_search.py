@@ -176,7 +176,7 @@ def test_history_search_checkpoint_duplicate_lifecycle(tmp_path):
     assert search.blueprint.stream is not opponent.stream
 
 
-def history_late_root(layers, seed):
+def history_late_root(layers, seed, **options):
     """A tiny history policy that played match 33 to a late root with more than four actions,
     and its stream arrays at that root."""
     import torch
@@ -185,7 +185,7 @@ def history_late_root(layers, seed):
     from tests.helpers import tiny_actor
 
     torch.set_num_threads(1)
-    base = HistoryPolicy(tiny_actor(seed, layers=layers, heads=2, critic_layers=1))
+    base = HistoryPolicy(tiny_actor(seed, layers=layers, heads=2, critic_layers=1, **options))
     base.start_match()
     engine, state = gd.Engine(), gd.MatchState()
     engine.auto_pass = False
@@ -274,6 +274,8 @@ def test_search_typed_spec(tmp_path):
     ckpt, _ = make_checkpoint(tmp_path, aux_heads="belief")
     assert load_policy(f"search@sampler=belief,time_ms=1e2:{ckpt}").config == SearchConfig(
         sampler="belief", time_ms=100.0)
+    assert load_policy(f"search@sampler=conditional,belief_floor=0.2:{ckpt}").config == SearchConfig(
+        sampler="conditional", belief_floor=0.2)
     assert load_policy(f"search@time_ms=0.000001:{ckpt}").config == SearchConfig(time_ms=0.000001)
     for n in (30, 40):
         assert load_policy(f"search@unseen_threshold={n}:{ckpt}").config == SearchConfig(
@@ -297,3 +299,81 @@ def test_search_spec_keeps_numeric_spelling_types():
                 "time_ms=nan", "time_ms=inf", "max_worlds=x"):
         with pytest.raises(ValueError):
             config(bad)
+
+
+@pytest.mark.parametrize("sampler", ["belief", "conditional"])
+def test_weighted_search_needs_a_current_root_and_uses_the_requested_law(sampler):
+    import numpy as np
+
+    cfg = SearchConfig(sampler=sampler, belief_floor=0.18)
+    with pytest.raises(TypeError, match="belief head"):
+        SearchPolicy(GreedyPolicy(), cfg)
+    base, engine, state, actions, _ = history_late_root(layers=1, seed=3, aux_heads="belief")
+    policy = SearchPolicy(base, cfg)
+    seat = state.to_move
+    with pytest.raises(RuntimeError, match="root"):
+        policy.sample_world(state, seat, random.Random(3))
+    policy._root_log_probs(engine, state, actions)
+    weights = np.array(policy._world_weights).reshape(3, 54)
+    np.testing.assert_allclose(weights.sum(axis=0), 1., atol=2e-7)
+    assert (weights >= 0.06 - 1e-7).all()
+    for seed in range(8):
+        got = policy.sample_world(state, seat, random.Random(seed))
+        expected = state.determinize_weighted(seat, random.Random(seed).getrandbits(64),
+                                              policy._world_weights, conditional=sampler == "conditional")
+        assert [got.hand(s) for s in range(4)] == [expected.hand(s) for s in range(4)]
+    policy.start_match(7)
+    with pytest.raises(RuntimeError, match="root"):
+        policy.sample_world(state, seat, random.Random(3))
+
+
+def test_conditional_search_keeps_hidden_truth_out_of_scalar_and_batched_branches():
+    import numpy as np
+
+    base, engine, state, actions, original = history_late_root(layers=2, seed=5, aux_heads="belief")
+    seat = state.to_move
+    alternate = state.determinize_uniform(seat, 991)
+    assert any(alternate.hand(s) != state.hand(s) for s in range(4))
+    results = []
+    for batch in (0, 5):
+        policy = SearchPolicy(base, SearchConfig(sampler="conditional", time_ms=60000, max_actions=0,
+                              min_worlds=4, max_worlds=4, max_rollout_steps=0,
+                              rollout_batch_size=batch, rollout_kv_cache=bool(batch)))
+        for root in (state, alternate):
+            choice = policy.select(engine, root, engine.legal_actions(root), random.Random(765))
+            record = policy.decisions[-1]
+            assert record["worlds"] == 4 and record["sampler"] == "conditional"
+            results.append((choice, record["means"], policy._world_weights))
+            for before, after in zip(original, base.stream.arrays(), strict=True):
+                np.testing.assert_array_equal(before, after)
+    assert all(item == results[0] for item in results[1:])
+
+
+def test_conditional_requires_mass_on_a_complete_deal():
+    engine, state = late_state()
+    seat = state.to_move
+    # Each residual copy has a positive weight, but not enough seats can accept any.
+    weights = [1.] * 54 + [0.] * 108
+    assert sum(bool(state.hand(s)) for s in range(4) if s != seat) > 1
+    with pytest.raises(ValueError, match="positive weight"):
+        state.determinize_weighted(seat, 11, weights, conditional=True)
+    for bad in ([-1.], [float("inf")], [float("nan")]):
+        with pytest.raises(ValueError, match="finite and nonnegative"):
+            state.determinize_weighted(seat, 11, bad + [1.] * 161, conditional=True)
+    with pytest.raises(ValueError, match="3 x 54"):
+        state.determinize_weighted(seat, 11, [], conditional=True)
+
+
+@pytest.mark.parametrize("scales", [(1e30, 1e25, 1e35), (1e-34, 1e-29, 1e-24)])
+def test_conditional_handles_overflow_and_underflow_of_full_hand_products(scales):
+    engine, state = gd.Engine(), gd.MatchState()
+    engine.new_match(state, 9505)
+    seat = state.to_move
+    # Each seat holds exactly 27 cards. Multiplying every weight of one seat
+    # by a common factor rescales all deals by the same factor to power 27.
+    unit = [1.] * 162
+    weights = [s for s in scales for _ in range(54)]
+    for seed in range(8):
+        expected = state.determinize_weighted(seat, seed, unit, conditional=True)
+        actual = state.determinize_weighted(seat, seed, weights, conditional=True)
+        assert [actual.hand(i) for i in range(4)] == [expected.hand(i) for i in range(4)]

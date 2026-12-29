@@ -50,6 +50,15 @@ gd::MatchState greedy_steps(const gd::DealSpec& d, int steps) {
   return state;
 }
 
+// Positive weights keep all legal assignments in the support.
+gd::MatchState conditional_sample(const gd::MatchState& state, int seat, uint64_t seed) {
+  gd::SeatWeights w{};
+  for (int r = 0; r < 3; ++r)
+    for (int c = 0; c < gd::kNumCardIds; ++c)
+      w[r][c] = static_cast<float>(1 + (17 * r + c) % 13);
+  return gd::determinize_weighted(state, seat, seed, w, true);
+}
+
 }  // namespace
 
 TEST("a payer of a natural level card cannot have kept a joker in a legal endgame") {
@@ -73,7 +82,7 @@ TEST("a payer of a natural level card cannot have kept a joker in a legal endgam
     auto weighted = gd::determinize_weighted(state, 1, seed, biased);
     CHECK(uniform.round.hands == gd::determinize_uniform(alternate, 1, seed).round.hands);
     CHECK(weighted.round.hands == gd::determinize_weighted(alternate, 1, seed, biased).round.hands);
-    for (const auto& world : {uniform, weighted}) {
+    for (const auto& world : {uniform, weighted, conditional_sample(state, 1, seed)}) {
       check_conservation(world);
       CHECK(world.round.held_red_joker == alternate.round.held_red_joker);
       CHECK_EQ(world.round.hands[0].count(gd::kRJ), 1);
@@ -95,7 +104,8 @@ TEST("a lowest-card return constrains the returner even when beliefs favour lowe
   gd::SeatWeights biased{};
   biased[1].fill(1);
   for (const auto& world : {gd::determinize_uniform(state, 2, 37),
-                            gd::determinize_weighted(state, 2, 37, biased)}) {
+                            gd::determinize_weighted(state, 2, 37, biased),
+                            conditional_sample(state, 2, 37)}) {
     check_conservation(world);
     for (auto c : world.round.hands[0].to_vector())
       CHECK(gd::power(gd::rank_of(c), d.level) >= minimum);
@@ -114,7 +124,8 @@ TEST("double tribute excludes a second red and higher naturals but permits kept 
   bool saw_wild = false;
   for (int seed = 0; seed < 32; ++seed) {
     for (const auto& world : {gd::determinize_uniform(state, 2, seed),
-                              gd::determinize_weighted(state, 2, seed, biased)}) {
+                              gd::determinize_weighted(state, 2, seed, biased),
+                              conditional_sample(state, 2, seed)}) {
       check_conservation(world);
       CHECK_EQ(world.round.hands[0].count(gd::kRJ), 2);
       for (auto c : world.round.hands[3].to_vector()) {
@@ -146,7 +157,8 @@ TEST("a Botzone wild tribute requires a natural level card even under contrary w
   biased[0].fill(1);
   for (int seed = 0; seed < 16; ++seed) {
     for (const auto& world : {gd::determinize_uniform(state, 1, seed),
-                              gd::determinize_weighted(state, 1, seed, biased)}) {
+                              gd::determinize_weighted(state, 1, seed, biased),
+                              conditional_sample(state, 1, seed)}) {
       check_conservation(world);
       CHECK(gd::make_view(world.round.hands[3], d.level).rank_count[d.level] > 0);
     }
@@ -204,6 +216,10 @@ TEST("uniform determinization respects anti-tribute red joker holders") {
   for (int seed = 0; seed < 30; ++seed) {
     const auto sample = gd::determinize_uniform(state, 0, seed);
     const auto alternate = gd::determinize_uniform(same_information, 0, seed);
+    const auto conditioned = conditional_sample(state, 0, seed);
+    CHECK(conditioned.round.hands == conditional_sample(same_information, 0, seed).round.hands);
+    for (int seat = 0; seat < 4; ++seat)
+      CHECK_EQ(conditioned.round.hands[seat].count(gd::kRJ), state.round.hands[seat].count(gd::kRJ));
     CHECK(sample.round.hands == alternate.round.hands);
     for (int seat = 0; seat < 4; ++seat)
       CHECK_EQ(sample.round.hands[seat].count(gd::kRJ),
@@ -315,5 +331,69 @@ TEST("uniform determinized clone replays the same actions") {
     engine.apply(a, action);
     engine.apply(b, action);
     CHECK_EQ(a.hash(), b.hash());
+  }
+}
+
+TEST("conditional sampling counts each unseen copy and its feasible suffix") {
+  auto d = tribute_deal();
+  d.has_prev = false;
+  auto state = greedy_steps(d, 0);
+  // Observer 1 holds one red joker. Of the other three seats, 0 holds
+  // one card, 2 holds two and 3 has finished. Only BJ, BJ, RJ remain.
+  for (int seat : {0, 2, 3}) {
+    auto& hand = state.round.hands[seat];
+    for (gd::CardId card : hand.to_vector()) {
+      if (card == gd::kRJ || card == gd::kBJ) continue;
+      hand.remove(card);
+      state.round.played[seat].add(card);
+    }
+  }
+  CHECK_EQ(state.round.hands[0].size(), 1);
+  CHECK_EQ(state.round.hands[2].size(), 2);
+  CHECK_EQ(state.round.hands[3].size(), 0);
+  gd::SeatWeights weights{};
+  weights[0][gd::kBJ] = weights[0][gd::kRJ] = weights[2][gd::kBJ] = 1;
+  weights[2][gd::kRJ] = 3;
+  int red = 0;
+  for (int seed = 0; seed < 6000; ++seed) {
+    const auto world = gd::determinize_weighted(state, 1, seed, weights, true);
+    red += world.round.hands[0].count(gd::kRJ);
+  }
+  // Red has weight three. Either black copy has weight one.
+  CHECK(3420 < red && red < 3780);
+  weights[0][gd::kRJ] = 0;
+  for (int seed = 0; seed < 64; ++seed) {
+    const auto world = gd::determinize_weighted(state, 1, seed, weights, true);
+    CHECK_EQ(world.round.hands[0].count(gd::kRJ), 1);
+    check_conservation(world);
+  }
+  weights[2][gd::kRJ] = 0;
+  bool threw = false;
+  try {
+    gd::determinize_weighted(state, 1, 7, weights, true);
+  } catch (const std::invalid_argument&) {
+    threw = true;
+  }
+  CHECK(threw);
+}
+
+TEST("conditional sampling ignores private cards and common weight factors") {
+  gd::Engine engine;
+  gd::MatchState state;
+  engine.new_match(state, 321);
+  gd::MatchState alternate = state;
+  std::swap(alternate.round.hands[1], alternate.round.hands[2]);
+  gd::SeatWeights unit{}, scaled{};
+  for (auto& row : unit) row.fill(1);
+  // The product of the weights of any one deal would underflow even in FP64.
+  scaled[0].fill(1e-30f);
+  scaled[1].fill(1e-20f);
+  scaled[2].fill(1e-10f);
+  for (int seed = 0; seed < 8; ++seed) {
+    auto a = gd::determinize_weighted(state, 0, seed, unit, true);
+    auto b = gd::determinize_weighted(alternate, 0, seed, scaled, true);
+    CHECK(a.round.hands == b.round.hands);
+    CHECK(a.round.hands[0] == state.round.hands[0]);
+    check_conservation(a);
   }
 }

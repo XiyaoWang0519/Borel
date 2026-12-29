@@ -216,6 +216,15 @@ both assignments. With just one seed it reports no interval.
 | `tribute=learned:path.pt`, `tribute=heuristic:path.pt` | Who chooses tribute and back-tribute, overriding the checkpoint's `tribute_policy` (also the `tribute_policy=` argument of `load_policy` / `load_history_policy`); scripted bots refuse `learned` |
 | `search:path.pt`, `search@unseen_threshold=30,trigger=hand:path.pt` | Search wrapper around that policy; keys are `eval.search.SearchConfig` fields. Values are read by the field's type: strings (`sampler=belief`, `selection`, `trigger`), `true`/`false` for booleans, otherwise numbers (a decimal point means float, else int; float fields also take `1e2`) |
 
+Search defaults to uniform redeals. With a belief head, `sampler=belief`
+draws one card at a time. `sampler=conditional` weights each complete deal
+by the product of its per-card probabilities, accounting for seat sizes
+and public transfers. Both accept `belief_floor` (uniform mixture, default
+zero). The latter takes more time per world. Check completed worlds and
+fallbacks at the intended time budget. See [the sampler API](../docs/PY_API.md#object-api-used-by-training).
+For example, `python -m eval.search --checkpoint actor.pt --sampler conditional`
+runs a small duplicate evaluation. This setting does not affect Botzone or training.
+
 ## Shared libraries
 
 | File | What it is |

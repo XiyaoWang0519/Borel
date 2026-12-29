@@ -26,9 +26,12 @@ using SeatWeights = std::array<std::array<float, kNumCardIds>, 3>;
 // boundary). For tribute-restricted copies, multiply each seat's weight by
 // the number of compatible placements starting there. Then deal unrestricted
 // copies in random order by weight among seats with room. With no positive
-// weight on a feasible seat, ignore the weights for that copy. Weights must
-// be finite and nonnegative. Equal weights give a uniform sample.
+// weight on a feasible seat, ignore the weights for that copy.
+//
+// With conditional=true, instead weight each complete legal allocation of
+// unseen physical copies by the product of its weights. A zero total mass
+// is an error. Both modes require finite nonnegative weights.
 MatchState determinize_weighted(const MatchState& source, int observer, uint64_t seed,
-                                const SeatWeights& weights);
+                                const SeatWeights& weights, bool conditional = false);
 
 }  // namespace gd

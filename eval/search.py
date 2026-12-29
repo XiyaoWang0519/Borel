@@ -48,8 +48,9 @@ class SearchConfig:
     # Hidden-hand worlds: "uniform" shuffles the unseen copies (determinize_uniform);
     # "belief" (history blueprints with a belief head) deals each unseen copy to a
     # seat in proportion to the actor's per-card seat probabilities, among the
-    # seats with room (MatchState.determinize_weighted). belief_floor mixes a
-    # uniform share into those probabilities so no seat is ever ruled out.
+    # seats with room. "conditional" uses the same head but weights whole
+    # allocations, conditioning on all public constraints at once.
+    # belief_floor mixes a uniform share into either head-based sampler.
     sampler: str = "uniform"
     belief_floor: float = 0.0
 
@@ -67,7 +68,7 @@ class SearchConfig:
                 and self.trigger in ("unseen", "hand", "unsure", "hand_or_unsure")
                 and 0 <= self.hand_threshold <= 27 and 0 < self.confidence_threshold <= 1
                 and (self.top_actions == 0 or self.top_actions >= 2)
-                and self.sampler in ("uniform", "belief")
+                and self.sampler in ("uniform", "belief", "conditional")
                 and math.isfinite(self.belief_floor) and 0 <= self.belief_floor <= 1):
             raise ValueError("invalid search configuration")
 
@@ -92,9 +93,9 @@ class SearchPolicy:
         self.name = f"search-residual:{blueprint.name}"
         self.checkpoint_id = getattr(blueprint, "checkpoint_id", None)
         self.needs_history = isinstance(blueprint, HistoryPolicy)
-        if self.config.sampler == "belief" and not (
+        if self.config.sampler != "uniform" and not (
                 self.needs_history and "belief" in getattr(blueprint.actor, "aux_head_names", ())):
-            raise TypeError("the belief sampler needs a history blueprint with a belief head")
+            raise TypeError(f"the {self.config.sampler} sampler needs a history blueprint with a belief head")
         self.action_mode = getattr(blueprint, "action_mode", "canonical")
         self._world_weights: list[float] | None = None
         self.calls = self.triggered = self.completed = self.fallbacks = self.overrides = 0
@@ -103,10 +104,12 @@ class SearchPolicy:
         self.decisions: list[dict] = []
 
     def start_match(self, match_id: int = -1) -> None:
+        self._world_weights = None
         if self.needs_history:
             self.blueprint.start_match(match_id)
 
     def observe(self, event) -> None:
+        self._world_weights = None
         if self.needs_history:
             self.blueprint.observe(event)
 
@@ -161,7 +164,7 @@ class SearchPolicy:
             logits = actor.candidate_logits(decision, inputs.cand, inputs.offsets, rows=inputs.rows,
                                             obs=inputs.obs, rank_tokens=actor.rank_tokens(rank_out))
             log_probs = segment_log_softmax(logits, inputs.rows, inputs.decisions)
-            if self.config.sampler == "belief":
+            if self.config.sampler != "uniform":
                 # [54, 3] per-card probabilities over relative seats +1, +2, +3.
                 probs = torch.softmax(actor.belief_logits(decision)[0].float(), dim=-1)
                 floor = self.config.belief_floor
@@ -174,15 +177,18 @@ class SearchPolicy:
         """One legal hidden-hand world for the root decision: uniform, or weighted by
         the belief head's seat probabilities computed for this decision."""
         seed = rng.getrandbits(64)
-        if self.config.sampler == "belief":
+        if self.config.sampler != "uniform":
             if self._world_weights is None:
                 raise RuntimeError("belief weights are computed at the root before sampling")
+            if self.config.sampler == "conditional":
+                return state.determinize_weighted(seat, seed, self._world_weights, conditional=True)
             return state.determinize_weighted(seat, seed, self._world_weights)
         return state.determinize_uniform(seat, seed)
 
     def select(self, engine: gd.Engine, state: gd.MatchState,
                actions: Sequence[gd.Action], rng: random.Random) -> int:
         self.calls += 1
+        self._world_weights = None
         baseline = self.blueprint.select(engine, state, actions, rng)
         if state.phase != gd.Phase.Play or len(actions) < 2:
             return baseline
@@ -192,7 +198,6 @@ class SearchPolicy:
         # Card counts are public (every play token carries the actor's count).
         counts = [len(state.hand(s)) for s in range(4)]
         log_probs = None
-        self._world_weights = None
         if self.config.trigger in ("unsure", "hand_or_unsure"):
             if not self.needs_history:
                 raise TypeError("the unsure trigger needs a history blueprint")
@@ -295,6 +300,8 @@ def main() -> None:
     parser.add_argument("--time-ms", type=float, default=500.0)
     parser.add_argument("--unseen-threshold", type=int, default=12)
     parser.add_argument("--max-actions", type=int, default=4)
+    parser.add_argument("--sampler", choices=("uniform", "belief", "conditional"), default="uniform")
+    parser.add_argument("--belief-floor", type=float, default=0.0)
     parser.add_argument("--max-worlds", type=int, default=4)
     parser.add_argument("--device", choices=("cpu", "mps", "cuda"), default="cpu")
     parser.add_argument("--min-worlds", type=int, default=2)
@@ -317,7 +324,8 @@ def main() -> None:
                           min_worlds=args.min_worlds, max_rollout_steps=args.max_rollout_steps,
                           rollout_batch_size=args.rollout_batch_size,
                           rollout_kv_cache=args.rollout_kv_cache, selection=args.selection,
-                          value_margin=args.value_margin)
+                          value_margin=args.value_margin, sampler=args.sampler,
+                          belief_floor=args.belief_floor)
     blueprint = load_policy(args.checkpoint, device=args.device)
     policy = SearchPolicy(blueprint, config)
     deals = generate_deals(args.deals, args.seed)
