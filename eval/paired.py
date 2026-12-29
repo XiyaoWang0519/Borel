@@ -43,80 +43,148 @@ class DealScores:
     pair_points: dict[int, float] = field(default_factory=dict)  # scored before averaging
 
 
+def _recorded(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _team_zero_return(leg: dict) -> int:
+    """Both evaluators use ownerless rounds, including lineage deals at A."""
+    order = leg.get("order") if isinstance(leg, dict) else None
+    if (not isinstance(order, (list, tuple)) or len(order) != 4
+            or any(type(s) is not int for s in order) or sorted(order) != [0, 1, 2, 3]):
+        raise ValueError("invalid duplicate finishing order")
+    team = order[0] % 2
+    gain = 4 - order.index((order[0] + 2) % 4)
+    net = gain if team == 0 else -gain
+    returns = leg.get("seat_return")
+    if (type(leg.get("winning_team")) is not int or leg["winning_team"] != team
+            or type(leg.get("gain")) is not int or leg["gain"] != gain
+            or not isinstance(returns, (list, tuple)) or tuple(returns) != (net, -net) * 2
+            or any(type(r) is not int for r in returns)):
+        raise ValueError("duplicate payoff disagrees with finishing order")
+    return net
+
+
+def _danlm_scores(report: dict) -> DealScores:
+    if "per_deal" not in report:
+        raise ValueError("arena output has no per_deal records; rerun with the current "
+                         "eval.danlm.arena")
+    identity: dict = {key: report.get(key) for key in
+                      ("danlm", "danlm_weights_sha256", "engine_digest", "seed", "deals",
+                       "tribute_fraction", "deal_set_sha256")}
+    identity.update(referee=report.get("referee", "DanLM"),
+                    wild_usage=report.get("wild_usage", "all"))
+    if type(identity["seed"]) is not int or not _recorded(identity["danlm"]):
+        raise ValueError("missing DanLM opponent or seed")
+    if identity["referee"] == "gd (house rules)" and not _recorded(identity["danlm_weights_sha256"]):
+        raise ValueError("missing pure DanLM weight digest")
+    # Older gd reports identified the entire evaluator but not the engine
+    # separately. Two missing digests do not establish a shared referee.
+    if identity["referee"] == "gd (house rules)" and not _recorded(identity["engine_digest"]):
+        if not _recorded(report.get("source_sha256")):
+            raise ValueError("cannot verify gd referee without an engine or source digest")
+        identity["referee_source_sha256"] = report["source_sha256"]
+    scores, wins, excluded = {}, {}, {}
+    for row in checked_rows(report):
+        if row["scored"]:
+            scores[row["deal"]] = float(row["score"])
+            wins[row["deal"]] = int(row["round_wins"])
+        else:
+            excluded[row["deal"]] = [(leg.get("failure") or {}).get("kind", "unrecorded")
+                                     for leg in row["legs"] if leg["status"] != "ok"]
+    return DealScores("danlm_duplicate", report.get("checkpoint_name") or report["checkpoint"],
+                      identity, int(report["deals"]), scores, wins, excluded)
+
+
+def _duplicate_identity(report: dict, kind: str) -> tuple[str, dict]:
+    """Identify the fixed lineup and referee separately from the changing candidate."""
+    common = ("engine_digest", "seed", "deals", "deal_set_sha256")
+    if type(report.get("seed")) is not int:
+        raise ValueError(f"missing or invalid {kind} seed")
+    if kind == "ladder":
+        identity = {key: report.get(key) for key in
+                    (*common, "partner", "opponents", "rules", "level", "tribute")}
+        identity["pairing"] = report.get("pairing", "same_hands")
+        if identity["pairing"] not in ("same_hands", "reverse_redeal"):
+            raise ValueError("unknown ladder pairing")
+        if (identity["rules"] != "botzone" or type(identity["level"]) is not int
+                or identity["level"] != 0 or identity["tribute"] is not False):
+            raise ValueError("expected Botzone ladder rounds at level 2 without tribute")
+        opponents = identity["opponents"]
+        if (not isinstance(opponents, (list, tuple)) or len(opponents) != 2
+                or not _recorded(identity["engine_digest"])):
+            raise ValueError("incomplete ladder opponent or referee identity")
+        players = [report.get("candidate"), *opponents]
+        if identity["partner"] != "copy":
+            players.append(identity["partner"])
+        for player in players:
+            if (not isinstance(player, dict) or not _recorded(player.get("name"))
+                    or (player["name"] not in ("random", "greedy")
+                        and not _recorded(player.get("sha256")))):
+                raise ValueError("missing ladder player name or weight digest")
+        name = report["candidate"]["name"]
+    else:
+        identity = {key: report.get(key) for key in
+                    (*common, "baseline_sha256", "baseline_policy_id")}
+        if not _recorded(identity["baseline_sha256"]):
+            raise ValueError("missing lineage baseline weight digest")
+        if not any(k in report for k in ("engine_digest", "baseline_policy_id", "candidate_policy_id")):
+            # Older lineage reports recorded only the evaluator source and file digests.
+            evaluator = report.get("evaluator")
+            source = evaluator.get("source_sha256") if isinstance(evaluator, dict) else None
+            if not _recorded(source):
+                raise ValueError("cannot verify the legacy lineage referee without an evaluator source")
+            identity["referee_source_sha256"] = source
+        elif not _recorded(identity["baseline_policy_id"]) or not _recorded(identity["engine_digest"]):
+            raise ValueError("incomplete lineage baseline policy or referee identity")
+        name = report.get("candidate")
+        if not _recorded(name):
+            raise ValueError("missing lineage candidate name")
+    return name, identity
+
+
 def deal_scores(report: dict) -> DealScores:
     """Per-deal scores of one evaluation report."""
     if report.get("mode") == "duplicate":
-        if "per_deal" not in report:
-            raise ValueError("arena output has no per_deal records; rerun with the current "
-                             "eval.danlm.arena")
-        identity: dict = {key: report.get(key) for key in
-                          ("danlm", "danlm_weights_sha256", "engine_digest", "seed", "deals",
-                           "tribute_fraction", "deal_set_sha256")}
-        identity.update(referee=report.get("referee", "DanLM"),
-                        wild_usage=report.get("wild_usage", "all"))
-        # Older gd reports identified the entire evaluator but not the engine
-        # separately. Two missing digests do not establish a shared referee.
-        if identity["referee"] == "gd (house rules)" and not identity["engine_digest"]:
-            if not report.get("source_sha256"):
-                raise ValueError("cannot verify gd referee without an engine or source digest")
-            identity["referee_source_sha256"] = report["source_sha256"]
-        scores, wins, excluded = {}, {}, {}
-        for row in checked_rows(report):
-            if row["scored"]:
-                scores[row["deal"]] = float(row["score"])
-                wins[row["deal"]] = int(row["round_wins"])
-            else:
-                excluded[row["deal"]] = [(leg.get("failure") or {}).get("kind", "unrecorded")
-                                         for leg in row["legs"] if leg["status"] != "ok"]
-        return DealScores("danlm_duplicate", report.get("checkpoint_name") or report["checkpoint"],
-                          identity, int(report["deals"]), scores, wins, excluded)
+        return _danlm_scores(report)
     ladder = report.get("mode") == "ladder"
-    if "duplicates" in report and (ladder or "baseline_sha256" in report):
-        kind = "ladder" if ladder else "lineage_eval"
-        common = ("engine_digest", "seed", "deals", "deal_set_sha256")
-        if ladder:
-            identity = {key: report[key] for key in
-                        (*common, "partner", "opponents", "rules", "level", "tribute")}
-            identity["pairing"] = report.get("pairing", "same_hands")
-            if identity["pairing"] not in ("same_hands", "reverse_redeal"):
-                raise ValueError("unknown ladder pairing")
-            name = report["candidate"]["name"]
-            fixed = list(identity["opponents"])
-            if len(fixed) != 2 or not identity["engine_digest"]:
-                raise ValueError("incomplete ladder opponent or referee identity")
-            if identity["partner"] != "copy":
-                fixed.append(identity["partner"])
-            if any(not p["sha256"] and p["name"] not in ("random", "greedy") for p in fixed):
-                raise ValueError("missing ladder partner or opponent weight digest")
-        else:
-            identity = {key: report.get(key) for key in
-                        (*common, "baseline_sha256", "baseline_policy_id")}
-            name = report["candidate"]
-        pairs = report["duplicates"]["pair_scores"]
-        results = report["duplicates"]["results"]
-        if len(pairs) != report["deals"] or len(results) != report["deals"]:
-            raise ValueError(f"{kind} output does not hold one score per deal")
-        for value, result in zip(pairs, results):
-            if ladder:
-                for leg in (result["first"], result["swapped"]):
-                    order = leg["order"]
-                    team = order[0] % 2
-                    gain = 4 - order.index((order[0] + 2) % 4)
-                    net = gain if team == 0 else -gain
-                    if (sorted(order) != [0, 1, 2, 3] or leg["winning_team"] != team
-                            or leg["gain"] != gain or list(leg["seat_return"]) != [net, -net] * 2):
-                        raise ValueError("ladder payoff disagrees with finishing order")
-            first = result["first"]["seat_return"][0]
-            swapped = result["swapped"]["seat_return"][0]
-            if first not in range(-3, 4) or swapped not in range(-3, 4) or value != (first - swapped) / 2:
-                raise ValueError(f"{kind} score disagrees with its legs")
+    if "duplicates" not in report or not (ladder or "baseline_sha256" in report):
+        raise ValueError("expected a duplicate, lineage_eval or ladder report")
+    kind = "ladder" if ladder else "lineage_eval"
+    name, identity = _duplicate_identity(report, kind)
+    summary = report["duplicates"]
+    if not isinstance(summary, dict):
+        raise ValueError(f"missing {kind} duplicate results")
+    pairs, results = summary.get("pair_scores"), summary.get("results")
+    count = report.get("deals")
+    if (type(count) is not int or count < 1 or not isinstance(pairs, (list, tuple))
+            or not isinstance(results, (list, tuple)) or len(pairs) != count or len(results) != count
+            or summary.get("deals", count) != count or summary.get("rounds", 2 * count) != 2 * count
+            or report.get("excluded_deals", 0) != 0):
+        raise ValueError(f"{kind} output does not hold one score per deal")
+    wins = {}
+    for i, (value, result) in enumerate(zip(pairs, results)):
+        if not isinstance(result, dict) or "first" not in result or "swapped" not in result:
+            raise ValueError(f"{kind} deal {i} needs both legs")
+        first = _team_zero_return(result["first"])
+        swapped = _team_zero_return(result["swapped"])
+        if type(value) not in (int, float) or value != (first - swapped) / 2:
+            raise ValueError(f"{kind} score disagrees with its legs")
         # Team A sits at seats 0/2 in the first leg and 1/3 in the swapped one.
-        wins = {i: int(r["first"]["winning_team"] == 0) + int(r["swapped"]["winning_team"] == 1)
-                for i, r in enumerate(results)}
-        scores = {i: float(v) for i, v in enumerate(pairs)}
-        points = dict(enumerate(ladder_points(pairs).tolist())) if ladder else {}
-        return DealScores(kind, name, identity, int(report["deals"]), scores, wins, {}, points)
-    raise ValueError("expected a duplicate, lineage_eval or ladder report")
+        wins[i] = int(first > 0) + int(swapped < 0)
+    mean = sum(pairs) / count
+    win_rate = sum(wins.values()) / (2 * count)
+    if (summary.get("mean_net_levels_per_round", mean) != mean
+            or report.get("mean_net_levels_per_round", mean) != mean
+            or summary.get("banker_rate", win_rate) != win_rate):
+        raise ValueError(f"{kind} summary disagrees with its legs")
+    scores = {i: float(v) for i, v in enumerate(pairs)}
+    points = dict(enumerate(ladder_points(pairs).tolist())) if ladder else {}
+    if ladder and "pairs" in report:
+        stats = report["pairs"]
+        if not isinstance(stats, dict) or stats.get("score") != sum(points.values()) / count:
+            raise ValueError("ladder pair score disagrees with its legs")
+    return DealScores(kind, name, identity, count, scores, wins, {}, points)
 
 
 def lineup_scores(reports: list[dict]) -> DealScores:
@@ -125,11 +193,9 @@ def lineup_scores(reports: list[dict]) -> DealScores:
         return deal_scores(reports[0])
     if not reports or any(r.get("mode") != "ladder" for r in reports):
         raise ValueError("--also requires ladder reports")
-    player = reports[0]["candidate"]
-    if not player["sha256"] and player["name"] not in ("random", "greedy"):
-        raise ValueError("missing candidate weight digest")
     lineups = []
     runs = [deal_scores(r) for r in reports]
+    player = reports[0]["candidate"]
     first = runs[0]
     shared = {k: v for k, v in first.identity.items() if k not in ("partner", "opponents")}
     for report, run in zip(reports, runs):
@@ -166,9 +232,9 @@ def compare(a: DealScores, b: DealScores, seed: int = 0, samples: int = 5000) ->
     """A - B on the deals both scored, resampling whole deals."""
     if a.kind != b.kind:
         raise ValueError(f"cannot pair a {a.kind} report with a {b.kind} report")
-    if not a.identity.get("deal_set_sha256") or not b.identity.get("deal_set_sha256"):
+    if not all(_recorded(run.identity.get("deal_set_sha256")) for run in (a, b)):
         raise ValueError("cannot verify the same deals without both deal set hashes")
-    mismatched = {key: [a.identity.get(key), b.identity.get(key)] for key in a.identity
+    mismatched = {key: [a.identity.get(key), b.identity.get(key)] for key in sorted(a.identity.keys() | b.identity.keys())
                   if a.identity.get(key) != b.identity.get(key)}
     if mismatched:
         raise ValueError(f"the two runs are not on the same deals/opponent: {mismatched}")

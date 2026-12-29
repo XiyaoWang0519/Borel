@@ -108,6 +108,10 @@ def test_paired_refuses_different_deal_sets_and_old_reports():
     del old["per_deal"]
     with pytest.raises(ValueError, match="per_deal"):
         paired.deal_scores(old)
+    for bad in (None, "  ", 123):
+        missing = paired.deal_scores(dict(a, deal_set_sha256=bad))
+        with pytest.raises(ValueError, match="deal set hashes"):
+            paired.compare(missing, missing)
 
 
 def test_paired_lineage_reports_against_one_baseline(tmp_path):
@@ -151,15 +155,79 @@ def test_paired_lineage_reports_against_one_baseline(tmp_path):
         paired.compare(paired.deal_scores(x), paired.deal_scores(other))
 
 
+def _lineage_report():
+    from eval.duplicate import DuplicateScore, RoundScore, summarize_duplicates
+
+    three = RoundScore((0, 2, 1, 3), 0, 3, (3, -3, 3, -3), 60)
+    two = RoundScore((1, 0, 3, 2), 1, 2, (-2, 2, -2, 2), 70)
+    one = RoundScore((3, 0, 2, 1), 1, 1, (-1, 1, -1, 1), 80)
+    pairs = [DuplicateScore(three, two), DuplicateScore(one, three)]
+    return dict(candidate="a", baseline="b", baseline_sha256="b" * 64, baseline_policy_id="c" * 64,
+                engine_digest="e" * 64, seed=0, deal_set_sha256="d" * 64, deals=2,
+                duplicates=summarize_duplicates(pairs, bootstrap_samples=10))
+
+
+@pytest.mark.parametrize("key", ["baseline_sha256", "baseline_policy_id", "engine_digest", "seed"])
+def test_two_missing_lineage_identities_do_not_match(key):
+    report = _lineage_report()
+    report[key] = None
+    with pytest.raises(ValueError, match="baseline|seed"):
+        paired.deal_scores(report)
+
+
+def test_legacy_lineage_verifies_the_evaluator_source_and_swapped_seats():
+    report = _lineage_report()
+    del report["baseline_policy_id"], report["engine_digest"]
+    with pytest.raises(ValueError, match="evaluator source"):
+        paired.deal_scores(report)
+    report["evaluator"] = {"source_sha256": "1" * 64}
+    scores = paired.deal_scores(report)
+    assert scores.scores == {0: 2.5, 1: -2}
+    assert scores.round_wins == {0: 2, 1: 0}
+    assert paired.compare(scores, scores)["difference"]["mean"] == 0
+    report["evaluator"]["source_sha256"] = "2" * 64
+    with pytest.raises(ValueError, match="referee_source"):
+        paired.compare(scores, paired.deal_scores(report))
+
+
+@pytest.mark.parametrize("change", ["winner", "gain", "partner", "payoff_and_pair", "missing_leg",
+                                    "repeat_seat", "bool_seat", "rounds", "mean"])
+def test_lineage_checks_both_legs_against_finishing_order(change):
+    report = _lineage_report()
+    summary = report["duplicates"]
+    result = summary["results"][0]
+    if change == "payoff_and_pair":
+        # The edited team returns and pair value agree, but the partner finished third.
+        result["swapped"].update(gain=1, seat_return=[-1, 1, -1, 1])
+        summary["pair_scores"][0] = 2
+        summary["mean_net_levels_per_round"] = 0
+    elif change == "missing_leg":
+        del result["swapped"]
+    elif change == "rounds":
+        summary["rounds"] -= 1
+    elif change == "mean":
+        report["mean_net_levels_per_round"] = -1
+    else:
+        result["first"].update({
+            "winner": {"winning_team": 1}, "gain": {"gain": 2},
+            "partner": {"seat_return": [3, -3, -3, -3]},
+            "repeat_seat": {"order": [0, 2, 2, 3]}, "bool_seat": {"order": [False, 2, 1, 3]},
+        }[change])
+    with pytest.raises(ValueError):
+        paired.deal_scores(report)
+
+
 def test_legacy_gd_comparison_needs_a_common_source_when_engine_digest_is_missing():
     a = arena_report({0: (1, 2, None, None), 1: (-2, 3, None, None)},
-                     "a", referee="gd (house rules)", source_sha256="old")
+                     "a", referee="gd (house rules)", source_sha256="old", danlm_weights_sha256="1" * 64)
     scores = paired.deal_scores(a)
     assert paired.compare(scores, scores)["difference"]["mean"] == 0
     with pytest.raises(ValueError, match="referee_source"):
         paired.compare(scores, paired.deal_scores(dict(a, source_sha256="other")))
     with pytest.raises(ValueError, match="cannot verify gd"):
         paired.deal_scores(dict(a, source_sha256=None))
+    with pytest.raises(ValueError, match="pure DanLM weight"):
+        paired.deal_scores(dict(a, danlm_weights_sha256=None))
 
 
 def _three_deals():
@@ -172,7 +240,8 @@ def _three_deals():
                         elapsed_seconds=1, policy_id="p", source_sha256="s", engine_digest="e")
 
 
-@pytest.mark.parametrize("change", ["missing", "duplicate", "score", "wins", "legs", "status", "nan", "id"])
+@pytest.mark.parametrize("change", ["missing", "duplicate", "score", "wins", "legs", "status", "nan", "id",
+                                    "negative_win", "zero_loss", "bool_reward"])
 def test_all_duplicate_report_readers_reject_bad_rows(change):
     from eval.danlm import pure_arena
 
@@ -186,6 +255,14 @@ def test_all_duplicate_report_readers_reject_bad_rows(change):
         rows[0]["score"] = 0
     elif change == "wins":
         rows[0]["round_wins"] = 2
+    elif change == "negative_win":
+        rows[0]["legs"][0]["reward"] = -2
+        rows[0]["score"] = -1.5  # The mean still agrees, but the leg says we won.
+    elif change == "zero_loss":
+        rows[0]["legs"][1]["reward"] = 0
+        rows[0]["score"] = 1
+    elif change == "bool_reward":
+        rows[1]["legs"][0]["reward"] = True  # Compares equal to the original +1.
     elif change == "legs":
         rows[0]["legs"].pop()
     elif change == "status":

@@ -74,6 +74,13 @@ from the repository root with NumPy installed. To generate new ladder reports,
 build the `gd` extension and set up the evaluation environment first.
 The shared scoring functions live in [pair_stats.py](pair_stats.py).
 
+The paired reader checks both legs against finishing order for lineage
+and ladder reports. It checks the sign of each completed DanLM leg against
+its recorded winner. Keep the full report, including the deal hash,
+opponent identifiers and engine digest. Older lineage reports that predate
+engine and policy identifiers need matching evaluator source hashes and
+baseline file hashes. Pure DanLM reports need the opponent weight digest.
+
 For a release decision repeat with `--partner danlm --opponents guandan-rl sketch.pt`
 and `--partner guandan-rl --opponents danlm sketch.pt`. Use the same seeds and
 save each lineup separately. Combine them in the same order on both sides.

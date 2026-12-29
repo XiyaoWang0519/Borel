@@ -77,7 +77,17 @@ def test_ladder_seat_swap_and_pairing():
     tied["duplicates"]["results"][0]["first"]["winning_team"] ^= 1
     with pytest.raises(ValueError, match="finishing order"):
         deal_scores(tied)
+    tied["duplicates"]["results"][0]["first"]["order"] = []
+    with pytest.raises(ValueError, match="finishing order"):
+        deal_scores(tied)
+    with pytest.raises(ValueError, match="pair score"):
+        deal_scores(dict(b, pairs={"score": -1}))
+    with pytest.raises(ValueError, match="without tribute"):
+        deal_scores(dict(b, tribute=True))
     b["opponents"][0] = {"name": "weights.pt", "sha256": None}
+    with pytest.raises(ValueError, match="weight digest"):
+        deal_scores(b)
+    del b["opponents"][0]["sha256"]
     with pytest.raises(ValueError, match="weight digest"):
         deal_scores(b)
 

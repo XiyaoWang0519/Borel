@@ -37,7 +37,10 @@ def checked_rows(report: dict) -> list[dict]:
         ok = all(leg["status"] == "ok" for leg in legs)
         for leg in legs:
             if leg["status"] == "ok":
-                if leg["reward"] not in range(-3, 4) or type(leg["round_win"]) is not bool:
+                # Independent deals have no owner, so even at A a win is worth 1 to 3 levels.
+                reward = leg["reward"]
+                if (type(reward) is not int or not 1 <= abs(reward) <= 3
+                        or leg["round_win"] is not (reward > 0)):
                     raise ValueError(f"invalid leg result for deal {i}")
             elif leg["status"] != "mirror_failed" or leg["reward"] is not None or leg["round_win"] is not None:
                 raise ValueError(f"invalid failed leg for deal {i}")
