@@ -14,6 +14,7 @@ from eval.borel3 import Borel3Policy, review
 from eval.botzone.numpy_actor import validate_architecture
 from eval.duplicate import generate_deals
 from train import ckpt
+from train.borel3.attention import Candidates, Layer
 from train.borel3.auxiliary import (AllocationHead, ENDED, Future, FutureHead, Pair,
                                    RankCountHead, rank_count_targets)
 from train.borel3.history import PublicCache
@@ -94,6 +95,32 @@ def test_full_model_real_move_list_and_lossless_layouts():
         assert counts(out.board, inputs.obs).shape == (1, 4, 15, 9)
         assert out.features.shape == (len(inputs.cand), 128)
         torch.testing.assert_close(out.log_probs.exp().sum(), torch.tensor(1.))
+
+
+def test_block_attention_does_not_retain_padded_move_copies():
+    # Only one row has a long legal list. All saved tensors for this small
+    # layer should fit in less than one batch of padded move keys and values.
+    rows, longest, width = 8, 4096, 16
+    counts = torch.tensor([2] * (rows - 1) + [longest])
+    offsets = torch.nn.functional.pad(counts.cumsum(0), (1, 0))
+    moves = torch.randn(int(offsets[-1]), 2 * width, requires_grad=True)
+    layout = Candidates.layout(offsets, len(moves), block_size=512)
+    layer = Layer(width, heads=2)
+    board = torch.randn(rows, 64, width)
+    history = torch.randn(rows, 3, width)
+    visible = torch.ones(rows, 3, dtype=torch.bool)
+    saved = {}
+
+    def pack(tensor):
+        storage = tensor.untyped_storage()
+        saved[storage.data_ptr()] = storage.nbytes()
+        return tensor.detach()
+
+    with torch.autograd.graph.saved_tensors_hooks(pack, lambda t: t):
+        out = layer.private(board, history, visible, moves, layout, balance=True)
+    assert sum(saved.values()) < rows * longest * moves.size(1) * moves.element_size()
+    out.sum().backward()
+    assert moves.grad is not None and torch.isfinite(moves.grad).all()
 
 
 def test_ragged_chunking_gradients_and_order():

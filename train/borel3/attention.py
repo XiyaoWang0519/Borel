@@ -163,16 +163,21 @@ class Layer(nn.Module):
         high = q.new_full((*q.shape[:-1], 1), -torch.inf)
         high, mass, value = _merge(q, *heads(memory), bias[:, None, None, :], high,
                                    torch.zeros_like(high), torch.zeros_like(q))
+
+        def merge_moves(q: Tensor, moves: Tensor, indices: Tensor, mask: Tensor,
+                        high: Tensor, mass: Tensor, value: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+            # Gather inside the checkpoint. Saving the padded block here would
+            # keep a separate copy of the same move vectors for every layer.
+            return _merge(q, *heads(moves[indices]), mask, high, mass, value)
+
         for indices, valid in layout.blocks:
             mask = candidates.expand_as(valid).masked_fill(~valid, -torch.inf)
-            args = (q, *heads(moves[indices]), mask[:, None, None, :], high, mass, value)
+            args = (q, moves, indices, mask[:, None, None, :], high, mass, value)
             if torch.is_grad_enabled():
-                # Recompute block scores during backward instead of retaining
-                # every [batch, heads, slots, block] softmax activation.
-                high, mass, value = checkpoint(_merge, *args, use_reentrant=False,
+                high, mass, value = checkpoint(merge_moves, *args, use_reentrant=False,
                                                preserve_rng_state=False)
             else:
-                high, mass, value = _merge(*args)
+                high, mass, value = merge_moves(*args)
         return self._finish(x, value / mass)
 
 
