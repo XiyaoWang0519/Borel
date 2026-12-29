@@ -1,0 +1,8 @@
+ValueError rule choice outside the row's candidate set
+4 [0, 2, 1, 3]
+FloatingPointError non-finite candidate probability
+4 [0, 2, 1, 3]
+ValueError finish_round was not called before the next round's decisions
+4 [0, 2, 1, 3]
+IndexError index 3 is out of bounds for axis 0 with size 3
+4 [0, 2, 1, 3]
