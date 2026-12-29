@@ -1,5 +1,13 @@
 # 历史状态记录
 
+## 2026-12-26 Borel 2 到 u16824 后的恢复
+
+12 月 26 日（多伦多），作业 27457 停在 u12506。根据[一小时对照](../reports/borel2-recipe-2026-12-26.md)，27769 使用 `204c8b1a`，出牌网学一遍、裁判学两遍。续训 4,318 轮，未耗尽显存。[最后 100 轮和两次原版复测](../topics/training-speed.md#borel-2-同一小时多做了多少更新)的平均回执间隔为 8.81–9.58 秒/轮。八个进程完成 u16824，训练器正常退出。最后两次共享盘同步超时，调度器记为 `FAILED 4:0`。原目录的 `latest.pt` 仍是 u16740。节点直读、独立恢复目录与本机 u16824 副本一致，当时连同 35 份周期存档共核验 36 份。核验清单只反映当时的文件。
+
+23:52，短测 27863 仍在清理，原计划等节点恢复后按[原版预检](../../.work/borel2-formal-20261221/compile-1227/Base-preflight.json)续跑。[当时的交接](../../.work/borel2-formal-20261221/compile-1227/HANDOFF.md)和[双卡短测](../../.work/velocity-compile-bench-20261227/REPORT.md)保留故障经过。12 月 27 日 03:24:59 已用新配置提交 27917，取代原版计划。操作前查[正式交接](../TRAINING.md#formal-run-handoff)。
+
+当时[平均近期存档的工具](../../scripts/average_checkpoints.py)已合入 `99139e20`。[对照实验](../reports/borel2-sample-efficiency-2026-12-26.md)分开测了评测时平均存档和训练时减少旧对手。固定 4,000 副对 DanLM v1 的[换座评测](../topics/deal-luck-and-strength.md#borel-2-并行评测核对)到 u16120 为止，完整结果见[后续复核](../topics/deal-luck-and-strength.md#borel-2-正式评测到-u16120)。
+
 ## 2026-12-24 Borel 2 恢复后的首段训练
 
 12 月 24 日 00:12（多伦多）核对，作业 27296 正在运行。此前因[显存不足](../topics/training-speed.md#borel-2-在-u3840-显存不足)从 u3720 恢复，已通过原故障位置。现用两张 L40S、八个进程，每次申请 24 小时。每批仍学八场，分两次各算四场，不改对手池。下一段从实际存档继续，没有累计更新目标。

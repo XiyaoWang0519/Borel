@@ -16,9 +16,11 @@ receipts under `.work/` are local to each machine.
 
 Borel 1 is complete. [Sketch](reports/sketch-u33728-2026-12-05.md)
 (`full-actions-greedy-fresh-2026-11-30`) finished at u36000 on December 5, 2026.
-Theorem and Lemma each reached
-u68722 on separate runs on December 17 and 19, respectively. Always include
-the model name with the update. See the [final comparison](reports/borel1-round-and-match-2026-12-22.md)
+The [closing comparison](reports/borel1-round-and-match-2026-12-22.md) used
+Theorem u68722 and Lemma u68722 from separate runs. The later
+[weight averaging study](reports/borel1-weight-averaging-2026-12-28.md)
+used Lemma u71052 as its control. Always include the model name and update.
+See the [closing records](STATUS.md#borel-1-已收官)
 and [launch and recovery records](archive/TRAINING_EVIDENCE.md#borel-1-launch-and-recovery-records).
 
 ### Borel 3 reference and GPU checks
@@ -211,14 +213,22 @@ restarts. The source transition checks still apply.
 
 **Borel 2.** Formal self-play began from random weights on December 21,
 2026. The Colab rehearsal and precision probes supplied no training state.
-On December 26, job 27769 resumed from u12506 using
-release `204c8b1a` on `t3/release-b2-a1c2`. The settings below come from
-all eight manifests for u12507–u16824. The [local preflight](../.work/borel2-formal-20261221/compile-1227/Base-preflight.json)
-for u16824 confirms the same source, precision, batch layout and epoch overrides.
-See the [one-hour comparison](reports/borel2-recipe-2026-12-26.md)
-and [grid and teaching configuration](../train/README.md#borel-2-reference-training).
+See [current status](STATUS.md), the [one-hour comparison](reports/borel2-recipe-2026-12-26.md)
+and [model configuration](../train/README.md#borel-2-reference-training).
 
-| Check | Formal setting |
+**Submitted on December 27, job 27917.** The [local receipt](../.work/borel2-formal-20261221/fast25-1227/submit2.log)
+records a single continuation from the recovered u16824. The [kit](../.work/borel2-formal-20261221/fast25-1227/kit.json)
+pins `d1a71016` (source `f81adbe56e49`). The [preflight](../.work/borel2-formal-20261221/fast25-1227/Fast+Compile.json)
+requests `l40s-tf32-fast`, snapshot probability 0.25 and whole-learner compilation.
+Rollout and optimizer graphs are enabled. The separate learner graph, BF16 and
+FP8 are off. The engine, seed, eight ranks, pass counts and four-match limit
+below carry over. Verify the actual settings and any fallbacks on all ranks
+once the job starts. Check the [handoff](#formal-run-handoff) before intervening.
+
+**Verified through u16824.** All eight manifests for job 27769
+(u12507–u16824, release `204c8b1a`) recorded the previous recipe.
+
+| Check | Job 27769 |
 |---|---|
 | Identity | Source digest prefix `b2c3a13e3571`, engine `2dc636ab06cb`, seed `2026122193`. Compare full digests against the frozen kit. |
 | Collection | Two L40S GPUs, four MPS processes per GPU, 128 tables per process × 64 decisions. Each update collects 65,536 decisions. Snapshot probability 0.50. |
@@ -227,10 +237,9 @@ and [grid and teaching configuration](../train/README.md#borel-2-reference-train
 | Batches | `--resume-four-matches` keeps eight matches per optimizer minibatch per process, at most four per forward/backward pass, a 22,000-candidate target and no cross-minibatch balancing. |
 | Checkpoints | Full saves every 124 updates. For the segment ending at u16824 use the [separately verified recovery copy](#7-resume-and-recover). |
 
-Use the pinned, uncompiled release and its controller for this continuation.
-The [standalone launcher](../scripts/velocity/borel2_run.py) at `571c173`
-implements the original two-pass recipe and lacks the separate epoch options.
-Check the [handoff](#formal-run-handoff) before any intervention.
+The [standalone launcher](../scripts/velocity/borel2_run.py) on this branch
+implements the earlier two-pass recipe. The formal controller uses its own
+frozen release with separate epoch options.
 
 ### Borel 1 reference configurations
 
@@ -478,19 +487,22 @@ cleanup independently of the training controller.
 
 #### Formal run handoff
 
-The controller, evaluator and retention worker each have one writer. Local
-paths below start at `.work/borel2-formal-20261221/`. Read
-[STATE.md](../.work/borel2-formal-20261221/STATE.md) and the subsequent
-[u16824 handoff](../.work/borel2-formal-20261221/compile-1227/HANDOFF.md)
-on the operator machine. Check the scheduler and controller for current state.
-Editing this checkout does not deploy a replacement.
+The controller, evaluator and retention worker each have one writer. On the
+operator machine check `systemctl --user status borel2-{chain,live,retention}`
+before using any older session instructions. Local paths below start at
+`.work/borel2-formal-20261221/`. Read the newest entry in
+[STATE.md](../.work/borel2-formal-20261221/STATE.md), then reconcile
+[controller state](../.work/borel2-formal-20261221/chain/state.json), the
+submission receipt and the scheduler. The [old handoff](../.work/borel2-formal-20261221/compile-1227/HANDOFF.md)
+documents the recovery. Its proposed uncompiled restart was superseded by
+[job 27917](#3-the-live-recipe). Editing this checkout does not deploy a replacement.
 
 | Owner | Inputs and receipts | When to stop |
 |---|---|---|
 | `chain.py` and `chain_check.py` | `chain/lock`, `state.json` inside `chain/`, scheduler record, `review.json`, `verified.sha256` and `paired.json` for timed runs | A local `chain/STOP`, a current `intent-<job>` or an uncertain submission requires reconciliation with the scheduler and submission receipt. Never retry a missing reply blindly. |
 | `continuation.sh` | `kit-tf1/SHA256SUMS`, frozen archive, previous latest file and digest, Slurm receipt in `chain-after-<job>/job.id` on the cluster | Keep the **positive** Lemma interlock `../runs/scale-bplus-2026-12-07/STOP` on the cluster. It must exist. The formal root, previous segment and sibling `../borel2-formal-20261221` must have **no** STOP. |
 | `live/driver.py` and `live/actions_eval.py` | `live/lock`, `actions/dispatch.lock`, `actions/revision`, slim receipt, per-request `run.json`, shards, merged result, `point.json` | `live/STOP` stops the loop. `PAUSE_EVAL` suspends evaluation. `LOCAL_ONLY` selects local shards. Check outstanding requests before cleanup. |
-| `retention/manage.py` and `remote.py` | `retention/lock`, reviewed handoffs, completed scores, slim receipts, `last-job` and the remote removal journal | Respect `retention/STOP`, `PAUSED` and remote `retention-v1/STOP`. Keep **all** files from recovered job 26769. The December 26 handoff also protects all remaining shared checkpoints through job 27769. |
+| `retention/manage.py` and `remote.py` | `retention/lock`, reviewed handoffs, completed scores, slim receipts, `last-job` and the remote removal journal | Respect `retention/STOP`, `PAUSED` and remote `retention-v1/STOP`. Keep **all** files from recovered job 26769. Check the applicable handoff plan and journal for later jobs. |
 
 For offline inspection run `python -m scripts.velocity.borel2_audit RUN_DIRECTORY`
 from the repository root. This reads the local journal, checks eight ranks
@@ -500,11 +512,14 @@ MPS, 128 tables per rank, consistent manifests, and finite training metrics
 with positive gradient norms. See [the recorded flags](reports/data/recheck-2026-12-26/receipt/flags.csv).
 This offline check does not monitor a live job or change its stop conditions.
 
-**Audit limitation at `571c173`.** Once job 27769 enters the reviewed history,
-the stock checker rejects its failed Slurm exit. The local recovery checker
-in `compile-1227/borel2_audit.py` accepts only this exact exception with the
-matching review and manifest digest. Keep the failure receipt and verify the
-[recovery copy](#7-resume-and-recover) before interpreting either result.
+**Offline check for the u16824 handoff.** The stock checker rejects the failed
+Slurm exit of 27769. The [local checker](../.work/borel2-formal-20261221/fast25-1227/audit-winner.py)
+accepts that specific recovery with the matching review and file list digest.
+From the repository root run
+`PYTHONPATH=. python .work/borel2-formal-20261221/fast25-1227/audit-winner.py .work/borel2-formal-20261221`.
+The reported source belongs to the last **reviewed** segment. Check the
+[source transition](../.work/borel2-formal-20261221/chain/source-after-27769.json)
+separately. Keep the failure receipt and verify the [recovery copy](#7-resume-and-recover).
 
 For an approved trainer upgrade, pin both source digests in `chain/source-after-<parent>.json`
 under `previous_source_sha256` and `source_sha256`. The next reviewed segment
@@ -710,10 +725,13 @@ verified update. A non-periodic final save needs a reviewed handoff.
   operator's local `compile-1227/` directory, compare
   [the review](../.work/borel2-formal-20261221/compile-1227/review.json) with
   [the file digests](../.work/borel2-formal-20261221/compile-1227/pause/verified.sha256)
-  and `pause/train/latest.pt`. The one-time handoff checks
-  the exact recovery receipt and the queue under the controller lock.
-  Leave the stop marker for the controller to consume. Preserve the
-  [release and seed](#3-the-live-recipe) without another source change.
+  and hash `rescue/train/latest.pt`. On December 29 this local copy matched
+  the reviewed u16824 digest (`dd2e6fcb94be` prefix). The previous local path
+  `pause/train/latest.pt` no longer contained a checkpoint. The one-time
+  handoff already submitted [27917](#3-the-live-recipe) with a recorded
+  source transition. Reconcile
+  `chain/intent-27769` with the remote `chain-after-27769/job.id` before
+  any recovery action. Do not repeat the submission.
 
 ### Borel 1 recovery reference
 

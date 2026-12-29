@@ -42,4 +42,6 @@ Botzone 的双分支使用定向打分器在正常候选中分别选中目标，
 
 ## 自动化回归
 
+> 2026-12-29 材料核对（多伦多）。本机缺少下文的 `native.log` 和 `fuzz.log`。原报告保留当时的统计，上方的逐局记录不能代替这两份测试日志。
+
 C++ 90 项测试和独立 Python oracle 的 14 组规则测试通过。Full 模式按步深检了 10,000 局、751,600 个决策，零失败。全量 Python 套件 2,063 项通过，434 项跳过。两个历史实验的随机种子核查需要外置盘里的 `root-00-selection.npz`，本机没有该文件，两项均返回 `FileNotFoundError`。[C++ 测试](../../.work/play-information-2026-11-29/native.log) · [随机对局深检](../../.work/play-information-2026-11-29/fuzz.log) · [全量测试](../../.work/play-information-2026-11-29/suite-final.txt)

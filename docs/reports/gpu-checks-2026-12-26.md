@@ -34,6 +34,8 @@ TF32 固定批次第二次试跑为 7.03 倍，后续为 6.79 倍。改变输入
 
 **正式训练仍用未编译版。** Velocity 双 L40S、PyTorch `2.11.0+cu128` 上同一版 `3e241e0` 的两组首次学习都触发 `tiling_utils.py:271` 断言。候选分支 `t3/speed-relax-gates-and-compile-candidate`（`d1a71016`）已加入七类图共享显存池，并保留 PyTorch 2.11 修复。仅对 2.11 的 CUDA 学习图关闭 `coalesce_tiling_analysis`，保留七张动态图和核融合，另修复编译时 BF16 投影梯度。2.11 和 2.16 本机 CPU 专项通过，待双 L40S 先复验只编译学习的方案。放宽的检查及回退命令见该提交的 `docs/reports/gate-relaxations-2026-12-27.md`。
 
+> 12 月 27 日后续决定。已跳过单独双卡复验，按[新配置](../TRAINING.md#3-the-live-recipe)提交正式续训。上段的回退文档只在候选提交中，可用 `git show d1a71016:docs/reports/gate-relaxations-2026-12-27.md` 查阅。提交记录不能证明编译已在双卡上跑通。
+
 ## 七类 CUDA 图共享显存池
 
 12 月 26 日（多伦多），候选版 `d1a71016` 将 Rank、Decoder、Append、Summary、Grouped、Clip 和 Adam 七类图要留给其他图读取的输出移到池外。每个进程共用一条捕获流和一个临时显存池。Colab T4 上四项检查全部通过，前三项模拟 CUDA，最后一项在真实显卡上交错回放不同批次、更新缓存并执行优化器步骤，输出和训练结果逐位一致。

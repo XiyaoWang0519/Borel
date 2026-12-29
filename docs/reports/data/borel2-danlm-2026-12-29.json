@@ -1,0 +1,299 @@
+{
+  "as_of_toronto": "2026-12-29",
+  "line": "Borel 2 self-play, DanLM v1 duplicate rounds",
+  "unit": "Mean net levels per round, paired by deal over both legs",
+  "engine_digest": "2dc636ab06cbb36f47fd16d96b9301d89baa2b7ad8233354c494113b72473da6",
+  "danlm_weights_sha256": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+  "deal_set_sha256": "c6ae10a04ae231ba51aaf181c453ebcd768cfe1b5644e99bdc544294bf30941e",
+  "seed": 2026111001,
+  "deals": 4000,
+  "tribute_fraction": 0.5,
+  "scored_deals": 4000,
+  "excluded_deals_mirror_failed": 0,
+  "point_bootstrap": {
+    "samples": 2000,
+    "seed": 2026111001
+  },
+  "points": [
+    {
+      "update": 1488,
+      "net_levels": -0.168125,
+      "ci95": [
+        -0.204878125,
+        -0.13186875000000003
+      ],
+      "evaluator_source": "240a96debbdf5135aeec3960fb6e9a6741ebcc0a608e860b48aefdf8eb3d4c0c",
+      "policy_id": "14570f4a03ef78879d5651dcc0706b8ed72548c9243e1f2720193e0a7d7e1605"
+    },
+    {
+      "update": 1736,
+      "net_levels": -0.130625,
+      "ci95": [
+        -0.168753125,
+        -0.09236875000000003
+      ],
+      "evaluator_source": "240a96debbdf5135aeec3960fb6e9a6741ebcc0a608e860b48aefdf8eb3d4c0c",
+      "policy_id": "83f4e447d01b0df62ecbc78ea06b0c50993d3c118cdbce1bba0304d35830063a"
+    },
+    {
+      "update": 2108,
+      "net_levels": -0.003125,
+      "ci95": [
+        -0.040381249999999994,
+        0.032125
+      ],
+      "evaluator_source": "240a96debbdf5135aeec3960fb6e9a6741ebcc0a608e860b48aefdf8eb3d4c0c",
+      "policy_id": "da6f516616ade3ec547c03101f63618acee0e3941ec4716b85ae481df26068c2"
+    },
+    {
+      "update": 2400,
+      "net_levels": 0.032375,
+      "ci95": [
+        -0.0033781249999999944,
+        0.068125
+      ],
+      "evaluator_source": "240a96debbdf5135aeec3960fb6e9a6741ebcc0a608e860b48aefdf8eb3d4c0c",
+      "policy_id": "25adfa49cf7b6a29b90501a4cae3e446c1dc363ce8f83b026d3dde0dbabc673a"
+    },
+    {
+      "update": 2728,
+      "net_levels": 0.0165,
+      "ci95": [
+        -0.020378124999999997,
+        0.052253124999999984
+      ],
+      "evaluator_source": "240a96debbdf5135aeec3960fb6e9a6741ebcc0a608e860b48aefdf8eb3d4c0c",
+      "policy_id": "1cb3196c1ed8a875f4939277c5ff1d6055c0371a5b1e83d94736d542f0f48671"
+    },
+    {
+      "update": 3100,
+      "net_levels": 0.068375,
+      "ci95": [
+        0.03324687500000001,
+        0.10400937499999995
+      ],
+      "evaluator_source": "240a96debbdf5135aeec3960fb6e9a6741ebcc0a608e860b48aefdf8eb3d4c0c",
+      "policy_id": "e1697b3b81127f39252785ffee1d8fc6e055ecae61186e005f76f0500978637b"
+    },
+    {
+      "update": 3472,
+      "net_levels": 0.001375,
+      "ci95": [
+        -0.034006249999999995,
+        0.038
+      ],
+      "evaluator_source": "6e6712e738a9d5261b9d736e70a6090f70e366d5898b70cd7ac72599e4d444ac",
+      "policy_id": "8678a38b89eb6721b232430fffa761aca2e7f10db6e3ad132e55169255221f3a"
+    },
+    {
+      "update": 3844,
+      "net_levels": 0.063,
+      "ci95": [
+        0.028743750000000012,
+        0.09750624999999997
+      ],
+      "evaluator_source": "6e6712e738a9d5261b9d736e70a6090f70e366d5898b70cd7ac72599e4d444ac",
+      "policy_id": "8a76f01a97d46369e2371abf839194936683e5ba6bd9135c7b231fb226975ceb"
+    },
+    {
+      "update": 4340,
+      "net_levels": 0.083125,
+      "ci95": [
+        0.04712187500000001,
+        0.11875312499999997
+      ],
+      "evaluator_source": "6e6712e738a9d5261b9d736e70a6090f70e366d5898b70cd7ac72599e4d444ac",
+      "policy_id": "8ec0972eb95c496807e2d048d1565a570db305abfdaecba8d73d8bfc210f330d"
+    },
+    {
+      "update": 4836,
+      "net_levels": 0.215125,
+      "ci95": [
+        0.18024062500000002,
+        0.24963124999999997
+      ],
+      "evaluator_source": "6e6712e738a9d5261b9d736e70a6090f70e366d5898b70cd7ac72599e4d444ac",
+      "policy_id": "849afa7d3460c983aaaefdea3607526eff30347f23393cd055de0205d8bef75c"
+    },
+    {
+      "update": 5332,
+      "net_levels": 0.1745,
+      "ci95": [
+        0.14175,
+        0.21150624999999995
+      ],
+      "evaluator_source": "6e6712e738a9d5261b9d736e70a6090f70e366d5898b70cd7ac72599e4d444ac",
+      "policy_id": "840b494e31ff2a7f8a642974baec906d4a7662f034f372d4be91210e930bd0ea"
+    },
+    {
+      "update": 5952,
+      "net_levels": 0.243625,
+      "ci95": [
+        0.2075,
+        0.27775625
+      ],
+      "evaluator_source": "6e6712e738a9d5261b9d736e70a6090f70e366d5898b70cd7ac72599e4d444ac",
+      "policy_id": "0bb6b14d987a7be47603524313e04d72a4caa3281cad5dfb1823c47a8a17488b"
+    },
+    {
+      "update": 6572,
+      "net_levels": 0.309125,
+      "ci95": [
+        0.27411875,
+        0.344253125
+      ],
+      "evaluator_source": "6e6712e738a9d5261b9d736e70a6090f70e366d5898b70cd7ac72599e4d444ac",
+      "policy_id": "da679e1f0479cea285f6820b0168d137ba95efe0add83814bf4c94cfebe29a78"
+    },
+    {
+      "update": 7316,
+      "net_levels": 0.3245,
+      "ci95": [
+        0.28961875000000004,
+        0.360878125
+      ],
+      "evaluator_source": "6e6712e738a9d5261b9d736e70a6090f70e366d5898b70cd7ac72599e4d444ac",
+      "policy_id": "5fd345413a88fd476df5fef6fa71638a2c449197340978279cfd7c254be5fe46"
+    },
+    {
+      "update": 8060,
+      "net_levels": 0.36975,
+      "ci95": [
+        0.33575,
+        0.404128125
+      ],
+      "evaluator_source": "6e6712e738a9d5261b9d736e70a6090f70e366d5898b70cd7ac72599e4d444ac",
+      "policy_id": "2937d47ac7c3f0d36c36cef6022321ea95f2bd1fcf17269662e23e802ba4376e"
+    },
+    {
+      "update": 8928,
+      "net_levels": 0.394125,
+      "ci95": [
+        0.358496875,
+        0.429503125
+      ],
+      "evaluator_source": "6e6712e738a9d5261b9d736e70a6090f70e366d5898b70cd7ac72599e4d444ac",
+      "policy_id": "7a5c0afc4b2094fab9ac0780fcf62d722ff16d12c7064fab06368a35adf39900"
+    },
+    {
+      "update": 9920,
+      "net_levels": 0.434625,
+      "ci95": [
+        0.40011250000000004,
+        0.472753125
+      ],
+      "evaluator_source": "6e6712e738a9d5261b9d736e70a6090f70e366d5898b70cd7ac72599e4d444ac",
+      "policy_id": "9940335d471280c2a8f045a61e74da109497c90cd6051f75242eb49735b10f6d"
+    },
+    {
+      "update": 10912,
+      "net_levels": 0.346375,
+      "ci95": [
+        0.30986562500000003,
+        0.38138749999999993
+      ],
+      "evaluator_source": "6e6712e738a9d5261b9d736e70a6090f70e366d5898b70cd7ac72599e4d444ac",
+      "policy_id": "3e0bb0c72f76e51667b6eae831537dc2a6424237c341d4e491024e7bc96350af"
+    },
+    {
+      "update": 12028,
+      "net_levels": 0.417625,
+      "ci95": [
+        0.382625,
+        0.45363125
+      ],
+      "evaluator_source": "9ed1702d3c231c860f3c4b7ac370af6b52bdb099db9505ec56220aef8f0c1271",
+      "policy_id": "ffe9ef5246ded22ade3b08d178db308ec5013c4046f404783c6d0b235d84d28f"
+    },
+    {
+      "update": 13268,
+      "net_levels": 0.52375,
+      "ci95": [
+        0.48725,
+        0.557628125
+      ],
+      "evaluator_source": "9ed1702d3c231c860f3c4b7ac370af6b52bdb099db9505ec56220aef8f0c1271",
+      "policy_id": "90bcd98684d988311e6bc7bca8a2c43649f7b7421eef60cf6187a271b9376af0"
+    },
+    {
+      "update": 14632,
+      "net_levels": 0.531875,
+      "ci95": [
+        0.49923750000000006,
+        0.564503125
+      ],
+      "evaluator_source": "9ed1702d3c231c860f3c4b7ac370af6b52bdb099db9505ec56220aef8f0c1271",
+      "policy_id": "70743253525eff22ff9dde87e7f04e8e37c0be5a7bca4112c90edcef7bd80b97"
+    },
+    {
+      "update": 16120,
+      "net_levels": 0.557,
+      "ci95": [
+        0.521621875,
+        0.591375
+      ],
+      "evaluator_source": "9ed1702d3c231c860f3c4b7ac370af6b52bdb099db9505ec56220aef8f0c1271",
+      "policy_id": "e14a42d1fbba47a662ffc8cce957a56eb1f91e39e459cbba317db75661099a9f"
+    }
+  ],
+  "comparison_bootstrap": {
+    "samples": 10000,
+    "seed": 20261229
+  },
+  "comparisons": [
+    {
+      "a": 13268,
+      "b": 12028,
+      "a_minus_b": 0.106125,
+      "ci95": [
+        0.06199687500000003,
+        0.15012812499999997
+      ]
+    },
+    {
+      "a": 14632,
+      "b": 12028,
+      "a_minus_b": 0.11425,
+      "ci95": [
+        0.07,
+        0.157875
+      ]
+    },
+    {
+      "a": 16120,
+      "b": 12028,
+      "a_minus_b": 0.139375,
+      "ci95": [
+        0.09562187500000002,
+        0.18325312499999996
+      ]
+    },
+    {
+      "a": 14632,
+      "b": 13268,
+      "a_minus_b": 0.008125,
+      "ci95": [
+        -0.034,
+        0.050625
+      ]
+    },
+    {
+      "a": 16120,
+      "b": 13268,
+      "a_minus_b": 0.03325,
+      "ci95": [
+        -0.008625,
+        0.07575
+      ]
+    },
+    {
+      "a": 16120,
+      "b": 14632,
+      "a_minus_b": 0.025125,
+      "ci95": [
+        -0.014753124999999971,
+        0.066375
+      ]
+    }
+  ]
+}
