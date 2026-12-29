@@ -6,7 +6,7 @@ Writes, into OUT_DIR, one SVG per figure, language and theme:
   progress-2026-12-13-{en,zh}-{light,dark}.svg   strength against training
   loop-2026-12-08b-{en,zh}-{light,dark}.svg       the self-play loop
 
-The README picks the theme with <picture> and prefers-color-scheme.
+The December 8 README picked the theme with <picture> and prefers-color-scheme.
 
 Design system: white, black and sky blue with tree green as the companion;
 Newsreader for display and reading, Instrument Sans for interface text,
@@ -21,7 +21,7 @@ are not project dependencies, and the font files:
   # From github.com/google/fonts (ofl/): Newsreader[opsz,wght].ttf,
   # InstrumentSans[wdth,wght].ttf, IBMPlexMono-Regular.ttf, IBMPlexMono-Medium.ttf,
   # NotoSerifSC[wght].ttf, NotoSansSC[wght].ttf
-  /tmp/fontenv/bin/python scripts/readme_figures.py FONT_DIR docs/assets
+  /tmp/fontenv/bin/python scripts/readme_figures.py FONT_DIR docs/assets/archive
 
 The numbers are the tables of docs/reports/strength-summary-2026-11-29.md and,
 for Borel 1 Sketch (the November 30 run), the sketch-u*.md reports

@@ -1,7 +1,6 @@
 # 截至 m7 的 DanLM 对打成绩与搜索效果汇总
 
-This collects the DanLM numbers behind the README chart
-(`docs/assets/progress-m7.svg`) in one place. Every row comes from an
+This collects the DanLM numbers behind the [archived README chart](../assets/archive/progress-m7.svg) in one place. Every row comes from an
 evaluation file listed below.
 
 Yardstick: DanLM (`dansformer_v1_best_eval.pt`), duplicate deals through
@@ -101,8 +100,7 @@ the lr-main segment), 53% of the reference agent's rounds.
 Correction, October 8, 2026: the round comparison above holds only at u20264.
 The same lineage has kept training; at about 75 decisions per round m4
 (3,331.8M decisions) corresponds to roughly 44M rounds, more than the reference
-agent's 33.3M (estimate from decisions, not read from `metrics.jsonl`). The README
-resource chart (`docs/assets/resources-params.svg`) therefore shows parameters only.
+agent's 33.3M (estimate from decisions, not read from `metrics.jsonl`). The [archived resource chart](../assets/archive/resources-params.svg) therefore shows parameters only.
 
 
 ## Test-time search on u9989

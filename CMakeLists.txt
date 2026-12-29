@@ -29,7 +29,7 @@ set(CMAKE_CXX_FLAGS_RELEASE "-O3 -DNDEBUG")
 # -DGD_SANITIZE=undefined. AddressSanitizer deadlocks inside its own runtime
 # initialisation on this host's macOS (dyld shared-cache iteration re-enters
 # malloc before main), so local runs use undefined only and CI runs both on
-# Linux. See docs/reports/M0.md.
+# Linux. See docs/reports/m0-rules-engine-2026-09-21.md.
 set(GD_SANITIZE "" CACHE STRING "Sanitizers to enable: OFF, ON, or a -fsanitize list")
 if(GD_SANITIZE AND NOT GD_SANITIZE STREQUAL "OFF")
   if(GD_SANITIZE STREQUAL "ON")

@@ -1,6 +1,6 @@
 # 各版本对公开模型的牌力汇总与首页图表数据
 
-把 README 进度图（`docs/assets/progress-linear-2026-11-29.svg`，由 `scripts/readme_progress_chart.py` 画）用到的数字集中在一处。
+把 [当时的 README 进度图](../assets/archive/progress-linear-2026-11-29.svg)（由当时的 `scripts/readme_progress_chart.py` 画）用到的数字集中在一处。
 没有新测量，每个数都来自所列报告。48 亿决策以前的主线、搜索增益和参数对比见[10 月汇总](strength-summary-2026-10-04.md)。
 
 尺子：DanLM v1，复式，贪心出牌，不开搜索，固定规则进贡，进贡牌比例 0.5。分数是我方每局净级差，0 为打平，方括号为 95% 区间。

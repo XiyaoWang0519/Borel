@@ -80,8 +80,8 @@
 来源：10-06 的对局记录（DanLM 官方评测集 seed 20260929 的前 300 副，每副复式打两局，4 个 checkpoint，
 共 2,400 局，其中约一半是进贡局）。复式的两局里，同一个座位拿的手牌和收到的贡牌完全一样，
 一局由我们的规则选，另一局由 DanLM 选，可以直接配对比较。
-提取脚本：`eval/tribute_review.py`。结果：[summary.json](tribute-brief-2026-10-06/summary.json)，
-逐对明细：[paired_choices.jsonl](tribute-brief-2026-10-06/paired_choices.jsonl)。
+提取脚本：`eval/tribute_review.py`。结果：[summary.json](data/tribute-learning-brief-2026-10-06/summary.json)，
+逐对明细：[paired_choices.jsonl](data/tribute-learning-brief-2026-10-06/paired_choices.jsonl)。
 
 **选择一致率**（同手牌配对，DanLM 在 4 个 checkpoint 下选的都一样）：
 
@@ -187,5 +187,5 @@ deal-185，我们给对手还 ♦2，对手凑成 4 张 2。
 | 模型（公开事件流、候选头、辅助头） | `train/history_model.py`；`train/history_aux.py` |
 | A2 旧实验代码 | `train/tribute_data.py`；`eval/tribute.py`；`train/ppo.py` 里的 `tribute_policy` |
 | 搜索（可复用到交换阶段） | `eval/search_rollout.py`；`cpp/src/search.cpp` |
-| 新的配对数据 | `eval/tribute_review.py`；`docs/reports/tribute-brief-2026-10-06/` |
+| 新的配对数据 | `eval/tribute_review.py`；`docs/reports/data/tribute-learning-brief-2026-10-06/` |
 | 项目现状 | `docs/STATUS.md`；`docs/reports/README.md` |

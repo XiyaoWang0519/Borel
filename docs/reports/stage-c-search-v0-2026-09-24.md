@@ -52,7 +52,9 @@ and timings: [`stage-c-search-v0-500ms.json`](data/stage-c-search-v0-2026-09-24/
 [`stage-c-search-v0-20ms.json`](data/stage-c-search-v0-2026-09-24/stage-c-search-v0-20ms.json). A two-deal scalar `eval.arena` smoke report is
 [`stage-c-search-v0-arena-smoke.json`](data/stage-c-search-v0-2026-09-24/stage-c-search-v0-arena-smoke.json).
 
-Reproduce from this checkout after building its Python module:
+Historical command from `fdf684d` with paths made relative. Its output path predates the
+[data directory](data/stage-c-search-v0-2026-09-24/). For a replay use a
+fresh local output path and retain the recorded results.
 
 ```sh
 PYTHONPATH=python:oracle:. .venv/bin/python -m eval.search \
