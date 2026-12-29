@@ -1,4 +1,5 @@
 """eval/paired.py and the per-deal records of eval/danlm/arena.py (no DanLM needed)."""
+import gzip
 import json
 from pathlib import Path
 import subprocess
@@ -184,6 +185,88 @@ def _lineage_report():
     return dict(candidate="a", baseline="b", baseline_sha256="b" * 64, baseline_policy_id="c" * 64,
                 engine_digest="e" * 64, seed=0, deal_set_sha256="d" * 64, deals=2,
                 duplicates=summarize_duplicates(pairs, bootstrap_samples=10))
+
+
+def _match_report(wins=(2, 1, 0, 2), start=0):
+    def match(seed, team, won):
+        record = dict(seed=seed, agent_team=team, agent_won=won,
+                      winner=team if won else 1 - team, rounds=15 + team)
+        return dict(records=[record], matches=1, wins=int(won), rounds=record["rounds"])
+
+    pairs = [dict(first=match(i, 0, w >= 1), swapped=match(i, 1, w == 2), win_rate=w / 2)
+             for i, w in enumerate(wins, start)]
+    return dict(_lineage_report(), seed=start, match_pairs=len(pairs),
+                full_matches=dict(pairs=pairs, win_rate=sum(wins) / (2 * len(wins))))
+
+
+def test_full_matches_group_all_four_outcomes_by_seed(tmp_path):
+    x = _match_report()
+    y = _match_report((1, 2, 0, 0))
+    # Older lineage reports have no separate match count. The two
+    # single-round samples do not need to match for a full-match comparison.
+    del y["match_pairs"]
+    y.update(candidate="y", deals=123, deal_set_sha256="9" * 64)
+    y["full_matches"]["pairs"].reverse()
+    a, b, out = tmp_path / "x.json.gz", tmp_path / "y.json", tmp_path / "paired.json"
+    a.write_bytes(gzip.compress(json.dumps(x).encode()))
+    b.write_text(json.dumps(y))
+    subprocess.run([
+        sys.executable, "-c",
+        "import sys; sys.modules.update(gd=None, torch=None); "
+        "from eval.paired import main; raise SystemExit(main())",
+        str(a), str(b), "--matches", "--output", str(out), "--seed", "9", "--samples", "1000",
+    ], check=True)
+    result = json.loads(out.read_text())
+    assert result["kind"] == "lineage_matches" and result["match_pairs"] == 4
+    assert "deal_set_sha256" not in result["identity"]
+    assert (result["a_win_rate"], result["b_win_rate"]) == (5 / 8, 3 / 8)
+    diff = np.array([0.5, -0.5, 0, 1.0])
+    interval = result["difference"]
+    assert interval["mean"] == 0.25
+    assert interval["standard_error"] == pytest.approx(diff.std(ddof=1) / 2)
+    draws = np.random.default_rng(9).choice(diff, size=(1000, 4)).mean(1)
+    np.testing.assert_allclose(interval["bootstrap_95_ci"], np.quantile(draws, [0.025, 0.975]))
+    assert result["seeds_with_different_score"] == 3
+    assert paired.compare_matches(y, x)["difference"]["mean"] == -0.25
+
+
+@pytest.mark.parametrize("key,value", [
+    ("baseline_sha256", "other"), ("baseline_policy_id", None), ("engine_digest", "different"),
+    ("match_pairs", 3), ("match_pairs", 4.0), ("full_matches", None), ("seed", 1),
+])
+def test_match_comparison_needs_complete_reports_and_same_opponent(key, value):
+    with pytest.raises(ValueError):
+        paired.compare_matches(_match_report(), dict(_match_report(), **{key: value}))
+
+
+@pytest.mark.parametrize("where,key,value", [
+    ("record", "seed", 2), ("record", "seed", False), ("record", "agent_team", 0),
+    ("record", "agent_won", False), ("record", "agent_won", 1), ("record", "winner", 0),
+    ("record", "winner", True), ("record", "rounds", -1), ("leg", "records", []),
+    ("leg", "rounds", 2), ("leg", "matches", 2), ("leg", "wins", 0),
+    ("pair", "win_rate", 0.5), ("pair", "win_rate", True), ("full", "win_rate", 0),
+])
+def test_match_comparison_reconstructs_both_legs(where, key, value):
+    x = _match_report()
+    full = x["full_matches"]
+    pair = full["pairs"][0]
+    leg = pair["swapped"]
+    dict(full=full, pair=pair, leg=leg, record=leg["records"][0])[where][key] = value
+    with pytest.raises(ValueError):
+        paired.compare_matches(x, x)
+
+
+def test_match_comparison_rejects_repeated_incomplete_and_nonmatching_seeds():
+    x = _match_report()
+    pairs = x["full_matches"]["pairs"]
+    pairs[-1] = pairs[0]  # keeps the aggregate win rate
+    with pytest.raises(ValueError, match="seed"):
+        paired.compare_matches(x, x)
+    with pytest.raises(ValueError, match="at least two"):
+        paired.compare_matches(_match_report((1,)), _match_report((2,)))
+    for other in (_match_report((2, 1)), _match_report(start=1)):
+        with pytest.raises(ValueError, match="same full match seeds"):
+            paired.compare_matches(_match_report(), other)
 
 
 @pytest.mark.parametrize("key", ["baseline_sha256", "baseline_policy_id", "engine_digest", "seed"])

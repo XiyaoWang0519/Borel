@@ -17,6 +17,31 @@ def duplicate_return(order: object) -> int:
     return gain if team == 0 else -gain
 
 
+def match_pair_score(first: object, swapped: object) -> tuple[int, float]:
+    """Read one engine seed and its win rate from two completed, team-swapped matches."""
+    seed = 0
+    wins = 0
+    for team, leg in enumerate((first, swapped)):
+        records = leg.get("records") if isinstance(leg, dict) else None
+        if not isinstance(records, (list, tuple)) or len(records) != 1 or not isinstance(records[0], dict):
+            raise ValueError("expected one match record per assignment")
+        record = records[0]
+        if (type(record.get("seed")) is not int or not 0 <= record["seed"] < 2**64
+                or (team == 1 and seed != record["seed"]) or type(record.get("agent_team")) is not int
+                or record["agent_team"] != team):
+            raise ValueError("mismatched match seeds or team assignments")
+        seed = record["seed"]
+        winner = record.get("winner")
+        won = winner == team
+        if (type(winner) is not int or winner not in (0, 1) or record.get("agent_won") is not won
+                or type(record.get("rounds")) is not int or record["rounds"] < 1
+                or any(type(leg.get(k)) is not int for k in ("matches", "wins", "rounds"))
+                or leg["matches"] != 1 or leg["rounds"] != record["rounds"] or leg["wins"] != int(won)):
+            raise ValueError("full match outcome disagrees with record")
+        wins += int(won)
+    return seed, wins / 2
+
+
 def ladder_points(levels: Sequence[float]) -> NDArray[np.float64]:
     """One point per won pair, half for a draw, zero for a loss."""
     return (np.sign(levels) + 1) / 2

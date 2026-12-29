@@ -1,6 +1,7 @@
-"""Paired difference between two checkpoints scored on the same deal set.
+"""Paired difference between checkpoints on the same deals or full-match seeds.
 
     python -m eval.paired A.json B.json [--also A2.json B2.json] [--output diff.json]
+    python -m eval.paired A.json B.json --matches [--output diff.json]
 
 Both inputs come from the same evaluator: ``eval.danlm.arena duplicate``
 (with ``per_deal``), ``eval.lineage_eval`` or ``eval.ladder``. The deal
@@ -10,12 +11,16 @@ by pair, then resample whole pairs for the interval.
 Deals excluded by either run (DanLM mirror failures) are reported
 with their reasons, and a worst-case bound shows how far they could move the
 difference had they been scored.
+
+With --matches, compare lineage win rates from 2 through A, pairing both
+team assignments by engine seed. This is independent of the duplicate rounds.
 """
 from __future__ import annotations
 
 import argparse
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+import gzip
 import json
 import math
 from pathlib import Path
@@ -23,7 +28,7 @@ from pathlib import Path
 import numpy as np
 
 from eval.danlm.results import checked_rows, danlm_cache_enabled
-from eval.pair_stats import bootstrap_interval, duplicate_return, ladder_points
+from eval.pair_stats import bootstrap_interval, duplicate_return, ladder_points, match_pair_score
 
 # A leg's net level gain is within [-3, 3], so a deal score is too and a
 # difference of two deal scores is within [-6, 6].
@@ -97,7 +102,10 @@ def _danlm_scores(report: dict) -> DealScores:
 
 def _duplicate_identity(report: dict, kind: str) -> tuple[str, dict]:
     """Identify the fixed lineup and referee separately from the changing candidate."""
-    common = ("engine_digest", "seed", "deals", "deal_set_sha256")
+    common = ("engine_digest", "seed")
+    # The single-round deal list and its hash don't describe the engine's match shuffles.
+    if kind != "lineage_matches":
+        common += ("deals", "deal_set_sha256")
     if type(report.get("seed")) is not int:
         raise ValueError(f"missing or invalid {kind} seed")
     if kind == "ladder":
@@ -227,6 +235,49 @@ def _correlation(x: np.ndarray, y: np.ndarray) -> float | None:
     return float(np.corrcoef(x, y)[0, 1])
 
 
+def _match_rates(report: dict) -> tuple[str, dict, np.ndarray]:
+    """Rebuild the full-match seed schedule used by lineage_eval."""
+    full = report.get("full_matches")
+    pairs = full.get("pairs") if isinstance(full, dict) else None
+    if not isinstance(pairs, list) or not pairs or report.get("mode") is not None:
+        raise ValueError("expected a lineage_eval report with --match-pairs")
+    name, identity = _duplicate_identity(report, "lineage_matches")
+    count = report.get("match_pairs", len(pairs))  # older reports have no declared count
+    if type(count) is not int or count != len(pairs):
+        raise ValueError("full match count disagrees with requested pairs")
+    identity["match_pairs"] = count
+    rates = {}
+    for pair in pairs:
+        if not isinstance(pair, dict):
+            raise ValueError("invalid full match pair")
+        key, rate = match_pair_score(pair.get("first"), pair.get("swapped"))
+        if key in rates or not 0 <= key - identity["seed"] < count:
+            raise ValueError("duplicate or unexpected full match seed")
+        if type(pair.get("win_rate")) not in (float, int) or pair["win_rate"] != rate:
+            raise ValueError("pair win rate disagrees with full matches")
+        rates[key] = rate
+    values = np.array([rates[k] for k in sorted(rates)])
+    if type(full.get("win_rate")) not in (float, int) or full["win_rate"] != values.mean():
+        raise ValueError("overall win rate disagrees with full matches")
+    return name, identity, values
+
+
+def compare_matches(a: dict, b: dict, seed: int = 0, samples: int = 5000) -> dict:
+    """A - B in match win probability, keeping all four results of each seed together."""
+    name_a, identity, x = _match_rates(a)
+    name_b, other, y = _match_rates(b)
+    if identity != other:
+        raise ValueError("expected the same full match seeds, baseline and engine")
+    if len(x) < 2:
+        raise ValueError("at least two full match seeds are required for an interval")
+    return dict(a=name_a, b=name_b, kind="lineage_matches", identity=identity,
+                seed=seed, bootstrap_samples=samples, match_pairs=len(x),
+                a_win_rate=float(x.mean()), b_win_rate=float(y.mean()),
+                difference=_interval(x - y, seed, samples, by_seat=False),
+                seeds_with_different_score=int(np.count_nonzero(x != y)),
+                reading="A - B in full match win rate, resampling whole seeds with both team assignments")
+
+
 def compare(a: DealScores, b: DealScores, seed: int = 0, samples: int = 5000) -> dict:
     """A - B on the deals both scored, resampling whole deals."""
     if a.kind != b.kind:
@@ -278,23 +329,41 @@ def compare(a: DealScores, b: DealScores, seed: int = 0, samples: int = 5000) ->
     return result
 
 
+def _read_report(path: Path) -> dict:
+    if path.suffix == ".gz":
+        with gzip.open(path, "rt", encoding="utf-8") as file:
+            return json.load(file)
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("a", type=Path)
     parser.add_argument("b", type=Path)
-    parser.add_argument("--also", nargs=2, type=Path, action="append", default=[], metavar=("A", "B"),
-                        help="equally weight another fixed ladder lineup on the same pairs")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--also", nargs=2, type=Path, action="append", default=[], metavar=("A", "B"),
+                      help="equally weight another fixed ladder lineup on the same pairs")
+    mode.add_argument("--matches", action="store_true",
+                      help="compare full match win rates by seed in two lineage_eval reports")
     parser.add_argument("--output", type=Path, default=None)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--samples", type=int, default=5000)
     args = parser.parse_args(argv)
-    left, right = zip((args.a, args.b), *args.also)
-    result = compare(lineup_scores([json.loads(p.read_text()) for p in left]),
-                     lineup_scores([json.loads(p.read_text()) for p in right]), args.seed, args.samples)
+    if args.matches:
+        result = compare_matches(_read_report(args.a), _read_report(args.b), args.seed, args.samples)
+    else:
+        left, right = zip((args.a, args.b), *args.also)
+        result = compare(lineup_scores([_read_report(p) for p in left]),
+                         lineup_scores([_read_report(p) for p in right]), args.seed, args.samples)
     if args.output is not None:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(result, indent=2) + "\n")
     d = result["difference"]
+    if args.matches:
+        low, high = d["bootstrap_95_ci"]
+        print(f"full match win rate A - B: {d['mean']:+.2%} [{low:+.2%}, {high:+.2%}] "
+              f"over {result['match_pairs']} paired seeds")
+        return 0
     if "pair_score_difference" in result:
         points = result["pair_score_difference"]
         low, high = points["bootstrap_95_ci"]

@@ -27,7 +27,7 @@ depth. Finish any simultaneous tribute or return before copying the table.
 | `python -m eval.lineage_eval` (`lineage_eval.py`) | Two greedy Borel policies on duplicate rounds. Add `--match-pairs N` for two full matches per seed, swapping teams |
 | `python -m eval.export_actor TRAIN.pt OUT.actor.pt` | Export the Borel policy and its prediction heads from a trusted full or slim checkpoint |
 | `python -m eval.ladder` | Level 2, no tribute, paired Botzone rules with a fixed partner or two copies. Local only |
-| `python -m eval.paired A.json B.json` (`paired.py`) | Deal-by-deal difference of two DanLM, lineage or ladder reports with the same deal set and fixed seats |
+| `python -m eval.paired A.json B.json` (`paired.py`) | Compare two DanLM, lineage or ladder reports on the same deals. Add `--matches` for full matches in lineage reports |
 | `python -m eval.history_frozen` (`history_frozen.py`) | A checkpoint against fixed history checkpoints listed in a `--freeze` JSON |
 
 "Duplicate" means each deal is played twice with the teams swapping seats, so card luck
@@ -72,7 +72,21 @@ done
 To compare existing JSON reports, run `python -m eval.paired A.json B.json`
 from the repository root with NumPy installed. To generate new ladder reports,
 build the `gd` extension and set up the evaluation environment first.
-The shared scoring functions live in [pair_stats.py](pair_stats.py).
+The reader also accepts individual `.json.gz` reports. The shared scoring
+functions live in [pair_stats.py](pair_stats.py).
+
+For two `eval.lineage_eval` reports run with `--match-pairs N` against the
+same baseline and engine, compare wins from 2 through A separately.
+
+```sh
+python -m eval.paired A.json B.json --matches --output match-diff.json
+```
+
+The reader checks the two team assignments and winners for each engine seed,
+then resamples whole seeds. All four outcomes for a seed stay together. The
+reported difference is A's win rate minus B's. It requires the same seed range
+and at least two seeds. The single-round deals can differ. Older reports
+without an explicit pair count cannot reveal a tail missing from both runs.
 
 For greedy Borel checkpoints and the scripted `greedy` player, add
 `--batch-size 64 --device cuda` to `eval.ladder` to play up to 64 pairs
@@ -188,7 +202,7 @@ Use a consistent format for both fields across shards.
 For a split run, pass `merge --expected-deals N` with the planned total so a
 missing last shard fails too. `pure_arena compare` may compare referees on the
 same deals. Use `eval.paired` for strength differences with one referee, opponent,
-engine, wild usage and deal hash. Its intervals cover duplicate rounds only.
+engine, wild usage and deal hash. Its default intervals cover duplicate rounds.
 `duplicate.summarize_match_pairs` resamples whole match seeds, preserving
 both assignments. With just one seed it reports no interval.
 

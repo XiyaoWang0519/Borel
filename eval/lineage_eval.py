@@ -10,7 +10,8 @@ is the candidate's net levels per round; identical checkpoints score exactly 0.
 One engine plays both sides, so no deal is ever excluded (a round past the
 decision bound raises instead). Two runs against the same baseline pair per
 deal with ``python -m eval.paired``. Optionally add ``--match-pairs N`` to
-measure full-match wins over N seeds, swapping teams once per seed.
+measure full-match wins over N seeds, swapping teams once per seed. Compare
+the full matches of two such runs with ``python -m eval.paired A.json B.json --matches``.
 Batched VecEnv backend (eval/batched.py); the external yardstick stays DanLM.
 """
 from __future__ import annotations
@@ -31,8 +32,8 @@ from infra.history_artifacts import engine_digest, source_identity
 
 def evaluate(candidate_path: str | Path, baseline_path: str | Path, deals: int, seed: int,
              device: str = "cpu", batch_size: int = 512, *, match_pairs: int = 0) -> dict:
-    if match_pairs < 0:
-        raise ValueError("match_pairs must be nonnegative")
+    if type(match_pairs) is not int or match_pairs < 0:
+        raise ValueError("match_pairs must be a nonnegative integer")
     candidate_file = EvaluationFile(checkpoint_path_from_spec(str(candidate_path)))
     baseline_file = EvaluationFile(checkpoint_path_from_spec(str(baseline_path)))
     candidate = load_policy(str(candidate_path), device)
@@ -49,6 +50,7 @@ def evaluate(candidate_path: str | Path, baseline_path: str | Path, deals: int, 
     summary = summarize_duplicates(scores, seed, 2000)
     extra = {}
     if match_pairs:
+        extra["match_pairs"] = match_pairs
         slots = [(seed + i, team) for i in range(match_pairs) for team in (0, 1)]
         played = play_match_slots_batch(candidate, baseline, slots, config=config)
         extra["full_matches"] = summarize_match_pairs(zip(played[::2], played[1::2], strict=True), seed)

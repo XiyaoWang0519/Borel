@@ -13,7 +13,7 @@ import numpy as np
 from .history_events import (apply_and_observe, explicit_passes, history_listeners,
                              resolve_forced_passes)
 from .pair_stats import (bootstrap_blocks as bootstrap_blocks, bootstrap_interval,
-                         ladder_points as ladder_points)
+                         ladder_points as ladder_points, match_pair_score)
 from .policies import Policy, choose_action
 
 
@@ -194,13 +194,11 @@ def summarize_match_pairs(matches: Iterable[tuple[dict, dict]], seed: int = 0) -
     """One independent observation per match seed, including both team assignments."""
     pairs, seen = [], set()
     for first, swapped in matches:
-        (a,), (b,) = first["records"], swapped["records"]
-        if (a["seed"] != b["seed"] or a["seed"] in seen
-                or (a["agent_team"], b["agent_team"]) != (0, 1)):
+        match_seed, rate = match_pair_score(first, swapped)
+        if match_seed in seen:
             raise ValueError("expected distinct match seeds, each played once per team")
-        seen.add(a["seed"])
-        wins = first["wins"] + swapped["wins"]
-        pairs.append(dict(first=first, swapped=swapped, win_rate=wins / 2))
+        seen.add(match_seed)
+        pairs.append(dict(first=first, swapped=swapped, win_rate=rate))
     if not pairs:
         raise ValueError("expected at least one match pair")
     rates = [p["win_rate"] for p in pairs]
