@@ -296,6 +296,20 @@ class SplitWeights:
         return part[key]
 
 
+def _unpack_fp32(value):
+    low = value["low"]
+    out = np.empty(low.shape, dtype="<f4")
+    out.view("<u2").reshape(-1, 2)[:, 0] = low.ravel()
+    lanes = out.view(np.uint8).reshape(-1, 4)
+    lanes[:, 2] = value["mid"]
+    codes = value["codes"].tobytes()
+    for side, table in enumerate(value["fp32_high"]):
+        high = np.frombuffer(codes.translate(table.tobytes()), dtype=np.uint8)
+        lanes[side::2, 3] = high[:(low.size + 1 - side) // 2]
+    lanes[value["indices"], 3] = value["extra"]
+    return out
+
+
 class _Weights:
     """Read one tensor at a time from an open archive or a resident dictionary."""
 
@@ -307,7 +321,9 @@ class _Weights:
         if key in self.reused:
             return self.reused[key]
         value = self.source[key]
-        if value.dtype == np.uint8:  # Four byte planes from export --compact.
+        if value.dtype.names == ("fp32_high", "low", "mid", "codes", "indices", "extra"):
+            value = _unpack_fp32(value)
+        elif value.dtype == np.uint8:  # Four byte planes from export --compact.
             restored = np.empty(value.shape[1:], dtype="<f4")
             lanes = restored.view(np.uint8).reshape(-1, 4)
             for i in range(4):

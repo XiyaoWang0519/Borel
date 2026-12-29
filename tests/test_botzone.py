@@ -387,14 +387,18 @@ def test_player_caches_only_reused_weights():
     assert reads == {tower: 1, norm: 1, large: 2}
 
 
-def test_compact_export_is_bit_exact(player, tmp_path):
+@pytest.mark.parametrize("storage", ["compact", "packed"])
+def test_lossless_export_is_bit_exact(player, tmp_path, storage):
     _, checkpoint, weights = player
-    packed = tmp_path / "compact.npz"
-    export(checkpoint, packed, compact=True)
+    packed = tmp_path / f"{storage}.npz"
+    export(checkpoint, packed, **{storage: True})
     with np.load(weights, allow_pickle=False) as full, np.load(packed, allow_pickle=False) as archive:
         assert full.files == archive.files
         assert str(full["__config__"]) == str(archive["__config__"])
-        assert any(archive[k].dtype == np.uint8 for k in archive.files)
+        if storage == "compact":
+            assert any(archive[k].dtype == np.uint8 for k in archive.files)
+        else:
+            assert any(archive[k].dtype.names for k in archive.files)
         for source in (packed, archive):
             actor = NumpyHistoryActor.load(source)
             for k in full.files:
@@ -404,7 +408,45 @@ def test_compact_export_is_bit_exact(player, tmp_path):
                 assert got.dtype == want.dtype == np.float32
                 assert got.shape == want.shape and got.tobytes() == want.tobytes()
     with pytest.raises(ValueError, match="float32"):
-        export(checkpoint, packed, dtype="float16", compact=True)
+        export(checkpoint, packed, dtype="float16", **{storage: True})
+
+
+def test_packed_storage_preserves_literal_bytes_and_odd_tail(tmp_path):
+    from eval.botzone.export import _pack_fp32
+    from eval.botzone.numpy_actor import SplitWeights, _Weights
+
+    # Include all 256 possible high bytes, both signed zeros, infinities,
+    # subnormals and noncanonical NaN payloads. Exercise a noncontiguous input.
+    bits = np.full(95 * 97, 0x3f800001, dtype="<u4")
+    bits[:256] = np.arange(256, dtype=np.uint32) << 24
+    bits[256:262] = [1, 0x80000001, 0x7f800000, 0xff800000, 0x7fc01234, 0xff800001]
+    bits[-1] = 0x80123456
+    matrix = bits.view("<f4").reshape(95, 97).T
+    same = np.ones((128, 64), dtype=np.float32)
+    spread = np.tile(bits[:256], 32).reshape(128, 64).view("<f4")
+    path = tmp_path / "mixed.npz"
+    source = dict(matrix=matrix, same=same, spread=spread, tiny=matrix[:3])
+    np.savez(path, **{key: _pack_fp32(a) for key, a in source.items()})
+    with np.load(path, allow_pickle=False) as part:
+        assert part["matrix"]["indices"].size > 0
+        assert part["same"]["indices"].size == 0
+        assert part["spread"].dtype == part["tiny"].dtype == np.float32
+        for reader in (part, SplitWeights([part])):
+            weights = _Weights(reader)
+            for key, array in source.items():
+                restored = weights[key]
+                assert restored.shape == array.shape and restored.dtype == np.float32
+                assert restored.tobytes() == array.tobytes()
+
+
+def test_packed_storage_rejects_incompatible_flags(tmp_path):
+    from eval.botzone.export import main
+
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        export("absent.pt", tmp_path / "bad.npz", compact=True, packed=True)
+    for flags in (["--compact"], ["--dtype", "float16"]):
+        with pytest.raises(SystemExit, match="2"):
+            main(["absent.pt", str(tmp_path / "bad.npz"), "--packed", *flags])
 
 
 def test_float16_weights_widen_to_float32(player, tmp_path):
@@ -661,8 +703,8 @@ def test_single_file_package_uses_versioned_weights(player, tmp_path):
     assert json.loads(out["debug"])["checkpoint"] == config["checkpoint_id"][:12]
 
 
-@pytest.mark.parametrize("compact", [False, True])
-def test_split_upload_keeps_each_tensor_and_the_greedy_choice(player, tmp_path, compact):
+@pytest.mark.parametrize("storage", [{}, {"compact": True}, {"packed": True}])
+def test_split_upload_keeps_each_tensor_and_the_greedy_choice(player, tmp_path, storage):
     import subprocess
     import sys
     import zipfile
@@ -673,7 +715,7 @@ def test_split_upload_keeps_each_tensor_and_the_greedy_choice(player, tmp_path, 
     _, checkpoint, weights = player
     source = tmp_path / "release.npz"
     script = tmp_path / "bot.py"
-    export(checkpoint, source, compact=compact)
+    export(checkpoint, source, **storage)
     main([str(source), str(script), "--split"])
     with zipfile.ZipFile(source) as original:
         seen = []

@@ -270,11 +270,20 @@ export or the math. The file still counts against storage in full. Embedded
 weights, `--keep-running` and `--search` load all tensors into memory. Direct
 callers of `NumpyHistoryActor.load` own the lifetime of an open archive.
 
-For Theorem, use `python -m eval.botzone.export CHECKPOINT OUT.npz --compact`
-and build the bot from the same checkout. The export groups the four bytes of
-each FP32 matrix element by position before ZIP compression. The player
-restores the original bits one tensor at a time. Older players cannot read
-these archives. The default FP32 and `--dtype float16` exports stay unchanged.
+Theorem needs a smaller archive than plain FP32 for a 256 MiB account.
+Choose one lossless format and rebuild the bot from the same checkout.
+
+- `python -m eval.botzone.export CHECKPOINT OUT.npz --compact` groups the
+  four bytes of each FP32 matrix element by position before ZIP compression.
+  This uses the least storage of the two formats on u68722.
+- `--packed` trades some space for faster cold reads. For large matrices it
+  stores the three lower bytes and a four-bit index into the 16 most common
+  high bytes. Rare bytes are stored with their positions. Small tensors and
+  matrices that would grow stay in plain FP32.
+
+Both formats restore the original bits one tensor at a time. Players built
+before the corresponding reader was added cannot read these archives.
+The default FP32 and `--dtype float16` exports stay unchanged.
 Check both the free space in Botzone user storage and the cold response
 time on the platform before changing the ranked bot.
 

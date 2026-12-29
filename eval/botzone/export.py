@@ -5,7 +5,7 @@ auxiliary or response heads), in FP32 (``--dtype float16`` stores them at half
 size), with the architecture and the checkpoint's identity under
 ``__config__``. Usage::
 
-    python -m eval.botzone.export CHECKPOINT OUT.npz [--compact | --dtype float16]
+    python -m eval.botzone.export CHECKPOINT OUT.npz [--compact | --packed | --dtype float16]
 """
 from __future__ import annotations
 
@@ -50,13 +50,51 @@ def _byte_planes(a: np.ndarray) -> np.ndarray:
     return data.reshape(-1, 4).T.copy().reshape((4,) + a.shape)
 
 
+def _pack_fp32(array: np.ndarray) -> np.ndarray:
+    """Store two common high bytes per byte, with literal overrides for rare values.
+
+    A structured NPY scalar keeps all fields of a tensor in one ZIP member.
+    The low word carries the original shape. The two lookup tables map a
+    packed byte to its even and odd high bytes via bytes.translate.
+    """
+    if array.ndim < 2 or not 8192 <= array.size < 2**32:
+        return array
+    a = np.ascontiguousarray(array, dtype="<f4")
+    lanes = a.view(np.uint8).reshape(-1, 4)
+    freq = np.bincount(lanes[:, 3], minlength=256)
+    table = np.argsort(freq)[-16:].astype(np.uint8)
+    lookup = np.full(256, 16, dtype=np.uint8)
+    lookup[table] = np.arange(16)
+    index = lookup[lanes[:, 3]]
+    rare = np.flatnonzero(index == 16)
+    index[rare] = 0
+    pairs = index[::2].copy()
+    pairs[:a.size // 2] |= index[1::2] << 4
+    value = np.empty((), dtype=[
+        ("fp32_high", "u1", (2, 256)), ("low", "<u2", a.shape),
+        ("mid", "u1", (a.size,)), ("codes", "u1", pairs.shape),
+        ("indices", "<u4", rare.shape), ("extra", "u1", rare.shape),
+    ])
+    if value.nbytes >= array.nbytes:
+        return array
+    value["fp32_high"] = np.tile(table, 16), np.repeat(table, 16)
+    value["low"] = a.view("<u2").reshape(a.shape + (2,))[..., 0]
+    value["mid"] = lanes[:, 2]
+    value["codes"] = pairs
+    value["indices"] = rare
+    value["extra"] = lanes[rare, 3]
+    return value
+
+
 def export(checkpoint: str | Path, out: str | Path, tribute_policy: str | None = None,
-           dtype: str = "float32", *, compact: bool = False) -> dict:
+           dtype: str = "float32", *, compact: bool = False, packed: bool = False) -> dict:
     """Write the actor; ``tribute_policy`` overrides the checkpoint's own setting."""
     from eval.history_policy import load_history_policy
 
-    if compact and dtype != "float32":
-        raise ValueError("compact storage requires float32 weights")
+    if compact and packed:
+        raise ValueError("compact and packed storage are mutually exclusive")
+    if (compact or packed) and dtype != "float32":
+        raise ValueError("lossless compression requires float32 weights")
     policy = load_history_policy(checkpoint, device="cpu", tribute_policy=tribute_policy)
     actor = policy.actor
     config = dict(actor.config.__dict__)
@@ -73,7 +111,8 @@ def export(checkpoint: str | Path, out: str | Path, tribute_policy: str | None =
         arrays = {k: _byte_planes(a) for k, a in weights.items()}
         np.savez_compressed(out, __config__=np.array(json.dumps(config)), **arrays)
     else:
-        np.savez(out, __config__=np.array(json.dumps(config)), **weights)
+        arrays = {k: _pack_fp32(a) for k, a in weights.items()} if packed else weights
+        np.savez(out, __config__=np.array(json.dumps(config)), **arrays)
     return {"out": str(out), "bytes": out.stat().st_size, "tensors": len(weights),
             "parameters": int(sum(v.size for v in weights.values())),
             "checkpoint_id": policy.checkpoint_id, "tribute_policy": policy.tribute_policy,
@@ -89,11 +128,17 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--dtype", choices=WEIGHT_DTYPES, default="float32",
                         help="weight storage; float16 halves the file and the resident "
                              "weights, every product is still FP32")
-    parser.add_argument("--compact", action="store_true",
-                        help="Compress FP32 weights losslessly for Botzone storage. Repack the bot too.")
+    storage = parser.add_mutually_exclusive_group()
+    storage.add_argument("--compact", action="store_true",
+                         help="Compress FP32 weights losslessly for Botzone storage. Repack the bot too.")
+    storage.add_argument("--packed", action="store_true",
+                         help="Use lossless FP32 high-byte packing for faster reads than --compact. "
+                              "Repack the bot too.")
     args = parser.parse_args(argv)
+    if (args.compact or args.packed) and args.dtype != "float32":
+        parser.error("--compact and --packed require --dtype float32")
     print(json.dumps(export(args.checkpoint, args.out, args.tribute_policy, args.dtype,
-                            compact=args.compact),
+                            compact=args.compact, packed=args.packed),
                      indent=2))
 
 
