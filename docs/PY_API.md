@@ -125,6 +125,7 @@ rule overrides.
 | `end_round(state)` | Close the round, update the match, return a `RoundResult` |
 | `auto_pass` | Read/write; False asks seats whose only play is pass |
 | `encode_action(action, state, seat)` | float32 `[ACT_DIM]` |
+| `encode_actions(actions, state, seat)` | Contiguous float32 `[len(actions), ACT_DIM]`. Encodes the supplied sequence in order, including repeated actions. The empty sequence gives `[0, ACT_DIM]`. |
 | `greedy(state, seed=0)` | Candidate index chosen by the greedy player, tribute heuristic included |
 
 | Module constants | What |

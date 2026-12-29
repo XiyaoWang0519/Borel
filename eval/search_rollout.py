@@ -61,7 +61,7 @@ def rollout_values(search, engine, sample, actions, candidates, seat, deadline, 
                     continue
                 acting = int(branch.to_move)
                 obs = np.asarray(branch.observation(acting), dtype=np.float32)
-                cand = np.asarray([engine.encode_action(a, branch, acting) for a in legal], dtype=np.float32)
+                cand = engine.encode_actions(legal, branch, acting)
                 key = (tuple(a.tobytes() for a in policy.stream.arrays()), obs.tobytes(), cand.tobytes())
                 if key in memo:
                     apply_and_observe(engine, branch, legal[memo[key]], [policy])
@@ -77,14 +77,14 @@ def rollout_values(search, engine, sample, actions, candidates, seat, deadline, 
                 streams.append(policy.stream)
                 seats.append(acting)
                 observations.append(obs)
-                encoded_actions.extend(cand)
+                encoded_actions.append(cand)
                 offsets.append(offsets[-1] + len(legal))
             if rows:
                 metadata = memory = None
                 if cache is not None:
                     metadata, memory = cache.encode(rows)
                 inputs = base.batch_inputs(streams, np.arange(len(rows)), np.asarray(seats),
-                    np.stack(observations), np.asarray(encoded_actions, dtype=np.float32), np.asarray(offsets),
+                    np.stack(observations), np.concatenate(encoded_actions), np.asarray(offsets),
                     stream_batch=metadata, round_index=rounds[:len(rows)] if rounds is not None else None)
                 inputs.one_decision_per_stream = True
                 choices = base.act(inputs, encoded=memory)

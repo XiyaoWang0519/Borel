@@ -689,8 +689,8 @@ def critic_rows(runner: SeatRerunner, critic, seats, matches: int, seed: int, ma
                "obs": np.asarray(state.observation(seat), np.uint8),
                "hidden": hidden_counts(state, seat).reshape(-1)}
         if critic.config.vrpo:
-            row["cand"] = np.asarray([runner.engine.encode_action(a, state, seat)
-                                      for a in runner.engine.legal_actions(state)], np.uint8)
+            actions = runner.engine.legal_actions(state)
+            row["cand"] = runner.engine.encode_actions(actions, state, seat).astype(np.uint8)
             probs = table.probs
             if branch.seats[seat].greedy:
                 probs = np.zeros_like(probs)

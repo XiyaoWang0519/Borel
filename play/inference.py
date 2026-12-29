@@ -70,7 +70,7 @@ class BlindInference:
         if len(actions) == 1:
             return 0
         obs = np.asarray(state.observation(seat), dtype=np.float32)
-        candidates = np.stack([game.engine.encode_action(a, state, seat) for a in actions])
+        candidates = game.engine.encode_actions(actions, state, seat)
         # Only this seat's own inputs and public events cross the process boundary.
         return self.pool.submit(_choose, self.indices[policy.actor], policy.stream, seat,
                                 int(state.round_index), obs, candidates).result()

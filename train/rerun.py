@@ -52,8 +52,7 @@ def branch_inputs(engine: gd.Engine, branches: Sequence[Any], device) -> tuple[D
         seats.append(seat)
         rounds.append(int(b.state.round_index))
         obs.append(np.asarray(b.state.observation(seat), np.float32))
-        cand.append(np.asarray([engine.encode_action(a, b.state, seat) for a in actions],
-                               np.float32))
+        cand.append(engine.encode_actions(actions, b.state, seat))
         offsets.append(offsets[-1] + len(actions))
     inputs = DecisionInputs(
         streams=StreamBatch.from_streams([b.stream for b in branches], device),

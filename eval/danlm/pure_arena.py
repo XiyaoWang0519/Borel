@@ -113,7 +113,7 @@ def _play_batch(cases: list[tuple], policy, model: PureDanLM, *, danlm_cache: bo
                 seats.append(seat)
                 rounds.append(state.round_index)
                 obs.append(state.observation(seat))
-                moves.append([engine.encode_action(a, state, seat) for a in actions])
+                moves.append(engine.encode_actions(actions, state, seat))
             if slots:
                 offsets = np.cumsum([0] + [len(row) for row in moves])
                 choices = actor.act_history(np.asarray(slots), np.asarray(seats), np.stack(obs),

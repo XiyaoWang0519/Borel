@@ -497,7 +497,7 @@ def _make_slot_policy(base_cls):
                     return 0
             seat = int(state.to_move)
             obs = np.asarray(state.observation(seat), dtype=np.float32)
-            cand = np.stack([engine.encode_action(a, state, seat) for a in actions])
+            cand = engine.encode_actions(actions, state, seat)
             # For a move log: the candidates, and (set by the batch step when the actor is
             # steered) the index the unsteered model would have picked.
             self.last_actions, self.last_base = actions, None

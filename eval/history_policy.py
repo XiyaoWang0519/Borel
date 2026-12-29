@@ -156,7 +156,7 @@ class HistoryPolicy:
 
         seat = int(state.to_move)
         obs = np.asarray(state.observation(seat), dtype=np.float32)[None, :]
-        cand = np.stack([engine.encode_action(a, state, seat) for a in actions])
+        cand = engine.encode_actions(actions, state, seat)
         streams = StreamBatch.from_streams([self.stream], self.device)
         return DecisionInputs(
             streams=streams,

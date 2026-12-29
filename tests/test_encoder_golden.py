@@ -6,6 +6,7 @@ that moving a block fails loudly instead of silently retraining on shifted
 features.
 """
 import numpy as np
+import pytest
 
 import gd
 import gd_reference as g
@@ -65,6 +66,51 @@ def test_dimensions_and_offsets_are_pinned():
 
 
 # ---- action encoding ------------------------------------------------------
+
+@pytest.mark.parametrize("profile", ["house", "botzone", "ogd"])
+def test_encode_actions_keeps_the_supplied_candidates_and_seat(profile):
+    engine = gd.Engine(getattr(gd.RuleConfig, profile)(), gd.ActionConfig.full())
+    engine.auto_pass = False
+    state = gd.MatchState()
+    engine.new_match(state, 73)
+    phases = set()
+    for rnd in range(3):
+        if rnd:
+            engine.begin_round(state)
+        while state.phase != gd.Phase.RoundEnd:
+            phases.add(state.phase)
+            seat = int(state.to_move)
+            legal = engine.legal_actions(state)
+            before = state.serialize()
+            # The caller can reorder, repeat or restrict the legal list.
+            actions = (*reversed(legal), legal[-1])
+            expected = np.stack([engine.encode_action(a, state, seat) for a in actions])
+            actual = engine.encode_actions(actions, state, seat)
+            assert actual.shape == (len(actions), gd.ACT_DIM)
+            assert actual.flags.c_contiguous and actual.flags.owndata
+            assert actual.dtype == np.float32 and actual.tobytes() == expected.tobytes()
+            assert state.serialize() == before
+            engine.apply(state, legal[engine.greedy(state)])
+        engine.end_round(state)
+    assert {gd.Phase.Play, gd.Phase.Tribute, gd.Phase.BackTribute} <= phases
+
+
+def test_encode_actions_empty_subset_and_invalid_input():
+    engine = gd.Engine()
+    state = _deal(_split_deck(1))
+    a = engine.legal_actions(state)[-1]
+    seat = int(state.to_move)
+    empty = engine.encode_actions([], state, seat)
+    assert empty.shape == (0, gd.ACT_DIM) and empty.dtype == np.float32
+    with pytest.raises(ValueError, match="seat"):
+        engine.encode_actions([], state, -1)
+    with pytest.raises(ValueError, match="seat"):
+        engine.encode_actions([a], state, 4)
+    with pytest.raises(TypeError, match="Action"):
+        engine.encode_actions([a, None], state, seat)
+    np.testing.assert_array_equal(engine.encode_actions([a], state, seat),
+                                  engine.encode_action(a, state, seat)[None])
+
 
 def test_encode_action_pass_and_single():
     m = _deal(_split_deck(1))

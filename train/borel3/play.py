@@ -90,9 +90,9 @@ def play_rows(engine: gd.Engine, tables: list[Table], actions: list[list[gd.Acti
         seats.append(seat)
         rounds.append(int(state.round_index))
         obs.append(state.observation(seat))
-        moves.extend(engine.encode_action(a, state, seat) for a in legal)
-        offsets.append(len(moves))
-    return PlayRows(np.stack(obs), np.stack(moves), np.asarray(offsets),
+        moves.append(engine.encode_actions(legal, state, seat))
+        offsets.append(offsets[-1] + len(legal))
+    return PlayRows(np.stack(obs), np.concatenate(moves), np.asarray(offsets),
                     np.asarray(seats), np.asarray(rounds))
 
 

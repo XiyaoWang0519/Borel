@@ -468,6 +468,20 @@ PYBIND11_MODULE(_gd_core, m) {
         encode_action(a, s.round, seat, std::span<float>(out.mutable_data(), kActDim), e.rules());
         return out;
       }, py::arg("action"), py::arg("state"), py::arg("seat"))
+      .def("encode_actions", [](const Engine& e, const py::sequence& actions, const MatchState& s,
+                                int seat) {
+        require_range(seat, 0, 3, "seat");
+        const py::ssize_t n = py::len(actions);
+        py::array_t<float> out({n, py::ssize_t(kActDim)});
+        for (py::ssize_t i = 0; i < n; ++i) {
+          const auto item = actions[i];
+          if (!py::isinstance<Action>(item))
+            throw py::type_error("actions must contain Action objects");
+          encode_action(item.cast<const Action&>(), s.round, seat,
+                        std::span<float>(out.mutable_data(i, 0), kActDim), e.rules());
+        }
+        return out;
+      }, py::arg("actions"), py::arg("state"), py::arg("seat"))
       .def("greedy", [](const Engine& e, const MatchState& s, uint64_t seed) {
         std::vector<Action> out;
         e.legal_actions(s, out);

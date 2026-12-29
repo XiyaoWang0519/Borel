@@ -204,8 +204,7 @@ class Rerunner:
                "cards_left": len(state.hand(seat)),
                "obs": np.asarray(state.observation(seat), np.uint8),
                "hidden": hidden_counts(state, seat).reshape(-1),
-               "cand": np.asarray([self.engine.encode_action(a, state, seat) for a in actions],
-                                  np.uint8)}
+               "cand": self.engine.encode_actions(actions, state, seat).astype(np.uint8)}
         b.rows.append(row)
         if b.point_rate and b.point_rng.random() < b.point_rate:
             b.points.append({"index": index, "state": state.serialize(),
