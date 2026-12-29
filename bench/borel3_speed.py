@@ -11,11 +11,13 @@ import gc
 import hashlib
 import io
 import json
+import math
 from pathlib import Path
 import time
 
 import torch
 
+from bench.state_fingerprint import fingerprint
 from infra.history_artifacts import engine_digest, source_identity
 from train import ckpt
 from train.borel3.model import Borel3Config
@@ -28,6 +30,58 @@ from train.history_transfers import configure_float32_precision, float32_precisi
 def sync() -> float:
     torch.cuda.synchronize()
     return time.perf_counter()
+
+
+def sample_summary(rollout: Rollout, *, planning: bool) -> dict:
+    """Separate actual play from the selected continuations, outside the timer."""
+    data = rollout.buffer.compact()
+    # Preserve the original combined digest for existing reports.
+    digest = hashlib.sha256()
+    for key in ("env", "match", "round", "seat", "prefix", "obs", "cand_count", "cand", "chosen"):
+        digest.update(data[key].tobytes())
+    digest.update(bytes(rollout.depths))
+    streams = {k: s.arrays() for k, s in rollout.store.streams.items()}
+    rewards = [(t.env, t.team, t.reward) for t in rollout.buffer.trajectories]
+    main = fingerprint((digest.hexdigest(), streams, rewards))
+    targets = {}
+    settled = 0
+    for row, pair in sorted(rollout.pairs.items()):
+        digest.update(repr((row, pair.actions, pair.futures)).encode())
+        both = all(f.gain is not None for f in pair.futures)
+        if pair.to_end and not both:
+            raise RuntimeError("incomplete full continuation pair")
+        settled += both
+        # Probability is diagnostic. Only the draw type and target masks matter here.
+        targets[row] = (pair.actions, pair.probability is None, pair.to_end,
+                        both and (pair.to_end or not planning), pair.futures)
+    pairs = rollout.pairs.values()
+    full = sum(p.to_end for p in pairs)
+    return dict(trajectory=digest.hexdigest(), main_trajectory=main["sha256"],
+                branch_targets=fingerprint(targets)["sha256"], eligible=rollout.eligible,
+                pairs=len(pairs), full_pairs=full, settled_pairs=settled,
+                disagreement_pairs=sum(p.probability is None for p in pairs),
+                first_pairs=sum(all(f.first is not None for f in p.futures) for p in pairs),
+                margin_pairs=full if planning else settled)
+
+
+def gradient_errors(reference: dict, candidate: dict, *, tf32: bool = False) -> dict:
+    """Never align equal-sized gradients belonging to different parameters."""
+    result = {}
+    for key, (names, a) in reference.items():
+        actual, b = candidate[key]
+        if names != actual:
+            raise RuntimeError(f"{key} gradient parameters differ")
+        if not tf32:
+            torch.testing.assert_close(a, b, rtol=5e-4, atol=1e-5)
+        delta = a - b
+        norm = float(a.norm())
+        stats = dict(relative_l2=float(delta.norm()) / norm if norm else None)
+        if tf32:
+            stats["cosine"] = float(torch.cosine_similarity(a, b, dim=0))
+        else:
+            stats["max_abs"] = float(delta.abs().max())
+        result[key] = stats
+    return result
 
 
 class Probe(Trainer):
@@ -44,10 +98,12 @@ class Probe(Trainer):
         return stream
 
     def reset(self, stream: io.BytesIO, cfg: TrainConfig) -> None:
+        if cfg.plan_branches != (self.aux["future"].first is not None):
+            raise ValueError("planning heads require a separate benchmark run")
         stream.seek(0)
         # Only the in-memory buffer created above is accepted.
         states, self.version, self.samples, tables, rng, sampler = torch.load(stream, weights_only=False)
-        for module, state in zip((self.actor, self.critic, self.aux, self.optimizer), states):
+        for module, state in zip((self.actor, self.critic, self.aux, self.optimizer), states, strict=True):
             module.load_state_dict(state)
         self.tables = [Table.restore(t) for t in tables]
         ckpt.restore_rng(rng, self.rng)
@@ -72,19 +128,17 @@ class Probe(Trainer):
         if not 0 < change < float("inf") or metrics["replay_error"] >= (0.01 if self.config.tf32 else 1e-3):
             raise RuntimeError("invalid update or replay")
         data = self.rollout.buffer.compact()
-        digest = hashlib.sha256()
-        for key in ("env", "match", "round", "seat", "prefix", "obs", "cand_count", "cand", "chosen"):
-            digest.update(data[key].tobytes())
-        digest.update(bytes(self.rollout.depths))
-        for row, pair in sorted(self.rollout.pairs.items()):
-            digest.update(repr((row, pair.actions, pair.futures)).encode())
+        summary = sample_summary(self.rollout, planning=self.config.plan_branches)
+        if any(metrics[k] != summary[k] for k in metrics.keys() & summary.keys()):
+            raise RuntimeError("recorded branch counts disagree with collected pairs")
+        metrics.update(summary)
         return dict(timestamp=timestamp, seconds=end-start, collect=self.end_collect-start,
                     precision=float32_precision_record(self.config.tf32)["effective"],
                     learn=end-self.end_collect, rows_s=metrics["rows"]/(end-start),
                     peak_mib=peak/2**20, reserved_mib=reserved/2**20, weight_change=change,
                     retries=torch.cuda.memory_stats()["num_alloc_retries"]-before,
                     prefix=float(data["prefix"].mean()), moves=int(data["cand_count"].sum()),
-                    max_moves=int(data["cand_count"].max()), trajectory=digest.hexdigest(),
+                    max_moves=int(data["cand_count"].max()),
                     reasoning_rows=self.rollout.reasoning_rows, **metrics)
 
     def gradients(self, rollout: Rollout) -> tuple[dict, dict]:
@@ -94,12 +148,48 @@ class Probe(Trainer):
         gradients = {}
         for name in ("actor", "critic", "aux"):
             module = getattr(self, name)
-            gradients[name] = torch.cat([w.grad.flatten() for w in module.parameters()
-                                         if w.grad is not None]).cpu()
+            active = {k: p.grad for k, p in module.named_parameters() if p.grad is not None}
+            flat = torch.cat([g.flatten() for g in active.values()]).cpu()
+            if not torch.isfinite(flat).all():
+                raise FloatingPointError(f"non-finite {name} gradient")
+            gradients[name] = (tuple(active), flat)
+        if not all(math.isfinite(v) for v in metrics.values()):
+            raise FloatingPointError("non-finite verification metrics")
         return gradients, metrics
 
+    def verify(self, state: io.BytesIO, cases: dict[str, TrainConfig], *,
+               learner: bool, tf32: bool) -> dict:
+        """Replay the last arm's samples with the shared pre-update weights."""
+        rollout, current = self.rollout, self.config
+        baseline, candidate = ("fast64", "learner") if learner else ("reference", "fast64")
+        with self.snapshot() as following:
+            try:
+                self.reset(state, cases[baseline])
+                ref, metrics = self.gradients(rollout)
+                values = self._values(rollout)
+                self.reset(state, cases[candidate])
+                fast, other = self.gradients(rollout)
+                torch.testing.assert_close(self._values(rollout), values, rtol=5e-4, atol=1e-5)
+                if metrics.keys() != other.keys():
+                    raise RuntimeError("loss terms differ")
+                delta = max(abs(metrics[k]-other[k]) for k in metrics)
+                if delta >= 1e-4:
+                    raise RuntimeError(f"loss mismatch {delta}")
+                result = dict(verification=dict(
+                    baseline=baseline, candidate=candidate, gradients=gradient_errors(ref, fast),
+                    max_metric_delta=delta, rows=len(rollout.buffer),
+                    **sample_summary(rollout, planning=current.plan_branches)))
+                if tf32:
+                    self.reset(state, cases["learner_tf32" if learner else "tf32"])
+                    reduced, tf_metrics = self.gradients(rollout)
+                    result["tf32_gradients"] = dict(
+                        gradients=gradient_errors(fast, reduced, tf32=True), metrics=tf_metrics)
+                return result
+            finally:
+                self.reset(following, current)
 
-def main() -> None:
+
+def options(argv: list[str] | None = None) -> tuple[argparse.Namespace, Borel3Config, dict[str, TrainConfig]]:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--tables", type=int, default=4)
@@ -108,12 +198,13 @@ def main() -> None:
                                                      "learner", "learner_tf32", "early", "early_tf32"),
                         default=["reference", "fast16", "fast64"])
     parser.add_argument("--verify", action="store_true")
-    args = parser.parse_args()
-    torch.set_num_threads(1)
-    precision = configure_float32_precision(False)
-    if precision["effective"] != "ieee" or torch.cuda.device_count() != 1:
-        raise ValueError("start with a single CUDA device in IEEE FP32")
-    cfg = TrainConfig(seed=17, depth=0, tables=args.tables)
+    parser.add_argument("--feedback", action=argparse.BooleanOptionalAction, default=Borel3Config.feedback)
+    parser.add_argument("--plan-branches", action=argparse.BooleanOptionalAction, default=TrainConfig.plan_branches)
+    parser.add_argument("--branch-points", type=int, default=TrainConfig.branch_points)
+    parser.add_argument("--finish-share", type=float, default=TrainConfig.finish_share)
+    args = parser.parse_args(argv)
+    cfg = TrainConfig(seed=17, depth=0, tables=args.tables, plan_branches=args.plan_branches,
+                      branch_points=args.branch_points, finish_share=args.finish_share)
     cases = dict(reference=cfg, fast16=replace(cfg, fast=True),
                  fast64=replace(cfg, fast=True, batch_rows=64, batch_history=8192))
     cases["tf32"] = replace(cases["fast64"], tf32=True)
@@ -121,9 +212,18 @@ def main() -> None:
     cases["learner_tf32"] = replace(cases["learner"], tf32=True)
     cases["early"] = replace(cases["learner"], early_exit=True)
     cases["early_tf32"] = replace(cases["learner_tf32"], early_exit=True)
+    return args, Borel3Config(slots=64, feedback=args.feedback), cases
+
+
+def main() -> None:
+    args, model, cases = options()
+    torch.set_num_threads(1)
+    precision = configure_float32_precision(False)
+    if precision["effective"] != "ieee" or torch.cuda.device_count() != 1:
+        raise ValueError("start with a single CUDA device in IEEE FP32")
     learner = any(cases[a].fast_learner for a in args.arms)
     tf32 = any(cases[a].tf32 for a in args.arms)
-    probe = Probe(Borel3Config(slots=64), cfg, "cuda")
+    probe = Probe(model, cases["reference"], "cuda")
     with args.output.open("x") as file:
         def record(kind: str, **fields) -> None:
             line = json.dumps(dict(kind=kind, **fields), allow_nan=False)
@@ -153,40 +253,9 @@ def main() -> None:
                     probe.reset(state, cases[name])
                     record("step", arm=name, warmup=i == 0, **probe.measure())
                 if i == 1 and args.verify:
-                    # Outside timing, use exactly the same second-round samples,
-                    # including prior-round summary gradients and branch targets.
-                    following = probe.snapshot()
-                    rollout = probe.rollout
-                    baseline, candidate = ("fast64", "learner") if learner else ("reference", "fast64")
-                    probe.reset(state, cases[baseline])
-                    ref, metrics = probe.gradients(rollout)
-                    values = probe._values(rollout)
-                    probe.reset(state, cases[candidate])
-                    fast, other = probe.gradients(rollout)
-                    torch.testing.assert_close(probe._values(rollout), values, rtol=5e-4, atol=1e-5)
-                    errors = {}
-                    for key, a in ref.items():
-                        b = fast[key]
-                        torch.testing.assert_close(a, b, rtol=5e-4, atol=1e-5)
-                        errors[key] = dict(max_abs=float((a-b).abs().max()),
-                                           relative_l2=float((a-b).norm()/a.norm()))
-                    delta = max(abs(metrics[k]-other[k]) for k in metrics)
-                    if delta >= 1e-4:
-                        raise RuntimeError(f"loss mismatch {delta}")
-                    record("verification", baseline=baseline, candidate=candidate,
-                           gradients=errors, max_metric_delta=delta,
-                           rows=len(rollout.buffer))
-                    if tf32:
-                        probe.reset(state, cases["learner_tf32" if learner else "tf32"])
-                        reduced, tf_metrics = probe.gradients(rollout)
-                        stats = {}
-                        for key, a in fast.items():
-                            b = reduced[key]
-                            stats[key] = dict(cosine=float(torch.cosine_similarity(a, b, dim=0)),
-                                              relative_l2=float((a-b).norm()/a.norm()))
-                        record("tf32_gradients", gradients=stats, metrics=tf_metrics)
-                    probe.reset(following, cases[name])
-                    following.close()
+                    checks = probe.verify(state, cases, learner=learner, tf32=tf32)
+                    for kind, fields in checks.items():
+                        record(kind, sample_arm=name, **fields)
         record("done")
 
 

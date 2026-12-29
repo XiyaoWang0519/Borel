@@ -5,9 +5,11 @@ import numpy as np
 import pytest
 import torch
 
+from bench import borel3_speed as speed
 from bench.state_fingerprint import fingerprint
 from train.borel3.batched import LearnerHistory, RoundView
 from train.borel3.attention import Candidates
+from train.borel3.auxiliary import ENDED, Future, Pair
 from train.borel3.critic_replay import CriticReplay
 from train.borel3.model import Borel3Actor, Borel3Config
 from train.borel3.play import Table, make_engine, play_rows
@@ -201,3 +203,91 @@ def test_fast_learner_skips_unused_independent_layers():
             assert param.grad is None
             if param is not idle:
                 assert param not in trainer.optimizer.state
+
+
+def test_benchmark_options():
+    args, model, cases = speed.options(["--output", "unused"])
+    assert args.arms == ["reference", "fast16", "fast64"]
+    assert model == Borel3Config() and cases["reference"] == TrainConfig(seed=17, depth=0, tables=4)
+    _, model, cases = speed.options(["--output", "unused", "--feedback", "--plan-branches",
+                                     "--branch-points", "0", "--finish-share", "1"])
+    assert model.feedback
+    assert all(c.plan_branches and c.branch_points == 0 and c.finish_share == 1 for c in cases.values())
+    for flag, value in (("--branch-points", "-1"), ("--finish-share", "nan")):
+        with pytest.raises(ValueError):
+            speed.options(["--output", "unused", flag, value])
+
+
+def test_benchmark_distinguishes_branches_from_main_play():
+    rollout = Trainer(SMALL, TrainConfig(branch_points=0)).collect()
+    plain = speed.sample_summary(rollout, planning=False)
+    assert plain["pairs"] == plain["margin_pairs"] == 0
+    a = Future((ENDED,) * 3, (), 1.)
+    pair = Pair((0, 1), .4, (a, replace(a, gain=-2.)), False)
+
+    def summary(planning=True, **changes):
+        return speed.sample_summary(replace(rollout, pairs={0: replace(pair, **changes)}),
+                                    planning=planning)
+
+    short, full, fixed, original = summary(), summary(to_end=True), summary(probability=None), summary(False)
+    assert short["full_pairs"] == short["margin_pairs"] == 0
+    assert short["settled_pairs"] == original["margin_pairs"] == full["full_pairs"] == 1
+    assert fixed["disagreement_pairs"] == 1
+    samples = [plain, short, full, fixed, original]
+    assert len({x["main_trajectory"] for x in samples}) == 1
+    assert len({x["branch_targets"] for x in samples}) == len(samples)
+    assert short["branch_targets"] == summary(probability=.400001)["branch_targets"]
+    rollout.depths[0] = 4
+    assert summary()["main_trajectory"] != plain["main_trajectory"]
+
+
+def test_benchmark_verifies_same_samples_and_restores_state(monkeypatch):
+    _, model, cases = speed.options(["--output", "unused", "--tables", "1", "--feedback",
+                                     "--plan-branches", "--branch-points", "2", "--finish-share", "1"])
+    probe = speed.Probe(replace(SMALL, feedback=model.feedback), cases["early"])
+
+    def boundary():
+        return fingerprint((probe.config, probe.version, probe.samples, probe.sampler.get_state(),
+                            probe.rng.bit_generator.state, torch.get_rng_state(),
+                            [t.record() for t in probe.tables],
+                            [m.state_dict() for m in (probe.actor, probe.critic, probe.aux, probe.optimizer)]))
+
+    # Exercise verification on the second round, including previous summaries.
+    table = probe.tables[0]
+    while legal := table.pending(probe.engine):
+        table.play(probe.engine, legal[0])
+    probe.engine.end_round(table.state)
+    probe.engine.begin_round(table.state)
+    probe.version = 1
+    with probe.snapshot() as state:
+        # Mark the post-collection boundary with a changed weight and a populated Adam state.
+        probe.rollout = Trainer.collect(probe)
+        probe.engine.begin_round(probe.tables[0].state)
+        probe.samples = len(probe.rollout.buffer)
+        probe.version += 1
+        weight = probe.actor.feedback.weight
+        weight.grad = torch.ones_like(weight)
+        probe.optimizer.step()
+        after = boundary()
+        check = probe.verify(state, cases, learner=True, tf32=False)["verification"]
+        assert check["rows"] == probe.samples and check["full_pairs"] == check["pairs"] == 2
+        assert check["branch_targets"] == speed.sample_summary(probe.rollout, planning=True)["branch_targets"]
+        assert set(check["gradients"]) == {"actor", "aux", "critic"}
+        assert boundary() == after
+        with pytest.raises(ValueError, match="planning heads"):
+            probe.reset(state, replace(probe.config, plan_branches=False))
+
+        def mismatch(_):
+            raise RuntimeError("failed verification")
+
+        monkeypatch.setattr(probe, "gradients", mismatch)
+        with pytest.raises(RuntimeError, match="failed verification"):
+            probe.verify(state, cases, learner=True, tf32=False)
+        assert boundary() == after
+
+
+def test_benchmark_checks_which_parameters_received_gradients():
+    a = torch.ones(3)
+    with pytest.raises(RuntimeError, match="parameters differ"):
+        speed.gradient_errors({"aux": (("future.value.weight",), a)},
+                              {"aux": (("future.first.weight",), a)})

@@ -44,9 +44,28 @@ tables and RNGs before every arm of a step. The last arm determines the
 start of the next step. State stays in process memory. CUDA synchronization,
 collection and learning are timed. Reset, checks and result logging are
 outside the interval. Exclude the first step per arm and divide total new
-rows by total elapsed seconds. Compare trajectory digests before calling
-the played sequences identical. `--verify` separately compares first-epoch
-gradients on a shared second-round buffer, including the previous summaries.
+rows by total elapsed seconds. `--verify` compares first-epoch gradients by
+parameter on one second-round buffer, including the previous summaries. It
+records the supplying arm as `sample_arm`, then restores the timed run.
+
+Each invocation uses one model and branch recipe across all arms, including
+verification. Add `--feedback` for the candidate update or `--plan-branches`
+for the planning targets. Both default off. `--branch-points` defaults to
+one pair per update and `--finish-share` to 0.1. Use separate output files
+for recipe comparisons. For example, compare `--feedback --branch-points 2`
+with the same command plus `--plan-branches`. Setting `--branch-points 0`
+skips continuations. Different training targets can change later play.
+
+Compare `main_trajectory` first. It covers the observations, legal lists,
+choices, sampled depths, public streams and team rewards. `branch_targets`
+covers the sampled rows and paired choices, selection method, settlement
+draw, margin mask and future labels. Neither compares floating policy
+probabilities. `trajectory` keeps the earlier combined digest. `eligible`
+counts main decisions with a choice. Of the sampled `pairs`, `full_pairs`
+were selected to finish and `settled_pairs` actually reached settlement
+on both lines. Only the former teach the margin in planning mode. See the
+[training guide](../docs/TRAINING.md#borel-3-reference-and-gpu-checks)
+for the other pair counts.
 
 For the learner comparison use `--arms fast64 learner --verify`. Both arms
 use the same collector and batch limits. On TF32-capable cards use
