@@ -38,6 +38,10 @@ def checked_rows(report: dict) -> list[dict]:
         raise ValueError("expected one row per deal")
     ordered = sorted(rows, key=lambda row: row["deal"])
     has_order = None
+    evaluator = report.get("evaluator")
+    recorded = evaluator.get("record_actions", False) if isinstance(evaluator, dict) else False
+    if type(recorded) is not bool:
+        raise ValueError("invalid action recording setting")
     for i, row in enumerate(ordered):
         if type(row["deal"]) is not int or row["deal"] != i:
             raise ValueError("missing, duplicate or out-of-range deal index")
@@ -46,6 +50,14 @@ def checked_rows(report: dict) -> list[dict]:
             raise ValueError(f"deal {i} needs two legs")
         ok = all(leg["status"] == "ok" for leg in legs)
         for seat, leg in enumerate(legs):
+            if recorded != ("action_indices" in leg):
+                raise ValueError(f"inconsistent action recording for deal {i}")
+            if recorded:
+                indices = leg["action_indices"]
+                if (not isinstance(indices, list) or not indices or type(leg.get("decisions")) is not int
+                        or len(indices) != leg["decisions"]
+                        or any(type(index) is not int or index < 0 for index in indices)):
+                    raise ValueError(f"invalid action indices for deal {i}")
             if leg["status"] == "ok":
                 # Independent deals have no owner, so even at A a win is worth 1 to 3 levels.
                 reward = leg["reward"]
@@ -83,8 +95,9 @@ def _leg_record(record: dict, team_seat: int, include_order: bool) -> dict:
     if ok and include_order:
         leg["finish_order"] = list(record["finish_order"])
         _check_order(leg, team_seat)
-    if "danlm_declared_wild" in record:
-        leg["danlm_declared_wild"] = record["danlm_declared_wild"]
+    for key in ("danlm_declared_wild", "action_indices"):
+        if key in record:
+            leg[key] = record[key]
     return leg
 
 

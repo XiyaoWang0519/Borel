@@ -213,6 +213,29 @@ power. New DanLM reports count those choices per leg under `danlm_declared_wild`
 separately from rule disagreements. Old aggregate zeroes could miss such plays.
 New pure DanLM reports also retain all four seats in each leg's `finish_order`.
 Use a consistent format for both fields across shards.
+
+For an auditable run add `--record-actions` to `duplicate` on every shard.
+Each leg then includes `action_indices` in play order, including exchanges
+and forced passes. Each index belongs to the mover's engine list at that
+turn (canonical for Borel, full for DanLM). The default omits the list.
+Keep the engine digest and seed with it. With the same engine build, you
+can check a whole report or inspect both legs of a single deal without
+loading any model weights.
+
+```sh
+"$PY" -m eval.danlm.pure_arena replay run.json
+"$PY" -m eval.danlm.pure_arena replay run.json --deal 0
+"$PY" -m eval.danlm.pure_arena compare run.json other.json
+```
+
+Deal, leg and step numbers start at zero. Within a shard, deal numbers
+start at its own first deal. `compare` reports the first differing step
+of up to 20 legs under `action_indices`, even if the rewards agree.
+Check `legs_compared` there before interpreting a zero difference. The
+indices are comparable only when both reports recorded them with the
+same engine. Replay checks the chosen actions and settlement. It cannot
+recover scores for unchosen moves or certify which model made a choice.
+
 For a split run, pass `merge --expected-deals N` with the planned total so a
 missing last shard fails too. `pure_arena compare` may compare referees on the
 same deals. Use `eval.paired` for strength differences with one referee, opponent,

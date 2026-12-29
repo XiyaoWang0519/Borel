@@ -12,6 +12,8 @@ return (the only decision that changed). The Q and choice checks need DanLM v1's
 """
 from __future__ import annotations
 
+from copy import deepcopy
+import json
 from pathlib import Path
 import random
 import sys
@@ -261,10 +263,10 @@ def test_round_reuses_referee_actions_and_matches_standalone_player(opponent):
     player.engine_full = Mock(wraps=player.engine_full)
     standalone = SimpleNamespace(begin_round=player.begin_round, start_match=player.start_match,
                                  observe=player.observe, decide=player.decide)
-    expected = play_round(deal, seats, RandomPolicy(), standalone, random.Random(115))
+    expected = play_round(deal, seats, RandomPolicy(), standalone, random.Random(115), record_actions=True)
     assert player.engine_full.legal_actions.call_count == player.decisions > 0
     player.engine_full.reset_mock()
-    assert play_round(deal, seats, RandomPolicy(), player, random.Random(115)) == expected
+    assert play_round(deal, seats, RandomPolicy(), player, random.Random(115), record_actions=True) == expected
     player.engine_full.legal_actions.assert_not_called()
 
     class CustomPlayer(type(player)):
@@ -274,7 +276,7 @@ def test_round_reuses_referee_actions_and_matches_standalone_player(opponent):
 
     custom = CustomPlayer(player.model)
     custom.used_override = False
-    assert play_round(deal, seats, RandomPolicy(), custom, random.Random(115)) == expected
+    assert play_round(deal, seats, RandomPolicy(), custom, random.Random(115), record_actions=True) == expected
     assert custom.used_override
 
 
@@ -431,6 +433,63 @@ def test_borel_batch_keeps_separate_histories_and_exact_play(learned, single_thr
     np.testing.assert_array_equal(policy.stream.tokens, previous)
 
 
+def test_pure_replay_checks_legal_choices_and_settlement(tmp_path, monkeypatch, capsys, single_thread):
+    from eval.danlm import pure_arena
+
+    weights = tmp_path / "weights"
+    weights.write_bytes(b"stub")
+    monkeypatch.setattr(pure_arena, "_WORKER", {})
+    monkeypatch.setattr(pure_arena, "PureDanLM", lambda path: ZeroModel())
+    path = tmp_path / "trace.json"
+    assert pure_arena.main(["duplicate", "--checkpoint", "random", "--weights", str(weights),
+                            "--deals", "2", "--deal-offset", "7", "--seed", "29",
+                            "--record-actions", "--output", str(path)]) == 0
+    capsys.readouterr()
+    report = json.loads(path.read_text())
+    weights.unlink()
+    assert pure_arena.main(["replay", str(path), "--deal", "0"]) == 0
+    info = json.loads(capsys.readouterr().out)
+    assert info["deal_offset"] == 7 and info["deal"] == 0
+    assert {turn["leg"] for turn in info["actions"]} == {0, 1}
+    for side, leg in enumerate(report["per_deal"][0]["legs"]):
+        turns = [t for t in info["actions"] if t["leg"] == side]
+        assert [t["index"] for t in turns] == leg["action_indices"]
+        assert [t["step"] for t in turns] == list(range(leg["decisions"]))
+    with pytest.raises(ValueError, match="engine"):
+        pure_arena.replay(dict(report, engine_digest="other"))
+    with pytest.raises(ValueError, match="deal set"):
+        pure_arena.replay(dict(report, deal_offset=0))
+    with pytest.raises(ValueError, match="local deal"):
+        pure_arena.replay(report, 2)
+    changed = deepcopy(report)
+    leg = changed["per_deal"][0]["legs"][1]
+    indices = leg["action_indices"]
+    for invalid in (-1, True, 0.5):
+        indices[2] = invalid
+        with pytest.raises(ValueError, match="action indices"):
+            pure_arena.replay(changed)
+    indices[2] = 10**8
+    with pytest.raises(ValueError, match="leg 1: invalid action at step 2"):
+        pure_arena.replay(changed)
+    diff = pure_arena.compare(report, changed)
+    assert diff["legs_with_a_different_reward"] == 0
+    assert diff["action_indices"] == dict(legs_compared=4, legs_different=1,
+                                          examples=[dict(deal=0, leg=1, step=2)])
+    leg["action_indices"] = report["per_deal"][0]["legs"][1]["action_indices"][:-1]
+    with pytest.raises(ValueError, match="action indices"):
+        pure_arena.replay(changed)
+    leg["decisions"] -= 1
+    with pytest.raises(ValueError, match="incomplete"):
+        pure_arena.replay(changed)
+    leg["action_indices"].extend([report["per_deal"][0]["legs"][1]["action_indices"][-1], 0])
+    leg["decisions"] += 2
+    with pytest.raises(ValueError, match="extra action"):
+        pure_arena.replay(changed)
+    report["per_deal"][0]["legs"][0]["danlm_declared_wild"] += 1
+    with pytest.raises(ValueError, match="declarations"):
+        pure_arena.replay(report)
+
+
 def test_borel_batch_reports_chunks_and_refuses_incompatible_shards(tmp_path, monkeypatch, single_thread):
     from eval import policies
     from eval.danlm import pure_arena
@@ -445,9 +504,9 @@ def test_borel_batch_reports_chunks_and_refuses_incompatible_shards(tmp_path, mo
     monkeypatch.setattr(policies, "load_policy", lambda spec: policy)
     monkeypatch.setattr(pure_arena, "PureDanLM", lambda _: ZeroModel())
 
-    def run(n, offset=0, batch=None):
+    def run(n, offset=0, batch=None, *, record=True):
         return pure_arena.run_duplicate(str(checkpoint), n, 19, deal_offset=offset, weights=str(weights),
-                                        batch_size=batch, bootstrap_samples=20)
+                                        batch_size=batch, bootstrap_samples=20, record_actions=record)
 
     scalar = run(3)
     whole = run(3, batch=2)
@@ -456,6 +515,12 @@ def test_borel_batch_reports_chunks_and_refuses_incompatible_shards(tmp_path, mo
     assert merged["per_deal"] == whole["per_deal"] == scalar["per_deal"]
     assert whole["decisions"] == scalar["decisions"]
     assert merged["evaluator"]["batch_size"] == 2 and merged["evaluator"]["kv_cache"]
+    assert pure_arena.replay(merged) == dict(deals=3, legs=6, decisions=scalar["decisions"])
+    assert pure_arena.replay(last, 0)["actions"] == pure_arena.replay(whole, 2)["actions"]
+    assert pure_arena.compare(merged, scalar)["action_indices"] == {
+        "legs_compared": 6, "legs_different": 0, "examples": []}
+    with pytest.raises(ValueError, match="record_actions"):
+        pure_arena.merge([first, run(1, offset=2, batch=2, record=False)])
     assert merged["evaluator"]["cpu_runtime"] == first["evaluator"]["cpu_runtime"]
     for runtime in (None, {"torch": "another build"}):
         other = dict(last["evaluator"], workers=3)

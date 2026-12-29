@@ -121,6 +121,13 @@ def test_pure_arena_counts_shards_and_cancelling_leg_differences(tmp_path, monke
     assert sum(leg["danlm_declared_wild"] for leg in legs) == report["danlm_declared_wild_choices"] > 0
     assert all(leg["divergences"] == {} for leg in legs)
     assert all(sorted(leg["finish_order"]) == [0, 1, 2, 3] for leg in legs)
+    assert not any("action_indices" in leg for leg in legs)
+    recorded = pure_arena.run_duplicate("random", 2, 11, weights=str(weights), record_actions=True)
+    assert recorded["danlm_declared_wild_choices"] == report["danlm_declared_wild_choices"]
+    assert pure_arena.replay(recorded)["decisions"] == report["decisions"]
+    assert pure_arena.compare(recorded, report)["action_indices"]["legs_compared"] == 0
+    with pytest.raises(ValueError, match="--record-actions"):
+        pure_arena.replay(report)
     legacy = copy.deepcopy(parts)
     for part in legacy:
         for leg in part["per_deal"][0]["legs"]:
