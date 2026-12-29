@@ -4,8 +4,6 @@ The two decks are identical. The model chooses faces and counts, exactly as in
 training; which physical copy goes into the answer is bookkeeping here and
 never a model input or a separate candidate.
 """
-from copy import copy
-from itertools import groupby
 import random
 from typing import Dict, Iterator, List, Optional, Sequence, Set
 
@@ -112,20 +110,14 @@ class PlatformState(pe.State):
         by_face = {}
         for card in sorted(held, key=lambda c: (c not in known, c)):
             by_face.setdefault(FACE[card], []).append(card)
-        for reading in pe.generate_moves(self.hands[seat], self.level, self.top):
-            if reading.is_pass:
-                yield reading
-                continue
-            action = copy(reading)
-            action.physical = self.physical_for(reading.cards, by_face)
+        available = sorted(by_face.items())
+        for action in pe.generate_moves(self.hands[seat], self.level, self.top):
+            # Only the pass is shared. Other moves are fresh and carry counts
+            # already, so there is no need to expand and regroup the faces.
+            if not action.is_pass:
+                action.physical = tuple(card for f, ids in available if action.counts[f]
+                                        for card in sorted(ids[:action.counts[f]]))
             yield action
-
-    @staticmethod
-    def physical_for(faces: Sequence[int], by_face: Dict[int, List[int]]) -> tuple:
-        chosen = []
-        for face, group in groupby(faces):
-            chosen.extend(sorted(by_face[face][:len(tuple(group))]))
-        return tuple(chosen)
 
     def legal_actions(self) -> List[pe.Action]:
         return list(self.iter_actions())

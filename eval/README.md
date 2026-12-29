@@ -262,7 +262,11 @@ writes the greedy bot and eight balanced files in `RELEASE/data/`. Use a fresh
 release directory. Upload those files individually under their original names
 to Botzone user storage, then submit `bot.py` in traditional JSON mode. Keep the
 same checkout and checkpoint for the whole set. The bot reads the files as one
-archive without joining them in memory. This path supports greedy play only.
+archive without joining them in memory. The parts preserve the compression of
+the export. Plain FP32 avoids decompression at the cost of larger uploads.
+Use `--compact` at export to save storage. Repeated candidate blocks reuse
+the action tower and one-dimensional router weights. Large router matrices
+are still loaded on demand. This path supports greedy play only.
 
 On Linux with Python 3.6 only, the single-file entry point selects the
 OpenBLAS Haswell or SkylakeX kernel when every CPU advertises the required

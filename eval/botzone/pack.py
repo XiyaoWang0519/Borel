@@ -89,7 +89,7 @@ def _split_upload(source: Path, data: Path, stem: str) -> str:
         for item in sorted(original.infolist(), key=lambda e: -e.compress_size):
             j = sizes.index(min(sizes))
             parts[j].writestr(zipfile.ZipInfo(item.filename), original.read(item),
-                              compress_type=zipfile.ZIP_DEFLATED, compresslevel=6)
+                              compress_type=item.compress_type, compresslevel=6)
             # Estimate both ZIP headers and their repeated filename.
             sizes[j] += item.compress_size + 160 + 2 * len(item.filename)
     return f'''

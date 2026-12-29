@@ -274,16 +274,25 @@ class _Weights:
 
     def __init__(self, source):
         self.source = source
+        self.reused = {}
 
     def __getitem__(self, key):
+        if key in self.reused:
+            return self.reused[key]
         value = self.source[key]
         if value.dtype == np.uint8:  # Four byte planes from export --compact.
             restored = np.empty(value.shape[1:], dtype="<f4")
             lanes = restored.view(np.uint8).reshape(-1, 4)
             for i in range(4):
                 lanes[:, i] = value[i].ravel()
-            return restored
-        return np.asarray(value, dtype=np.float32)
+            value = restored
+        else:
+            value = np.asarray(value, dtype=np.float32)
+        # Every candidate block reads the same small tower and router norms.
+        # Keep those weights, leaving the large router matrices on disk.
+        if key.startswith("action_tower.") or (key.startswith("candidate_router.") and value.ndim == 1):
+            self.reused[key] = value
+        return value
 
     def get(self, key, default=None):
         try:

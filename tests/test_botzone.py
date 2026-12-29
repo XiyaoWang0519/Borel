@@ -361,6 +361,32 @@ def test_botzone_tribute_deal_reads_an_empty_past(player):
     assert compared >= 10
 
 
+def test_player_caches_only_reused_weights():
+    from collections import Counter
+
+    from eval.botzone.export import _byte_planes
+    from eval.botzone.numpy_actor import _Weights
+
+    reads = Counter()
+    matrix = np.arange(15, dtype=np.float32).reshape(5, 3)
+
+    class Archive(dict):
+        def __getitem__(self, key):
+            reads[key] += 1
+            return super().__getitem__(key)
+
+    tower = "action_tower.0.weight"
+    norm = "candidate_router.layers.0.ln_b1.bias"
+    large = "candidate_router.layers.0.q_proj_b.weight"
+    source = Archive({tower: _byte_planes(matrix), norm: matrix[0], large: matrix})
+    weights = _Weights(source)
+    for _ in range(2):
+        np.testing.assert_array_equal(weights[tower], matrix)
+        np.testing.assert_array_equal(weights[norm], matrix[0])
+        np.testing.assert_array_equal(weights[large], matrix)
+    assert reads == {tower: 1, norm: 1, large: 2}
+
+
 def test_compact_export_is_bit_exact(player, tmp_path):
     _, checkpoint, weights = player
     packed = tmp_path / "compact.npz"
@@ -635,7 +661,8 @@ def test_single_file_package_uses_versioned_weights(player, tmp_path):
     assert json.loads(out["debug"])["checkpoint"] == config["checkpoint_id"][:12]
 
 
-def test_split_upload_keeps_each_tensor_and_the_greedy_choice(player, tmp_path):
+@pytest.mark.parametrize("compact", [False, True])
+def test_split_upload_keeps_each_tensor_and_the_greedy_choice(player, tmp_path, compact):
     import subprocess
     import sys
     import zipfile
@@ -646,7 +673,7 @@ def test_split_upload_keeps_each_tensor_and_the_greedy_choice(player, tmp_path):
     _, checkpoint, weights = player
     source = tmp_path / "release.npz"
     script = tmp_path / "bot.py"
-    export(checkpoint, source, compact=True)
+    export(checkpoint, source, compact=compact)
     main([str(source), str(script), "--split"])
     with zipfile.ZipFile(source) as original:
         seen = []
@@ -654,6 +681,7 @@ def test_split_upload_keeps_each_tensor_and_the_greedy_choice(player, tmp_path):
             with zipfile.ZipFile(tmp_path / "data" / f"release-{i}.npz") as part:
                 assert part.namelist()
                 for name in part.namelist():
+                    assert part.getinfo(name).compress_type == original.getinfo(name).compress_type
                     assert part.read(name) == original.read(name)
                     seen.append(name)
         assert sorted(seen) == sorted(original.namelist())
