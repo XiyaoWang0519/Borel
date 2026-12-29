@@ -1,0 +1,15 @@
+--- a/eval/botzone/numpy_actor.py
++++ b/eval/botzone/numpy_actor.py
+@@ -752,10 +752,2 @@
+-        # Keep the original matrix product. Its row-wise normalization needs
+-        # only a block of temporary storage even for very wide openings.
+-        addon = share.dot(proj)
+-        weight, bias = self.w["cand_rank_norm.weight"], self.w["cand_rank_norm.bias"]
+-        for start in range(0, len(addon), self.router_block):
+-            rows = addon[start:start + self.router_block]
+-            rows[:] = _layer_norm(rows, weight, bias)
+-        addon *= self.w["cand_rank_gate"]
+-        addon *= (total > 0).astype(np.float32)
+-        return addon
++        return (self.w["cand_rank_gate"] * self._norm(share.dot(proj), "cand_rank_norm")
++                * (total > 0).astype(np.float32))
