@@ -184,6 +184,11 @@ recipe, engine, public event schema and historical checkpoints are unchanged.
   Its optional classifier has a separate seed so that enabling planning
   preserves the initial weights of the other heads.
   Only those full pairs teach the margin. All branch work stays in training.
+- With `--plan-branches`, `--prioritize-close` optionally ranks the extra
+  positions by the top-two score gap at the depth sampled during play.
+  It keeps up to 32 positions per requested disagreement and still checks
+  at most four per slot in total. The ordinary slots remain uniform. This
+  selects different auxiliary targets and can change subsequent updates.
 - Checkpoints use `borel3_ppo_v1`. The [scalar evaluator](../eval/borel3.py)
   loads only the actor for play. Legacy caches, merged snapshots, actor CUDA graphs
   and the NumPy exporter are unsupported. See [commands and scope](../docs/TRAINING.md#borel-3-reference-and-gpu-checks).

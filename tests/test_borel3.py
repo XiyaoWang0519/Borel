@@ -420,8 +420,58 @@ def test_branches_reuse_only_completed_public_rounds(monkeypatch):
     assert list(cached.items()) == list(run().items())
 
 
+def test_priority_limits_probes_and_keeps_ordinary_fallback(monkeypatch):
+    from train.borel3 import rollout
+
+    with pytest.raises(ValueError, match="requires --plan-branches"):
+        TrainConfig(prioritize_close=True)
+    assert not TrainConfig(plan_branches=True).prioritize_close
+
+    def draw(n, limit, quota, gaps, hits):
+        probes = []
+
+        def compare(engine, actor, table, shallow, deep, **kwargs):
+            assert (shallow, deep) == (1, 4)
+            i = table.stream.match_id
+            probes.append(i)
+            return [], 0, int(i in hits)
+
+        monkeypatch.setattr(rollout, "depth_choices", compare)
+        # Fix each gap by its position in the shuffled list. Stable ordering
+        # on exact ties should keep the random order, not favor an early turn.
+        order = list(range(n))
+        np.random.default_rng(32).shuffle(order)
+        engine = make_engine()
+        roots = []
+        for i in range(n):
+            pos = order.index(i)
+            event = Table.new(engine, i + 1, match=pos).record()
+            scores = np.array([-100, pos, pos - gaps[pos]], np.float32)
+            roots.append(rollout.Root(pos, 0, event, scores, None))
+        out = rollout._prefer_disagreements(engine, None, roots, limit, quota,
+                                            np.random.default_rng(32), prioritize_close=True)
+        return probes, [(r.row, r.disagreement) for r in out]
+
+    # The smallest gap is in the uniform slot. It cannot be screened.
+    gaps = [0, 7, 6, 5, 4, 2, 1, 1, 3]
+    probes, chosen = draw(9, 2, 1, gaps, {0, 4})
+    assert probes == [6, 7, 5, 8]
+    assert chosen == [(0, None), (1, None)]
+    probes, chosen = draw(9, 2, 1, gaps, {7, 8})
+    assert probes == [6, 7]
+    assert chosen == [(0, None), (7, (0, 1))]
+    # One hit and one fallback, with no duplicate and no replacement of
+    # the uniform slots even when the pool barely covers the quota.
+    probes, chosen = draw(5, 4, 2, gaps, {2})
+    assert probes == [4, 3, 2]
+    assert chosen == [(0, None), (1, None), (2, (0, 1)), (3, None)]
+    probes, chosen = draw(1, 4, 2, gaps, set())
+    assert probes == [0] and chosen == [(0, None)]
+
+
+@pytest.mark.parametrize("priority", [False, True])
 @pytest.mark.parametrize("batched", [False, True])
-def test_disagreement_quota_fallback_and_main_trajectory(monkeypatch, batched):
+def test_disagreement_quota_fallback_and_main_trajectory(monkeypatch, batched, priority):
     engine, table, _ = endgame()
     torch.manual_seed(1)
     actor = Borel3Actor(replace(SMALL, feedback=True))
@@ -441,6 +491,7 @@ def test_disagreement_quota_fallback_and_main_trajectory(monkeypatch, batched):
         copy = Table.restore(table.record())
         result = collect(engine, actor, [copy], version=0, depth=0, sampler=sampler,
                          fast=batched, batch_branches=batched, rng=np.random.default_rng(2),
+                         prioritize_close=priority,
                          branch_rng=np.random.default_rng(3), branch_points=points,
                          branch_depth=1, finish_share=0., plan_branches=True)
         return result, sampler.get_state(), copy
@@ -465,11 +516,12 @@ def test_disagreement_quota_fallback_and_main_trajectory(monkeypatch, batched):
             np.testing.assert_array_equal(result.buffer.compact()[key], baseline.buffer.compact()[key])
 
 
-@pytest.mark.parametrize("slots,planning", [(64, False), (59, False), (64, True)])
-def test_self_play_update_and_resume(tmp_path, slots, planning):
+@pytest.mark.parametrize("slots,planning,priority", [
+    (64, False, False), (59, False, False), (64, True, False), (64, True, True)])
+def test_self_play_update_and_resume(tmp_path, slots, planning, priority):
     model = replace(SMALL, slots=slots, feedback=planning)
     trainer = Trainer(model, TrainConfig(seed=17, depth=0, epochs=1, finish_share=1.,
-                                         plan_branches=planning))
+                                         plan_branches=planning, prioritize_close=priority))
     initial = trainer.aux["rank_count"].out.weight.detach().clone()
     metrics = trainer.update()
     assert metrics["replay_error"] < 1e-5
@@ -491,6 +543,7 @@ def test_self_play_update_and_resume(tmp_path, slots, planning):
             call()
     other = Trainer.resume(path)
     assert other.actor.config == model
+    assert other.config.prioritize_close is priority
     assert other.config == trainer.config
     assert (other.aux["future"].first is not None) == planning
     if planning:

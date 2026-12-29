@@ -337,6 +337,11 @@ def test_benchmark_options():
     assert together.arms == ["early", "branches"]
     assert paired["branches"] == replace(paired["early"], batch_branches=True)
     assert paired["branches"].fast and paired["branches"].early_exit
+    assert not paired["branches"].prioritize_close
+    _, _, close = speed.options(["--output", "unused", "--plan-branches", "--prioritize-close"])
+    assert all(c.plan_branches and c.prioritize_close for c in close.values())
+    with pytest.raises(ValueError, match="requires --plan-branches"):
+        speed.options(["--output", "unused", "--prioritize-close"])
     assert model == Borel3Config() and cases["reference"] == TrainConfig(seed=17, depth=0, tables=4)
     _, model, cases = speed.options(["--output", "unused", "--feedback", "--plan-branches",
                                      "--branch-points", "0", "--finish-share", "1"])

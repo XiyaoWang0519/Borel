@@ -201,11 +201,13 @@ def options(argv: list[str] | None = None) -> tuple[argparse.Namespace, Borel3Co
     parser.add_argument("--verify", action="store_true")
     parser.add_argument("--feedback", action=argparse.BooleanOptionalAction, default=Borel3Config.feedback)
     parser.add_argument("--plan-branches", action=argparse.BooleanOptionalAction, default=TrainConfig.plan_branches)
+    parser.add_argument("--prioritize-close", action="store_true")
     parser.add_argument("--branch-points", type=int, default=TrainConfig.branch_points)
     parser.add_argument("--finish-share", type=float, default=TrainConfig.finish_share)
     args = parser.parse_args(argv)
     cfg = TrainConfig(seed=17, depth=0, tables=args.tables, plan_branches=args.plan_branches,
-                      branch_points=args.branch_points, finish_share=args.finish_share)
+                      branch_points=args.branch_points, finish_share=args.finish_share,
+                      prioritize_close=args.prioritize_close)
     cases = dict(reference=cfg, fast16=replace(cfg, fast=True),
                  fast64=replace(cfg, fast=True, batch_rows=64, batch_history=8192))
     cases["tf32"] = replace(cases["fast64"], tf32=True)

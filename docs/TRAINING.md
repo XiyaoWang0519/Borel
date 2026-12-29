@@ -64,10 +64,17 @@ The first two options select mixed depths and one candidate update.
 reproduce the original branch recipe.
 
 - Reserve half the pair budget for disagreements, flipping a coin for the
-  odd slot. Keep the other slots uniform. Screen a random pool of up to four
-  positions per reserved slot in total, comparing greedy depths 1 and 4
-  before continuation. Fill missing pairs with ordinary policy draws.
-  Both lines then use the same `--branch-depth`. Neither choice is a teacher.
+  odd slot. Keep the other slots uniform. By default, screen a random pool
+  of up to four positions per reserved slot in total. Compare greedy depths
+  1 and 4 before continuation. Both lines then use the same `--branch-depth`.
+  Neither choice is a teacher.
+- Optionally add `--prioritize-close`. Keep up to 32 random positions per
+  reserved slot and try the smallest gaps first. The gap is between the
+  top two logits at the depth actually used for that decision, before
+  sampling. Stop after filling the quota or checking four positions per
+  reserved slot in total. Both modes fill any shortfall with ordinary
+  pairs from the original random order, skipping already selected roots.
+  The larger pool costs host memory. The option is off by default.
 - Keep the three lead and count targets. When nobody has finished and at
   most 40 cards remain at the root, extend either line still unresolved
   after the third lead until someone goes out. Predict that seat relative

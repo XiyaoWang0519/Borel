@@ -43,25 +43,36 @@ class Root:
     summaries: PublicCache | None
     disagreement: tuple[int, int] | None = None
 
+    def gap(self) -> float:
+        """Top-two gap in this row's already sampled depth, before sampling noise."""
+        second, best = np.partition(self.logits, -2)[-2:]
+        return float(best) - float(second)
+
 
 def _prefer_disagreements(engine: gd.Engine, actor: Borel3Actor, roots: list[Root],
-                          limit: int, quota: int, rng: np.random.Generator) -> list[Root]:
+                          limit: int, quota: int, rng: np.random.Generator, *,
+                          prioritize_close: bool = False) -> list[Root]:
     """Keep uniform slots untouched. Screen only the rest of the reservoir."""
     rng.shuffle(roots)
     uniform = max(0, min(limit, len(roots)) - quota)
     selected = roots[:uniform]
-    fallback = []
-    for root in roots[uniform:]:
+    pool = roots[uniform:]
+    # Order only the extra probes. A missed quota falls back to the
+    # original shuffled order, without favoring ties for ordinary pairs.
+    probes = sorted(pool, key=Root.gap)[:4 * quota] if prioritize_close else pool
+    for root in probes:
         table = Table.restore(root.record)
         _, a, b = depth_choices(engine, actor, table, 1, 4, summaries=root.summaries)
         if a == b:
-            fallback.append(root)
             continue
         root.disagreement = (a, b)
         selected.append(root)
         if len(selected) == limit:
             break
-    return selected + fallback[:limit - len(selected)]
+    if len(selected) < limit:
+        fallback = [r for r in pool if r.disagreement is None]
+        selected.extend(fallback[:limit - len(selected)])
+    return selected
 
 
 def pick_actions(logits: np.ndarray, rng: np.random.Generator) -> tuple[int, int, float]:
@@ -177,10 +188,12 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
             branch_rng: np.random.Generator, branch_points: int,
             branch_depth: int, finish_share: float, fast: bool = False,
             early_exit: bool = False, plan_branches: bool = False,
-            batch_branches: bool = False) -> Rollout:
+            batch_branches: bool = False, prioritize_close: bool = False) -> Rollout:
     """One complete round per table. Depth zero selects an independent uniform draw."""
     if batch_branches and not fast:
         raise ValueError("batched continuations require fast collection")
+    if prioritize_close and not plan_branches:
+        raise ValueError("prioritizing close decisions requires planning branches")
     result = Rollout()
     roots: list[Root] = []
     # One round per table. Probes and continuations can reuse earlier public
@@ -188,7 +201,9 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
     summaries = [PublicCache() if branch_points and t.state.round_index else None for t in tables]
     # Randomize the odd slot so even one pair per update mixes both kinds.
     quota = (branch_points + int(branch_rng.integers(2))) // 2 if plan_branches else 0
-    capacity = branch_points + 3 * quota  # at most four probes per requested disagreement
+    # Draw a larger uniform reservoir for cheap gap ranking. The expensive
+    # one- and four-cycle checks still cost at most four probes per slot.
+    capacity = branch_points + (31 if prioritize_close else 3) * quota
     device = actor.history.bos.device
     for i, table in enumerate(tables):
         result.store.streams[i, table.stream.match_id] = table.stream
@@ -269,7 +284,8 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
     # Settle both copies under the same post-choice policy. No branch writes
     # to the main buffer or public history, or consumes its random draws.
     if quota:
-        roots = _prefer_disagreements(engine, actor, roots, branch_points, quota, branch_rng)
+        roots = _prefer_disagreements(engine, actor, roots, branch_points, quota, branch_rng,
+                                      prioritize_close=prioritize_close)
     selected = []
     for root in roots:
         if root.disagreement is None:

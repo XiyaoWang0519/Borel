@@ -55,6 +55,9 @@ one pair per update and `--finish-share` to 0.1. Use separate output files
 for recipe comparisons. For example, compare `--feedback --branch-points 2`
 with the same command plus `--plan-branches`. Setting `--branch-points 0`
 skips continuations. Different training targets can change later play.
+Add `--prioritize-close` to a `--plan-branches` run to test screening by
+the top-two score gap. Compare the count of `disagreement_pairs` as well
+as the amount of continuation work. This option changes the selected roots.
 
 Use `--arms early branches` for a paired FP32 continuation test. Both use
 fast64, the fast learner and early exit. Only `branches` enables
