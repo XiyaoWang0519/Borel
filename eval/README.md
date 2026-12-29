@@ -96,6 +96,13 @@ before play. Scores rotate back only after settlement. Batched and scalar
 floating point can differ on close choices. Use the default scalar backend
 for `random`, DanLM or guandan-rl. Both backends support `--same-hands`.
 
+The batched evaluator limits wide greedy CPU forwards (`private_hidden`)
+to 8,192 candidates at a time. An individual decision with more legal moves
+runs alone and keeps every move. A wave still contains the requested deals
+and the same public streams. This bounds the actor's intermediate tensors.
+The encoded moves for the wave and the history cache still grow with the
+batch size. Sampling and accelerator forwards keep their original grouping.
+
 The paired reader checks both legs against finishing order for lineage,
 ladder and current pure DanLM reports. Older DanLM and lockstep reports
 retain only the winner and reward, so it checks that their signs agree.

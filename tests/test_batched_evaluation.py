@@ -180,3 +180,48 @@ def test_tied_batch_checks_scalar_replay_probabilities(single_thread, monkeypatc
     monkeypatch.setattr(policy.actor, "score_candidates", scores)
     with pytest.raises(ValueError, match="finite log-probabilities"):
         player.act(batch, np.arange(2))
+
+
+@pytest.mark.parametrize("cache", [False, True])
+@pytest.mark.parametrize("sample", [False, True])
+def test_wide_cpu_blocks_keep_whole_decisions_and_sample_order(single_thread, monkeypatch, cache, sample):
+    policy = HistoryPolicy(tiny_actor(private_hidden=16, trunk_hidden=32, private_decoder_layers=1,
+                                      round_summary_tokens=4), sample=sample)
+    env = gd.VecEnv(4, num_threads=1)
+    env.reset(generate_deals(4, 13))
+    batch = env.pending()
+    # Revisit a stream across blocks, with a single oversized decision between
+    # two exact fits. Use prefixes of the legal lists to control each width.
+    ids = np.array([3, 1, 0, 3, 2])
+    widths = np.array([2, 3, 7, 1, 4])
+    offsets = np.asarray(batch.offsets)
+    assert (np.diff(offsets)[ids] >= widths).all()
+    moves = np.asarray(batch.cand)
+    cand = np.concatenate([moves[offsets[i]:offsets[i] + n] for i, n in zip(ids, widths)])
+    args = (ids, np.asarray(batch.seat)[ids], np.asarray(batch.obs)[ids],
+            cand, np.cumsum(np.r_[0, widths]), np.asarray(batch.round_index)[ids])
+    expected = BatchActor(policy, 19, HistoryStreamStore(4), cache).act_history(*args)
+    actor = BatchActor(policy, 19, HistoryStreamStore(4), cache)
+    batches = []
+    original = policy.batch_inputs
+
+    def record(*args, **kwargs):
+        inputs = original(*args, **kwargs)
+        batches.append(inputs.offsets.diff().tolist())
+        return inputs
+
+    monkeypatch.setattr("eval.batched._CPU_CANDIDATES", 5)
+    monkeypatch.setattr(policy, "batch_inputs", record)
+    np.testing.assert_array_equal(actor.act_history(*args), expected)
+    assert batches == ([widths.tolist()] if sample else [[2, 3], [7], [1, 4]])
+
+
+def test_split_cpu_cache_tracks_later_turns_and_exchanges(single_thread, monkeypatch):
+    policy = HistoryPolicy(tiny_actor(private_hidden=16, trunk_hidden=32, private_decoder_layers=1,
+                                      round_summary_tokens=4), heuristic_tribute=False)
+    args = (generate_tribute_deals(2, 33), (policy, policy), (GreedyPolicy(), GreedyPolicy()))
+    config = EvalConfig(batch_size=2, kv_cache=True)
+    monkeypatch.setattr("eval.batched._CPU_CANDIDATES", 10**8)
+    reference = play_duplicate_batch(*args, seed=91, config=config)
+    monkeypatch.setattr("eval.batched._CPU_CANDIDATES", 16)
+    assert play_duplicate_batch(*args, seed=91, config=config) == reference

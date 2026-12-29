@@ -20,6 +20,9 @@ from .history_policy import HistoryPolicy
 from .policies import GreedyPolicy, Policy, RandomPolicy
 
 PLAY = int(gd.Phase.Play)
+# Soft limit on the temporary tensors of a wide CPU actor. One legal
+# action list always stays together, even if it exceeds this many rows.
+_CPU_CANDIDATES = 8192
 
 
 @dataclass(frozen=True)
@@ -154,6 +157,27 @@ class BatchActor:
     def act_history(self, env_ids: np.ndarray, seats: np.ndarray, obs: np.ndarray,
                     cand: np.ndarray, offsets: np.ndarray, round_index: np.ndarray | None) -> np.ndarray:
         """Score already selected rows against the public streams populated by the referee."""
+        policy = self.policy
+        if (len(cand) <= _CPU_CANDIDATES or len(env_ids) == 1 or policy.sample
+                or policy.device.type != "cpu" or not policy.actor.config.private_hidden):
+            return self._history_block(env_ids, seats, obs, cand, offsets, round_index)
+
+        # A wave of opening hands can have hundreds of thousands of legal
+        # moves. Split between decisions so each argmax and scalar tie check
+        # still sees all the moves in their original order.
+        choices = []
+        start = 0
+        while start < len(env_ids):
+            first = int(offsets[start])
+            stop = max(start + 1, int(offsets.searchsorted(first + _CPU_CANDIDATES, side="right")) - 1)
+            rows = slice(start, stop)
+            choices.append(self._history_block(
+                env_ids[rows], seats[rows], obs[rows], cand[first:offsets[stop]],
+                offsets[start:stop + 1] - first, None if round_index is None else round_index[rows]))
+            start = stop
+        return np.concatenate(choices)
+
+    def _history_block(self, env_ids, seats, obs, cand, offsets, round_index):
         policy = self.policy
         streams, match_index = self.streams.select_streams(env_ids)
         encoded = stream_batch = None
