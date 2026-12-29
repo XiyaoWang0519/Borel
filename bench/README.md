@@ -56,6 +56,12 @@ for recipe comparisons. For example, compare `--feedback --branch-points 2`
 with the same command plus `--plan-branches`. Setting `--branch-points 0`
 skips continuations. Different training targets can change later play.
 
+Use `--arms early branches` for a paired FP32 continuation test. Both use
+fast64, the fast learner and early exit. Only `branches` enables
+`--batch-branches`. Set a nonzero branch budget. Check both fingerprints
+for each update before comparing elapsed times. The gradient check uses a
+single shared rollout and cannot detect a change during collection.
+
 Compare `main_trajectory` first. It covers the observations, legal lists,
 choices, sampled depths, public streams and team rewards. `branch_targets`
 covers the sampled rows and paired choices, selection method, settlement

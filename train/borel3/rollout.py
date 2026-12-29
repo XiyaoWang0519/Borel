@@ -9,14 +9,19 @@ import torch
 
 from train.borel3 import DEPTHS
 from train.borel3.attention import Candidates
-from train.borel3.auxiliary import Pair
+from train.borel3.auxiliary import Future, Pair
 from train.borel3.batched import RoundView, encode_rounds, prior_rounds
 from train.borel3.history import PublicCache
+from train.borel3.branch_history import BranchHistory
 from train.borel3.model import Borel3Actor, choose
-from train.borel3.play import PlayRows, Table, continuation, decision_inputs, depth_choices, play_rows
+from train.borel3.play import (Continuation, PlayRows, Table, continuation, decision_inputs,
+                               depth_choices, play_rows)
 from train.common.buffer import MatchEventStore, SequenceRolloutBuffer
 from train.history_transfers import download_tensors, upload_arrays
 from train.rollout_targets import hidden_counts
+
+_BRANCH_BATCH = 32
+_GREEDY_TOL = 8 * np.finfo(np.float32).eps
 
 
 @dataclass
@@ -32,6 +37,7 @@ class Rollout:
 @dataclass
 class Root:
     row: int
+    env: int
     record: dict
     logits: np.ndarray
     summaries: PublicCache | None
@@ -72,13 +78,15 @@ def pick_actions(logits: np.ndarray, rng: np.random.Generator) -> tuple[int, int
 
 
 def _batched_play(actor: Borel3Actor, host: PlayRows, tables: list[Table], ids: list[int],
-                  past: torch.Tensor, depths: list[int], sampler: torch.Generator,
-                  early_exit: bool = False
+                  past: torch.Tensor, depths: list[int], sampler: torch.Generator | None,
+                  early_exit: bool = False, *, greedy: bool = False,
+                  cache: BranchHistory | None = None
                   ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Share the base pass across thinking depths. Sample in reference group order."""
     views = [RoundView.current(t.stream, int(s), int(r), t.stream.prefix)
              for t, s, r in zip(tables, host.seat, host.rounds)]
-    live = encode_rounds(actor.history, views, False)
+    live = (encode_rounds(actor.history, views, False) if cache is None
+            else cache.read(actor.history, views))
     counts = np.diff(host.offsets)
     length = np.array([v.end - v.start + 1 for v in views])
     valid = np.arange(live.size(1)) < length[:, None]
@@ -101,14 +109,19 @@ def _batched_play(actor: Borel3Actor, host: PlayRows, tables: list[Table], ids: 
     survivors = {k: (idx, int(counts[plan[k]].max())) for k, idx in zip(plan, active)}
     out = actor._score(obs, cand, rows, layout, live.unbind(2), visible, exits,
                        sampled=sampled, survivors=survivors)[0]
-    # CUDA generators advance per call. Keep one draw per original depth group.
-    noise = torch.empty_like(out.logits)
-    start = 0
-    for k in exits:
-        end = start + depths.count(k)
-        noise[host.offsets[start]:host.offsets[end]].exponential_(generator=sampler)
-        start = end
-    logits, logp, scores = download_tensors((out.logits, out.log_probs, out.logits - noise.log()))
+    if greedy:
+        # Greedy continuations must not advance any random stream.
+        logits, logp = download_tensors((out.logits, out.log_probs))
+        scores = logits
+    else:
+        # CUDA generators advance per call. Keep one draw per original depth group.
+        noise = torch.empty_like(out.logits)
+        start = 0
+        for k in exits:
+            end = start + depths.count(k)
+            noise[host.offsets[start]:host.offsets[end]].exponential_(generator=sampler)
+            start = end
+        logits, logp, scores = download_tensors((out.logits, out.log_probs, out.logits - noise.log()))
     if not np.isfinite(logp).all():
         raise FloatingPointError("non-finite Borel 3 policy")
     picks = np.array([scores[a:b].argmax() for a, b in zip(host.offsets, host.offsets[1:])])
@@ -116,12 +129,58 @@ def _batched_play(actor: Borel3Actor, host: PlayRows, tables: list[Table], ids: 
 
 
 @torch.no_grad()
+def _batched_continuations(engine: gd.Engine, actor: Borel3Actor, past: torch.Tensor,
+                           requests: list[tuple[Root, int, bool]], *, depth: int,
+                           plan_branches: bool) -> list[Future]:
+    """Share completed rounds by original table and observer, never a live stream."""
+    result = []
+    for start in range(0, len(requests), _BRANCH_BATCH):
+        batch = requests[start:start + _BRANCH_BATCH]
+        lines = [Continuation(engine, root.record, action, depth=depth, to_end=full,
+                              plan_branches=plan_branches) for root, action, full in batch]
+        cache = None
+        active = list(range(len(lines)))
+        replayed = {}
+        while active:
+            ready = [(i, legal) for i in active if (legal := lines[i].pending(engine))]
+            if not ready:
+                break
+            tables = [lines[i].table for i, _ in ready]
+            if cache is None:
+                cache = BranchHistory([t.stream for t in tables])
+            ids = [batch[i][0].env for i, _ in ready]
+            host = play_rows(engine, tables, [actions for _, actions in ready])
+            picks, _, logits = _batched_play(actor, host, tables, ids, past, [depth] * len(ready),
+                                              sampler=None, greedy=True, cache=cache)
+            active = []
+            for j, (i, actions) in enumerate(ready):
+                lo, hi = host.offsets[j:j+2]
+                second, best = np.partition(logits[lo:hi], -2)[-2:]
+                if best - second <= _GREEDY_TOL * max(1., abs(best)):
+                    # A close choice can change all later labels. Rebuild this
+                    # line from the root to reproduce the scalar cache order.
+                    root, action, full = batch[i]
+                    replayed[i] = continuation(engine, actor, root.record, action, depth=depth,
+                                               to_end=full, plan_branches=plan_branches,
+                                               summaries=root.summaries)
+                else:
+                    lines[i].table.play(engine, actions[int(picks[j])])
+                    active.append(i)
+        result.extend(replayed[i] if i in replayed else line.finish(engine)
+                      for i, line in enumerate(lines))
+    return result
+
+
+@torch.no_grad()
 def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, version: int,
             depth: int, sampler: torch.Generator, rng: np.random.Generator,
             branch_rng: np.random.Generator, branch_points: int,
             branch_depth: int, finish_share: float, fast: bool = False,
-            early_exit: bool = False, plan_branches: bool = False) -> Rollout:
+            early_exit: bool = False, plan_branches: bool = False,
+            batch_branches: bool = False) -> Rollout:
     """One complete round per table. Depth zero selects an independent uniform draw."""
+    if batch_branches and not fast:
+        raise ValueError("batched continuations require fast collection")
     result = Rollout()
     roots: list[Root] = []
     # One round per table. Probes and continuations can reuse earlier public
@@ -199,7 +258,7 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
                         scores = logits[offsets[j]:offsets[j + 1]]
                         if isinstance(scores, torch.Tensor):
                             scores = scores.cpu().numpy()
-                        root = Root(first + j, table.record(), scores.copy(), summaries[ids[j]])
+                        root = Root(first + j, ids[j], table.record(), scores.copy(), summaries[ids[j]])
                         if slot == len(roots):
                             roots.append(root)
                         else:
@@ -211,6 +270,7 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
     # to the main buffer or public history, or consumes its random draws.
     if quota:
         roots = _prefer_disagreements(engine, actor, roots, branch_points, quota, branch_rng)
+    selected = []
     for root in roots:
         if root.disagreement is None:
             a, b, probability = pick_actions(root.logits, branch_rng)
@@ -218,9 +278,18 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
             a, b = root.disagreement
             probability = None
         to_end = bool(branch_rng.random() < finish_share)
-        left, right = (continuation(engine, actor, root.record, action, depth=branch_depth,
-                                    to_end=to_end, plan_branches=plan_branches,
-                                    summaries=root.summaries)
-                       for action in (a, b))
-        result.pairs[root.row] = Pair((a, b), probability, (left, right), to_end)
+        selected.append((root, (a, b), probability, to_end))
+    if batch_branches and selected:
+        requests = [(root, action, full) for root, actions, _, full in selected for action in actions]
+        futures = _batched_continuations(engine, actor, past, requests, depth=branch_depth,
+                                         plan_branches=plan_branches)
+    for i, (root, actions, probability, to_end) in enumerate(selected):
+        if batch_branches:
+            left, right = futures[2 * i:2 * i + 2]
+        else:
+            left, right = (continuation(engine, actor, root.record, action, depth=branch_depth,
+                                        to_end=to_end, plan_branches=plan_branches,
+                                        summaries=root.summaries)
+                           for action in actions)
+        result.pairs[root.row] = Pair(actions, probability, (left, right), to_end)
     return result

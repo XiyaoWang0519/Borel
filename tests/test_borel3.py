@@ -420,7 +420,8 @@ def test_branches_reuse_only_completed_public_rounds(monkeypatch):
     assert list(cached.items()) == list(run().items())
 
 
-def test_disagreement_quota_fallback_and_main_trajectory(monkeypatch):
+@pytest.mark.parametrize("batched", [False, True])
+def test_disagreement_quota_fallback_and_main_trajectory(monkeypatch, batched):
     engine, table, _ = endgame()
     torch.manual_seed(1)
     actor = Borel3Actor(replace(SMALL, feedback=True))
@@ -439,8 +440,9 @@ def test_disagreement_quota_fallback_and_main_trajectory(monkeypatch):
         sampler = torch.Generator().manual_seed(11)
         copy = Table.restore(table.record())
         result = collect(engine, actor, [copy], version=0, depth=0, sampler=sampler,
-                         rng=np.random.default_rng(2), branch_rng=np.random.default_rng(3),
-                         branch_points=points, branch_depth=1, finish_share=0., plan_branches=True)
+                         fast=batched, batch_branches=batched, rng=np.random.default_rng(2),
+                         branch_rng=np.random.default_rng(3), branch_points=points,
+                         branch_depth=1, finish_share=0., plan_branches=True)
         return result, sampler.get_state(), copy
 
     baseline, draws, record = run(0)

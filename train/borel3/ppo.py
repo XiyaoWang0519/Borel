@@ -59,8 +59,11 @@ class TrainConfig:
     fast_learner: bool = False
     early_exit: bool = False
     plan_branches: bool = False
+    batch_branches: bool = False
 
     def __post_init__(self) -> None:
+        if self.batch_branches and not self.fast:
+            raise ValueError("--batch-branches requires --fast")
         if self.early_exit and not self.fast:
             raise ValueError("--early-exit requires --fast")
         if self.fast_learner and not self.fast:
@@ -206,7 +209,7 @@ class Trainer:
                           branch_rng=np.random.default_rng([cfg.seed, self.version, 0x4233]),
                           branch_points=cfg.branch_points, branch_depth=cfg.branch_depth,
                           finish_share=cfg.finish_share, fast=cfg.fast, early_exit=cfg.early_exit,
-                          plan_branches=cfg.plan_branches)
+                          plan_branches=cfg.plan_branches, batch_branches=cfg.batch_branches)
         # Batch the critic once after play, still with the collection weights.
         # Keep these values even when subsequent epochs refresh GAE.
         rollout.buffer.compact()["old_value"] = self._values(rollout)

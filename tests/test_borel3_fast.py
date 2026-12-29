@@ -1,5 +1,6 @@
 """Same decisions, causal prefixes and full loss gradients under batching."""
 from dataclasses import replace
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -7,12 +8,14 @@ import torch
 
 from bench import borel3_speed as speed
 from bench.state_fingerprint import fingerprint
-from train.borel3.batched import LearnerHistory, RoundView
+from train.borel3 import rollout
+from train.borel3.batched import LearnerHistory, RoundView, encode_rounds, prior_rounds
+from train.borel3.branch_history import BranchHistory
 from train.borel3.attention import Candidates
 from train.borel3.auxiliary import ENDED, Future, Pair
 from train.borel3.critic_replay import CriticReplay
 from train.borel3.model import Borel3Actor, Borel3Config
-from train.borel3.play import Table, make_engine, play_rows
+from train.borel3.play import Table, continuation, decision_inputs, make_engine, play_rows
 from train.borel3.rollout import _batched_play
 from train.borel3.ppo import Trainer, TrainConfig
 from train.common.inputs import StreamBatch
@@ -68,8 +71,11 @@ def test_mixed_rollout_and_backward(tmp_path, fast_learner, planning):
                          finish_share=1. if planning else .1)
     model = replace(SMALL, feedback=planning)
     base = Trainer(model, config)
-    fast = Trainer(model, replace(config, fast=True, fast_learner=fast_learner, early_exit=fast_learner))
-    left, right = base.collect(), fast.collect()
+    fast = Trainer(model, replace(config, fast=True, fast_learner=fast_learner,
+                                  early_exit=fast_learner, batch_branches=planning))
+    with patch.object(rollout, "_batched_continuations", wraps=rollout._batched_continuations) as batched:
+        left, right = base.collect(), fast.collect()
+    assert batched.call_count == int(planning)
     assert left.depths == right.depths and set(right.depths) == {1, 2, 4}
     assert torch.equal(base.sampler.get_state(), fast.sampler.get_state())
     assert list(left.pairs) == list(right.pairs)
@@ -125,6 +131,124 @@ def test_early_exit_only_runs_remaining_rows(depths):
     assert torch.equal(left.get_state(), right.get_state())
     for a, b in zip(expected, actual):
         np.testing.assert_allclose(a, b, atol=1e-5)
+
+
+@torch.no_grad()
+def test_append_only_branch_history_matches_full_prefix():
+    torch.manual_seed(17)
+    engine = make_engine()
+    tables = [Table.new(engine, seed) for seed in (17, 23)]
+    encoder = Borel3Actor(SMALL).history
+    cache = BranchHistory([t.stream for t in tables])
+    # Mix a new observer with a returning one, then cross a storage boundary.
+    for steps, seats in [((2, 5), (0, 1)), ((2, 2), (0, 2)), ((65, 1), (0, 2)), ((1, 1), (1, 1))]:
+        for table, n in zip(tables, steps, strict=True):
+            for _ in range(n):
+                table.play(engine, engine.legal_actions(table.state)[0])
+        views = [RoundView.current(t.stream, s, 0, t.stream.prefix)
+                 for t, s in zip(tables, seats, strict=True)]
+        expected = encode_rounds(encoder, views, False)
+        actual = cache.read(encoder, views)
+        for i, view in enumerate(views):
+            n = 1 + view.end - view.start
+            torch.testing.assert_close(actual[i, :n], expected[i, :n], rtol=1e-4, atol=1e-5)
+    with pytest.raises(ValueError, match="append-only"):
+        cache.read(encoder, views)
+    with pytest.raises(ValueError, match="own its stream"):
+        BranchHistory([tables[0].stream] * 2)
+
+
+def test_batch_branches_requires_fast():
+    assert not TrainConfig(fast=True).batch_branches
+    with pytest.raises(ValueError, match="requires --fast"):
+        TrainConfig(batch_branches=True)
+
+
+@torch.no_grad()
+def test_batched_continuations_keep_each_prefix_and_observer(monkeypatch):
+    torch.manual_seed(1)
+    engine = make_engine()
+    actor = Borel3Actor(replace(SMALL, feedback=True))
+    requests, views = [], []
+    # Same match ID on all three tables. The first two have different prior
+    # rounds. Several lines use the same table at different decision prefixes.
+    cases = [(23, 2, {28: 0, 34: 0, 61: 2}), (17, 2, {28: 0, 55: 1}), (101, 0, {39: 0})]
+    for env, (seed, previous, picks) in enumerate(cases):
+        table = Table.new(engine, seed)
+        rng = np.random.default_rng(70)
+        for _ in range(previous):
+            while legal := table.pending(engine):
+                table.play(engine, legal[int(rng.integers(len(legal)))])
+            engine.end_round(table.state)
+            engine.begin_round(table.state)
+        for i in range(max(picks) + 1):
+            legal = table.pending(engine)
+            assert legal
+            if i in picks:
+                root = rollout.Root(i, env, table.record(), np.empty(0), None)
+                requests.append((root, picks[i], i == 55))
+            if i != max(picks):
+                table.play(engine, legal[int(rng.integers(len(legal)))])
+        views.extend(RoundView.current(table.stream, s, previous, table.stream.prefix) for s in range(4))
+
+    past = prior_rounds(actor.history, views)
+    before = fingerprint((past, [r.record for r, _, _ in requests], torch.get_rng_state()))
+    expected = [continuation(engine, actor, r.record, a, depth=1, to_end=full, plan_branches=True)
+                for r, a, full in requests]
+    # Three forced passes after a finish hand the lead to the mover's partner.
+    assert expected[2].leaders[0] == 2 and expected[2].counts[0] == (0, 4, 1, 3)
+    assert expected[4].leaders == (ENDED,) * 3 and expected[4].gain is not None
+    assert expected[5].first == 3 and expected[5].gain is None
+    batches = []
+    batched = rollout._batched_play
+
+    def check(model, host, tables, ids, *args, **kwargs):
+        picks, logp, logits = batched(model, host, tables, ids, *args, **kwargs)
+        if not batches:
+            assert ids.count(0) >= 2
+            for t, lo, hi in zip(tables, host.offsets[:-1], host.offsets[1:], strict=True):
+                x = decision_inputs(engine, [t], [engine.legal_actions(t.state)], "cpu")
+                np.testing.assert_allclose(logits[lo:hi], actor(x).logits.numpy(), atol=1e-6)
+        batches.append(len(tables))
+        return picks, logp, logits
+
+    monkeypatch.setattr(rollout, "_batched_play", check)
+    monkeypatch.setattr(rollout, "_BRANCH_BATCH", 4)  # Split the six lines across two waves.
+    actual = rollout._batched_continuations(engine, actor, past, requests, depth=1, plan_branches=True)
+    assert actual == expected and max(batches) > min(batches)
+    assert fingerprint((past, [r.record for r, _, _ in requests], torch.get_rng_state())) == before
+
+
+@torch.no_grad()
+def test_close_greedy_scores_replay_only_that_line(monkeypatch):
+    torch.manual_seed(7)
+    engine = make_engine()
+    actor = Borel3Actor(SMALL)
+    table = Table.new(engine, 101)
+    root = rollout.Root(0, 0, table.record(), np.empty(0), None)
+    requests = [(root, 0, False), (root, 1, False)]
+    original, calls = rollout._batched_play, []
+
+    def close_once(model, host, *args, **kwargs):
+        picks, logp, logits = original(model, host, *args, **kwargs)
+        # Keep all other winners well separated regardless of the random model.
+        logits.fill(0.)
+        logits[host.offsets[:-1] + picks] = 1.
+        if not calls:
+            logits[:2] = (1., 1. + 1e-7)
+            picks[0] = 1
+        return picks, logp, logits
+
+    def replay(*args, **kwargs):
+        calls.append(args[3])
+        return continuation(*args, **kwargs)
+
+    expected = [continuation(engine, actor, root.record, i, depth=1, to_end=False) for i in (0, 1)]
+    monkeypatch.setattr(rollout, "_batched_play", close_once)
+    monkeypatch.setattr(rollout, "continuation", replay)
+    actual = rollout._batched_continuations(engine, actor, torch.empty(4, 0, SMALL.width),
+                                            requests, depth=1, plan_branches=False)
+    assert actual == expected and calls == [0]
 
 
 def test_tf32_requires_cuda():
@@ -208,6 +332,11 @@ def test_fast_learner_skips_unused_independent_layers():
 def test_benchmark_options():
     args, model, cases = speed.options(["--output", "unused"])
     assert args.arms == ["reference", "fast16", "fast64"]
+    assert not any(cases[key].batch_branches for key in args.arms)
+    together, _, paired = speed.options(["--output", "unused", "--arms", "early", "branches"])
+    assert together.arms == ["early", "branches"]
+    assert paired["branches"] == replace(paired["early"], batch_branches=True)
+    assert paired["branches"].fast and paired["branches"].early_exit
     assert model == Borel3Config() and cases["reference"] == TrainConfig(seed=17, depth=0, tables=4)
     _, model, cases = speed.options(["--output", "unused", "--feedback", "--plan-branches",
                                      "--branch-points", "0", "--finish-share", "1"])

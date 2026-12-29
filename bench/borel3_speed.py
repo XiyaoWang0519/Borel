@@ -195,7 +195,8 @@ def options(argv: list[str] | None = None) -> tuple[argparse.Namespace, Borel3Co
     parser.add_argument("--tables", type=int, default=4)
     parser.add_argument("--updates", type=int, choices=range(2, 9), default=5)
     parser.add_argument("--arms", nargs="+", choices=("reference", "fast16", "fast64", "tf32",
-                                                     "learner", "learner_tf32", "early", "early_tf32"),
+                                                     "learner", "learner_tf32", "early", "early_tf32",
+                                                     "branches"),
                         default=["reference", "fast16", "fast64"])
     parser.add_argument("--verify", action="store_true")
     parser.add_argument("--feedback", action=argparse.BooleanOptionalAction, default=Borel3Config.feedback)
@@ -211,6 +212,7 @@ def options(argv: list[str] | None = None) -> tuple[argparse.Namespace, Borel3Co
     cases["learner"] = replace(cases["fast64"], fast_learner=True)
     cases["learner_tf32"] = replace(cases["learner"], tf32=True)
     cases["early"] = replace(cases["learner"], early_exit=True)
+    cases["branches"] = replace(cases["early"], batch_branches=True)
     cases["early_tf32"] = replace(cases["learner_tf32"], early_exit=True)
     return args, Borel3Config(slots=64, feedback=args.feedback), cases
 

@@ -142,6 +142,15 @@ recipe, engine, public event schema and historical checkpoints are unchanged.
   their own public memories and indices into the original move list. All
   boards return to their initial order for one common readout, preserving
   the per-depth RNG calls. Fixed-depth play and PPO replay are unchanged.
+- `--batch-branches` requires `--fast` and defaults off. After main play,
+  it groups up to 32 forced continuations per batch for greedy play. Each
+  line has its own [live public history](borel3/branch_history.py) per
+  observer. Only the completed rounds from its original table can be shared.
+  Greedy scoring consumes no random draws. If the top two scores are within
+  eight FP32 epsilons times the larger of one and the absolute top score,
+  the whole line restarts from its root with the scalar cache. This guard
+  reduces sensitivity to rounding. It cannot guarantee identical labels on
+  every backend, particularly with reduced precision.
 - With `--fast --fast-learner`, each public token's attention keys and values
   are projected once per distinct layer used by the current learner group.
   With independent cycles, unused layers keep their gradients unset so Adam

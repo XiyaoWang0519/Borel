@@ -127,48 +127,68 @@ def depth_choices(engine: gd.Engine, actor: Borel3Actor, table: Table,
     return legal, a, b
 
 
+class Continuation:
+    """One forced line. Inspect every lead, including forced plays and wind catches."""
+
+    def __init__(self, engine: gd.Engine, root: dict, action: int, *,
+                 depth: int, to_end: bool, plan_branches: bool) -> None:
+        if engine.auto_pass:
+            raise ValueError("a continuation requires explicit public passes")
+        if depth not in DEPTHS:
+            raise ValueError("invalid continuation depth")
+        self.table = Table.restore(root)
+        state = self.table.state
+        self.observer = int(state.to_move)
+        legal = engine.legal_actions(state)
+        if state.phase != gd.Phase.Play or not 0 <= action < len(legal):
+            raise ValueError("expected a legal play at a branch root")
+        # Decide at the common root, before either move can change the cutoff.
+        self.to_end = to_end
+        self.need_first = (plan_branches and state.order[0] < 0
+                           and (to_end or sum(len(state.hand(s)) for s in range(4)) <= ENDGAME_CARDS))
+        self.leaders: list[int] = []
+        self.counts: list[tuple[int, ...]] = []
+        self.table.play(engine, legal[action])
+
+    def pending(self, engine: gd.Engine) -> list[gd.Action]:
+        """Advance through forced actions to the next policy query or cutoff."""
+        state = self.table.state
+        while state.phase != gd.Phase.RoundEnd:
+            if state.top_is_open and len(self.leaders) < HORIZON:
+                self.leaders.append((int(state.to_move) - self.observer) % 4)
+                self.counts.append(tuple(len(state.hand((self.observer + i) % 4)) for i in range(4)))
+            if (not self.to_end and len(self.leaders) == HORIZON
+                    and (not self.need_first or state.order[0] >= 0)):
+                break
+            legal = engine.legal_actions(state)
+            if len(legal) > 1:
+                return legal
+            self.table.play(engine, legal[0])
+        return []
+
+    def finish(self, engine: gd.Engine) -> Future:
+        state = self.table.state
+        first = (state.order[0] - self.observer) % 4 if self.need_first else None
+        gain = None
+        if state.phase == gd.Phase.RoundEnd:
+            gain = team_return(engine.end_round(state).seat_return, self.observer)
+            self.leaders.extend([ENDED] * (HORIZON - len(self.leaders)))
+        return Future(tuple(self.leaders), tuple(self.counts), gain, first)
+
+
 @torch.no_grad()
 def continuation(engine: gd.Engine, actor: Borel3Actor, root: dict, action: int, *,
                  depth: int, to_end: bool, plan_branches: bool = False,
                  summaries: PublicCache | None = None) -> Future:
     """Force once and play greedily. Only completed public rounds may be reused."""
-    if engine.auto_pass:
-        raise ValueError("a continuation requires explicit public passes")
-    if depth not in DEPTHS:
-        raise ValueError("invalid continuation depth")
-    table = Table.restore(root)
+    line = Continuation(engine, root, action, depth=depth, to_end=to_end, plan_branches=plan_branches)
+    table = line.table
     if summaries is not None:
         table.cache = summaries
-    state = table.state
-    observer = int(state.to_move)
-    legal = engine.legal_actions(state)
-    if state.phase != gd.Phase.Play or not 0 <= action < len(legal):
-        raise ValueError("expected a legal play at a branch root")
-    # Decide at the common root. Neither the chosen move nor a quick finish
-    # should determine which of the two lines gets a first-finisher label.
-    need_first = (plan_branches and state.order[0] < 0
-                  and (to_end or sum(len(state.hand(s)) for s in range(4)) <= ENDGAME_CARDS))
-    table.play(engine, legal[action])
-    leaders, counts = [], []
-    # Inspect before *every* decision, including a forced lead or a wind catch.
-    while state.phase != gd.Phase.RoundEnd:
-        if state.top_is_open and len(leaders) < HORIZON:
-            leaders.append((int(state.to_move) - observer) % 4)
-            counts.append(tuple(len(state.hand((observer + i) % 4)) for i in range(4)))
-        if not to_end and len(leaders) == HORIZON and (not need_first or state.order[0] >= 0):
-            break
-        legal = engine.legal_actions(state)
-        index = 0
-        if len(legal) > 1:
-            inputs = decision_inputs(engine, [table], [legal], actor.history.bos.device)
-            choice, _ = actor.act(inputs, depth=depth, caches=[table.cache])
-            index = int(choice[0])
-        table.play(engine, legal[index])
-    first = (state.order[0] - observer) % 4 if need_first else None
-    gain = None
-    if state.phase == gd.Phase.RoundEnd:
-        gain = team_return(engine.end_round(state).seat_return, observer)
-        leaders.extend([ENDED] * (HORIZON - len(leaders)))
+    while legal := line.pending(engine):
+        inputs = decision_inputs(engine, [table], [legal], actor.history.bos.device)
+        choice, _ = actor.act(inputs, depth=depth, caches=[table.cache])
+        table.play(engine, legal[int(choice[0])])
     if summaries is not None:
         summaries.keep_summaries()
-    return Future(tuple(leaders), tuple(counts), gain, first)
+    return line.finish(engine)
