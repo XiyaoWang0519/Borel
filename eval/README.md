@@ -18,6 +18,21 @@ play decisions only. It checks both exits for finite policy scores and
 locks both choices before replaying disagreements with a common continuation
 depth. Finish any simultaneous tribute or return before copying the table.
 
+The scalar CPU path is the default. For a 64-slot actor, add `--batch-size N`
+to process up to N independent deals at a time. Each uses three rounds. One
+control round supplies both assignments because every seat runs the same
+greedy shallow policy. The other two rounds change seat 0 and seat 1,
+respectively. The evaluator keeps public history separate by round and
+observer, and stops each decision at its own depth. Use `--device cuda` for
+one CUDA device. Reduce N if a large opening move list exceeds memory.
+
+The report's `evaluator` field records the device, precision, batch size and
+zero-based deal indices replayed by the scalar evaluator. A close choice in
+any of a deal's three rounds triggers replay of the whole deal using the
+same tolerance as [batched continuations](../train/README.md#borel-3-reference).
+The guard reduces sensitivity to rounding. For equivalence checks compare
+every leg's order, return and decision count, including the partial batch.
+
 | Command | Use it to |
 |---|---|
 | `python -m eval.danlm.batched_arena duplicate` | Score a greedy Transformer checkpoint against DanLM, batched on `--device` (e.g. `mps`) |

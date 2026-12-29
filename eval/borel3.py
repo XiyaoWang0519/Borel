@@ -6,20 +6,25 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 
+import gd
 import numpy as np
 import torch
 
-from eval.duplicate import (bootstrap_interval, deal_set_sha256, generate_deals,
-                            play_duplicate_teams)
+from eval.duplicate import (DuplicateScore, RoundScore, bootstrap_interval, deal_set_sha256,
+                            generate_deals, play_duplicate_teams)
 from eval.history_policy import HistoryPolicy
 from infra.history_artifacts import engine_digest, source_identity
 from infra.model_identity import model_digest
 from train.borel3 import DEPTHS
+from train.borel3.branch_history import BranchHistory
 from train.borel3.history import PublicCache
 from train.borel3.model import Borel3Actor
 from train.borel3.play import Table, continuation, depth_choices, make_engine
 from train.borel3.ppo import load_actor
+from train.borel3.rollout import greedy_play
 from train.common.inputs import DecisionInputs
+from train.history_events import resolve_forced_passes
+from train.public_history import PublicStream
 
 
 class Borel3Policy(HistoryPolicy):
@@ -63,26 +68,100 @@ def review(table: Table, actor: Borel3Actor, shallow: int = 1, deep: int = 4,
     return record
 
 
-def compare(actor: Borel3Actor, shallow: int, deep: int, deals: int, seed: int) -> dict:
+@torch.no_grad()
+def _batch(actor: Borel3Actor, hands: list[gd.DealSpec], shallow: int, deep: int
+           ) -> list[tuple[DuplicateScore, DuplicateScore] | None]:
+    """One all-shallow round and two deep-seat assignments per independent deal."""
+    engine = make_engine()
+    tables = []
+    for deal in hands:
+        for _ in range(3):
+            state = gd.MatchState()
+            engine.set_deal(state, deal)
+            tables.append(Table(state, PublicStream(len(tables))))
+    cache = BranchHistory([t.stream for t in tables])
+    decisions = [0] * len(tables)
+    scores = [None] * len(tables)
+    replay = set()
+    active = list(range(len(tables)))
+    while active:
+        ready, actions, depths = [], [], []
+        for i in active:
+            if i // 3 in replay:
+                continue
+            t = tables[i]
+            resolve_forced_passes(engine, t.state, [t])
+            if t.state.phase == gd.Phase.RoundEnd:
+                r = engine.end_round(t.state)
+                scores[i] = RoundScore(tuple(r.order), r.winning_team, r.gain,
+                                       tuple(r.seat_return), decisions[i])
+                continue
+            if t.state.phase != gd.Phase.Play or decisions[i] >= 2000:
+                raise RuntimeError("expected an independent Borel 3 play round")
+            ready.append(i)
+            actions.append(engine.legal_actions(t.state))
+            # Slot zero is the control. The focal seat is 0 in the first
+            # assignment, 1 in the second. Everyone else stays shallow.
+            depths.append(deep if t.state.to_move == i % 3 - 1 else shallow)
+        if not ready:
+            break
+        picks = greedy_play(engine, actor, [tables[i] for i in ready], actions, depths, cache)
+        active = []
+        for i, legal, k in zip(ready, actions, picks, strict=True):
+            if k is None:
+                replay.add(i // 3)
+            else:
+                tables[i].play(engine, legal[k])
+                decisions[i] += 1
+                active.append(i)
+    result = []
+    for i in range(len(hands)):
+        if i in replay:
+            result.append(None)
+            continue
+        base, first, swapped = scores[3 * i:3 * i + 3]
+        # Under greedy all-shallow play swapping identical policies preserves
+        # every seat's choices. Keep both returns for the duplicate scorer.
+        result.append((DuplicateScore(base, base), DuplicateScore(first, swapped)))
+    return result
+
+
+def compare(actor: Borel3Actor, shallow: int, deep: int, deals: int, seed: int, *,
+            batch_size: int | None = None) -> dict:
     """Change one seat only. Use the same two seat assignments on each deal."""
     if shallow >= deep:
         raise ValueError("deep must exceed shallow")
+    if batch_size is not None:
+        if type(batch_size) is not int or batch_size < 1:
+            raise ValueError("batch size must be a positive number of deals")
+        if actor.config.slots != 64:
+            raise ValueError("batched depth evaluation requires 64 slots")
     reference, candidate = Borel3Policy(actor, shallow), Borel3Policy(actor, deep)
     hands = generate_deals(deals, seed)
-    records = []
-    for i, deal in enumerate(hands):
-        def play(focal: Borel3Policy):
-            return play_duplicate_teams(deal, (focal, reference), (reference, reference), seed + i)
-
-        base, extra = play(reference), play(candidate)
-        records.append(dict(shallow=asdict(base), deep=asdict(extra),
-                            difference=extra.levels_per_round - base.levels_per_round))
+    records, replayed = [], []
+    step = batch_size or 1
+    for start in range(0, deals, step):
+        block = hands[start:start + step]
+        results = _batch(actor, block, shallow, deep) if batch_size else [None]
+        for i, (deal, pair) in enumerate(zip(block, results, strict=True), start):
+            if pair is None:
+                if batch_size:
+                    replayed.append(i)
+                base, extra = [play_duplicate_teams(deal, (focal, reference), (reference, reference),
+                                                    seed + i) for focal in (reference, candidate)]
+            else:
+                base, extra = pair
+            records.append(dict(shallow=asdict(base), deep=asdict(extra),
+                                difference=extra.levels_per_round - base.levels_per_round))
     diffs = [r["difference"] for r in records]
     return dict(shallow=shallow, deep=deep, fixed_depth=shallow, seed=seed,
                 model=model_digest(actor.state_dict()), config=asdict(actor.config),
                 source=source_identity()["source_sha256"], engine=engine_digest(),
                 deals=deal_set_sha256(hands), mean_gain=float(np.mean(diffs)),
                 bootstrap_95_ci=bootstrap_interval(diffs, seed) if deals > 1 else None,
+                evaluator=dict(batch_size=batch_size, replayed_deals=replayed,
+                               device=str(reference.device), dtype=str(actor.history.bos.dtype),
+                               precision=torch.get_float32_matmul_precision(), torch=str(torch.__version__)),
                 records=records)
 
 
@@ -92,13 +171,16 @@ def main() -> None:
     parser.add_argument("--shallow", type=int, choices=DEPTHS, default=1)
     parser.add_argument("--deep", type=int, choices=DEPTHS, default=4)
     parser.add_argument("--deals", type=int, required=True)
+    parser.add_argument("--batch-size", type=int, help="evaluate N deals (3N rounds) together, 64 slots")
+    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     torch.set_num_threads(1)
     if args.output.exists():
         parser.error("choose a new output file")
-    report = compare(load_actor(args.checkpoint), args.shallow, args.deep, args.deals, args.seed)
+    report = compare(load_actor(args.checkpoint, device=args.device), args.shallow, args.deep,
+                     args.deals, args.seed, batch_size=args.batch_size)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x") as f:
         json.dump(report, f, allow_nan=False)

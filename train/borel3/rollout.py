@@ -140,6 +140,37 @@ def _batched_play(actor: Borel3Actor, host: PlayRows, tables: list[Table], ids: 
 
 
 @torch.no_grad()
+def greedy_play(engine: gd.Engine, actor: Borel3Actor, tables: list[Table],
+                actions: list[list[gd.Action]], depths: list[int], cache: BranchHistory,
+                *, past: torch.Tensor | None = None, ids: list[int] | None = None) -> list[int | None]:
+    """Greedy, frozen play at each mover's depth. None requests scalar replay of that line."""
+    if not tables or len(tables) != len(actions) or len(tables) != len(depths):
+        raise ValueError("one legal list and depth per table required")
+    if any(d not in DEPTHS for d in depths):
+        raise ValueError("use depth 1, 2 or 4")
+    if (past is None) != (ids is None) or (ids is not None and len(ids) != len(tables)):
+        raise ValueError("completed rounds require a source table ID per line")
+    host = play_rows(engine, tables, actions)
+    if past is None:
+        if host.rounds.any():
+            raise ValueError("missing completed rounds for Borel 3 play")
+        past = actor.history.bos.new_empty((0, 0, actor.config.width))
+    if ids is None:
+        ids = list(range(len(tables)))
+    picks, _, logits = _batched_play(actor, host, tables, ids, past, depths, sampler=None,
+                                      early_exit=True, greedy=True, cache=cache)
+    choices: list[int | None] = []
+    for k, lo, hi in zip(picks, host.offsets[:-1], host.offsets[1:], strict=True):
+        if hi - lo > 1:
+            second, best = np.partition(logits[lo:hi], -2)[-2:]
+            if best - second <= _GREEDY_TOL * max(1., abs(best)):
+                choices.append(None)
+                continue
+        choices.append(int(k))
+    return choices
+
+
+@torch.no_grad()
 def _batched_continuations(engine: gd.Engine, actor: Borel3Actor, past: torch.Tensor,
                            requests: list[tuple[Root, int, bool]], *, depth: int,
                            plan_branches: bool) -> list[Future]:
@@ -160,14 +191,11 @@ def _batched_continuations(engine: gd.Engine, actor: Borel3Actor, past: torch.Te
             if cache is None:
                 cache = BranchHistory([t.stream for t in tables])
             ids = [batch[i][0].env for i, _ in ready]
-            host = play_rows(engine, tables, [actions for _, actions in ready])
-            picks, _, logits = _batched_play(actor, host, tables, ids, past, [depth] * len(ready),
-                                              sampler=None, greedy=True, cache=cache)
+            picks = greedy_play(engine, actor, tables, [actions for _, actions in ready],
+                                [depth] * len(ready), cache, past=past, ids=ids)
             active = []
-            for j, (i, actions) in enumerate(ready):
-                lo, hi = host.offsets[j:j+2]
-                second, best = np.partition(logits[lo:hi], -2)[-2:]
-                if best - second <= _GREEDY_TOL * max(1., abs(best)):
+            for (i, actions), pick in zip(ready, picks, strict=True):
+                if pick is None:
                     # A close choice can change all later labels. Rebuild this
                     # line from the root to reproduce the scalar cache order.
                     root, action, full = batch[i]
@@ -175,7 +203,7 @@ def _batched_continuations(engine: gd.Engine, actor: Borel3Actor, past: torch.Te
                                                to_end=full, plan_branches=plan_branches,
                                                summaries=root.summaries)
                 else:
-                    lines[i].table.play(engine, actions[int(picks[j])])
+                    lines[i].table.play(engine, actions[pick])
                     active.append(i)
         result.extend(replayed[i] if i in replayed else line.finish(engine)
                       for i, line in enumerate(lines))

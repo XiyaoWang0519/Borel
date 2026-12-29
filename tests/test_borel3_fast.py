@@ -8,6 +8,7 @@ import torch
 
 from bench import borel3_speed as speed
 from bench.state_fingerprint import fingerprint
+from eval import borel3 as evaluation
 from train.borel3 import rollout
 from train.borel3.batched import LearnerHistory, RoundView, encode_rounds, prior_rounds
 from train.borel3.branch_history import BranchHistory
@@ -162,6 +163,63 @@ def test_batch_branches_requires_fast():
     assert not TrainConfig(fast=True).batch_branches
     with pytest.raises(ValueError, match="requires --fast"):
         TrainConfig(batch_branches=True)
+
+
+def test_batched_depth_comparison_changes_only_the_focal_seat(monkeypatch):
+    torch.manual_seed(21)
+    actor = Borel3Actor(replace(SMALL, feedback=True, shared=False)).eval()
+    before = fingerprint((actor.state_dict(), torch.get_rng_state()))
+    original, batches = evaluation.greedy_play, []
+
+    def check(engine, model, tables, actions, depths, cache):
+        assert len({id(t.stream) for t in tables}) == len(tables)
+        assert depths == [4 if t.state.to_move == t.stream.match_id % 3 - 1 else 2 for t in tables]
+        if not batches:
+            assert len(tables) == 6
+        batches.append(len(tables))
+        return original(engine, model, tables, actions, depths, cache)
+
+    monkeypatch.setattr(evaluation, "greedy_play", check)
+    fast = evaluation.compare(actor, 2, 4, 3, 72, batch_size=2)
+    reference = evaluation.compare(actor, 2, 4, 3, 72)
+    assert batches and min(batches) < max(batches)
+    assert reference.pop("evaluator")["batch_size"] is None
+    settings = fast.pop("evaluator")
+    assert settings["batch_size"] == 2 and len(settings["replayed_deals"]) < 3
+    assert fast == reference
+    assert all(r["shallow"]["first"] == r["shallow"]["swapped"] for r in fast["records"])
+    assert before == fingerprint((actor.state_dict(), torch.get_rng_state()))
+
+
+def test_batched_depth_comparison_replays_only_the_affected_deal(monkeypatch):
+    torch.manual_seed(7)
+    actor = Borel3Actor(SMALL)
+    original, replay = rollout._batched_play, []
+
+    def close_once(model, host, *args, **kwargs):
+        picks, logp, logits = original(model, host, *args, **kwargs)
+        logits.fill(0.)
+        logits[host.offsets[:-1] + picks] = 1.
+        if not replay:
+            lo, hi = host.offsets[4:6]
+            assert hi - lo > 1
+            logits[lo:lo + 2] = (1., 1. + 1e-7)
+            replay.append(True)
+        return picks, logp, logits
+
+    monkeypatch.setattr(rollout, "_batched_play", close_once)
+    batched = evaluation.compare(actor, 1, 4, 2, 101, batch_size=2)
+    assert batched["evaluator"]["replayed_deals"] == [1]
+    assert batched["records"] == evaluation.compare(actor, 1, 4, 2, 101)["records"]
+
+
+def test_batched_depth_comparison_rejects_unsupported_inputs():
+    actor = Borel3Actor(replace(SMALL, slots=59))
+    for size in (True, 0, 1.5):
+        with pytest.raises(ValueError, match="batch size"):
+            evaluation.compare(actor, 1, 2, 1, 4, batch_size=size)
+    with pytest.raises(ValueError, match="64 slots"):
+        evaluation.compare(actor, 1, 2, 1, 4, batch_size=2)
 
 
 @torch.no_grad()

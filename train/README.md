@@ -137,6 +137,8 @@ recipe, engine, public event schema and historical checkpoints are unchanged.
   through the shared public graph before clipping and stepping. Long prior
   histories use activation checkpointing. No cached tensors cross a weight
   update. The scalar actor and evaluator still use the reference path.
+  [Fixed-depth evaluation](../eval/README.md#primary-evaluation-commands) can
+  also opt into batched public history and mixed-depth greedy play.
 - `--early-exit` requires `--fast`. During mixed-depth collection each
   decision stops after its sampled number of cycles. Remaining rows gather
   their own public memories and indices into the original move list. All
