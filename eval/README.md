@@ -27,9 +27,10 @@ observer, and stops each decision at its own depth. Use `--device cuda` for
 one CUDA device. Reduce N if a large opening move list exceeds memory.
 
 The report's `evaluator` field records the device, precision, batch size and
-zero-based deal indices replayed by the scalar evaluator. A close choice in
-any of a deal's three rounds triggers replay of the whole deal using the
-same tolerance as [batched continuations](../train/README.md#borel-3-reference).
+number of scalar rechecks (`rescored_decisions`). For close scores the evaluator
+reconstructs only the mover's public history at that seat's earlier query
+boundaries, then scores the current hand at scalar shape. The margin is the
+same as for [batched continuations](../train/README.md#borel-3-reference).
 The guard reduces sensitivity to rounding. For equivalence checks compare
 every leg's order, return and decision count, including the partial batch.
 

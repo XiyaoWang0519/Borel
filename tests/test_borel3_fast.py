@@ -183,33 +183,42 @@ def test_batched_depth_comparison_changes_only_the_focal_seat(monkeypatch):
     fast = evaluation.compare(actor, 2, 4, 3, 72, batch_size=2)
     reference = evaluation.compare(actor, 2, 4, 3, 72)
     assert batches and min(batches) < max(batches)
-    assert reference.pop("evaluator")["batch_size"] is None
+    reference_settings = reference.pop("evaluator")
+    assert reference_settings["batch_size"] is None and reference_settings["rescored_decisions"] == 0
     settings = fast.pop("evaluator")
-    assert settings["batch_size"] == 2 and len(settings["replayed_deals"]) < 3
+    assert settings["batch_size"] == 2 and settings["rescored_decisions"] < sum(batches)
     assert fast == reference
     assert all(r["shallow"]["first"] == r["shallow"]["swapped"] for r in fast["records"])
     assert before == fingerprint((actor.state_dict(), torch.get_rng_state()))
 
 
-def test_batched_depth_comparison_replays_only_the_affected_deal(monkeypatch):
+def test_batched_depth_comparison_rescores_only_the_mover(monkeypatch):
     torch.manual_seed(7)
     actor = Borel3Actor(SMALL)
-    original, replay = rollout._batched_play, []
+    original, single = evaluation.greedy_play, evaluation._single_choice
+    queried, rescored = {}, []
 
-    def close_once(model, host, *args, **kwargs):
-        picks, logp, logits = original(model, host, *args, **kwargs)
-        logits.fill(0.)
-        logits[host.offsets[:-1] + picks] = 1.
-        if not replay:
-            lo, hi = host.offsets[4:6]
-            assert hi - lo > 1
-            logits[lo:lo + 2] = (1., 1. + 1e-7)
-            replay.append(True)
-        return picks, logp, logits
+    def mark(engine, model, tables, actions, depths, cache):
+        picks = original(engine, model, tables, actions, depths, cache)
+        for i, t in enumerate(tables):
+            seen = queried.setdefault((t.stream, t.state.to_move), [])
+            if t.stream.match_id == 4 and t.state.to_move == 0 and len(seen) in (0, 5):
+                picks[i] = None
+            seen.append(t.stream.prefix)
+        return picks
 
-    monkeypatch.setattr(rollout, "_batched_play", close_once)
+    def verify(engine, model, table, legal, depth, prefixes):
+        key = table.stream, table.state.to_move
+        assert prefixes == queried[key][:-1]
+        assert table.stream.prefix == queried[key][-1]
+        rescored.append((table.stream.match_id, key[1], len(prefixes)))
+        return single(engine, model, table, legal, depth, prefixes)
+
+    monkeypatch.setattr(evaluation, "greedy_play", mark)
+    monkeypatch.setattr(evaluation, "_single_choice", verify)
     batched = evaluation.compare(actor, 1, 4, 2, 101, batch_size=2)
-    assert batched["evaluator"]["replayed_deals"] == [1]
+    assert (4, 0, 0) in rescored and (4, 0, 5) in rescored
+    assert batched["evaluator"]["rescored_decisions"] == len(rescored)
     assert batched["records"] == evaluation.compare(actor, 1, 4, 2, 101)["records"]
 
 
