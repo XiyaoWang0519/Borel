@@ -9,10 +9,10 @@ from typing import Any
 
 import gd
 
+from eval.batched import EvalConfig, play_round_pairs_batch
 from eval.danlm.arena import deal_from_json, deal_to_json
 from eval.duplicate import (DuplicateScore, RoundScore, bootstrap_interval, deal_set_sha256,
-                            generate_deals, ladder_points, play_duplicate_teams, play_round_seats,
-                            summarize_duplicates)
+                            generate_deals, ladder_points, play_round_seats, summarize_duplicates)
 from eval.history_events import history_listeners
 from eval.inputs import EvaluationFile
 from eval.policies import Policy, load_policy
@@ -75,15 +75,32 @@ def deal_pairs(count: int, seed: int, same_hands: bool = False) -> list[tuple[gd
     return list(zip(hands[::2], hands[1::2]))
 
 
-def _round(deal: gd.DealSpec, seats: tuple[Policy, ...], seed: int, offset: int) -> RoundScore:
+def _seating(lineup: tuple[Policy, ...], seed: int, same_hands: bool) -> tuple:
+    a, partner, left, right = lineup
+    order = (a, left, partner, right)
+    if same_hands:
+        return order, (left, a, right, partner), 0, 0
+    seat = seed % 4
+    seats = order[-seat:] + order[:-seat]
+    # The candidate sits at seat in leg one and 3-seat in leg two. Move
+    # those seats to 0 and 1 only when scoring the two finished rounds.
+    return seats, seats[::-1], seat, (3 - seat) - 1
+
+
+def _round(deal: gd.DealSpec, seats: tuple[Policy, ...], seed: int) -> RoundScore:
     engine = gd.Engine(gd.RuleConfig.botzone())
     state = gd.MatchState()
     engine.set_deal(state, deal)
     for player in history_listeners(seats):
         player.start_match()
-    score = play_round_seats(engine, state, seats, seed)
+    return play_round_seats(engine, state, seats, seed)
+
+
+def _rotate(score: RoundScore, offset: int) -> RoundScore:
     # Only rotate the finished score for the shared paired report. Players
     # can use absolute seats, so rotating inputs before playing is unsafe.
+    if not offset:
+        return score
     order = tuple((i - offset) % 4 for i in score.order)
     returns = tuple(score.seat_return[(i + offset) % 4] for i in range(4))
     return RoundScore(order, order[0] % 2, score.gain, returns, score.decisions)
@@ -91,47 +108,75 @@ def _round(deal: gd.DealSpec, seats: tuple[Policy, ...], seed: int, offset: int)
 
 def _play(job: tuple[int, dict, dict | None]) -> tuple[DuplicateScore, int]:
     seed, first, second = job
-    a, partner, left, right = _lineup
     opponent = next((p for p in _lineup if p.name == "guandan-rl"), None)
     before = getattr(opponent, "masked_straights", 0)
-    if second is None:
-        score = play_duplicate_teams(deal_from_json(first), (a, partner), (left, right),
-                                     seed, gd.RuleConfig.botzone())
-    else:
-        seat = seed % 4
-        order = (a, left, partner, right)
-        seats = order[-seat:] + order[:-seat]
-        score = DuplicateScore(
-            _round(deal_from_json(first), seats, seed, seat),
-            _round(deal_from_json(second), seats[::-1], seed, (3 - seat) - 1),
-        )
+    a, b, x, y = _seating(_lineup, seed, second is None)
+    score = DuplicateScore(
+        _rotate(_round(deal_from_json(first), a, seed), x),
+        _rotate(_round(deal_from_json(first if second is None else second), b, seed), y),
+    )
     return score, getattr(opponent, "masked_straights", 0) - before
 
 
+def _batched(specs: tuple[str, ...], pairs: list, seed: int, same_hands: bool,
+             batch_size: int, device: str) -> list[DuplicateScore]:
+    config = EvalConfig(batch_size=batch_size, kv_cache=True)
+    if any(s != "greedy" for s in specs):
+        import torch
+        torch.set_num_threads(1)
+    players = {s: load_policy(s, device) for s in dict.fromkeys(specs)}
+    lineup = tuple(players[s] for s in specs)
+    seated, offsets = [], []
+    for i, (first, second) in enumerate(pairs):
+        a, b, x, y = _seating(lineup, seed + i, same_hands)
+        seated.append(((first, a), (second, b)))
+        offsets.append((x, y))
+    scores = play_round_pairs_batch(seated, gd.RuleConfig.botzone(), seed, config)
+    return [DuplicateScore(_rotate(s.first, x), _rotate(s.swapped, y))
+            for s, (x, y) in zip(scores, offsets, strict=True)]
+
+
 def evaluate(candidate: str, partner: str | None, opponents: tuple[str, str],
-             deals: int, seed: int, workers: int = 1, *, same_hands: bool = False) -> dict[str, Any]:
+             deals: int, seed: int, workers: int = 1, *, same_hands: bool = False,
+             batch_size: int | None = None, device: str = "cpu") -> dict[str, Any]:
     """Keep all other seats fixed. Omit partner to measure two copies together."""
     specs = (candidate, partner or candidate, *opponents)
-    files = {spec: _input(spec) for spec in dict.fromkeys(specs)}
-    source = source_identity()["source_sha256"]
     if len(opponents) != 2 or workers < 1:
         raise ValueError("expected two opponents and at least one worker")
+    if batch_size is None and device != "cpu":
+        raise ValueError("a non-CPU device requires --batch-size")
+    if batch_size is not None:
+        if workers != 1 or batch_size < 1:
+            raise ValueError("use one worker and a positive batch size")
+        if any(s in ("random", "danlm", "guandan-rl") for s in specs):
+            raise ValueError("batched ladder supports greedy Borel checkpoints and greedy only")
+        if device != "cpu" and all(s == "greedy" for s in specs):
+            raise ValueError("a non-CPU device requires a model")
+    files = {spec: _input(spec) for spec in dict.fromkeys(specs)}
+    source = source_identity()["source_sha256"]
     pairs = deal_pairs(deals, seed, same_hands)
-    jobs = [(seed + i, deal_to_json(a), None if same_hands else deal_to_json(b))
-            for i, (a, b) in enumerate(pairs)]
-    hands = [a for a, _ in pairs] if same_hands else [hand for pair in pairs for hand in pair]
-    if workers == 1:
-        _init(specs)
-        results = list(map(_play, jobs))
+    if batch_size is not None:
+        scores = _batched(specs, pairs, seed, same_hands, batch_size, device)
+        masked = ()
     else:
-        with ProcessPoolExecutor(workers, initializer=_init, initargs=(specs,)) as pool:
-            results = list(pool.map(_play, jobs, chunksize=4))
-    scores, masked = zip(*results)
+        jobs = [(seed + i, deal_to_json(a), None if same_hands else deal_to_json(b))
+                for i, (a, b) in enumerate(pairs)]
+        if workers == 1:
+            _init(specs)
+            results = list(map(_play, jobs))
+        else:
+            with ProcessPoolExecutor(workers, initializer=_init, initargs=(specs,)) as pool:
+                results = list(pool.map(_play, jobs, chunksize=4))
+        scores, masked = zip(*results)
+    hands = [a for a, _ in pairs] if same_hands else [hand for pair in pairs for hand in pair]
     summary = summarize_duplicates(scores, seed, by_seat=not same_hands)
     identities = {s: {"name": Path(s).name, "sha256": f.digest() if f else None}
                   for s, f in files.items()}
     return dict(mode="ladder", rules="botzone", level=0, tribute=False, seed=seed, deals=deals,
                 pairing="same_hands" if same_hands else "reverse_redeal",
+                evaluator=dict(backend="batched" if batch_size is not None else "scalar",
+                               device=device, batch_size=batch_size, workers=workers,
+                               kv_cache=batch_size is not None and any(s != "greedy" for s in specs)),
                 candidate=identities[candidate], partner=identities[partner] if partner else "copy",
                 opponents=[identities[s] for s in opponents], engine_digest=engine_digest(),
                 source_sha256=source, deal_set_sha256=deal_set_sha256(hands),
@@ -149,12 +194,15 @@ def main() -> None:
                         help="repeat the hands and leader as a control instead of redealing")
     parser.add_argument("--seed", type=int, default=2026121301)
     parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--batch-size", type=int, help="opt into batched play, in two-leg pairs per wave")
+    parser.add_argument("--device", default="cpu", help="model device for batched play")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.output.exists():
         parser.error(f"{args.output} already exists")
     result = evaluate(args.candidate, args.partner, tuple(args.opponents),
-                      args.deals, args.seed, args.workers, same_hands=args.same_hands)
+                      args.deals, args.seed, args.workers, same_hands=args.same_hands,
+                      batch_size=args.batch_size, device=args.device)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x") as out:
         json.dump(result, out, allow_nan=False)

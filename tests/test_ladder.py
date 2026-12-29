@@ -125,6 +125,39 @@ def test_ladder_redeals_and_reverses_actual_seats(monkeypatch):
         compare(scores, deal_scores({**report, "pairing": "same_hands"}))
 
 
+@pytest.mark.parametrize("same_hands", [False, True])
+def test_batched_ladder_replays_each_scalar_leg(tmp_path, single_thread, same_hands):
+    from tests.support.grid import config
+    from train.history_model import checkpoint_payload, fresh_player, save_history_checkpoint
+
+    actor, critic = fresh_player(config().policy_config(), 23)
+    path = tmp_path / "grid.pt"
+    save_history_checkpoint(path, checkpoint_payload(actor, critic, lineage="t", seed=23))
+    # One model plays two adjacent seats. Cross a partial wave and all four
+    # starting seats, leaving the reference's absolute-seat observations intact.
+    args = (str(path), "greedy", ("greedy", str(path)), 5, 13)
+    scalar = evaluate(*args, same_hands=same_hands)
+    batch = evaluate(*args, same_hands=same_hands, batch_size=3)
+    assert batch["evaluator"] == dict(backend="batched", batch_size=3, device="cpu",
+                                     workers=1, kv_cache=True)
+    assert scalar["evaluator"]["backend"] == "scalar" and not scalar["evaluator"]["kv_cache"]
+    assert batch["duplicates"] == scalar["duplicates"]
+    assert batch["pairs"] == scalar["pairs"]
+    assert compare(deal_scores(batch), deal_scores(scalar))["deals_with_different_score"] == 0
+
+
+def test_batched_ladder_requires_a_supported_lineup():
+    args = ("greedy", None, ("greedy", "greedy"), 7, 13)
+    assert evaluate(*args, batch_size=2)["duplicates"] == evaluate(*args)["duplicates"]
+    for extra in (dict(device="cuda"), dict(batch_size=0), dict(batch_size=1, workers=2),
+                  dict(batch_size=2, device="cuda")):
+        with pytest.raises(ValueError):
+            evaluate(*args, **extra)
+    for other in ("random", "danlm", "guandan-rl"):
+        with pytest.raises(ValueError, match="batched ladder"):
+            evaluate("greedy", other, ("greedy", "greedy"), 2, 3, batch_size=2)
+
+
 def test_mask_only_the_duplicate_plain_reading_of_a_natural_flush():
     from eval.guandan_rl import GuandanRL, move_key
 

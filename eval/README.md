@@ -74,6 +74,14 @@ from the repository root with NumPy installed. To generate new ladder reports,
 build the `gd` extension and set up the evaluation environment first.
 The shared scoring functions live in [pair_stats.py](pair_stats.py).
 
+For greedy Borel checkpoints and the scripted `greedy` player, add
+`--batch-size 64 --device cuda` to `eval.ladder` to play up to 64 pairs
+per wave in one process. The device defaults to CPU. Each leg has a separate
+public history and each model its own incremental cache. Actual seats rotate
+before play. Scores rotate back only after settlement. Batched and scalar
+floating point can differ on close choices. Use the default scalar backend
+for `random`, DanLM or guandan-rl. Both backends support `--same-hands`.
+
 The paired reader checks both legs against finishing order for lineage
 and ladder reports. It checks the sign of each completed DanLM leg against
 its recorded winner. Keep the full report, including the deal hash,

@@ -232,26 +232,40 @@ def _play(env, seats, seed, *, matches=False, max_rounds=1000, max_decisions=200
         env.step(choices)
 
 
-def play_duplicate_batch(deals: Iterable[gd.DealSpec], team: tuple[Policy, Policy],
-                         opponents: tuple[Policy, Policy], seed: int = 0,
-                         config: EvalConfig = EvalConfig(), max_decisions: int = 2000) -> list[DuplicateScore]:
+RoundSeats = tuple[gd.DealSpec, tuple[Policy, Policy, Policy, Policy]]
+
+
+def play_round_pairs_batch(pairs: Iterable[tuple[RoundSeats, RoundSeats]], rules: gd.RuleConfig,
+                           seed: int = 0, config: EvalConfig = EvalConfig(),
+                           max_decisions: int = 2000) -> list[DuplicateScore]:
+    """Play two independent legs per pair. Results keep the actual seat numbers."""
     if max_decisions < 1:
         raise ValueError("max_decisions must be positive")
     scores = []
-    # Scripted policies use choices and offsets, so the engine can skip features.
-    history = any(needs_history(policy) for policy in (*team, *opponents))
-    for wave in _waves(deals, config.batch_size):
-        env = gd.VecEnv(2 * len(wave), config.engine_threads, seed % (1 << 64), encode=history,
-                        log_public_actions=history)
-        env.reset([deal for deal in wave for _ in range(2)])
-        seats = [(team[0], opponents[0], team[1], opponents[1]),
-                 (opponents[0], team[0], opponents[1], team[1])] * len(wave)
+    for wave in _waves(pairs, config.batch_size):
+        deals, seats = zip(*(leg for a, b in wave for leg in (a, b)))
+        if any(len(lineup) != 4 for lineup in seats):
+            raise ValueError("one policy per seat required")
+        # Scripted policies use choices and offsets, so the engine can skip features.
+        history = any(needs_history(p) for lineup in seats for p in lineup)
+        env = gd.VecEnv(len(deals), config.engine_threads, seed % (1 << 64), rules=rules,
+                        encode=history, log_public_actions=history)
+        env.reset(deals)
         results = [None] * len(seats)
         for e, score, _ in _play(env, seats, seed + len(scores), max_decisions=max_decisions,
                                  kv_cache=config.kv_cache):
             results[e] = score
         scores.extend(DuplicateScore(results[i], results[i + 1]) for i in range(0, len(results), 2))
     return scores
+
+
+def play_duplicate_batch(deals: Iterable[gd.DealSpec], team: tuple[Policy, Policy],
+                         opponents: tuple[Policy, Policy], seed: int = 0,
+                         config: EvalConfig = EvalConfig(), max_decisions: int = 2000) -> list[DuplicateScore]:
+    first = (team[0], opponents[0], team[1], opponents[1])
+    swapped = (opponents[0], team[0], opponents[1], team[1])
+    pairs = (((deal, first), (deal, swapped)) for deal in deals)
+    return play_round_pairs_batch(pairs, gd.RuleConfig.house(), seed, config, max_decisions)
 
 
 def play_matches_batch(agent: Policy, opponent: Policy, indices: Iterable[int], seed: int = 0,

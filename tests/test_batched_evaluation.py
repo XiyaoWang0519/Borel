@@ -79,6 +79,8 @@ def test_scripted_arena_does_not_import_torch():
             assert report["match"]["matches"] == 1 and report["duplicate"]["deals"] == 2
         ladder = evaluate("greedy", None, ("random", "greedy"), deals=2, seed=13)
         assert ladder["deals"] == 2 and len(ladder["duplicates"]["pair_scores"]) == 2
+        batch = evaluate("greedy", None, ("greedy", "greedy"), deals=2, seed=13, batch_size=2)
+        assert not batch["evaluator"]["kv_cache"]
     """, blocked_packages={"torch"}, blocked_modules=set())
 
 
@@ -113,6 +115,8 @@ def test_scripted_policies_skip_encoding_with_identical_results(monkeypatch, sin
 
 
 def test_bounds_and_unsupported_policy_fail_explicitly():
+    from eval.batched import play_round_pairs_batch
+
     with pytest.raises(ValueError):
         EvalConfig(batch_size=0)
     with pytest.raises(ValueError):
@@ -128,6 +132,9 @@ def test_bounds_and_unsupported_policy_fail_explicitly():
         play_matches_batch(greedy, greedy, range(2), max_rounds=1)
     with pytest.raises(RuntimeError, match='exceeded 1 decisions'):
         play_duplicate_batch(generate_deals(2), (greedy, greedy), (greedy, greedy), max_decisions=1)
+    leg = (generate_deals(1)[0], (greedy,) * 3)
+    with pytest.raises(ValueError, match="one policy per seat"):
+        play_round_pairs_batch([(leg, leg)], gd.RuleConfig.botzone())
     env = gd.VecEnv(2)
     with pytest.raises(ValueError):
         env.reset(match_seeds=[1])
