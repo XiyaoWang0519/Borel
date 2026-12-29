@@ -247,18 +247,6 @@ class SequenceRolloutBuffer:
         if ((chosen < 0) | (chosen >= counts)).any():
             raise ValueError("chosen index outside the row's candidate set")
         traj = np.empty(rows.size, np.int64)
-        for i in range(rows.size):
-            key = (int(env[i]), int(seats[i]) % 2)
-            t = self.open.get(key)
-            if t is None:
-                t = len(self.trajectories)
-                self.trajectories.append(Trajectory(key[0], key[1], int(match[i]), int(rnd[i])))
-                self.open[key] = t
-            record = self.trajectories[t]
-            if record.match != int(match[i]) or record.round != int(rnd[i]):
-                raise ValueError("finish_round was not called before the next round's decisions")
-            record.rows.append(self.n_rows + i)
-            traj[i] = t
         src = ragged_index(offsets[rows], counts)
         chunk = {
             "env": env, "match": match, "round": rnd, "seat": seats,
@@ -268,7 +256,7 @@ class SequenceRolloutBuffer:
             "logp": np.asarray(logp, np.float32)[rows], "cand_count": counts,
             "obs": feature_rows(np.asarray(obs), rows),
             "hidden": np.asarray(hidden).reshape(len(offsets) - 1, HIDDEN_DIM)[rows]
-            .astype(np.uint8, copy=True),
+            .astype(np.uint8, copy=False),
             "cand": feature_rows(np.asarray(cand), src),
         }
         if rule_choice is not None:
@@ -280,7 +268,29 @@ class SequenceRolloutBuffer:
             probs = np.asarray(cand_probs, np.float32)[src]
             if not np.isfinite(probs).all():
                 raise FloatingPointError("non-finite candidate probability")
-            chunk["cand_probs"] = probs.copy()
+            chunk["cand_probs"] = probs
+        # Resolve the full step before attaching any row. A rejected batch
+        # must not leave dangling row numbers or open a partial trajectory.
+        opened: dict[tuple[int, int], tuple[int, Trajectory]] = {}
+        for i, (e, s, m, r) in enumerate(zip(env.tolist(), seats.tolist(), match.tolist(),
+                                             rnd.tolist(), strict=True)):
+            key = (e, s % 2)
+            if key in self.open:
+                t = self.open[key]
+                record = self.trajectories[t]
+            else:
+                if key not in opened:
+                    opened[key] = (len(self.trajectories) + len(opened), Trajectory(e, key[1], m, r))
+                t, record = opened[key]
+            if record.match != m or record.round != r:
+                raise ValueError("finish_round was not called before the next round's decisions")
+            traj[i] = t
+
+        for key, (t, record) in opened.items():
+            self.open[key] = t
+            self.trajectories.append(record)
+        for row, t in enumerate(traj.tolist(), self.n_rows):
+            self.trajectories[t].rows.append(row)
         self.chunks.append(chunk)
         self.n_rows += rows.size
         self.data = None
@@ -289,6 +299,7 @@ class SequenceRolloutBuffer:
     def finish_round(self, env_id: int, match_id: int, round_index: int, seat_return) -> None:
         """Close both teams' trajectories of a finished round with the team's
         return (``seat_return[team]``; seats 0/2 are team 0, 1/3 team 1)."""
+        closing = []
         for team in (0, 1):
             t = self.open.get((int(env_id), team))
             if t is None:
@@ -296,7 +307,9 @@ class SequenceRolloutBuffer:
             record = self.trajectories[t]
             if record.match != int(match_id) or record.round != int(round_index):
                 raise ValueError("finished round does not match the open trajectory")
-            record.reward = float(seat_return[team])
+            closing.append((team, record, float(seat_return[team])))
+        for team, record, reward in closing:
+            record.reward = reward
             record.complete = True
             del self.open[(int(env_id), team)]
 
@@ -310,7 +323,9 @@ class SequenceRolloutBuffer:
         """All rows as contiguous arrays (cached until the next append)."""
         if self.data is None:
             self._match_layout = None
-            if self.chunks:
+            if len(self.chunks) == 1:
+                data = self.chunks[0].copy()
+            elif self.chunks:
                 data = {name: np.concatenate([c[name] for c in self.chunks])
                         for name in (*ROW_FIELDS, "obs", "hidden", "cand")}
                 for name in ("rule_choice", "cand_probs"):
@@ -319,6 +334,10 @@ class SequenceRolloutBuffer:
                         if len(present) != len(self.chunks):
                             raise ValueError(f"cannot mix rows with and without {name}")
                         data[name] = np.concatenate(present)
+                # Retain one copy of the row arrays through learning. The
+                # separate mapping excludes derived fields such as cand_start
+                # and the Borel 3 learner's old_value on a later append.
+                self.chunks = [data.copy()]
             else:
                 data = {name: np.zeros(0, np.int64) for name in ROW_FIELDS}
                 data["logp"] = np.zeros(0, np.float32)

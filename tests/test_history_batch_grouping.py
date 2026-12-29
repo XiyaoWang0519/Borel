@@ -45,6 +45,81 @@ def expected_groups(buffer, rows):
     return unique, np.asarray([unique.index(key) for key in keys], np.int64)
 
 
+def step():
+    return dict(
+        keep=np.ones(2, bool), env_id=np.arange(2), match_id=np.zeros(2, np.int64),
+        round_index=np.zeros(2, np.int64), seat=np.array([0, 2]), phase=np.full(2, int(gd.Phase.Play)),
+        obs=np.arange(6, dtype=np.uint8).reshape(2, 3), hidden=np.ones((2, HIDDEN_DIM), np.uint8),
+        cand=np.arange(12, dtype=np.uint8).reshape(3, 4), offsets=np.array([0, 1, 3]),
+        chosen=np.array([0, 1]), logp=np.array([0, -1], np.float32), prefix=np.zeros(2, np.int64),
+        version=1, rule_choice=np.array([0, 1]), cand_probs=np.array([1, .6, .4], np.float32))
+
+
+@pytest.mark.parametrize("change,error", [
+    ({"rule_choice": [0, 2]}, ValueError),
+    ({"cand_probs": [1, .5, float("nan")]}, FloatingPointError),
+    ({"match_id": [0, 1]}, ValueError),
+    ({"env_id": [2, 1], "round_index": [0, 1]}, ValueError),
+    ({"env_id": [2, 2], "match_id": [1, 2]}, ValueError),
+    ({"cand": np.zeros((2, 4), np.uint8)}, IndexError),
+])
+def test_rejected_step_can_be_retried_without_duplicate_trajectory_rows(change, error):
+    buffer = SequenceRolloutBuffer(obs_dim=3, act_dim=4)
+    buffer.add_step(**step())
+    before = buffer.compact()
+    with pytest.raises(error):
+        buffer.add_step(**(step() | change))
+    assert len(buffer) == len(buffer.trajectories) == 2
+    assert buffer.open == {(0, 0): 0, (1, 0): 1} and buffer.compact() is before
+    assert [t.rows for t in buffer.trajectories] == [[0], [1]]
+    buffer.add_step(**step())
+    for env in range(2):
+        buffer.finish_round(env, 0, 0, [1, -1, 1, -1])
+    assert buffer.finalize(np.zeros(4, np.float32)) == 4
+    np.testing.assert_array_equal(buffer.samples, [0, 2, 1, 3])
+
+
+def test_finish_validates_both_teams_before_closing_either():
+    buffer = SequenceRolloutBuffer(obs_dim=3, act_dim=4)
+    buffer.add_step(**(step() | {"env_id": [0, 0], "seat": [0, 1]}))
+    with pytest.raises(IndexError):
+        buffer.finish_round(0, 0, 0, [1])
+    assert buffer.open == {(0, 0): 0, (0, 1): 1}
+    assert not any(t.complete for t in buffer.trajectories)
+    buffer.finish_round(0, 0, 0, [2, -2, 2, -2])
+    assert [t.reward for t in buffer.trajectories] == [2, -2]
+
+
+def test_compaction_keeps_one_owned_copy_and_rebuilds_derived_columns():
+    buffer = SequenceRolloutBuffer(obs_dim=3, act_dim=4)
+    original = step()
+    buffer.add_step(**original)
+    buffer.add_step(**(step() | {"env_id": [2, 2]}))
+    assert buffer.trajectories[-1].rows == [2, 3]
+    for key in ("cand", "obs", "hidden", "cand_probs", "rule_choice"):
+        original[key].fill(0)
+    before = buffer.compact()
+    assert len(buffer.chunks) == 1
+    for key, array in buffer.chunks[0].items():
+        assert array is before[key]
+    for key in ("cand", "obs", "hidden", "cand_probs", "rule_choice"):
+        expected = step()[key]
+        np.testing.assert_array_equal(before[key], np.concatenate([expected, expected]))
+    before["old_value"] = np.zeros(4, np.float32)
+    assert "old_value" not in buffer.chunks[0]
+    buffer.add_step(**step())
+    after = buffer.compact()
+    assert "old_value" not in after and len(before["old_value"]) == 4
+    np.testing.assert_array_equal(after["cand_start"], [0, 1, 3, 4, 6, 7])
+    np.testing.assert_array_equal(before["cand_start"], [0, 1, 3, 4])
+    buffer.finish_round(2, 0, 0, [2, -2, 2, -2])
+    assert buffer.next_iteration() == {(0, 0), (1, 0)}
+    carried = buffer.compact()
+    assert buffer.chunks[0]["cand"] is carried["cand"]
+    np.testing.assert_array_equal(carried["cand_probs"], [1, np.float32(.6), np.float32(.4)] * 2)
+    np.testing.assert_array_equal(carried["cand_start"], [0, 1, 3, 4])
+
+
 def test_grouping_preserves_duplicate_and_arbitrary_row_order():
     _, buffer = fixture(matches=4, decisions=4, tokens=8, candidates=3)
     for rows in (np.array([15, 0, 7, 15, 8, 10, 1]), np.zeros(0, np.int64),
