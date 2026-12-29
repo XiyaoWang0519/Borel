@@ -1,0 +1,77 @@
+[
+  {
+    "name": "sketch",
+    "policy": "fa656e34a0cb300c8632dca614f7b5e229338314d3c4cd315a7386efd6ce4a1d",
+    "checkpoint": "b1920946cd9a6046f3d1bd0d96631f9eb2e657efa8fb54096851fcba2e71fa2b",
+    "progress": {
+      "updates": 36000,
+      "decisions": 2359296000
+    },
+    "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+    "tribute": "heuristic",
+    "wild": "all",
+    "input_sha256": "789419b6b6eacc10aae1282e32dbe6a54ef872c3f262897a0e50b6376c7d8d84",
+    "sha256": "6ee9ff34dfffe24e0c2175f3253a5edaf928669eccc9afa8273c3db506311a99",
+    "size": 27639660
+  },
+  {
+    "name": "lemma",
+    "policy": "832e7b61ff94e10349716e1024807dcd87a693a9e4ee240092485e4c51e29a16",
+    "checkpoint": "09256de882517e861b6b739eb27e8b365cf2fa41bbf440449cdc5ef26a753924",
+    "progress": {
+      "updates": 68722,
+      "decisions": 4503764992
+    },
+    "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+    "tribute": "heuristic",
+    "wild": "all",
+    "input_sha256": "4b404fbb6a581628a69fc93e68c7834e222a247660178b165f24b2f356a6a8d1",
+    "sha256": "e3f49fa3418a6d4a1a9f37290f218ae0672142db1d7ea3b9ec90fe6edbec2aaa",
+    "size": 132504970
+  },
+  {
+    "name": "theorem",
+    "policy": "1746b28dbdb7198b6d3f26c71291d9f276c913ee89f41f1c4dd2c23519ebc48d",
+    "checkpoint": "e7514b1a9aded9a2dc50efb5cd4b6adb5dfd8334ecdd12460fe063cb8bd69d3a",
+    "progress": {
+      "updates": 68722,
+      "decisions": 4503764992
+    },
+    "engine": "83392eeff52695c113d32e1633f4219d12e49473b43c5d6a6401e90f4b6ae7a6",
+    "tribute": "heuristic",
+    "wild": "all",
+    "input_sha256": null,
+    "sha256": "4e80cc9e16134f0d9840b499d8f745ac2446a047f19296bd43a0a3cbc4b54a9f",
+    "size": 301988634
+  },
+  {
+    "name": "u16824",
+    "policy": "4f3b9d84c6fc218042dc55fd002aca1b4c5bd321bd578e2d927f58563d439c83",
+    "checkpoint": "d1d1f7df36240cd2c18450aa10e13cbbe1440448e112ea93cf0ecc207cddea95",
+    "progress": {
+      "updates": 16824,
+      "decisions": 1102577664
+    },
+    "engine": "2dc636ab06cbb36f47fd16d96b9301d89baa2b7ad8233354c494113b72473da6",
+    "tribute": "heuristic",
+    "wild": "all",
+    "input_sha256": null,
+    "sha256": "ff30b4479b46061a69dbcb7a67df75084195fe4c3572aaac873c882254dd9631",
+    "size": 145157273
+  },
+  {
+    "name": "average",
+    "policy": "c4d46ce3e982458560c8fedaba4bdc12a8c0dcc8e71a8e265277572245b46f05",
+    "checkpoint": "b53ce8c79d4c912fe939991024f97a6ed9da9c75f2b85e137ba73c9f1087468f",
+    "progress": {
+      "updates": 16120,
+      "decisions": 1056440320
+    },
+    "engine": "2dc636ab06cbb36f47fd16d96b9301d89baa2b7ad8233354c494113b72473da6",
+    "tribute": "heuristic",
+    "wild": "all",
+    "input_sha256": null,
+    "sha256": "17824ad09f6b3cde743ea1d4d25e01c780c4858d41751336ddffb2923d393633",
+    "size": 145157273
+  }
+]

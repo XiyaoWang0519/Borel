@@ -40,6 +40,8 @@
 
 12 月 22 日，项目负责人确认，[Botzone 天梯](topics/action-set-and-botzone.md)使用 Theorem 最终存档 `u68722`。
 
+12 月 29 日，[固定另三人的线下对照](reports/borel2-single-seat-2026-12-29.md)中，Borel 2 u16824 和两个旧存档的平均版都落后于 Theorem。建议保留现用版本。
+
 [12 月 14 日的上榜记录](topics/action-set-and-botzone.md#前四组天梯)和[当时的选版依据](reports/local-ladder-2026-12-14.md)对应 u36456。最新存档的实际名次要看该版本的天梯记录。
 
 ## 盲测牌桌已完成 32 桌首局模拟
