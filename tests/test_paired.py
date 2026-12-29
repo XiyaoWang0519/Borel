@@ -328,6 +328,23 @@ def test_pairing_checks_protocol_and_opponent(field):
         paired.compare(paired.deal_scores(a), paired.deal_scores(dict(a, deal_set_sha256=None)))
 
 
+def test_danlm_cache_is_part_of_opponent_identity():
+    from eval.danlm import pure_arena
+
+    a = _three_deals()
+    b = dict(a, evaluator={"danlm_cache": True})
+    assert pure_arena.compare(a, b)["legs_with_a_different_reward"] == 0
+    invalid = dict(a, evaluator={"danlm_cache": "false"})
+    with pytest.raises(ValueError, match="cache setting"):
+        paired.deal_scores(invalid)
+    with pytest.raises(ValueError, match="cache setting"):
+        pure_arena.merge([invalid])
+    with pytest.raises(ValueError, match="danlm_cache"):
+        paired.compare(paired.deal_scores(a), paired.deal_scores(b))
+    with pytest.raises(ValueError, match="danlm_cache"):
+        pure_arena.merge([a, dict(b, deal_offset=3)])
+
+
 def test_duplicate_raw_leg_and_replaced_input_fail(tmp_path):
     from eval.inputs import EvaluationFile
 

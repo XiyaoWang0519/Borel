@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from eval.danlm.results import checked_rows
+from eval.danlm.results import checked_rows, danlm_cache_enabled
 from eval.pair_stats import bootstrap_interval, duplicate_return, ladder_points
 
 # A leg's net level gain is within [-3, 3], so a deal score is too and a
@@ -70,6 +70,9 @@ def _danlm_scores(report: dict) -> DealScores:
                        "tribute_fraction", "deal_set_sha256")}
     identity.update(referee=report.get("referee", "DanLM"),
                     wild_usage=report.get("wild_usage", "all"))
+    # A different floating-point path for the opponent can change a close play.
+    if danlm_cache_enabled(report):
+        identity["danlm_cache"] = True
     if type(identity["seed"]) is not int or not _recorded(identity["danlm"]):
         raise ValueError("missing DanLM opponent or seed")
     if identity["referee"] == "gd (house rules)" and not _recorded(identity["danlm_weights_sha256"]):

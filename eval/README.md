@@ -164,6 +164,16 @@ time. Memory grows with the group size and worker count. The report records
 the batch size and cache setting under `evaluator`. Use the same settings
 on every shard. As with the ladder, near ties can change with batch shape.
 
+`--danlm-cache` works independently of `--batch-size` and defaults to off.
+During play it encodes only the new public tokens when a seat sees the
+same prefix. Each seat has a different relative numbering and its own
+attention cache. New rounds reset it. Tribute, hands and legal plays
+always use fresh inputs. A small gap between the two highest scores
+triggers full recomputation of that decision. This reduces sensitivity to
+rounding without guaranteeing identical choices. Keep this flag fixed
+across shards and strength comparisons. Use `pure_arena compare` to check
+the cached and uncached versions on the same deals.
+
 The gd-refereed DanLM and V1T arenas pass their full legal list directly
 to the opponent for scoring. Standalone callers can still use `decide(state)`.
 Workers return the identity of the policy they played with each chunk.

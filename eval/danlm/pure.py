@@ -31,6 +31,7 @@ state)`` once per round, every applied action through ``observe``.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import chain
 import math
 import os
 from pathlib import Path
@@ -185,14 +186,16 @@ def _build_network(config: dict):
             self.register_buffer("rope_cos", torch.zeros(config["max_seq_len"], half))
             self.register_buffer("rope_sin", torch.zeros(config["max_seq_len"], half))
 
-        def encode(self, tokens):
-            """Final-norm state at the last position of one token sequence ``[L]``."""
-            length = tokens.shape[0]
-            cos, sin = self.rope_cos[:length], self.rope_sin[:length]
+        def encode(self, tokens, past=None, save=None):
+            """Encode the suffix of a public sequence, keeping the original positions."""
+            start = past[0][0].shape[1] if past else 0
+            end = tokens.shape[0]
+            length = end - start
+            cos, sin = self.rope_cos[start:end], self.rope_sin[start:end]
             half = qk // 2
-            causal = torch.ones(length, length, dtype=torch.bool, device=tokens.device).tril()
-            x = self.token_emb(tokens)
-            for block in self.blocks:
+            causal = torch.ones(length, end, dtype=torch.bool, device=tokens.device).tril(start)
+            x = self.token_emb(tokens[start:])
+            for i, block in enumerate(self.blocks):
                 att = block.attn
                 xn = block.attn_norm(x)
                 q = att.q_norm(att.q_proj(xn).view(length, heads, qk).transpose(0, 1))
@@ -202,6 +205,11 @@ def _build_network(config: dict):
                                q[..., half:] * cos + q[..., :half] * sin), -1)
                 k = torch.cat((k[..., :half] * cos - k[..., half:] * sin,
                                k[..., half:] * cos + k[..., :half] * sin), -1)
+                if past:
+                    k = torch.cat((past[i][0], k), dim=1)
+                    v = torch.cat((past[i][1], v), dim=1)
+                if save is not None:
+                    save.append((k, v))
                 scores = torch.matmul(q, k.transpose(-1, -2)) * (1.0 / math.sqrt(qk))
                 scores = scores.masked_fill(~causal, float("-inf"))
                 attended = torch.matmul(scores.softmax(-1), v)
@@ -209,8 +217,8 @@ def _build_network(config: dict):
                 x = h + block.ffn(block.ffn_norm(h))
             return self.final_norm(x[-1])
 
-        def forward(self, tokens, hand, legal):
-            state = self.encode(tokens)
+        def forward(self, tokens, hand, legal, *, past=None, save=None):
+            state = self.encode(tokens, past, save)
             rows = legal.shape[0]
             hand_emb = self.hand_mlp(torch.cat((hand.expand(rows, -1), legal), -1))
             return self.q_head(torch.cat((state.expand(rows, -1), hand_emb), -1))[:, 0]
@@ -228,7 +236,12 @@ def default_weights_path() -> Path:
 
 
 class PureDanLM:
-    """DanLM v1's Q network from its weight file: ``(tokens, seat, hand, legal) -> Q``."""
+    """DanLM v1's Q network from its weight file.
+
+    A cache is optional and belongs to a single player in one round. Only
+    the seat-relative public sequence enters the Transformer. Hand and legal
+    rows always go through the current decision's MLPs.
+    """
 
     def __init__(self, path: str | os.PathLike | None = None) -> None:
         import torch
@@ -243,7 +256,7 @@ class PureDanLM:
         self.network.eval()
 
     def __call__(self, tokens: Sequence[int], seat: int, hand: np.ndarray,
-                 legal: np.ndarray) -> np.ndarray:
+                 legal: np.ndarray, *, cache: dict | None = None) -> np.ndarray:
         import torch
 
         seq = np.asarray(tokens, np.int64)
@@ -251,11 +264,36 @@ class PureDanLM:
             raise ValueError(f"{len(seq)} tokens exceed DanLM's maximum of {self.max_seq_len}")
         is_seat = (seq >= PLAYER) & (seq < PLAYER + 4)
         seq = np.where(is_seat, (seq - PLAYER - seat) % 4 + PLAYER, seq)   # relative to the mover
+        args = (torch.as_tensor(seq),
+                torch.as_tensor(np.asarray(hand, np.float32).reshape(1, -1)),
+                torch.as_tensor(np.asarray(legal, np.float32)))
         with torch.no_grad():
-            q = self.network(torch.as_tensor(seq),
-                             torch.as_tensor(np.asarray(hand, np.float32).reshape(1, -1)),
-                             torch.as_tensor(np.asarray(legal, np.float32)))
-        return q.numpy()
+            if cache is None:
+                return self.network(*args).numpy()
+            # Seats see different relative player IDs. Reuse a prefix only within
+            # the same seat, with the identical public sequence and frozen model.
+            if self.network.training or torch.is_autocast_enabled("cpu"):
+                raise ValueError("DanLM play cache requires CPU evaluation without autocast")
+            params = chain(self.network.parameters(), self.network.buffers())
+            version = tuple((id(x), x._version) for x in params)
+            past = None
+            if seat in cache:
+                weights, previous, kv = cache[seat]
+                if (weights == version and len(previous) < len(seq)
+                        and np.array_equal(previous, seq[:len(previous)])):
+                    past = kv
+            save = []
+            q = self.network(*args, past=past, save=save).numpy()
+            # Different GEMM shapes can change a close ordering. Re-run these
+            # decisions through the original full sequence, including exact ties.
+            if past and len(q) > 1:
+                second, best = np.partition(q, -2)[-2:]
+                if best - second <= 2e-4 * (1 + abs(float(best))):
+                    q = self.network(*args).numpy()
+            if not np.isfinite(q).all():
+                raise ValueError("nonfinite DanLM scores")
+            cache[seat] = version, seq, save
+            return q
 
 
 # -- player --------------------------------------------------------------------
@@ -282,22 +320,34 @@ def _tribute_tokens(kind: int, receiver: int | None, giver: int, card: int | Non
 
 
 class DanLMPlayer(FullModePlayer):
-    """DanLM v1 behind the scalar ``Policy`` and history protocols."""
+    """DanLM v1 behind the scalar ``Policy`` and history protocols.
 
-    def __init__(self, model: Any = None, name: str = "danlm-v1") -> None:
+    ``cache_play`` reuses public attention keys and values per seat during
+    play only. Both directions of the tribute exchange use a full forward.
+    """
+
+    def __init__(self, model: Any = None, name: str = "danlm-v1", *, cache_play: bool = False) -> None:
         super().__init__(name)
         self.model = PureDanLM(model) if model is None or isinstance(model, (str, os.PathLike)) else model
+        if cache_play and type(self.model) is not PureDanLM:
+            raise ValueError("play caching requires the frozen PureDanLM network")
+        self._play_cache: dict | None = {} if cache_play else None
         self.holders: list[int] | None = None
         self.plays: list[int] = []
 
     def begin_round(self, deal: gd.DealSpec, state: gd.MatchState) -> None:
         super().begin_round(deal, state)
         self.holders = anti_tribute_holders(deal, state)
+        self._reset_plays()
+
+    def _reset_plays(self) -> None:
         self.plays = []
+        if self._play_cache is not None:
+            self._play_cache.clear()
 
     def start_match(self, match_id: int = -1) -> None:
         super().start_match(match_id)
-        self.plays = []
+        self._reset_plays()
 
     def observe(self, event: Any) -> None:
         record = self._record()
@@ -379,7 +429,10 @@ class DanLMPlayer(FullModePlayer):
         leading = not any(a.is_pass for a in actions)
         plays = danlm_legal_plays(actions, hand_ours, level, None if leading else record.top)
         tokens = head + self.tribute_prefix(record) + self.plays + [PLAYER + seat]
-        q = self.model(tokens, seat, hand, plays.rows)
+        if self._play_cache is None:
+            q = self.model(tokens, seat, hand, plays.rows)
+        else:
+            q = self.model(tokens, seat, hand, plays.rows, cache=self._play_cache)
         choice = break_ties(q, plays.rows, level)
         self.decisions += 1
         self.declared_choices += int(plays.declared[choice])

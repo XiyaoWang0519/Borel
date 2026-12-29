@@ -22,6 +22,15 @@ def collect_chunks(chunks: Iterable[tuple[dict, list[dict]]]) -> tuple[dict, lis
     return identity, records
 
 
+def danlm_cache_enabled(report: dict) -> bool:
+    """Earlier reports always evaluated the complete opponent prefix."""
+    evaluator = report.get("evaluator")
+    cache = evaluator.get("danlm_cache", False) if isinstance(evaluator, dict) else False
+    if type(cache) is not bool:
+        raise ValueError("invalid DanLM cache setting")
+    return cache
+
+
 def checked_rows(report: dict) -> list[dict]:
     """Require a complete local deal index. Cross-check scores with both recorded legs."""
     rows, count = report["per_deal"], report["deals"]

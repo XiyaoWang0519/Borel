@@ -83,8 +83,9 @@ def test_inputs_match_compiled_agent(index):
 
 
 @pytest.mark.parametrize("index", range(len(ROUNDS)), ids=[r["tribute"] for r in ROUNDS])
-def test_q_values_and_choices_match_compiled_agent(index):
-    player = pure.DanLMPlayer(real_model())
+@pytest.mark.parametrize("cache_play", [False, True])
+def test_q_values_and_choices_match_compiled_agent(index, cache_play):
+    player = pure.DanLMPlayer(real_model(), cache_play=cache_play)
     worst = 0.0
     for mine, ref in replay(ROUNDS[index], player):
         q_ref = {dense(row).tobytes(): q for row, q in zip(ref["legal"], ref["q"])}
@@ -133,7 +134,7 @@ def test_full_house_with_a_joker_pair_reproduces_danlm_grouping():
     assert pure.ordered_cards([27, 40, 3, 53, 53], "fullhouse", 1, 3) == [27, 40, 53, 3]
 
 
-def test_network_shapes_and_seat_remap():
+def _small_model():
     import torch
 
     config = {"state_token_dim": 16, "n_query_heads": 2, "n_kv_heads": 2, "qk_dim": 8, "v_dim": 8,
@@ -148,6 +149,11 @@ def test_network_shapes_and_seat_remap():
     network.rope_sin.copy_(angle.sin())
     model = pure.PureDanLM.__new__(pure.PureDanLM)
     model.network, model.max_seq_len = network.eval(), 32
+    return model
+
+
+def test_network_shapes_and_seat_remap():
+    model = _small_model()
     hand = np.zeros(enc.DIM_CARDS, np.float32)
     legal = np.stack([enc.single_play(c) for c in (0, 7, 53)])
     tokens = [pure.RANK + 2, pure.PLAYER + 1, pure.PLAY_TYPE, pure.PLAYER + 2]
@@ -160,6 +166,86 @@ def test_network_shapes_and_seat_remap():
     assert not np.allclose(model(tokens[:1] + tokens, 2, hand, legal), q)
     with pytest.raises(ValueError, match="exceed"):
         model([pure.PLAYER] * 33, 0, hand, legal)
+
+
+def test_play_cache_uses_only_matching_public_prefixes_by_seat(monkeypatch, single_thread):
+    import torch
+    from eval.danlm.rounds import deal_from_json
+
+    model = _small_model()
+    player = pure.DanLMPlayer(model, cache_play=True)
+    cache = player._play_cache
+    moves = np.stack([enc.single_play(c) for c in (0, 7, 53)])
+    common = [pure.RANK, pure.PLAYER, pure.PLAY_TYPE, pure.PLAYER + 1]
+    longer = common + [pure.PLAY_TYPE, pure.PLAYER + 1]
+    seen = []
+    encode = model.network.token_emb.forward
+
+    def record(tokens):
+        seen.append(len(tokens))
+        return encode(tokens)
+
+    monkeypatch.setattr(model.network.token_emb, "forward", record)
+
+    def check(tokens, seat, suffix, hand_card):
+        hand = np.zeros(enc.DIM_CARDS, np.float32)
+        hand[hand_card] = 1
+        legal = moves if hand_card == 0 else moves[::-1].copy()
+        expected = model(tokens, seat, hand, legal)
+        seen.clear()
+        q = model(tokens, seat, hand, legal, cache=cache)
+        assert seen[0] == suffix
+        np.testing.assert_allclose(q, expected, rtol=1e-5, atol=1e-6)
+
+    check(common, 1, 4, 0)
+    check(common, 2, 4, 7)
+    check(longer, 1, 2, 7)
+    check(longer, 2, 2, 0)
+    check(common, 1, 4, 0)
+    check([pure.RANK + 1] + longer[1:], 1, 6, 7)
+    with torch.no_grad():
+        model.network.token_emb.weight.add_(1)
+    check(longer + [pure.PLAY_TYPE], 2, 7, 0)
+    with torch.no_grad():
+        model.network.rope_cos.add_(0.1)
+    check(longer + [pure.PLAY_TYPE, pure.PLAYER], 2, 8, 0)
+    player.start_match()
+    assert not cache
+    check(longer, 1, 6, 0)
+    deal = deal_from_json(ROUNDS[0]["deal"])
+    state = gd.MatchState()
+    player.engine_full.set_deal(state, deal)
+    player.begin_round(deal, state)
+    assert not cache
+    with pytest.raises(ValueError, match="PureDanLM"):
+        pure.DanLMPlayer(ZeroModel(), cache_play=True)
+
+
+def test_play_cache_replays_close_scores_in_full(monkeypatch, single_thread):
+    import torch
+
+    model = _small_model()
+    cache = {}
+    hand = np.zeros(enc.DIM_CARDS, np.float32)
+    moves = np.stack([enc.single_play(c) for c in (0, 7)])
+    seq = [pure.RANK, pure.PLAYER]
+    model(seq, 0, hand, moves, cache=cache)
+    calls = []
+
+    def distorted(tokens, hand, legal, **kwargs):
+        calls.append(bool(kwargs.get("past")))
+        if calls[-1]:
+            return torch.tensor([1.0, 1.00001])
+        return torch.tensor([1.0, 0.99])
+
+    monkeypatch.setattr(model.network, "forward", distorted)
+    scores = model(seq + [pure.PLAY_TYPE, pure.PLAYER], 0, hand, moves, cache=cache)
+    assert calls == [True, False] and scores.argmax() == 0
+    before = cache[0]
+    monkeypatch.setattr(model.network, "forward", lambda *args, **kw: torch.tensor([0., torch.nan]))
+    with pytest.raises(ValueError, match="nonfinite"):
+        model(seq, 0, hand, moves, cache=cache)
+    assert cache[0] is before
 
 
 @pytest.mark.parametrize("opponent", ["danlm", "v1t"])
@@ -245,6 +331,12 @@ def test_arena_report_shards_and_compare(tmp_path: Path):
     save_history_checkpoint(path, checkpoint_payload(actor, critic, lineage="test", seed=1))
     whole = pure_arena.run_duplicate(str(path), 3, 11, bootstrap_samples=50)
     assert whole["scored_deals"] == 3 and whole["round_legs"] == 6
+    assert "danlm_cache" not in whole["evaluator"]
+    for batch in (None, 2):
+        cached = pure_arena.run_duplicate(str(path), 3, 11, bootstrap_samples=50,
+                                          batch_size=batch, danlm_cache=True)
+        assert cached["evaluator"]["danlm_cache"]
+        assert cached["per_deal"] == whole["per_deal"]
     assert all(len(d["legs"]) == 2 and d["legs"][0]["status"] == "ok" for d in whole["per_deal"])
     assert whole["levels_per_round"] == np.mean([d["score"] for d in whole["per_deal"]])
     parts = [pure_arena.run_duplicate(str(path), 2, 11, bootstrap_samples=50),
