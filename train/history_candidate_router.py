@@ -44,6 +44,29 @@ def router_triton_available(device: torch.device, dtype: torch.dtype,
         return False
 
 
+# One [256, 8, 8, 48] FP32 product occupies 3 MiB at Borel 2 width.
+_CPU_CANDIDATES = 256
+
+
+def _cpu_fp32_inference(tensor: Tensor) -> bool:
+    # Half-precision CPU index_add can round at each chunk boundary.
+    # Compiled graphs cannot trace torch.is_inference_mode_enabled().
+    return (tensor.device.type == "cpu" and tensor.dtype == torch.float32
+            and not torch.compiler.is_compiling() and torch.is_inference_mode_enabled())
+
+
+def _board_product_sum(factor: Tensor, board: Tensor, rows: Tensor, dim: int) -> Tensor:
+    """Reduce each candidate's product with its board, preserving the reduction axis."""
+    if not _cpu_fp32_inference(board) or factor.dtype != board.dtype:
+        return (factor * board[rows]).sum(dim)
+    # Only overwrite the private copy created by index_select. Keep large
+    # candidate lists from expanding the entire board twice in memory.
+    if len(rows) <= _CPU_CANDIDATES:
+        return board.index_select(0, rows).mul_(factor).sum(dim)
+    return torch.cat([board.index_select(0, r).mul_(x).sum(dim) for r, x in
+                      zip(rows.split(_CPU_CANDIDATES), factor.split(_CPU_CANDIDATES), strict=True)])
+
+
 def report_attention(q_b: Tensor, k_x: Tensor, v_x: Tensor, rows: Tensor, n: int, *,
                      offsets: Tensor | None = None, use_triton: bool = False,
                      partials: bool = False, split: bool = False) -> Tensor:
@@ -57,10 +80,17 @@ def report_attention(q_b: Tensor, k_x: Tensor, v_x: Tensor, rows: Tensor, n: int
         return triton_report_attention(q_b, k_x, v_x, offsets, rows if partials else None,
                                        split_rows=rows if split else None)
     scale = d ** -0.5
-    scores_r = (k_x.unsqueeze(1) * q_b[rows]).sum(-1) * scale
+    scores_r = _board_product_sum(k_x.unsqueeze(1), q_b, rows, -1) * scale
     attn_r = segment_softmax_nd(scores_r, rows, n)
-    return k_x.new_zeros((n, slots, heads, d)).index_add(
-        0, rows, attn_r[..., None] * v_x.unsqueeze(1))
+    out = k_x.new_zeros((n, slots, heads, d))
+    if _cpu_fp32_inference(k_x) and len(rows) > _CPU_CANDIDATES:
+        # Softmax spans every candidate. Add weighted values in the same
+        # row order even when a decision crosses a chunk boundary.
+        for r, weights, values in zip(rows.split(_CPU_CANDIDATES), attn_r.split(_CPU_CANDIDATES),
+                                      v_x.split(_CPU_CANDIDATES), strict=True):
+            out.index_add_(0, r, weights[..., None] * values.unsqueeze(1))
+        return out
+    return out.index_add(0, rows, attn_r[..., None] * v_x.unsqueeze(1))
 
 
 def feedback_attention(q_x: Tensor, k_b: Tensor, v_b: Tensor, rows: Tensor, *,
@@ -76,9 +106,9 @@ def feedback_attention(q_x: Tensor, k_b: Tensor, v_b: Tensor, rows: Tensor, *,
         return triton_feedback_attention(q_x, k_b, v_b, offsets, rows if tiled else None,
                                          rows if partials else None)
     scale = d ** -0.5
-    scores_f = (q_x.unsqueeze(1) * k_b[rows]).sum(-1) * scale
+    scores_f = _board_product_sum(q_x.unsqueeze(1), k_b, rows, -1) * scale
     attn_f = F.softmax(scores_f, dim=1)
-    return (attn_f[..., None] * v_b[rows]).sum(1)
+    return _board_product_sum(attn_f[..., None], v_b, rows, 1)
 
 
 def segment_softmax_nd(scores: Tensor, rows: Tensor, count: int) -> Tensor:

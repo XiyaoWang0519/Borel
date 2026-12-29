@@ -100,6 +100,33 @@ def test_segment_dtype_and_nd(dtype, shape):
     assert torch.isfinite(scores.grad).all()
 
 
+@pytest.mark.parametrize("count,dtype", [
+    (0, torch.float32), (13, torch.float32), (256, torch.float32), (785, torch.float32),
+    (785, torch.float16), (785, torch.bfloat16),
+])
+def test_cpu_inference_matches_full_board_products(count, dtype):
+    # Interleaved candidates can span many chunks. One decision has no rows.
+    torch.manual_seed(183)
+    rows = torch.randint(0, 3, (count,))
+    board = torch.randn(4, 8, 3, 4, 12, dtype=dtype)
+    candidates = torch.randn(count, 3, 4, 12, dtype=dtype)
+    originals = board.clone(), candidates.clone()
+    qb, kb, vb = board.unbind(2)
+    qx, kx, vx = candidates.unbind(1)
+
+    def attention():
+        return (report_attention(qb, kx, vx, rows, len(qb)),
+                feedback_attention(qx, kb, vb, rows))
+
+    with torch.no_grad():
+        expected = attention()
+    with torch.inference_mode():
+        actual = attention()
+    for got, ref in zip(actual, expected):
+        assert torch.equal(got, ref)
+    assert torch.equal(board, originals[0]) and torch.equal(candidates, originals[1])
+
+
 def test_zero_gates_are_strict_identity():
     state, actions, rows = _sample()
     router = CandidateBoardRouter(**SMALL)
