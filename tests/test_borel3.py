@@ -261,9 +261,37 @@ def test_rank_count_disabled_and_early_59_checkpoint(tmp_path):
     assert restored.config == trainer.config and "rank_count" not in restored.aux
     early["run_identity"]["source"]["source_sha256"] = "different-source"
     ckpt.save_checkpoint(legacy, early)
+    before = torch.get_rng_state()
     assert load_actor(legacy).config == model
+    assert torch.equal(torch.get_rng_state(), before)
     with pytest.raises(ValueError, match="source mismatch"):
         Trainer.resume(legacy)
+
+
+def test_training_checkpoint_rejects_partial_tables_and_stale_history(tmp_path):
+    trainer = Trainer(SMALL, TrainConfig(tables=2))
+    path = tmp_path / "start.pt"
+    trainer.save(path)
+    t = trainer.tables[1]
+    t.play(trainer.engine, t.pending(trainer.engine)[0])
+    assert t.stream.prefix == 1
+    branch = t.record()
+    assert Table.restore(branch).state.hash() == t.state.hash()
+    with pytest.raises(ValueError, match="fresh deal"):
+        trainer.save(path)
+    # A refused save leaves the last good checkpoint intact.
+    original = ckpt.load_checkpoint(path)
+    first = original["tables"][1]
+    assert Table.restore(first).state.at_deal_start
+    for record, reason in ((branch, "fresh deal"),
+                           (dict(first, events=branch["events"]), "public round history")):
+        original["tables"][1] = record
+        bad = tmp_path / "partial.pt"
+        ckpt.save_checkpoint(bad, original)
+        before = torch.get_rng_state()
+        with pytest.raises(ValueError, match=reason):
+            Trainer.resume(bad)
+        assert torch.equal(before, torch.get_rng_state())
 
 
 def test_planning_preserves_common_initialization():
@@ -346,16 +374,19 @@ def test_double_exchange_record_and_review():
     deal = generate_deals(1, seed=17)[0]
     deal.prev_order = [0, 2, 1, 3]
     engine.set_deal(table.state, deal)
+    assert table.state.at_deal_start
     actor = Borel3Actor(SMALL)
     for phase in (gd.Phase.Tribute, gd.Phase.BackTribute):
         assert table.state.phase == phase
         with pytest.raises(ValueError, match="play phase"):
             review(table, actor)
         table.play(engine, engine.legal_actions(table.state)[0])
+        assert not gd.MatchState.deserialize(table.state.serialize()).at_deal_start
         with pytest.raises(ValueError, match="exchange"):
             table.record()
         table.play(engine, engine.legal_actions(table.state)[0])
         table = Table.restore(table.record())
+        assert not table.state.at_deal_start
     assert table.state.phase == gd.Phase.Play and table.stream.prefix == 4
 
 

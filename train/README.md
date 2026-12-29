@@ -189,8 +189,12 @@ recipe, engine, public event schema and historical checkpoints are unchanged.
   It keeps up to 32 positions per requested disagreement and still checks
   at most four per slot in total. The ordinary slots remain uniform. This
   selects different auxiliary targets and can change subsequent updates.
-- Checkpoints use `borel3_ppo_v1`. The [scalar evaluator](../eval/borel3.py)
-  loads only the actor for play. Legacy caches, merged snapshots, actor CUDA graphs
+- Checkpoints use `borel3_ppo_v1`. Save and resume require each table to be
+  at a fresh deal, before any exchange or play. Public round numbers must span
+  the previous rounds of that match in order. The checkpoint omits unfinished
+  rollouts. Branches can still copy a mid-round table after exchanges settle.
+  The [scalar evaluator](../eval/borel3.py) loads only the actor for play
+  and preserves the caller's CPU RNG state. Legacy caches, merged snapshots, actor CUDA graphs
   and the NumPy exporter are unsupported. See [commands and scope](../docs/TRAINING.md#borel-3-reference-and-gpu-checks).
 
 ## Files

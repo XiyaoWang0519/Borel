@@ -382,6 +382,12 @@ PYBIND11_MODULE(_gd_core, m) {
       .def_property_readonly("to_move", [](const MatchState& s) { return int(s.round.to_move); })
       .def_property_readonly("top_is_open",
                              [](const MatchState& s) { return s.round.top.is_pass(); })
+      .def_property_readonly("at_deal_start", [](const MatchState& s) {
+        const auto& r = s.round;
+        // A simultaneous tribute can have one choice but no public moves yet.
+        return (r.phase == Phase::Tribute || r.phase == Phase::Play) &&
+               r.steps == 0 && r.tribute_step == 0 && r.num_tribute_moves == 0;
+      })
       .def_property_readonly("order", [](const MatchState& s) { return ints(s.round.order); })
       .def("hand", [](const MatchState& s, int seat) {
         require_range(seat, 0, 3, "seat");

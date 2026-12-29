@@ -89,6 +89,7 @@ candidate list is in [MOVEGEN_SPEC.md](MOVEGEN_SPEC.md).
 | `levels`, `fails`, `owner`, `round_index`, `winner` | Match bookkeeping; -1 means none |
 | `phase`, `level`, `to_move`, `order` | Round phase, round level, seat to act, seats by finish position (-1 padded) |
 | `top_is_open` | True when the seat to move leads |
+| `at_deal_start` | True after dealing, before any tribute choice or play. Includes anti-tribute. The first, still private choice of a double tribute ends this state. |
 | `hand(seat)`, `played(seat)` | Card ids, full information |
 | `observation(seat, rules=house)` | float32 `[OBS_DIM]`; pass the rules the match uses |
 | `hash()` | Platform-independent state hash ([coverage](STATE_SPEC.md#hashing-and-serialization)) |

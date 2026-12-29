@@ -157,9 +157,23 @@ def _read(path: Path | str) -> dict:
 
 def load_actor(path: Path | str, device: str = "cpu") -> Borel3Actor:
     payload = _read(path)
-    actor = Borel3Actor(Borel3Config(**payload["model_config"]))
+    with torch.random.fork_rng(devices=[]):
+        actor = Borel3Actor(Borel3Config(**payload["model_config"]))
     actor.load_state_dict(payload["model"])
     return actor.to(device).eval()
+
+
+def _check_deals(tables: list[Table], count: int) -> None:
+    """Training checkpoints omit pending decisions. Branch copies may be mid-round."""
+    if len(tables) != count:
+        raise ValueError("wrong table count in checkpoint")
+    for table in tables:
+        if not table.state.at_deal_start:
+            raise ValueError("Borel 3 checkpoints require a fresh deal before any exchange or play")
+        # The public history spans rounds 0..current-1 in order, including after a match reset.
+        steps = np.diff(table.stream.rounds, prepend=-1, append=table.state.round_index)
+        if steps[-1] != 1 or np.any((steps < 0) | (steps > 1)):
+            raise ValueError("public round history does not match the checkpoint deal")
 
 
 class Trainer:
@@ -421,8 +435,7 @@ class Trainer:
                     pairs=len(rollout.pairs), **metrics)
 
     def save(self, path: Path | str) -> None:
-        if any(t.state.phase in (gd.Phase.RoundEnd, gd.Phase.MatchEnd) for t in self.tables):
-            raise ValueError("save after a complete PPO update")
+        _check_deals(self.tables, self.config.tables)
         ckpt.save_checkpoint(path, dict(
             stage=STAGE, token_schema=TOKEN_SCHEMA_VERSION, init="random", teacher=None,
             run_identity=self.identity, lineage=self.lineage, config=asdict(self.config),
@@ -443,17 +456,17 @@ class Trainer:
         if p["rng"]["sampler_device"] != torch.device(device).type:
             raise ValueError("resume with the original sampler device type")
         # Early v1 checkpoints have no rank head or matching optimizer parameters.
-        config = {"rank_count_coef": 0.0, **p["config"]}
-        trainer = cls(Borel3Config(**p["model_config"]), TrainConfig(**config), device)
+        config = TrainConfig(**{"rank_count_coef": 0.0, **p["config"]})
+        tables = [Table.restore(t) for t in p["tables"]]
+        _check_deals(tables, config.tables)
+        trainer = cls(Borel3Config(**p["model_config"]), config, device)
         trainer.actor.load_state_dict(p["model"])
         trainer.critic.load_state_dict(p["critic"])
         trainer.aux.load_state_dict(p["auxiliary"])
         trainer.optimizer.load_state_dict(p["optimizer"])
         trainer.lineage = p["lineage"]
         trainer.version, trainer.samples = p["progress"]["update"], p["progress"]["samples"]
-        trainer.tables = [Table.restore(t) for t in p["tables"]]
-        if len(trainer.tables) != trainer.config.tables:
-            raise ValueError("wrong table count in checkpoint")
+        trainer.tables = tables
         trainer.sampler.set_state(p["rng"]["sampler"])
         ckpt.restore_rng(p["rng"], trainer.rng)
         return trainer

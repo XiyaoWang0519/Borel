@@ -69,7 +69,9 @@ def test_determinism_and_serialization_round_trip():
         for resume_each_step in (False, True):
             rng = random.Random(seed)
             m = gd.MatchState()
+            assert not m.at_deal_start
             engine.new_match(m, seed)
+            assert m.at_deal_start
             trace = []
             while m.winner < 0:
                 if m.phase == gd.Phase.RoundEnd:
@@ -77,12 +79,14 @@ def test_determinism_and_serialization_round_trip():
                     if m.winner >= 0:
                         break
                     engine.begin_round(m)
+                    assert m.at_deal_start
                     continue
                 acts = engine.legal_actions(m)
                 a = acts[rng.randrange(len(acts))]
                 engine.apply(m, a)
                 blob = m.serialize()
                 restored = gd.MatchState.deserialize(blob)
+                assert not m.at_deal_start and not restored.at_deal_start
                 assert restored.hash() == m.hash() and restored.serialize() == blob
                 trace.append((m.hash(), blob))
                 # Continue one run from the restored state, including later deals.
