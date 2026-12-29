@@ -17,6 +17,7 @@ line, under the ``house`` rule profile with ``auto_pass`` off:
 deals and whole rounds. Hands are lists of 54 counts (gd card faces).
 Python 3.6 compatible, NumPy only.
 """
+from itertools import product
 from typing import Collection, List, Optional, Sequence, Set, Tuple
 
 import numpy as np
@@ -107,11 +108,11 @@ def faces_of(counts: Sequence[int]) -> List[int]:
 def bits(counts: Sequence[int]) -> Tuple[int, int]:
     """gd's ``Hand`` words: (has1, has2)."""
     has1 = has2 = 0
-    for c in range(NUM_IDS):
-        if counts[c] >= 1:
+    for c, count in enumerate(counts):
+        if count >= 1:
             has1 |= 1 << c
-        if counts[c] >= 2:
-            has2 |= 1 << c
+            if count >= 2:
+                has2 |= 1 << c
     return has1, has2
 
 
@@ -227,13 +228,34 @@ def sf_relevant_mask(v: HandView, level: int) -> List[int]:
 # ---- move generation (movegen.cpp) ---------------------------------------------------
 
 class _RankCands(object):
-    __slots__ = ("keep", "pool", "pool_total", "total")
+    __slots__ = ("keep", "pool", "pool_total", "total", "_choices")
 
     def __init__(self) -> None:
         self.keep = []       # type: List[Tuple[int, int]]
         self.pool = []       # type: List[Tuple[int, int]]
         self.pool_total = 0
         self.total = 0
+        self._choices = {}
+
+    def choices(self, take: int) -> List[List[Tuple[int, int]]]:
+        # The same rank and count recur in many prefixes of a straight or sequence.
+        # Enumerate the first kept face fastest, as in gd. Pool copies are taken in order.
+        if take not in self._choices:
+            rows = []
+            limits = [range(n + 1) for _, n in reversed(self.keep)]
+            for counts in product(*limits):
+                rest = take - sum(counts)
+                if 0 <= rest <= self.pool_total:
+                    row = [(card, k) for (card, _), k in zip(self.keep, reversed(counts)) if k]
+                    for card, n in self.pool:
+                        if rest <= 0:
+                            break
+                        k = min(rest, n)
+                        row.append((card, k))
+                        rest -= k
+                    rows.append(row)
+            self._choices[take] = rows
+        return self._choices[take]
 
 
 class _Gen(object):
@@ -303,39 +325,6 @@ class _Gen(object):
             return self.v.card_count[rank * 4 + suit]
         return 0
 
-    @staticmethod
-    def _each_choice(c: _RankCands, take: int, acc: List[int], fn) -> None:
-        nk = len(c.keep)
-        pick = [0] * nk
-        while True:
-            rest = take - sum(pick)
-            if 0 <= rest <= c.pool_total:
-                for i in range(nk):
-                    acc[c.keep[i][0]] += pick[i]
-                left = rest
-                taken = []
-                for card, n in c.pool:
-                    if left <= 0:
-                        break
-                    k = min(left, n)
-                    acc[card] += k
-                    taken.append((card, k))
-                    left -= k
-                fn()
-                for card, k in taken:
-                    acc[card] -= k
-                for i in range(nk):
-                    acc[c.keep[i][0]] -= pick[i]
-            i = 0
-            while i < nk:
-                if pick[i] < c.keep[i][1]:
-                    pick[i] += 1
-                    break
-                pick[i] = 0
-                i += 1
-            if i == nk:
-                break
-
     def feasible(self, reqs: Sequence[Tuple[int, int]], suit: int) -> bool:
         short = 0
         for rank, need in reqs:
@@ -365,8 +354,12 @@ class _Gen(object):
                 break
             spend = need - take
             if spend <= wilds_left:
-                self._each_choice(c, take, acc, lambda spend=spend: self.expand(
-                    reqs, idx + 1, wilds_left - spend, wilds_used + spend, suit, acc, emit))
+                for choice in c.choices(take):
+                    for card, n in choice:
+                        acc[card] += n
+                    self.expand(reqs, idx + 1, wilds_left - spend, wilds_used + spend, suit, acc, emit)
+                    for card, n in choice:
+                        acc[card] -= n
             take -= 1
 
     def add(self, kind: int, key: int, bomb_size: int, fh_pair: int, cards: List[int],
@@ -809,6 +802,23 @@ def _one_hot(dst: np.ndarray, off: int, index: int, size: int) -> None:
 def encode_action(a: Action, state: State, seat: int) -> np.ndarray:
     dst = np.zeros(ACT_DIM, dtype=np.float32)
     _put_cards(a.counts, dst, 0)
+    return _put_action_details(a, state, seat, dst)
+
+
+def encode_actions(actions: Sequence[Action], state: State, seat: int) -> np.ndarray:
+    """The same rows as stacking encode_action, in the original action order."""
+    n = len(actions)
+    dst = np.zeros((n, ACT_DIM), dtype=np.float32)
+    # Move generation already computed the two card planes to sort the plays.
+    words = np.fromiter((word for a in actions for word in a.bits()), dtype="<u8", count=2 * n)
+    planes = np.unpackbits(words.view(np.uint8).reshape(2 * n, 8), axis=1, count=NUM_IDS, bitorder="little")
+    dst[:, :2 * NUM_IDS] = planes.reshape(n, 2 * NUM_IDS)
+    for a, row in zip(actions, dst):
+        _put_action_details(a, state, seat, row)
+    return dst
+
+
+def _put_action_details(a: Action, state: State, seat: int, dst: np.ndarray) -> np.ndarray:
     _one_hot(dst, ACT_TYPE, a.type, NUM_TYPES)
     _one_hot(dst, ACT_KEY, a.key, 15)
     if a.type == BOMB:

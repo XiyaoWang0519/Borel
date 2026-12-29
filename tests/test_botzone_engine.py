@@ -71,9 +71,12 @@ def compare_step(engine, full, state, port, check_full):
     theirs = engine.legal_actions(state)
     assert [port_key(a) for a in ours] == [key_of(a) for a in theirs]
     seat = int(state.to_move)
-    for a, b in zip(ours, theirs):
-        np.testing.assert_array_equal(np.asarray(engine.encode_action(b, state, seat)),
-                                      pe.encode_action(a, port, seat))
+    expected = np.stack([engine.encode_action(a, state, seat) for a in theirs])
+    scalar = np.stack([pe.encode_action(a, port, seat) for a in ours])
+    batch = pe.encode_actions(ours, port, seat)
+    assert batch.dtype == np.float32
+    np.testing.assert_array_equal(scalar, expected)
+    np.testing.assert_array_equal(batch, expected)
     if check_full and port.phase == pe.PHASE_PLAY:
         assert [port_key(a) for a in port.legal_actions(canonical=False)] == \
             [key_of(a) for a in full.legal_actions(state)]

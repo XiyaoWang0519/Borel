@@ -20,6 +20,7 @@ weights (FP32, or FP16 storage that is widened to FP32 at each use);
 
 NumPy only, Python 3.6 compatible.
 """
+import io
 import json
 import math
 from typing import Mapping, NamedTuple, Sequence, Union
@@ -32,9 +33,12 @@ _EPS = 1e-5
 
 
 def _layer_norm(x: np.ndarray, weight: np.ndarray, bias: np.ndarray) -> np.ndarray:
-    mean = x.mean(-1, keepdims=True)
-    var = ((x - mean) ** 2).mean(-1, keepdims=True)
-    return (x - mean) / np.sqrt(var + _EPS) * weight + bias
+    centered = x - x.mean(-1, keepdims=True)
+    var = (centered ** 2).mean(-1, keepdims=True)
+    centered /= np.sqrt(var + _EPS)
+    centered *= weight
+    centered += bias
+    return centered
 
 
 def _softmax(x: np.ndarray) -> np.ndarray:
@@ -269,6 +273,29 @@ def afterstate_features(obs: np.ndarray, cand: np.ndarray) -> np.ndarray:
     return np.concatenate([cards, copies, size, wilds], 1)
 
 
+class SplitWeights:
+    """Read CRC-checked NPY members, parsing identical array headers once per turn."""
+
+    def __init__(self, archives):
+        self.parts = {key: part for part in reversed(archives) for key in part.files}
+        self.headers = {}
+
+    def __getitem__(self, key):
+        part = self.parts[key]
+        data = part.zip.read(key + ".npy")
+        if data.startswith(b"\x93NUMPY\x01\x00"):
+            # The 1.0 prefix holds a two-byte header length. Keep the full header
+            # as the key, never the payload. NumPy validates the shape and dtype.
+            offset = 10 + int.from_bytes(data[8:10], "little")
+            header = data[:offset]
+            if header not in self.headers:
+                self.headers[header] = np.lib.format.read_array_header_1_0(io.BytesIO(header[8:]))
+            shape, fortran, dtype = self.headers[header]
+            if not dtype.hasobject and dtype.itemsize:
+                return np.frombuffer(data, dtype, offset=offset).reshape(shape, order="F" if fortran else "C")
+        return part[key]
+
+
 class _Weights:
     """Read one tensor at a time from an open archive or a resident dictionary."""
 
@@ -360,7 +387,9 @@ class NumpyHistoryActor(object):
     def _linear(self, x: np.ndarray, name: str) -> np.ndarray:
         out = x.dot(self.w[name + ".weight"].T)
         bias = self.w.get(name + ".bias")
-        return out if bias is None else out + bias
+        if bias is not None:
+            out += bias
+        return out
 
     def _norm(self, x: np.ndarray, name: str) -> np.ndarray:
         return _layer_norm(x, self.w[name + ".weight"], self.w[name + ".bias"])
@@ -720,8 +749,16 @@ class NumpyHistoryActor(object):
         total = top_count.sum(1, keepdims=True)
         share = np.zeros_like(per_rank)
         np.put_along_axis(share, top, top_count / np.maximum(total, 1.0), 1)
-        return (self.w["cand_rank_gate"] * self._norm(share.dot(proj), "cand_rank_norm")
-                * (total > 0).astype(np.float32))
+        # Keep the original matrix product. Its row-wise normalization needs
+        # only a block of temporary storage even for very wide openings.
+        addon = share.dot(proj)
+        weight, bias = self.w["cand_rank_norm.weight"], self.w["cand_rank_norm.bias"]
+        for start in range(0, len(addon), self.router_block):
+            rows = addon[start:start + self.router_block]
+            rows[:] = _layer_norm(rows, weight, bias)
+        addon *= self.w["cand_rank_gate"]
+        addon *= (total > 0).astype(np.float32)
+        return addon
 
     def _router(self, state: np.ndarray, x: np.ndarray, grid: _GridContext = None) -> np.ndarray:
         """``CandidateBoardRouter`` (independent rounds) for one decision's candidates.
@@ -744,7 +781,9 @@ class NumpyHistoryActor(object):
             return w[name + ".weight"].T, w[name + ".bias"]
 
         def apply(x, layer):
-            return x.dot(layer[0]) + layer[1]
+            out = x.dot(layer[0])
+            out += layer[1]
+            return out
 
         def ffn(x, first, second):
             return apply(_act(apply(x, first), slope), second)
@@ -856,7 +895,7 @@ class NumpyHistoryActor(object):
                       obs: np.ndarray = None, rank_tokens: RankInput = None) -> np.ndarray:
         """Score every legal action of ``state`` (pyengine) for the seat to move."""
         from . import pyengine as pe
-        cand = np.stack([pe.encode_action(a, state, state.to_move) for a in actions])
+        cand = pe.encode_actions(actions, state, state.to_move)
         if self.afterstate and obs is None:
             obs = pe.encode_observation(state, state.to_move)
         return self.candidate_logits(context, cand, obs, rank_tokens=rank_tokens)

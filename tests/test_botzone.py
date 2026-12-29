@@ -700,6 +700,49 @@ def test_split_upload_keeps_each_tensor_and_the_greedy_choice(player, tmp_path, 
     assert actual["response"] == expected["response"]
 
 
+def test_split_weight_reader_preserves_array_layout_and_rejects_objects(tmp_path):
+    from eval.botzone.numpy_actor import SplitWeights
+
+    a = np.arange(12, dtype=np.float32).reshape(3, 4)
+    np.savez(tmp_path / "one.npz", first=a, half=a.astype(np.float16))
+    np.savez_compressed(tmp_path / "two.npz", second=a + 1, column=np.asfortranarray(a),
+                        objects=np.array([None], dtype=object))
+    with np.load(tmp_path / "one.npz", allow_pickle=False) as one, np.load(
+            tmp_path / "two.npz", allow_pickle=False) as two:
+        weights = SplitWeights([one, two])
+        for part, key in ((one, "first"), (two, "second"), (one, "half"), (two, "column")):
+            expected, actual = part[key], weights[key]
+            assert actual.dtype == expected.dtype
+            assert actual.flags.f_contiguous == expected.flags.f_contiguous
+            np.testing.assert_array_equal(actual, expected)
+        with pytest.raises(ValueError, match="allow_pickle=False"):
+            weights["objects"]
+
+
+def test_split_weight_reader_checks_crc_and_supports_newer_headers(tmp_path):
+    import io
+    import zipfile
+
+    from eval.botzone.numpy_actor import SplitWeights
+
+    a = np.arange(7, dtype=np.float32)
+    source = tmp_path / "mixed.npz"
+    with zipfile.ZipFile(source, "w") as part:
+        for version in (1, 2):
+            buf = io.BytesIO()
+            np.lib.format.write_array(buf, a, version=(version, 0), allow_pickle=False)
+            part.writestr(f"v{version}.npy", buf.getvalue())
+    # Corrupt the last byte of the first stored payload, keeping its header intact.
+    raw = bytearray(source.read_bytes())
+    raw[raw.index(a.tobytes()) + a.nbytes - 1] ^= 1
+    source.write_bytes(raw)
+    with np.load(source, allow_pickle=False) as part:
+        weights = SplitWeights([part])
+        np.testing.assert_array_equal(weights["v2"], a)
+        with pytest.raises(zipfile.BadZipFile):
+            weights["v1"]
+
+
 def test_export_rejects_unsupported_architecture(tmp_path):
     from tests.support.models import make_checkpoint  # only this test needs a checkpoint
     ckpt, actor = make_checkpoint(tmp_path, private_decoder_layers=1)

@@ -93,13 +93,12 @@ def _split_upload(source: Path, data: Path, stem: str) -> str:
             # Estimate both ZIP headers and their repeated filename.
             sizes[j] += item.compress_size + 160 + 2 * len(item.filename)
     return f'''
-from collections import ChainMap
 from contextlib import ExitStack
 import json
 with ExitStack() as opened:
     archives = [opened.enter_context(package.bot.np.load({json.dumps('data/' + pattern)} % i, allow_pickle=False))
                 for i in range(1, {len(sizes) + 1})]
-    weights = ChainMap(*archives)
+    weights = package.numpy_actor.SplitWeights(archives)
     player = package.bot.Bot(None)
     player.actor = package.numpy_actor.NumpyHistoryActor(weights, json.loads(str(weights["__config__"])))
     package.bot._serve(player, False, False)'''
