@@ -12,11 +12,17 @@ import math
 import re
 from collections import Counter
 from collections.abc import Sequence
+from contextlib import ExitStack
 from pathlib import Path
+from typing import NamedTuple
 
 from scripts.borel2_live import DEALS, point
 
 PERIOD = 124
+# Job 27769 recorded global steps. Both the earlier runs and the December 27
+# kit give each rank a copy of the writer's population counters on resume.
+GLOBAL_SOURCE = "b2c3a13e35710742ea2e7a3c0042343edbda3e1c0f3be09dc3a02f264b944ee5"
+SNAPSHOT_COUNTS = ("snapshot_decisions", "snapshot_seat_matches")
 
 # Independent receipt for the approved two-card, eight-rank continuation.
 # Keep the offline audit usable without torch, gd or the launcher's defaults.
@@ -107,7 +113,74 @@ def _graph_counts(row: dict, counts: dict, path: Path) -> None:
     counts["snapshot_heads"] = current
 
 
-def _logs(train: Path, start: int, end: int, identity: dict) -> tuple[int, list[dict]]:
+class _Population(NamedTuple):
+    learner_rows: int
+    learner_seats: int
+    snapshot_decisions: int
+    snapshot_seats: int
+
+
+def _population(row: dict, path: Path) -> _Population:
+    pop = row.get("population", {})
+    counts = _Population(pop.get("decisions", {}).get("0"), pop.get("seat_matches", {}).get("0"),
+                         pop.get("snapshot_decisions"), pop.get("snapshot_seat_matches"))
+    _require(all(type(v) is int and v >= 0 for v in counts),
+             f"invalid population counters in {path} at {row['update']}")
+    return counts
+
+
+def _participation(row: dict, path: Path, first: bool, carried: int,
+                   previous: _Population | None, totals: Counter) -> _Population:
+    """A partial hand crosses updates but is dropped at each restart."""
+    at = f"{path} at {row['update']}"
+    _require(all(type(row.get(k)) is int and 0 <= row[k] <= row["step_decisions"]
+                 for k in ("step_learner_rows", "step_matches"))
+             and type(row.get("carried_rows")) is int and row["carried_rows"] >= 0,
+             f"missing or invalid participation counters in {at}")
+    learner = row["step_learner_rows"]
+    _require(learner + carried == row["update_samples"] + row["carried_rows"],
+             f"unbalanced learner rows in {at}")
+    tables = row["step_matches"] + (128 if first else 0)
+    totals["assigned_tables"] += tables
+    totals["decisions"] += row["step_decisions"]
+    totals["learner_rows"] += learner
+    totals["update_samples"] += row["update_samples"]
+    current = _population(row, path)
+    if previous is not None:
+        decisions = current.snapshot_decisions - previous.snapshot_decisions
+        seats = current.snapshot_seats - previous.snapshot_seats
+        _require(0 <= decisions <= row["step_decisions"] - learner
+                 and current.learner_rows - previous.learner_rows == learner,
+                 f"inconsistent population decisions in {at}")
+        _require(0 <= seats <= 3 * tables and current.learner_seats - previous.learner_seats + seats == 4 * tables,
+                 f"inconsistent population seats in {at}")
+        totals["snapshot_decisions"] += decisions
+        totals["snapshot_seat_matches"] += seats
+        if "counts_since_update" in row["population"]:
+            _require(all(type(row.get(f"step_{name}")) is int for name in SNAPSHOT_COUNTS)
+                     and row.get("step_snapshot_decisions") == decisions
+                     and row.get("step_snapshot_seat_matches") == seats,
+                     f"wrong local snapshot counts in {at}")
+    return current
+
+
+def _check_global(rows: list[dict], paths: list[Path], totals: Counter) -> None:
+    """Compare the independent per-rank deltas with the trainer's reductions."""
+    for rank, (row, path) in enumerate(zip(rows, paths)):
+        at = f"{path} at {row['update']}"
+        _require(row["population"].get("counts_since_update") == (12506 if rank else 0)
+                 and row.get("global_snapshot_counts_since_update") == 12506,
+                 f"wrong snapshot count boundary in {at}")
+    for name in SNAPSHOT_COUNTS:
+        step = sum(r[f"step_{name}"] for r in rows)
+        for row, path in zip(rows, paths):
+            for field, expected in ((f"global_step_{name}", step), (f"global_{name}", totals[name])):
+                _require(type(row.get(field)) is int and row[field] == expected,
+                         f"wrong {field} in {path} at {row['update']}")
+
+
+def _logs(train: Path, start: int, end: int, identity: dict, *,
+          writer: _Population | None = None) -> tuple[dict, list[dict], _Population]:
     # The recovered segment has extra metrics after the last durable update.
     segment = _read(train / "segment.json")
     flags = segment["runtime"]
@@ -127,6 +200,7 @@ def _logs(train: Path, start: int, end: int, identity: dict) -> tuple[int, list[
     _require(config["num_envs"] == 128 and config["steps_per_update"] == 64
              and config["tf32"] is True and baseline["float32_precision"]["effective"] == "tf32",
              f"unexpected table count, rollout or precision in {train}")
+    _require(config.get("tribute_policy") == "heuristic", f"unexpected tribute_policy in {train}")
     mismatch = [k for k, v in flags.items() if config.get(k, False) is not v]
     _require(not mismatch, f"runtime settings differ from manifest in {train}: {mismatch}")
     if fast:
@@ -140,11 +214,8 @@ def _logs(train: Path, start: int, end: int, identity: dict) -> tuple[int, list[
         _require(config.get("solo_learner_share", 0.) == 0. and config.get("critic_replay_updates", 0) == 0,
                  f"unexpected solo tables or critic replay in {train}")
     graphs = []
-    totals = [0] * (end - start)
-    global_samples = []
-    optimizer_steps = []
-    for rank in range(8):
-        path = (train if not rank else train / f"rank-{rank}") / "metrics.jsonl"
+    paths = [(train if not rank else train / f"rank-{rank}") / "metrics.jsonl" for rank in range(8)]
+    for rank, path in enumerate(paths):
         manifest = _read(path.with_name("manifest.json"))
         _require(manifest["distributed"]["rank"] == rank, f"wrong rank in {path}")
         _require(manifest["source"]["source_sha256"] == identity["source"]
@@ -157,35 +228,53 @@ def _logs(train: Path, start: int, end: int, identity: dict) -> tuple[int, list[
             counts = dict(rank=rank, adam_graph_counts=Counter(), clip_graph_counts=Counter(),
                           snapshot_heads={})
             graphs.append(counts)
-        with path.open("rb") as stream:
-            for i in range(len(totals)):
-                row = json.loads(next(stream, b"null"))
-                _require(row is not None and row["update"] == start + i + 1
+    totals = Counter()
+    carried = [0] * len(paths)
+    population = [writer] * len(paths)
+    global_counts = identity["source"] == GLOBAL_SOURCE
+    if global_counts:
+        _require(start == 12506 and writer is not None, f"missing population baseline in {train}")
+        population[1:] = [_Population(0, 0, 0, 0)] * (len(paths) - 1)
+    with ExitStack() as stack:
+        streams = [stack.enter_context(path.open("rb")) for path in paths]
+        for update in range(start + 1, end + 1):
+            rows = [json.loads(next(stream, b"null")) for stream in streams]
+            for rank, (path, row) in enumerate(zip(paths, rows)):
+                _require(row is not None and row["update"] == update
                          and all(type(row.get(k)) is int and row[k] > 0
                                  for k in ("minibatches", "update_samples", "global_update_samples")),
-                         f"missing learning step in {path} at {start + i + 1}")
+                         f"missing learning step in {path} at {update}")
                 _check_health(row, path)
                 if fast:
-                    _graph_counts(row, counts, path)
-                _require(row["float32_precision"] == "tf32" and row["step_decisions"] == 8192
+                    _graph_counts(row, graphs[rank], path)
+                _require(row["float32_precision"] == "tf32" and type(row["step_decisions"]) is int
+                         and row["step_decisions"] == 8192 and row["global_step_decisions"] == 65536
                          and row["global_decisions"] == row["update"] * 65536
                          and row["critic_seat_lookup_misses"] == 0,
                          f"unexpected training layout or seat lookup in {path} at {row['update']}")
-                if not rank:
-                    global_samples.append(row["global_update_samples"])
-                    optimizer_steps.append(row["minibatches"])
-                else:
-                    _require(row["minibatches"] == optimizer_steps[i],
-                             f"optimizer step count differs across ranks in {path} at {row['update']}")
-                    _require(row["global_update_samples"] == global_samples[i],
-                             f"wrong global sample count in {path} at {row['update']}")
-                totals[i] += row["update_samples"]
-    _require(totals == global_samples, f"rank totals differ in {train}")
-    return sum(totals), graphs
+                _require(row["minibatches"] == rows[0]["minibatches"],
+                         f"optimizer step count differs across ranks in {path} at {update}")
+                _require(row["global_update_samples"] == rows[0]["global_update_samples"],
+                         f"wrong global sample count in {path} at {update}")
+                population[rank] = _participation(
+                    row, path, update == start + 1, carried[rank], population[rank], totals)
+                carried[rank] = row["carried_rows"]
+            _require(sum(row["update_samples"] for row in rows) == rows[0]["global_update_samples"],
+                     f"rank totals differ in {train} at {update}")
+            if global_counts:
+                _check_global(rows, paths, totals)
+    totals["carried_rows"] = sum(carried)
+    if writer is None:
+        # Older copies of the local journal can lack the initial u13 metrics.
+        for name in SNAPSHOT_COUNTS:
+            totals.pop(name, None)
+    else:
+        totals["rule_decisions"] = totals["decisions"] - totals["learner_rows"] - totals["snapshot_decisions"]
+    return dict(totals), graphs, population[0]
 
 
 def _chain(root: Path, state: dict, *,
-           sync_reviews: Sequence[str] = ()) -> tuple[dict, dict[int, set[str]], set[int], dict]:
+           sync_reviews: Sequence[str] = ()) -> tuple[dict, dict[int, set[str]], set[int], dict, dict]:
     unused = list(sync_reviews)
     _require(all(re.fullmatch("[0-9a-f]{64}", pin) for pin in unused), "invalid sync review SHA-256")
     chain = root / "chain"
@@ -195,7 +284,14 @@ def _chain(root: Path, state: dict, *,
     copies: dict[int, set[str]] = {}
     recovered = set()
     runtime = {}
+    participation = {}
     parent = initial["job"]
+    writer = None
+    seed_log = root / "snapshots" / f"borel2-{parent}" / "train/metrics.jsonl"
+    if seed_log.is_file():
+        row = json.loads(seed_log.read_bytes().splitlines()[-1])
+        _require(row["update"] == start, f"wrong population baseline in {seed_log}")
+        writer = _population(row, seed_log)
     reviews = sorted(chain.glob("borel2-*/review.json"), key=lambda p: _read(p)["done"])
     for path in reviews:
         folder = path.parent
@@ -257,8 +353,9 @@ def _chain(root: Path, state: dict, *,
             _require(segment["complete"] is not timed and segment["interrupted"] is timed
                      and segment["returncode"] == 0
                      and segment["marks"][-1][0] == end, f"incomplete job {job}")
-        samples, graphs = _logs(train, start, end, current)
-        _require(samples == review["samples"], f"sample total at {job}")
+        totals, graphs, writer = _logs(train, start, end, current, writer=writer)
+        _require(totals["update_samples"] == review["samples"], f"sample total at {job}")
+        participation[job] = dict(start=start, reviewed_through=end, **totals)
         if graphs:
             runtime[job] = dict(start=start, reviewed_through=end, ranks=graphs,
                                 float32_precision=manifest["float32_precision"]["effective"],
@@ -287,7 +384,7 @@ def _chain(root: Path, state: dict, *,
     _require(not unused, "unused sync review SHA-256")
     _require(bool(identity) and (parent, start, digest) ==
              (state["parent"], state["start"], state["digest"]), "unverified handoff")
-    return identity, copies, recovered, runtime
+    return identity, copies, recovered, runtime, participation
 
 
 def _score(folder: Path, identity: dict, deal_set: str, copies: dict[int, set[str]]) -> float:
@@ -325,7 +422,7 @@ def audit(root: Path, *, sync_reviews: Sequence[str] = ()) -> dict:
     """Accept a timed final-sync failure only with its independently approved review digest."""
     chain, live = root / "chain", root / "live"
     state = _read(chain / "state.json")
-    identity, copies, recovered, runtime = _chain(root, state, sync_reviews=sync_reviews)
+    identity, copies, recovered, runtime, participation = _chain(root, state, sync_reviews=sync_reviews)
     public = _read(live / "public.json")
     pending = {public["evaluating"]} - {None}
     scores = {}
@@ -343,7 +440,7 @@ def audit(root: Path, *, sync_reviews: Sequence[str] = ()) -> dict:
                "retention/PAUSED", "live/STOP", "live/PAUSE_EVAL", "live/LOCAL_ONLY"]
     summary = dict(job=state["job"], reviewed_through=state["start"], identity=identity,
                    observed_markers=[m for m in markers if (root / m).exists()],
-                   scored=sorted(scores), pending=sorted(pending),
+                   scored=sorted(scores), pending=sorted(pending), participation=participation,
                    **protected_updates(set(copies), recovered, scores, pending))
     if sync_reviews:
         summary["sync_review_sha256"] = list(sync_reviews)

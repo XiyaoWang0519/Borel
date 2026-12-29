@@ -6,8 +6,10 @@ import pytest
 
 from scripts import check_docs
 from scripts.borel2_live import DEALS, SEED, STEP, WEIGHTS
-from scripts.velocity.borel2_audit import (FAST_RUNTIME, FAST_SOURCE, FORMAL_TF32, _chain,
-                                          _check_health, _logs, audit, protected_updates)
+from scripts.velocity.borel2_audit import (
+    FAST_RUNTIME, FAST_SOURCE, FORMAL_TF32, GLOBAL_SOURCE, _Population, _chain,
+    _check_health, _logs, audit, protected_updates,
+)
 
 
 def write(path, value):
@@ -15,9 +17,19 @@ def write(path, value):
     path.write_text(json.dumps(value))
 
 
+WRITER = _Population(1000, 100, 500, 50)
+
+
+def _population(rows, seats, snapshot_rows, snapshot_seats):
+    return dict(decisions={"0": rows}, seat_matches={"0": seats},
+                snapshot_decisions=snapshot_rows, snapshot_seat_matches=snapshot_seats)
+
+
 def _formal_row(update):
     return dict(update=update, minibatches=1, update_samples=1, global_update_samples=8,
                 float32_precision="tf32", step_decisions=8192, global_decisions=65536 * update,
+                step_matches=0, step_learner_rows=1, carried_rows=0, global_step_decisions=65536,
+                population=_population(update, update * 512, 0, 0),
                 critic_seat_lookup_misses=0, entropy=1, approx_kl=.05, value_loss=1, policy_loss=-.1,
                 actor_grad_norm=.1, critic_grad_norm=.2, encoder_grad_norm=.3)
 
@@ -25,7 +37,8 @@ def _formal_row(update):
 def _manifest(rank, source):
     return dict(source=dict(source_sha256=source), lineage="formal", engine_digest="engine",
                 distributed=dict(world_size=8, rank=rank), float32_precision=dict(effective="tf32"),
-                config=dict.fromkeys(FORMAL_TF32, True) | dict(num_envs=128, steps_per_update=64, tf32=True))
+                config=dict.fromkeys(FORMAL_TF32, True) | dict(num_envs=128, steps_per_update=64, tf32=True,
+                                                              tribute_policy="heuristic"))
 
 
 def test_health_does_not_drop_spiking_rows(tmp_path):
@@ -86,6 +99,7 @@ def _handoff(root, timed, *, start=13):
 @pytest.fixture
 def fast_train(tmp_path):
     train = _handoff(tmp_path, timed=True, start=16824) / "train"
+    write(tmp_path / "snapshots/borel2-1/train/metrics.jsonl", dict(update=16824, population=_population(*WRITER)))
     segment = train / "segment.json"
     write(segment, json.loads(segment.read_text()) | dict(
         source=FAST_SOURCE, preset="l40s-tf32-fast", runtime=FAST_RUNTIME))
@@ -100,6 +114,9 @@ def fast_train(tmp_path):
                                   balance_candidates=False)
         write(folder / "manifest.json", manifest)
         rows = [_formal_row(16824 + i) | dict(
+            step_learner_rows=2 if i == 1 else 0, carried_rows=1 if i == 1 else 0,
+            # Fast release inherits the same writer counters on all eight ranks.
+            population=_population(1002, 608, 500 + rank * i, 54),
             minibatches=3, critic_only_steps=3, clip_graph_counts=dict(eager=1, replay=2),
             adam_graph_counts=dict(eager=3, replay=0) if rank == 7 else dict(eager=2, replay=1),
             snapshot_heads=dict(graph_attempts=64 * i, graph_replays=60 * i,
@@ -114,15 +131,23 @@ def test_fast_preset_reports_replays_and_eager_steps_through_review(tmp_path, fa
     # Independent fingerprint of the preflight runtime, including false and null switches.
     raw = json.dumps(FAST_RUNTIME, sort_keys=True, separators=(",", ":")).encode()
     assert hashlib.sha256(raw).hexdigest() == "37f1e721533be8272055f696066c18730b7a475fcc06278ca3f4dee3e18b5766"
-    observed = audit(tmp_path)["fast_runtime"][2]
+    summary = audit(tmp_path)
+    observed = summary["fast_runtime"][2]
+    assert summary["participation"][2] == dict(
+        start=16824, reviewed_through=16825, learner_rows=16, carried_rows=8,
+        update_samples=8, assigned_tables=1024, decisions=65536,
+        snapshot_decisions=28, snapshot_seat_matches=32, rule_decisions=65492)
     assert observed["compile_learner_requested"] and observed["compiled_calls"] is None
     assert observed["snapshot_probability"] == .25 and observed["float32_precision"] == "tf32"
     assert len(observed["ranks"]) == 8
     assert observed["ranks"][7]["adam_graph_counts"] == {"eager": 3, "replay": 0}
     assert observed["ranks"][0]["snapshot_heads"]["graph_attempts"] == 64  # only u16825 reviewed
     identity = dict(source=FAST_SOURCE, lineage="formal", engine="engine")
-    samples, ranks = _logs(fast_train, 16824, 16826, identity)
-    assert samples == 16
+    totals, ranks, writer = _logs(fast_train, 16824, 16826, identity, writer=WRITER)
+    assert writer == _Population(1002, 608, 500, 54)
+    assert totals == dict(learner_rows=16, carried_rows=0, update_samples=16,
+                          assigned_tables=1024, decisions=131072, snapshot_decisions=56,
+                          snapshot_seat_matches=32, rule_decisions=131000)
     assert ranks[0]["clip_graph_counts"] == {"eager": 2, "replay": 4}
     assert ranks[0]["snapshot_heads"]["graph_attempts"] == 128  # cumulative, not 64 + 128
     assert ranks[0]["snapshot_heads"]["rank_graph_replays"] == 0
@@ -177,6 +202,48 @@ def test_fast_counters_are_checked_per_update(tmp_path, fast_train):
         audit(tmp_path)
 
 
+@pytest.mark.parametrize(("field", "value", "error"), [
+    ("step_learner_rows", 1, "unbalanced learner rows"),
+    ("carried_rows", -1, "participation counters"),
+    ("step_matches", False, "participation counters"),
+    ("population", _population(1002, 227, 507, 435), "inconsistent population seats"),
+    ("population", _population(1002, 608, 8691, 54), "inconsistent population decisions"),
+    ("population", _population(2, 508, 7, 4), "inconsistent population decisions"),
+    ("population", _population(1002, 608, 507., 54), "invalid population counters"),
+])
+def test_bad_participation_is_visible_even_if_sample_totals_agree(tmp_path, fast_train, field, value, error):
+    path = fast_train / "rank-7/metrics.jsonl"
+    row = json.loads(path.read_text().splitlines()[0])
+    write(path, row | {field: value})
+    with pytest.raises(ValueError, match=error + ".*16825"):
+        audit(tmp_path)
+
+
+def test_global_step_counts_cross_check_local_population(tmp_path):
+    train = _handoff(tmp_path, timed=True, start=12506) / "train"
+    identity = dict(source=GLOBAL_SOURCE, lineage="formal", engine="engine")
+    for rank in range(8):
+        folder = train / f"rank-{rank}" if rank else train
+        write(folder / "manifest.json", _manifest(rank, GLOBAL_SOURCE))
+        # This release starts non-writers at zero and preserves the writer.
+        population = _population(1, 508, rank, 4) if rank else _population(1001, 608, 500, 54)
+        population["counts_since_update"] = 12506 if rank else 0
+        row = _formal_row(12507) | dict(
+            population=population, step_snapshot_decisions=rank, step_snapshot_seat_matches=4,
+            global_snapshot_counts_since_update=12506, global_step_snapshot_decisions=28,
+            global_snapshot_decisions=28, global_step_snapshot_seat_matches=32, global_snapshot_seat_matches=32)
+        write(folder / "metrics.jsonl", row)
+    totals, _, writer = _logs(train, 12506, 12507, identity, writer=WRITER)
+    assert writer == _Population(1001, 608, 500, 54)
+    assert totals["snapshot_decisions"] == 28 and totals["snapshot_seat_matches"] == 32
+    for field, value in (("step_snapshot_decisions", 0), ("global_step_snapshot_seat_matches", 30),
+                         ("global_snapshot_seat_matches", 30), ("global_snapshot_decisions", 28.),
+                         ("global_snapshot_counts_since_update", 16824)):
+        write(train / "rank-7/metrics.jsonl", row | {field: value})
+        with pytest.raises(ValueError, match="snapshot.*rank-7.*12507"):
+            _logs(train, 12506, 12507, identity, writer=WRITER)
+
+
 @pytest.mark.parametrize("timed", [False, True])
 def test_offline_handoff_and_incomplete_rank(tmp_path, timed):
     root = tmp_path
@@ -201,6 +268,9 @@ def test_offline_handoff_and_incomplete_rank(tmp_path, timed):
         result = audit(root)
         assert result["observed_markers"] == ["chain/STOP", "chain/intent-3"]
         assert result["protected_full"] == [14, 1488, 1736]
+        assert result["participation"][2] == dict(start=13, reviewed_through=14, assigned_tables=1024,
+                                                   decisions=65536, learner_rows=8, update_samples=8,
+                                                   carried_rows=0)
     report["shards"].pop()
     write(folder / "merged.json", report)
     with pytest.raises(ValueError, match="shards"):

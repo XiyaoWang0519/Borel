@@ -519,6 +519,21 @@ MPS, 128 tables per rank, consistent manifests, and finite training metrics
 with positive gradient norms. See [the recorded flags](reports/data/recheck-2026-12-26/receipt/flags.csv).
 This offline check does not monitor a live job or change its stop conditions.
 
+Read `participation` per reviewed segment. Each rank starts with an empty
+buffer on resume. At every update, the previous `carried_rows` plus newly
+collected `learner_rows` must equal `update_samples` plus the new carry.
+Only `update_samples` went into learning. The audit subtracts the counters
+in the previous writer's checkpoint from each rank's local totals.
+Job 27769 reset non-writers to zero and also logged global counts, so
+the audit checks its local deltas against both global steps and totals.
+The December 27 kit again inherits the writer's counters on every rank.
+Without `snapshots/borel2-26377/train/metrics.jsonl` the first continuation
+omits the snapshot and rule breakdown. Divide `snapshot_seat_matches`
+by four times `assigned_tables` for the share of seats assigned to snapshots.
+Use `snapshot_decisions` over `decisions` for their share of play including
+exchanges in the denominator. `rule_decisions` is the residual under the
+formal heuristic tribute policy.
+
 For the [December 27 release](#3-the-live-recipe), the audit checks the exact
 `l40s-tf32-fast` switches, snapshot probability, pass counts and four-match
 limit. For reviewed segments, `fast_runtime` sums each rank's Adam and clipping
