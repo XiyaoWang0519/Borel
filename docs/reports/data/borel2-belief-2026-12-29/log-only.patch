@@ -1,0 +1,77 @@
+--- a/cpp/src/search.cpp
++++ b/cpp/src/search.cpp
+@@ -147,32 +147,12 @@
+   const Room initial = room;
+   int size = 1;
+   for (int n : initial) size *= 1 + std::min(n, count);
+-  // Condition on all the copies at once. Each complete allocation has
+-  // the same slot factor, so only the product of its weights matters.
+-  // Bound every suffix from its smallest positive factors and sums.
+-  // Reserve headroom for the next float factor and use log space when
+-  // an ordinary double could underflow or overflow.
+-  bool log_space = false;
+-  if (conditional) {
+-    double lower = 1, upper = 1;
+-    for (CardId card : pool) {
+-      double smallest = 1, sum = 0;
+-      for (int r = 0; r < 3; ++r) {
+-        if (!room[r] || (forbidden[card] & (1 << r))) continue;
+-        const double w = (*weights)[r][card];
+-        if (w > 0) smallest = std::min(smallest, w);
+-        sum += w;
+-      }
+-      lower *= smallest;
+-      upper *= std::max(1.0, sum);
+-      if (lower < 1e-250 || upper > 1e250) {
+-        log_space = true;
+-        break;
+-      }
+-    }
+-  }
++  // For the conditional sampler the prefix covers the entire pool. Use
++  // log masses instead of counts: products can underflow long before the
++  // last card. Each copy is distinct, but we do not distinguish slots
++  // within a seat (every complete allocation has the same slot factor).
+   constexpr double zero_mass = -std::numeric_limits<double>::infinity();
+-  const double impossible = log_space ? zero_mass : 0.0;
++  const double impossible = conditional ? zero_mass : 0.0;
+   std::vector<double> cache(size, std::numeric_limits<double>::quiet_NaN());
+   auto options = [&](auto&& ways, int i, Room left) {
+     Odds w;
+@@ -183,9 +163,7 @@
+       --next[r];
+       if (conditional) {
+         const double weight = (*weights)[r][pool[i]];
+-        if (!weight) continue;
+-        const double suffix = ways(ways, i + 1, next);
+-        w[r] = log_space ? std::log(weight) + suffix : weight * suffix;
++        if (weight > 0) w[r] = std::log(weight) + ways(ways, i + 1, next);
+       } else {
+         w[r] = left[r] * ways(ways, i + 1, next);
+       }
+@@ -203,14 +181,14 @@
+       for (int r = 0; r < 3; ++r)
+         if ((needs_level & (1 << r)) && left[r] == initial[r]) return impossible;
+     }
+-    if (i == count) return log_space ? 0.0 : 1.0;
++    if (i == count) return conditional ? 0.0 : 1.0;
+     int key = 0;
+     for (int r = 0; r < 3; ++r)
+       key = key * (1 + std::min(initial[r], count)) + initial[r] - left[r];
+     double& total = cache[key];
+     if (std::isnan(total)) {
+       Odds w = options(self, i, left);
+-      if (log_space) {
++      if (conditional) {
+         const double peak = rescale(w);
+         total = peak == zero_mass ? zero_mass : peak + std::log(w[0] + w[1] + w[2]);
+       } else {
+@@ -221,7 +199,7 @@
+   };
+   for (int i = 0; i < count; ++i) {
+     Odds base = options(ways, i, room);
+-    if (conditional && (log_space ? rescale(base) == zero_mass : base == Odds{}))
++    if (conditional && rescale(base) == zero_mass)
+       throw std::invalid_argument("no legal deal has positive weight");
+     const int r = draw_seat(pool[i], base, conditional ? nullptr : weights, rng);
+     residual.sampled[(observer + r + 1) % 4].add(pool[i]);

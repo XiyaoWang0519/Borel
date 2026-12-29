@@ -1,0 +1,41 @@
+{
+  "house": {
+    "rounds": 192,
+    "kinds": {
+      "single": 94,
+      "first": 28,
+      "double": 50,
+      "anti": 20
+    },
+    "rows": 864,
+    "alternate_changed": 823,
+    "legacy": "4f7b0f3c8ca2c8cbd155e37315c38dd8153fadfe8b4df949db52dfe867fed001",
+    "conditional": "c8fe0a077430c25e27ef4103105ccd59d46f73ca77fa609d410a514ada938f9a"
+  },
+  "ogd": {
+    "rounds": 192,
+    "kinds": {
+      "single": 98,
+      "first": 37,
+      "double": 38,
+      "anti": 19
+    },
+    "rows": 870,
+    "alternate_changed": 837,
+    "legacy": "4c5feae0795f3cfb422b11b184ae78d070cd0e3eebf8dd92873d7c1bf8fbc1e2",
+    "conditional": "f073036c03f9970ede94c2afb264f11133392e340f1cb52cd3e609a62a0fd333"
+  },
+  "botzone": {
+    "rounds": 192,
+    "kinds": {
+      "single": 97,
+      "first": 38,
+      "double": 31,
+      "anti": 26
+    },
+    "rows": 874,
+    "alternate_changed": 819,
+    "legacy": "99ed030d7d23309bfcd630a26691275ff7f693523e72b1b7bdab0e136d21b73d",
+    "conditional": "8d5d890f9682028aff582fb1be11cbb498a6ea5f892e18241a36e5e49bd50df5"
+  }
+}
