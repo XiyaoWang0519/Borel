@@ -73,6 +73,38 @@ def test_average_refuses_mismatched_or_repeated_inputs(tmp_path):
     assert not (tmp_path / "x.pt").exists()
 
 
+def test_average_cannot_replace_a_source_or_racing_writer(tmp_path, monkeypatch):
+    from train import checkpoint_average
+
+    a, b = [write(tmp_path / f"u{i}.pt", seed=i) for i in (1, 2)]
+    original = a.read_bytes()
+    with pytest.raises(FileExistsError):
+        average_checkpoints([a, b], a)
+    assert a.read_bytes() == original
+
+    dest = tmp_path / "averages" / "new.pt"
+    save = checkpoint_average.save_history_checkpoint
+
+    def publish_other(path, payload):
+        save(path, payload)
+        with dest.open("xb") as stream:
+            stream.write(b"concurrent")
+
+    monkeypatch.setattr(checkpoint_average, "save_history_checkpoint", publish_other)
+    with pytest.raises(FileExistsError):
+        average_checkpoints([a, b], dest)
+    assert dest.read_bytes() == b"concurrent"
+    assert list(dest.parent.iterdir()) == [dest]
+
+
+def test_legacy_average_rejects_inference_suffix(tmp_path):
+    paths = [write(tmp_path / f"u{i}.pt", seed=i) for i in (1, 2)]
+    out = tmp_path / "wrong.actor.pt"
+    with pytest.raises(ValueError, match="actor.pt"):
+        average_checkpoints(paths, out)
+    assert not out.exists()
+
+
 def test_non_floating_tensors_must_agree():
     one = {"w": torch.ones(2), "n": torch.tensor([1, 2])}
     two = {"w": torch.zeros(2), "n": torch.tensor([1, 3])}

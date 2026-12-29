@@ -9,13 +9,16 @@ is a ``history_ppo`` checkpoint that ``eval.policies.load_policy`` loads like
 any other; it carries no optimizer, RNG or population state, records its
 inputs under ``averaged_from``, and ``train.history_ppo`` refuses to resume it.
 The last input supplies the remaining metadata (config, progress, identity).
+Use a new output path. The .actor.pt suffix is reserved for eval.export_actor.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import math
+import os
 import stat
+import tempfile
 from pathlib import Path
 from typing import Sequence
 
@@ -63,6 +66,8 @@ def average_state_dicts(states: Sequence[dict[str, torch.Tensor]],
             for state, weight in zip(states, values):
                 total.add_(state[key].detach().cpu().double(), alpha=weight)
             averaged[key] = (total / denominator).to(first.dtype)
+            if not torch.isfinite(averaged[key]).all():
+                raise ValueError(f"{key}: non-finite averaged tensor")
         else:
             if any(not torch.equal(state[key].cpu(), first.cpu()) for state in states[1:]):
                 raise ValueError(f"{key}: non-floating tensor differs between inputs")
@@ -140,12 +145,24 @@ def build_average(paths: Sequence[Path], *, weights: Sequence[float] | None = No
 
 def average_checkpoints(paths: Sequence[Path], output: Path) -> dict:
     """Legacy uniform history export, including older files without run_identity."""
+    output = Path(output)
+    if output.name.endswith(".actor.pt"):
+        raise ValueError("the .actor.pt suffix is reserved for inference exports")
+    if output.exists():
+        raise FileExistsError(output)
     averaged = build_average([Path(p) for p in paths], include_critic=True, require_engine=False)
     inputs = averaged["averaged_from"]
     averaged["averaged_from"] = dict(method=averaged.pop("averaging_method"),
                                      count=len(inputs), inputs=inputs)
-    save_history_checkpoint(output, averaged)
-    return dict(output=str(output), sha256=sha256(output),
+    # A concurrent writer may have created the destination during the average.
+    # Publish the finished file only if that name is still free.
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as directory:
+        staged = Path(directory) / output.name
+        save_history_checkpoint(staged, averaged)
+        digest = sha256(staged)
+        os.link(staged, output)
+    return dict(output=str(output), sha256=digest,
                 model_digest=model_digest(averaged["model"]), lineage=averaged["lineage"],
                 **averaged["averaged_from"])
 

@@ -66,6 +66,20 @@ def test_fp64_accumulation_and_integer_buffers():
             average_state_dicts(states, bad)
 
 
+@pytest.mark.parametrize("group", ["model", "critic"])
+def test_nonfinite_average_never_published(tmp_path, group):
+    paths = inputs(tmp_path)
+    p = load_checkpoint(paths[1])
+    key = next(k for k, v in p[group].items() if v.numel() and v.is_floating_point())
+    p[group][key].fill_(float("nan"))
+    save_checkpoint(paths[1], p)
+    out = tmp_path / "avg.pt"
+    with pytest.raises(ValueError, match="non-finite") as exc:
+        average_checkpoints(paths, out)
+    assert key in str(exc.value)
+    assert not out.exists() and not out.with_suffix(".soup.json").exists()
+
+
 @pytest.mark.parametrize("field", ["engine_digest", "token_schema", "model_config", "lineage", "dtype"])
 def test_incompatible_inputs(tmp_path, field):
     paths = inputs(tmp_path)

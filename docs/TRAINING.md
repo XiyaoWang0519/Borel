@@ -817,6 +817,8 @@ not establish that a rental was released. Verify the provider's record.
 - **Averaging** creates an evaluation-only file. The trainer refuses to resume it.
   For compatible checkpoints from one lineage, run
   `"$PY" -m train.checkpoint_average --output AVG.pt A.pt B.pt`.
+  Choose a new output path. Both averaging tools refuse to overwrite a file,
+  use the reserved `.actor.pt` suffix or publish non-finite averaged weights.
   See [automatic selection and weighting](../eval/README.md#model-soup).
 
 The [historical inventory](archive/TRAINING_EVIDENCE.md#earlier-checkpoint-inventory)
