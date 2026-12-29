@@ -115,9 +115,10 @@ for `random`, DanLM or guandan-rl. Both backends support `--same-hands`.
 The batched evaluator limits wide greedy CPU forwards (`private_hidden`)
 to 8,192 candidates at a time. An individual decision with more legal moves
 runs alone and keeps every move. A wave still contains the requested deals
-and the same public streams. This bounds the actor's intermediate tensors.
-The encoded moves for the wave and the history cache still grow with the
-batch size. Sampling and accelerator forwards keep their original grouping.
+and the same public streams. The runner copies selected VecEnv rows into
+the actor's input one block at a time. The engine's original encoded moves
+and the history cache still grow with the batch size. Sampling and
+accelerator forwards keep their original grouping.
 
 The paired reader checks both legs against finishing order for lineage,
 ladder and current pure DanLM reports. Older DanLM and lockstep reports

@@ -216,6 +216,40 @@ def test_wide_cpu_blocks_keep_whole_decisions_and_sample_order(single_thread, mo
     assert batches == ([widths.tolist()] if sample else [[2, 3], [7], [1, 4]])
 
 
+@pytest.mark.parametrize("sample", [False, True])
+def test_vecenv_compacts_only_the_current_cpu_block(single_thread, monkeypatch, sample):
+    from eval import batched
+
+    policy = HistoryPolicy(tiny_actor(private_hidden=16, trunk_hidden=32, private_decoder_layers=1),
+                           sample=sample)
+    env = gd.VecEnv(7, num_threads=1)
+    env.reset(generate_deals(7, 13))
+    batch = env.pending()
+    # Leave holes as in a mixed-policy wave. The first two lists fit exactly.
+    selected = np.array([0, 2, 4, 6])
+    widths = np.diff(batch.offsets)[selected]
+    budget = int(widths[:2].sum())
+    expected_groups = [[0, 2]]
+    expected_groups.extend([[4, 6]] if widths[2:].sum() <= budget else [[4], [6]])
+    monkeypatch.setattr(batched, "_CPU_CANDIDATES", budget)
+    compact = batched.gather(batch.obs, batch.cand, batch.offsets, selected)
+    env_ids = np.asarray(batch.env_id)[selected]
+    expected = BatchActor(policy, 19, HistoryStreamStore(7), True).act_history(
+        env_ids, np.asarray(batch.seat)[selected], *compact, np.asarray(batch.round_index)[selected])
+
+    calls = []
+    gather = batched.gather
+
+    def record(obs, cand, offsets, index):
+        calls.append(index.tolist())
+        return gather(obs, cand, offsets, index)
+
+    monkeypatch.setattr(batched, "gather", record)
+    actual = BatchActor(policy, 19, HistoryStreamStore(7), True).act(batch, selected)
+    np.testing.assert_array_equal(actual, expected)
+    assert calls == ([selected.tolist()] if sample else expected_groups)
+
+
 def test_split_cpu_cache_tracks_later_turns_and_exchanges(single_thread, monkeypatch):
     policy = HistoryPolicy(tiny_actor(private_hidden=16, trunk_hidden=32, private_decoder_layers=1,
                                       round_summary_tokens=4), heuristic_tribute=False)

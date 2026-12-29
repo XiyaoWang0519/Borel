@@ -141,8 +141,6 @@ class BatchActor:
             offsets = np.asarray(batch.offsets)
             out[positions] = self.rng.integers(offsets[rows + 1] - offsets[rows])
             return out
-        obs, cand, off = gather(np.asarray(batch.obs), np.asarray(batch.cand),
-                                np.asarray(batch.offsets), rows)
         # The store was fed from drain_public_actions() right after
         # pending(); a slot whose match restarted since its last event
         # shows a newer match_id here and gets a fresh stream.
@@ -151,29 +149,46 @@ class BatchActor:
         config = policy.actor.config
         rounds = (np.asarray(batch.round_index)[rows]
                   if config.private_hidden or config.round_summary_tokens else None)
-        out[positions] = self.act_history(env_ids, np.asarray(batch.seat)[rows], obs, cand, off, rounds)
+        out[positions] = self.act_history(
+            env_ids, np.asarray(batch.seat)[rows], np.asarray(batch.obs), np.asarray(batch.cand),
+            np.asarray(batch.offsets), rounds, source_rows=rows)
         return out
 
     def act_history(self, env_ids: np.ndarray, seats: np.ndarray, obs: np.ndarray,
-                    cand: np.ndarray, offsets: np.ndarray, round_index: np.ndarray | None) -> np.ndarray:
-        """Score already selected rows against the public streams populated by the referee."""
+                    cand: np.ndarray, offsets: np.ndarray, round_index: np.ndarray | None, *,
+                    source_rows: np.ndarray | None = None) -> np.ndarray:
+        """Score selected decisions. VecEnv keeps obs, cand and offsets in the original batch."""
+        def score(start: int, stop: int) -> np.ndarray:
+            rows = slice(start, stop)
+            if source_rows is not None:
+                inputs = gather(obs, cand, offsets, source_rows[rows])
+            elif start == 0 and stop == len(env_ids):
+                inputs = obs, cand, offsets
+            else:
+                first = offsets[start]
+                inputs = obs[rows], cand[first:offsets[stop]], offsets[start:stop + 1] - first
+            rounds = None if round_index is None else round_index[rows]
+            return self._history_block(env_ids[rows], seats[rows], *inputs, rounds)
+
         policy = self.policy
         if (len(cand) <= _CPU_CANDIDATES or len(env_ids) == 1 or policy.sample
                 or policy.device.type != "cpu" or not policy.actor.config.private_hidden):
-            return self._history_block(env_ids, seats, obs, cand, offsets, round_index)
+            return score(0, len(env_ids))
 
-        # A wave of opening hands can have hundreds of thousands of legal
-        # moves. Split between decisions so each argmax and scalar tie check
-        # still sees all the moves in their original order.
+        # Find block boundaries before copying candidate features. The source
+        # rows can have gaps when other policies share this wave.
+        limits = offsets
+        if source_rows is not None:
+            limits = np.empty(len(env_ids) + 1, dtype=np.int64)
+            limits[0] = 0
+            np.cumsum(np.diff(offsets)[source_rows], out=limits[1:])
         choices = []
         start = 0
         while start < len(env_ids):
-            first = int(offsets[start])
-            stop = max(start + 1, int(offsets.searchsorted(first + _CPU_CANDIDATES, side="right")) - 1)
-            rows = slice(start, stop)
-            choices.append(self._history_block(
-                env_ids[rows], seats[rows], obs[rows], cand[first:offsets[stop]],
-                offsets[start:stop + 1] - first, None if round_index is None else round_index[rows]))
+            first = int(limits[start])
+            # Even an oversized legal list stays together.
+            stop = max(start + 1, int(limits.searchsorted(first + _CPU_CANDIDATES, side="right")) - 1)
+            choices.append(score(start, stop))
             start = stop
         return np.concatenate(choices)
 
