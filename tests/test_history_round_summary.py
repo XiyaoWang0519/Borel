@@ -549,13 +549,79 @@ def test_weight_updates_refresh_cached_rounds_and_summaries(device, changed):
         torch.testing.assert_close(actor.decision_states(memory, inputs), expected, **TOLERANCE)
 
 
-def test_forked_search_cache_refuses_route_a():
+@pytest.mark.parametrize("r,local,tokens", [(0, 0, 4), (1, 0, 4), (5, 3, 8)])
+@torch.no_grad()
+def test_forked_search_reuses_summaries_and_only_appends_public_events(r, local, tokens):
+    actor = route_a_actor(10, tokens=tokens)
+    root = BatchedHistoryCache(actor, chunk_size=8)
+    events = round_events(r + 1)
+    events = events[:cut(events, r, local)]
+    stream = build_stream(events)
+    key = (0, 0)
+    root.prefill([key], [stream], decision_rounds=[r])
+    source = root.entries[key]
+    original = [t for t in (*source.keys, *source.values, source.memory, source.pos_seat,
+                            source.pos_round, source.sums, source.sum_round) if t is not None]
+    saved = [t.clone() for t in original]
+    branches = [build_stream(events) for _ in range(3)]
+    fork = ForkedHistoryCache(root, key, branches)
+    assert fork.capacity == 32  # round-local, even after the summary ring wrapped
+    initial = root.encoded_tokens
+    for extra, rows in [((0, 0, 0), [0]), ((1, 2, 0), [2, 0, 0]),
+                        ((1, 0, 39), [2, 1, 2, 0]), ((0, 3, 0), [1, 0])]:
+        for i, n in enumerate(extra):
+            for j in range(n):
+                branches[i].append_token(valid_token(i, j + 1), r, 3)
+        meta, memory = fork.encode(rows)
+        batch = [branches[i] for i in rows]
+        assert root.encoded_tokens == initial + sum(fork.lengths - local - 1)
+        assert meta.lengths.tolist() == meta.context_prefix.tolist() == [
+            min(r, actor.config.max_rounds) * tokens + b.prefix - source.start for b in batch]
+        ref, expected = BatchedHistoryCache(actor).encode(
+            [(j, 0) for j in range(len(rows))], batch, decision_rounds=[r] * len(rows))
+        assert torch.equal(meta.pos_seat, ref.pos_seat)
+        assert torch.equal(meta.pos_round, ref.pos_round)
+        torch.testing.assert_close(memory, expected, **TOLERANCE)
+        picks = [(j, r, b.prefix) for j, b in enumerate(batch)]
+        inputs = decision_inputs(batch, picks, one_decision_per_stream=True)
+        inputs.streams = meta
+        torch.testing.assert_close(actor.decision_states(memory, inputs),
+                                   states(actor, batch, picks), **TOLERANCE)
+    assert list(root.entries) == [key] and root.entries[key] is source
+    assert source.length == local + 1
+    assert all(torch.equal(a, b) for a, b in zip(original, saved))
+    # The live cache can advance and overwrite its ring without touching a fork.
+    root.prefill([key], [stream], decision_rounds=[r + 1])
+    after, again = fork.encode(rows)
+    assert torch.equal(again, memory) and torch.equal(after.pos_round, meta.pos_round)
+
+
+def test_forked_search_checks_the_full_prefix_and_refuses_cross_round_extensions():
     actor = route_a_actor(10)
     root = BatchedHistoryCache(actor)
-    stream = build_stream(round_events(2))
-    root.encode([(0, 0)], [stream], decision_rounds=[1])
-    with pytest.raises(ValueError, match="round-summary"):
-        ForkedHistoryCache(root, (0, 0), [stream])
+    events = round_events(3)
+    stream = build_stream(events)
+    key = (0, 0)
+    root.prefill([key], [stream], decision_rounds=[2])
+    token, r, phase = events[0]
+    for wrong in (tamper(events, 0), tamper(events, -1), events[:-1],
+                  [(token, 1, phase)] + events[1:], [(token, r, 3)] + events[1:]):
+        with pytest.raises(ValueError, match="extend"):
+            ForkedHistoryCache(root, key, [build_stream(wrong)])
+    other = build_stream(events)
+    fork = ForkedHistoryCache(root, key, [other])
+    other.append_token(valid_token(), 3, 3)
+    with pytest.raises(ValueError, match="root round"):
+        fork.encode([0])
+    with pytest.raises(ValueError, match="root round"):
+        ForkedHistoryCache(root, key, [other])
+    other.reset()
+    with pytest.raises(ValueError, match="reset"):
+        fork.encode([0])
+    with torch.no_grad():
+        actor.public.weight.add_(0.1)
+    with pytest.raises(RuntimeError, match="weights"):
+        fork.encode([0])
 
 
 # ---- collector, all sampling caches ------------------------------------------------------

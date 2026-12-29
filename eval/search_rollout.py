@@ -26,7 +26,16 @@ def rollout_values(search, engine, sample, actions, candidates, seat, deadline, 
     values = [None] * len(branches)
     steps = [0] * len(branches)
     active = list(range(len(branches)))
-    cache = _branch_cache(search, base, policies) if search.config.rollout_kv_cache else None
+    # Every branch stops at this round's end. Its first decision can precede
+    # the first event of the round, so never infer the round from the stream.
+    round_index = rounds = None
+    if base.actor.config.round_summary_tokens:
+        round_index = int(branches[0].round_index)
+        if any(branch.round_index != round_index for branch in branches):
+            raise ValueError("search branches must stay in the root round")
+        rounds = np.full(len(branches), round_index, np.int64)
+    cache = (_branch_cache(search, base, policies, round_index)
+             if search.config.rollout_kv_cache else None)
     with explicit_passes(engine, policies), _frozen(cache):
         for i, candidate in enumerate(candidates):
             apply_and_observe(engine, branches[i], actions[candidate], [policies[i]])
@@ -76,7 +85,7 @@ def rollout_values(search, engine, sample, actions, candidates, seat, deadline, 
                     metadata, memory = cache.encode(rows)
                 inputs = base.batch_inputs(streams, np.arange(len(rows)), np.asarray(seats),
                     np.stack(observations), np.asarray(encoded_actions, dtype=np.float32), np.asarray(offsets),
-                    stream_batch=metadata)
+                    stream_batch=metadata, round_index=rounds[:len(rows)] if rounds is not None else None)
                 inputs.one_decision_per_stream = True
                 choices = base.act(inputs, encoded=memory)
                 if time.perf_counter() >= deadline:
@@ -103,18 +112,17 @@ def rollout_values(search, engine, sample, actions, candidates, seat, deadline, 
 ROOT_KEY = (0, 0)
 
 
-def _branch_cache(search, base, policies):
+def _branch_cache(search, base, policies, round_index):
     """Branch KV forked from the root public stream. The root entry lives on the
     search and is encoded incrementally across calls."""
     from train.history_inference import BatchedHistoryCache, ForkedHistoryCache
 
-    if base.actor.config.round_summary_tokens > 0:
-        raise ValueError("branch search over a round-summary actor is not supported")
     root = getattr(search, "_rollout_cache", None)
     if root is None or root.actor is not base.actor:
         root = BatchedHistoryCache(base.actor)
         search._rollout_cache = root
-    root.prefill([ROOT_KEY], [base.stream])
+    root.prefill([ROOT_KEY], [base.stream],
+                 decision_rounds=[round_index] if round_index is not None else None)
     root.prune({ROOT_KEY})
     return ForkedHistoryCache(root, ROOT_KEY, [policy.stream for policy in policies])
 

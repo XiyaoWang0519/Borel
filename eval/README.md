@@ -244,6 +244,12 @@ runs a small duplicate evaluation. This setting does not affect Botzone or train
 | `search.py` | `SearchPolicy`: samples hidden hands and rolls out candidate moves; CLI |
 | `search_rollout.py` | Batched rollouts for greedy history policies |
 
+On greedy history policies, `--rollout-batch-size N` batches continuations
+to the end of the current round. Add `--rollout-kv-cache` to encode only new
+public events in each branch. For actors with [round summaries](../train/README.md#round-summaries)
+the branches share the root's completed-round summaries. As with other batched
+evaluations, FP32 rounding can change close choices. Both flags default off.
+
 ## Historical evaluations
 
 Use commit `95e8bd1` to reproduce the old MLP experiments (DMC, Stage A2 and Stage B),

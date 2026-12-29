@@ -6,7 +6,7 @@ invalidate the whole policy cache and the next query rebuilds from raw events.
 Private observations never enter the cache. PPO recomputation never uses it.
 """
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import torch
@@ -549,33 +549,56 @@ class ForkedHistoryCache:
     ``streams[i]``; each stream must begin with the root's encoded events. The
     attention inputs match ``BatchedHistoryCache`` exactly: positions past a
     row's length are zero and masked, and shapes use the same buckets.
+
+    With round summaries, each row encodes only the root round. The completed
+    rounds are read once from the root and shared until the search ends.
     """
 
     def __init__(self, root: BatchedHistoryCache, root_key: tuple[int, int],
                  streams: list[PublicStream]) -> None:
-        if root._summary_tokens:
-            raise ValueError("branch search over a round-summary actor is not supported")
         source = root.entries[root_key]
-        events = source.length - 1
-        if events < 0:
+        if source.length < 1:
             raise ValueError("the root entry must hold at least BOS")
+        history = source.stream.stream if root._summary_tokens else source.stream
+        events = source.start + source.length - 1
+        if root._summary_tokens and history.generation != source.generation:
+            raise ValueError("the root stream was reset after prefill")
+        prefix = [a[:events] for a in history.arrays()]
         for stream in streams:
-            if (stream.prefix < events
-                    or not np.array_equal(stream.tokens[:events], source.stream.tokens[:events])
-                    or not np.array_equal(stream.rounds[:events], source.stream.rounds[:events])
-                    or not np.array_equal(stream.phases[:events], source.stream.phases[:events])):
+            if stream.prefix < events or any(
+                    not np.array_equal(a[:events], b) for a, b in zip(stream.arrays(), prefix)):
                 raise ValueError("a forked stream must extend the root's encoded events")
         self.root = root
         self._track_pos = root._track_pos
         self.streams = list(streams)
         self.lengths = np.full(len(streams), source.length, dtype=np.int64)
+        self._past = 0
+        if root._summary_tokens:
+            self._signature = root.signature
+            self._generations = [s.generation for s in streams]
+            self.streams = [RoundStreamView(s, source.round, source.start) for s in streams]
+            self._check_round(range(len(streams)))
+            if source.round:
+                # Snapshot BOS and the ordered summary ring before the live root
+                # can reuse its slots. Only the decoder reads this shared prefix.
+                bos = replace(source, length=1)
+                self._past = root._effective_prefix(bos)
+                self._prefix = root._gather_context([bos], self._past + 1)[:3]
         self.capacity = 0
         self.keys: list[Tensor] = []
         self.values: list[Tensor] = []
         self.memory: Tensor | None = None
         self.pos_seat: Tensor | None = None
         self.pos_round: Tensor | None = None
-        self._grow(bucket(max(s.prefix + 1 for s in streams)), source)
+        self._grow(bucket(max(s.prefix + 1 for s in self.streams)), source)
+
+    def _check_round(self, rows) -> None:
+        for i in rows:
+            view = self.streams[i]
+            if view.generation != self._generations[i]:
+                raise ValueError("a forked stream cannot be reset")
+            if (view.rounds[self.lengths[i] - 1:] != view.round).any():
+                raise ValueError("a forked stream must stay in the root round")
 
     def _grow(self, capacity: int, source: Entry | None = None) -> None:
         cfg, prototype = self.root.actor.config, self.root.actor.bos
@@ -610,11 +633,18 @@ class ForkedHistoryCache:
     def encode(self, rows: list[int]) -> tuple[StreamBatch, Tensor]:
         """``(metadata, memory)`` for ``rows`` in order, as ``BatchedHistoryCache.encode``."""
         self.root.refresh_weights()
-        targets = np.asarray([self.streams[i].prefix + 1 for i in rows], dtype=np.int64)
+        work = rows
+        if self.root._summary_tokens:
+            if self.root.signature != self._signature:
+                raise RuntimeError("actor weights changed after the fork")
+            # Advance each branch once even if it is read more than once.
+            work = list(dict.fromkeys(rows))
+            self._check_round(work)
+        targets = np.asarray([self.streams[i].prefix + 1 for i in work], dtype=np.int64)
         longest = int(targets.max())
         if longest > self.capacity:
             self._grow(bucket(longest))
-        index = np.asarray(rows, dtype=np.int64)
+        index = np.asarray(work, dtype=np.int64)
         while True:
             pending = self.lengths[index] < targets
             if not pending.any():
@@ -624,16 +654,31 @@ class ForkedHistoryCache:
             self._append(chosen, counts)
             self.root.appends += 1
         device = self.memory.device
+        if self.root._summary_tokens:
+            index = np.asarray(rows, dtype=np.int64)
+            targets = self.lengths[index] + self._past
         selected = torch.as_tensor(index, device=device)
-        size = bucket(longest)
-        memory = self.memory.index_select(0, selected)[:, :size]
-        pos_seat = self.pos_seat.index_select(0, selected)[:, :size] if self._track_pos else None
-        pos_round = self.pos_round.index_select(0, selected)[:, :size] if self._track_pos else None
+        size = bucket(longest + self._past)
+        if self._past:
+            def gather(local, prefix):
+                out = local.new_zeros(len(rows), size, *local.shape[2:])
+                out[:, :self._past + 1] = prefix
+                out[:, self._past + 1:self._past + longest] = local[:, 1:longest].index_select(
+                    0, selected)
+                return out
+            memory = gather(self.memory, self._prefix[0])
+            pos_seat = gather(self.pos_seat, self._prefix[1])
+            pos_round = gather(self.pos_round, self._prefix[2])
+        else:
+            memory = self.memory.index_select(0, selected)[:, :size]
+            pos_seat = self.pos_seat.index_select(0, selected)[:, :size] if self._track_pos else None
+            pos_round = self.pos_round.index_select(0, selected)[:, :size] if self._track_pos else None
+        lengths = torch.as_tensor(targets - 1, device=device)
         metadata = StreamBatch(torch.empty(len(rows), 0, TOKEN_DIM, dtype=torch.uint8, device=device),
                                torch.empty(len(rows), 0, dtype=torch.long, device=device),
                                torch.empty(len(rows), 0, dtype=torch.long, device=device),
-                               torch.as_tensor(targets - 1, device=device),
-                               pos_seat=pos_seat, pos_round=pos_round)
+                               lengths, pos_seat=pos_seat, pos_round=pos_round,
+                               context_prefix=lengths if self.root._summary_tokens else None)
         return metadata, memory
 
     def _append(self, rows: np.ndarray, counts: np.ndarray) -> None:
@@ -650,7 +695,7 @@ class ForkedHistoryCache:
         host_arrays = (*events, starts, ends, rows, write_rows,
                        write_positions, np.flatnonzero(valid))
         if self._track_pos:
-            host_arrays += events.positions(starts, counts, cfg.max_rounds)
+            host_arrays += events.positions(starts, counts, self.root._pos_limit)
         uploaded = upload_arrays(host_arrays, device,
                                  packed=torch.device(device).type != "cpu")
         t, r, p, start_positions, end_positions, row_index, write_row, write_position, flat = uploaded[:9]

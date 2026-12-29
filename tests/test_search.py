@@ -377,3 +377,55 @@ def test_conditional_handles_overflow_and_underflow_of_full_hand_products(scales
         expected = state.determinize_weighted(seat, seed, unit, conditional=True)
         actual = state.determinize_weighted(seat, seed, weights, conditional=True)
         assert [actual.hand(i) for i in range(4)] == [expected.hand(i) for i in range(4)]
+
+
+def test_summary_search_matches_scalar_across_rounds_and_hidden_hands(single_thread):
+    import numpy as np
+
+    from eval.history_policy import HistoryPolicy, apply_and_observe
+    from tests.support.grid import config
+    from train.history_model import fresh_player
+
+    # In this deal round 2 starts without tribute. No token yet names the new round.
+    engine, state = gd.Engine(), gd.MatchState()
+    engine.auto_pass = False
+    engine.new_match(state, 7)
+    base = HistoryPolicy(fresh_player(config().policy_config(), 8)[0])
+    base.start_match()
+    while state.round_index < 2:
+        if state.phase == gd.Phase.RoundEnd:
+            engine.end_round(state)
+            engine.begin_round(state)
+        else:
+            actions = engine.legal_actions(state)
+            apply_and_observe(engine, state, actions[engine.greedy(state)], [base])
+    assert state.phase == gd.Phase.Play and base.stream.rounds[-1] == 1
+    opener = SearchPolicy(base, SearchConfig(unseen_threshold=108, min_worlds=1, max_worlds=1,
+                          max_actions=2, max_rollout_steps=1, time_ms=60000,
+                          rollout_batch_size=2, rollout_kv_cache=True))
+    opener.select(engine, state, engine.legal_actions(state), random.Random(7))
+    entry = opener._rollout_cache.entries[(0, 0)]
+    assert (entry.round, entry.start, entry.length) == (2, base.stream.prefix, 1)
+    while state.phase == gd.Phase.Play:
+        actions = engine.legal_actions(state)
+        unseen = sum(len(state.hand(i)) for i in range(4) if i != state.to_move)
+        if unseen <= 12 and len(actions) >= 3:
+            break
+        apply_and_observe(engine, state, actions[engine.greedy(state)], [base])
+    assert state.phase == gd.Phase.Play
+    alternate = state.determinize_uniform(state.to_move, 991)
+    assert any(alternate.hand(i) != state.hand(i) for i in range(4))
+    original = [a.copy() for a in base.stream.arrays()]
+    results = []
+    for batch, kv in ((0, False), (2, False), (2, True)):
+        search = SearchPolicy(base, SearchConfig(sampler="conditional", time_ms=60000,
+                              min_worlds=1, max_worlds=1, max_actions=2, max_rollout_steps=0,
+                              rollout_batch_size=batch, rollout_kv_cache=kv))
+        for source in ((state, alternate) if kv else (state,)):
+            choice = search.select(engine, source, engine.legal_actions(source), random.Random(765))
+            record = search.decisions[-1]
+            assert record["worlds"] == 1 and len(record["means"]) == 2
+            results.append((choice, record["means"], search._world_weights))
+            for before, after in zip(original, base.stream.arrays(), strict=True):
+                np.testing.assert_array_equal(before, after)
+    assert all(result == results[0] for result in results[1:])

@@ -465,7 +465,7 @@ Steps, in order:
    | `history_learner_graphs.py` | If the rank encoder, public stream or round summarizer changes, check the live parameter list, static input shapes, padding and gradient accumulation across replay and eager chunks |
    | `history_inference.py`, `history_paged_cache.py` (`_append`, `_merged_append`), `SlabHistoryCache` in `eval/danlm/batched_arena.py` | Only if the public stream **encoder** changes: the encoders share `public_history.append_events` for new events and BOS. Both paged paths use `_prepare_writes` and `_append_attention` |
    | `history_paged_attention.py`, `history_paged_attention_kernel.py` | Only if the encoder's **attention** itself changes: they recompute it straight from the cache pages (FP32, head depths in `DEPTHS`). `require_triton` refuses what they do not support |
-   | Round summaries, `round_summary_tokens > 0` (all of the above) | Implemented in the reference forward, `BatchedHistoryCache`, `PagedHistoryCache` (page span, decoder K/V pages), learner prefill, the merged snapshot encoder and its decoder K/V, the collector and the learner. The DanLM `SlabHistoryCache` serves round 0 only. The NumPy player requires a decoder actor. The forked search cache rejects round summaries |
+   | Round summaries, `round_summary_tokens > 0` (all of the above) | Implemented in the reference forward, `BatchedHistoryCache`, `PagedHistoryCache` (page span, decoder K/V pages), learner prefill, the merged snapshot encoder and its decoder K/V, the collector and the learner. The DanLM `SlabHistoryCache` serves round 0 only. The NumPy player requires a decoder actor. The forked search cache supports single-round continuations |
    | Rank field frontend, `private_rank_layers > 0` | The reference model and the merged snapshot head (`rk.*` / `rr.*` stacked tensors, each layer's two attention bias tables pre-assembled per round level when a slot is written; `rank_field_stacked`). NumPy Botzone supports the rank frontend on decoder actors, including candidate rank readout with the router. `tests/test_history_rank_encoder.py` checks export |
    | `eval/botzone/numpy_actor.py` | Pure NumPy actor for Botzone, including the Borel 2 grid and seat reviews. `validate_architecture` rejects Borel 3 at export and load. For a supported extension, check `POLICY_PREFIXES` in `eval/botzone/export.py` and add parity coverage in `tests/test_botzone.py` |
 
@@ -537,7 +537,9 @@ last visible event's round (zero for an empty stream). The decision still suppli
 round so the first play after a boundary gets the preceding round's summary.
 
 Round summaries are fixed at initialization. A value of 0 omits them from `config_record`
-and preserves old checkpoints. The forked search cache rejects summaries. The NumPy
+and preserves old checkpoints. The forked search cache checks the whole public prefix
+and shares one snapshot of the finished rounds across all its branches. A fork only
+extends the root round. Prefill the live match again before forking a new round. The NumPy
 Botzone player supports them on decoder actors, and the DanLM arena serves round 0 only
 (a DanLM game is one round). Acceptance is `tests/test_history_round_summary.py`.
 
