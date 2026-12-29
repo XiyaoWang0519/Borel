@@ -1,4 +1,5 @@
 """Exercise formal handoff receipts without Slurm, model files or network access."""
+import hashlib
 import json
 
 import pytest
@@ -55,9 +56,7 @@ def test_preset_checks_both_intent_and_manifest(tmp_path):
         _logs(tmp_path, 13, 14, {})
 
 
-@pytest.mark.parametrize("timed", [False, True])
-def test_offline_handoff_and_incomplete_rank(tmp_path, timed):
-    root = tmp_path
+def _handoff(root, timed):
     chain = root / "chain"
     end = 14
     digest = "a" * 64
@@ -80,6 +79,14 @@ def test_offline_handoff_and_incomplete_rank(tmp_path, timed):
     write(job / "review.json", dict(account="2|COMPLETED|0:0|", files=1, digest=digest,
                                     samples=8, done=end))
     (job / "verified.sha256").write_text(f"{digest}  train/latest.pt\n")
+    return job
+
+
+@pytest.mark.parametrize("timed", [False, True])
+def test_offline_handoff_and_incomplete_rank(tmp_path, timed):
+    root = tmp_path
+    job = _handoff(root, timed)
+    chain = root / "chain"
     (chain / "intent-3").touch()
     (chain / "STOP").touch()
     live = root / "live"
@@ -103,9 +110,63 @@ def test_offline_handoff_and_incomplete_rank(tmp_path, timed):
     write(folder / "merged.json", report)
     with pytest.raises(ValueError, match="shards"):
         audit(root)
-    path.write_text("")
+    (job / "train/rank-7/metrics.jsonl").write_text("")
     with pytest.raises(ValueError, match="rank-7"):
         audit(root)
+
+
+def _sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+@pytest.fixture
+def sync_recovery(tmp_path):
+    job = _handoff(tmp_path, timed=True)
+    review = json.loads((job / "review.json").read_text())
+    review.update(start=13, account="2|FAILED|4:0|", sync_recovery="rescue/train/latest.pt",
+                  verified_sha256=_sha(job / "verified.sha256"))
+    write(job / "review.json", review)
+    return job, json.loads((job.parent / "state.json").read_text())
+
+
+def test_sync_recovery_needs_one_matching_pin_and_the_exact_file_list(tmp_path, sync_recovery):
+    job, state = sync_recovery
+    review = job / "review.json"
+    pin = _sha(review)
+    write(tmp_path / "live/public.json", dict(evaluating=None))
+    write(tmp_path / "live/u1488/merged.json", dict(deal_set_sha256="same"))
+    with pytest.raises(ValueError, match="incomplete job 2"):
+        audit(tmp_path)
+    result = audit(tmp_path, sync_reviews=[pin])
+    assert result["sync_review_sha256"] == [pin]
+    assert result["reviewed_through"] == 14
+    with pytest.raises(ValueError, match="unused sync review"):
+        _chain(tmp_path, state, sync_reviews=[pin, "b" * 64])
+    review.write_bytes(review.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="incorrect --sync-review"):
+        _chain(tmp_path, state, sync_reviews=[pin])
+    verified = job / "verified.sha256"
+    verified.write_bytes(verified.read_bytes().replace(b"  train", b" train"))
+    with pytest.raises(ValueError, match="unverified sync recovery"):
+        _chain(tmp_path, state, sync_reviews=[_sha(review)])
+
+
+@pytest.mark.parametrize("file,changes,error", [
+    ("review.json", dict(account="2|FAILED|1:0|"), "unverified sync recovery"),
+    ("review.json", dict(start=12), "unverified sync recovery"),
+    ("review.json", dict(sync_recovery="runs/borel2-2/train/latest.pt"), "unverified sync recovery"),
+    ("review.json", dict(digest="b" * 64), "resume digest"),
+    ("train/segment.json", dict(stop=14, complete=True, interrupted=False), "unverified sync recovery"),
+    ("train/segment.json", dict(returncode=1), "incomplete job"),
+    ("train/rank-7/metrics.jsonl", dict(actor_grad_norm=0), "invalid metrics"),
+    ("paired.json", {"update-000124.pt": {"sha": "b" * 64}}, "paired copy"),
+])
+def test_sync_pin_does_not_waive_handoff_checks(tmp_path, sync_recovery, file, changes, error):
+    job, state = sync_recovery
+    path = job / file
+    write(path, json.loads(path.read_text()) | changes)
+    with pytest.raises(ValueError, match=error):
+        _chain(tmp_path, state, sync_reviews=[_sha(job / "review.json")])
 
 
 def test_source_handoff_requires_both_receipts_and_matching_ranks(tmp_path):

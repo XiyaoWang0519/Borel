@@ -6,9 +6,11 @@ receipts only. It never contacts Slurm, loads checkpoints or changes state.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import re
+from collections.abc import Sequence
 from pathlib import Path
 
 from scripts.borel2_live import DEALS, point
@@ -94,7 +96,10 @@ def _logs(train: Path, start: int, end: int, identity: dict) -> int:
     return sum(totals)
 
 
-def _chain(root: Path, state: dict) -> tuple[dict, dict[int, set[str]], set[int]]:
+def _chain(root: Path, state: dict, *,
+           sync_reviews: Sequence[str] = ()) -> tuple[dict, dict[int, set[str]], set[int]]:
+    unused = list(sync_reviews)
+    _require(all(re.fullmatch("[0-9a-f]{64}", pin) for pin in unused), "invalid sync review SHA-256")
     chain = root / "chain"
     initial = _read(root / "verified26377.json")
     start, digest = initial["actual"], initial["expected_latest_sha256"]
@@ -108,7 +113,9 @@ def _chain(root: Path, state: dict) -> tuple[dict, dict[int, set[str]], set[int]
         job = int(folder.name.removeprefix("borel2-"))
         if job >= state["job"]:
             continue
-        review = _read(path)
+        raw_review = path.read_bytes()
+        review = json.loads(raw_review)
+        verified = (folder / "verified.sha256").read_bytes()
         end = review["done"]
         train = folder / "train"
         resume = _read(train / "start.json")
@@ -143,14 +150,28 @@ def _chain(root: Path, state: dict) -> tuple[dict, dict[int, set[str]], set[int]
             if timed:
                 _require((folder / "time-stop.log").read_text().strip() == str(job),
                          f"missing scheduled stop at {job}")
-            _require(review["account"].startswith(f"{job}|COMPLETED|0:0|")
-                     and segment["complete"] is not timed and segment["interrupted"] is timed
+            if "sync_recovery" in review:
+                # Pin the independently reviewed bytes, including the digest of the
+                # exact checkpoint list parsed below. Never follow the recorded path.
+                pin = hashlib.sha256(raw_review).hexdigest()
+                _require(pin in unused, f"incomplete job {job} (missing or incorrect --sync-review-sha256)")
+                copy = review["sync_recovery"]
+                _require(timed and review.get("start") == start
+                         and review["account"].startswith(f"{job}|FAILED|4:0|")
+                         and isinstance(copy, str) and not copy.startswith("runs/")
+                         and re.fullmatch(r"(?:[\w-][\w.-]*/)+train/latest\.pt", copy)
+                         and review.get("verified_sha256") == hashlib.sha256(verified).hexdigest(),
+                         f"unverified sync recovery at {job}")
+                unused.remove(pin)
+            else:
+                _require(review["account"].startswith(f"{job}|COMPLETED|0:0|"), f"incomplete job {job}")
+            _require(segment["complete"] is not timed and segment["interrupted"] is timed
                      and segment["returncode"] == 0
                      and segment["marks"][-1][0] == end, f"incomplete job {job}")
         _require(_logs(train, start, end, current) == review["samples"], f"sample total at {job}")
         expected = {f"train/update-{u:06d}.pt": u
                     for u in range(start + 1, end + 1) if u % PERIOD == 0}
-        rows = [line.split() for line in (folder / "verified.sha256").read_text().splitlines()]
+        rows = [line.split() for line in verified.decode().splitlines()]
         if not failure and timed:
             journal = _read(folder / "paired.json")
             _require({f"train/{k}": v["sha"] for k, v in journal.items()} ==
@@ -167,6 +188,7 @@ def _chain(root: Path, state: dict) -> tuple[dict, dict[int, set[str]], set[int]
             if failure:
                 recovered.add(u)
         parent, start, digest = job, end, review["digest"]
+    _require(not unused, "unused sync review SHA-256")
     _require(bool(identity) and (parent, start, digest) ==
              (state["parent"], state["start"], state["digest"]), "unverified handoff")
     return identity, copies, recovered
@@ -203,10 +225,11 @@ def protected_updates(reviewed: set[int], recovered: set[int], scores: dict[int,
     return {"protected_full": sorted(keep), "slim_milestones": sorted(milestones(1000))}
 
 
-def audit(root: Path) -> dict:
+def audit(root: Path, *, sync_reviews: Sequence[str] = ()) -> dict:
+    """Accept a timed final-sync failure only with its independently approved review digest."""
     chain, live = root / "chain", root / "live"
     state = _read(chain / "state.json")
-    identity, copies, recovered = _chain(root, state)
+    identity, copies, recovered = _chain(root, state, sync_reviews=sync_reviews)
     public = _read(live / "public.json")
     pending = {public["evaluating"]} - {None}
     scores = {}
@@ -222,13 +245,19 @@ def audit(root: Path) -> dict:
     _require(_read(chain / "state.json") == state, "handoff changed during audit")
     markers = ["chain/STOP", f"chain/intent-{state['job']}", "retention/STOP",
                "retention/PAUSED", "live/STOP", "live/PAUSE_EVAL", "live/LOCAL_ONLY"]
-    return dict(job=state["job"], reviewed_through=state["start"], identity=identity,
-                observed_markers=[m for m in markers if (root / m).exists()],
-                scored=sorted(scores), pending=sorted(pending),
-                **protected_updates(set(copies), recovered, scores, pending))
+    summary = dict(job=state["job"], reviewed_through=state["start"], identity=identity,
+                   observed_markers=[m for m in markers if (root / m).exists()],
+                   scored=sorted(scores), pending=sorted(pending),
+                   **protected_updates(set(copies), recovered, scores, pending))
+    if sync_reviews:
+        summary["sync_review_sha256"] = list(sync_reviews)
+    return summary
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
-    print(json.dumps(audit(parser.parse_args().run), indent=2))
+    parser.add_argument("--sync-review-sha256", action="append", default=[], metavar="SHA256",
+                        help="SHA-256 of an independently approved final-sync review.json (repeat per recovery)")
+    args = parser.parse_args()
+    print(json.dumps(audit(args.run, sync_reviews=args.sync_review_sha256), indent=2))

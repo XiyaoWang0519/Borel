@@ -512,11 +512,21 @@ MPS, 128 tables per rank, consistent manifests, and finite training metrics
 with positive gradient norms. See [the recorded flags](reports/data/recheck-2026-12-26/receipt/flags.csv).
 This offline check does not monitor a live job or change its stop conditions.
 
-**Offline check for the u16824 handoff.** The stock checker rejects the failed
-Slurm exit of 27769. The [local checker](../.work/borel2-formal-20261221/fast25-1227/audit-winner.py)
-accepts that specific recovery with the matching review and file list digest.
-From the repository root run
-`PYTHONPATH=. python .work/borel2-formal-20261221/fast25-1227/audit-winner.py .work/borel2-formal-20261221`.
+**Offline check for the u16824 handoff.** Job 27769 failed during final sync.
+The audit rejects this by default. Supply the SHA-256 of the independently
+approved [recovery review](../.work/borel2-formal-20261221/compile-1227/review.json)
+for this job. Keep the pin independent of the chain being audited.
+
+```sh
+python -m scripts.velocity.borel2_audit .work/borel2-formal-20261221 \
+  --sync-review-sha256 342468efda9d44aaad93fafb70dae712547cac031e143542a236e19c2f016c88
+```
+
+Each pin must match one reviewed timed stop with Slurm `FAILED 4:0`, a successful
+trainer exit, a separate recovery path and the exact file list digest. The
+ordinary checks on paired copies, all eight ranks and the next handoff still
+apply. The audit reads receipts only. Its `protected_full` list reflects the local
+plan. The remote guard also protects every surviving file through job 27769.
 The reported source belongs to the last **reviewed** segment. Check the
 [source transition](../.work/borel2-formal-20261221/chain/source-after-27769.json)
 separately. Keep the failure receipt and verify the [recovery copy](#7-resume-and-recover).
