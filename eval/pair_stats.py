@@ -70,7 +70,9 @@ def bootstrap_interval(values: ArrayLike, seed: int = 0,
     stratify = by_seat and len(data) >= 8
     if stratify:
         seats: NDArray[np.int64] = np.arange(len(data), dtype=np.int64) % 4
-        counts = np.bincount(seats)[seats]
+        # Complete cycles share a single upper bound. NumPy can then skip
+        # broadcasting and checking one bound for every pair in every draw.
+        counts = len(data) // 4 if len(data) % 4 == 0 else np.bincount(seats)[seats]
     for block in bootstrap_blocks(samples, len(data)):
         shape = (len(means[block]), len(data))
         if stratify:

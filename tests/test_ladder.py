@@ -20,6 +20,22 @@ def test_pairs_score_the_sum_not_the_first_finisher():
     assert pair_stats([0] * 20, 17)["bootstrap_95_ci"] == [0.5, 0.5]
 
 
+@pytest.mark.parametrize("count", [8, 9, 10, 11, 512])
+def test_seat_bootstrap_preserves_seeded_draws_across_blocks(count):
+    import numpy as np
+    from eval.pair_stats import bootstrap_interval
+
+    values = np.random.default_rng(18).normal(size=count)
+    seats = np.arange(count) % 4
+    sizes = np.bincount(seats)[seats]
+    # Reference uses each pair's own seat size, including incomplete cycles.
+    draws = np.random.default_rng(42).integers(sizes, size=(519, count), dtype=np.int32)
+    means = values[draws * 4 + seats].mean(axis=1)
+    lo = (1 - 0.95) / 2
+    expected = tuple(np.quantile(means, [lo, 1 - lo]))
+    assert bootstrap_interval(values, 42, 519, by_seat=True) == expected
+
+
 def test_ladder_scores_each_lineup_before_resampling_pairs(tmp_path):
     from eval import paired
     from eval.duplicate import bootstrap_interval
