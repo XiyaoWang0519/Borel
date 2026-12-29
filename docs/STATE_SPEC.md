@@ -181,7 +181,9 @@ Not covered, and therefore not distinguished: `rng` (which decides later deals)
 and `steps`. `held_red_joker` is not mixed either, but at an anti-tribute no card
 has moved, so it follows from the hashed hands and played cards.
 
-Serialization is the raw bytes of the trivially copyable `MatchState` (Python:
-`MatchState.serialize` / `deserialize`). There is no version tag; only the length
-is checked. A blob is therefore valid only for the build that wrote it and is not
-a checkpoint format. It round-trips the hash, and `rng` with it.
+Python's `MatchState.serialize` preserves the native layout of the trivially
+copyable state, including `rng` and `steps`. It writes zeros in alignment gaps
+so replaying the same match on the same build yields the same bytes.
+`MatchState.deserialize` accepts the previous padding values too. A subsequent
+write normalizes the padding. The reader checks only length and has no version
+tag. Use these blobs only with a compatible build and trusted inputs.

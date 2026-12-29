@@ -64,8 +64,8 @@ def test_random_matches_hold_every_invariant():
 def test_determinism_and_serialization_round_trip():
     engine = gd.Engine()
     for seed in (0, 1, 2, 17, 999):
-        hashes = []
-        for _ in range(2):
+        traces = []
+        for resume_each_step in (False, True):
             rng = random.Random(seed)
             m = gd.MatchState()
             engine.new_match(m, seed)
@@ -80,11 +80,16 @@ def test_determinism_and_serialization_round_trip():
                 acts = engine.legal_actions(m)
                 a = acts[rng.randrange(len(acts))]
                 engine.apply(m, a)
-                trace.append(m.hash())
                 blob = m.serialize()
-                assert gd.MatchState.deserialize(blob).hash() == m.hash()
-            hashes.append(trace)
-        assert hashes[0] == hashes[1]
+                restored = gd.MatchState.deserialize(blob)
+                assert restored.hash() == m.hash() and restored.serialize() == blob
+                trace.append((m.hash(), blob))
+                # Continue one run from the restored state, including later deals.
+                if resume_each_step:
+                    m = restored
+            # A matching game hash alone misses RNG, step count and padding drift.
+            traces.append(trace)
+        assert traces[0] == traces[1]
 
 
 def test_deal_spec_round_trip():

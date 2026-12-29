@@ -5,10 +5,13 @@
 #include <pybind11/stl.h>
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <cstring>
 #include <optional>
 #include <set>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -24,6 +27,34 @@ namespace py = pybind11;
 using namespace gd;
 
 namespace {
+
+// Preserve native offsets for existing snapshots. Assignment can copy arbitrary
+// padding from a generated Action into the top play or a seat's last action.
+// Decompose the padded aggregates so adding a member requires a decision here.
+std::array<char, sizeof(MatchState)> state_bytes(const MatchState& s) {
+  std::array<char, sizeof(MatchState)> bytes{};
+  const auto copy = [&]<class T>(const T& field) {
+    static_assert(std::has_unique_object_representations_v<T>);
+    const auto offset = reinterpret_cast<std::uintptr_t>(&field) - reinterpret_cast<std::uintptr_t>(&s);
+    std::memcpy(bytes.data() + offset, &field, sizeof(field));
+  };
+  const auto fields = [&](const auto&... items) { (copy(items), ...); };
+  const auto& [levels, fails, owner, index, winner, order, has_prev, round, rng] = s;
+  fields(levels, fails, owner, index, winner, order, has_prev, rng);
+  const auto& [hands, played, level, mover, holder, top, passes, finish_pos, finish_order,
+               finished, out, phase, steps, last, acted, tribute, moves, anti, red, payers,
+               receivers, paid, returned, step, leader] = round;
+  fields(hands, played, level, mover, holder, passes, finish_pos, finish_order, finished,
+         out, phase, steps, acted, tribute, moves, anti, red, payers, receivers, paid,
+         returned, step, leader);
+  const auto action = [&](const Action& a) {
+    const auto& [type, key, size, wilds, pair, cards] = a;
+    fields(type, key, size, wilds, pair, cards);
+  };
+  action(top);
+  for (const auto& a : last) action(a);
+  return bytes;
+}
 
 void require_range(int value, int low, int high, const char* field) {
   if (value < low || value > high)
@@ -340,7 +371,8 @@ PYBIND11_MODULE(_gd_core, m) {
       })
       .def("hash", [](const MatchState& s) { return s.hash(); })
       .def("serialize", [](const MatchState& s) {
-        return py::bytes(reinterpret_cast<const char*>(&s), sizeof(MatchState));
+        const auto bytes = state_bytes(s);
+        return py::bytes(bytes.data(), bytes.size());
       })
       .def("determinize_uniform", &determinize_uniform,
            py::arg("observer"), py::arg("seed"))

@@ -86,7 +86,7 @@ candidate list is in [MOVEGEN_SPEC.md](MOVEGEN_SPEC.md).
 | `hand(seat)`, `played(seat)` | Card ids, full information |
 | `observation(seat, rules=house)` | float32 `[OBS_DIM]`; pass the rules the match uses |
 | `hash()` | Platform-independent state hash ([coverage](STATE_SPEC.md#hashing-and-serialization)) |
-| `serialize()`, `MatchState.deserialize(blob)` | Raw bytes of this build, checked by length only ([contract](STATE_SPEC.md#hashing-and-serialization)) |
+| `serialize()`, `MatchState.deserialize(blob)` | Native layout with zeroed padding on write. Only the length is checked on read ([contract](STATE_SPEC.md#hashing-and-serialization)) |
 | `determinize_uniform(observer, seed)` | Copy with the unseen cards reshuffled among the other seats, consistent with public information |
 | `determinize_weighted(observer, seed, weights)` | The same with 162 weights, `weights[(r - 1) * 54 + card]` for the seat `r` places after the observer |
 
