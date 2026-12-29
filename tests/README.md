@@ -249,7 +249,7 @@ All names are `tests/<name>`.
 
 | Files | Covers |
 |---|---|
-| `test_check_docs.py` | Document and evidence names, matching index dates and titles, UTF-8 and gzip scans, missing and empty linked data |
+| `test_check_docs.py` | Document and evidence names, index dates, titles, tags and order, UTF-8 and gzip scans, missing and misplaced attachments, links back to the owning documents and the TSV inventory |
 | `test_engine_digest.py`, `test_cpu_budget.py`, `test_node_local.py`, `test_velocity_scripts.py`, `test_velocity_dynamic_gpu.py` | Engine digest, CPU planning, cluster staging guards, dynamic 1/2/3-GPU SLURM planner |
 
 `test_borel2_live.py` checks the README curve schedule, score identity, and four SVG variants.

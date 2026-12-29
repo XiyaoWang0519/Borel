@@ -9,11 +9,14 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 from urllib.parse import unquote, urlsplit
+import zlib
 
 
 ROOT = Path(__file__).resolve().parents[1]
 INDEX = 'docs/reports/README.md'
+EVIDENCE = ('docs/reports/data/', 'docs/reports/assets/')
 LINK = re.compile(
     r'!?\[(?:[^\[\]]|\[[^\[\]]*\])*\]\(\s*'
     r'(?:<([^>]+)>|([^\s)]+))(?:\s+"[^"]*")?\s*\)'
@@ -139,24 +142,52 @@ def _data_path_line(data, chunk_size: int = 512 * 1024) -> int | None:
     return None
 
 
-def main(*, check_work: bool = False) -> int:
+def _bundle(path: str) -> str:
+    """A single dated file or the dated directory containing a group of files."""
+    return '/'.join(path.split('/', 4)[:4])
+
+
+def _check_entry(line, target, resolved, previous, error):
+    day = re.match(rf'^- ({DAY}) · ', line)
+    expected = _report_date(Path(resolved).stem)
+    if expected and (not day or day[1] != expected):
+        error(f'index date differs from report name: {resolved}')
+    if expected and previous and expected > previous:
+        error(f'list reports newest first within each section: {resolved}')
+    with (ROOT / resolved).open(encoding='utf-8') as source:
+        heading = source.readline().strip()
+    label = f'[{heading[2:]}]({target})'
+    if not heading.startswith('# ') or not line.startswith(label, day.end() if day else 0):
+        error(f'index title differs from report heading: {resolved}')
+    elif not re.search(r'[\u3400-\u9fff]', heading):
+        error(f'use a Chinese report title: {resolved}')
+    elif not re.fullmatch(r' · 〔[^\s〕][^〕]*〕 — \S.*', line.partition(label)[2]):
+        error(f'add a status tag and a short finding after the title: {resolved}')
+    return expected
+
+
+def main(*, check_work: bool = False, list_evidence: bool = False) -> int:
+    diagnostics = sys.stderr if list_evidence else sys.stdout
     paths = files()
     available = set(paths)
     markdown = [p for p in paths if p.endswith('.md')]
     reports = {p for p in markdown if re.fullmatch(r'docs/reports/[^/]+\.md', p)
                and p != INDEX}
     if INDEX not in markdown or not reports:
-        print(f'{INDEX}:1: no report index or no reports found; nothing was checked')
+        print(f'{INDEX}:1: no report index or no reports found; nothing was checked',
+              file=diagnostics)
         return 1
     anchors = {}
     listed = collections.Counter()
+    bundles = collections.Counter(_bundle(p) for p in paths if p.startswith(EVIDENCE))
+    references = collections.defaultdict(set)
     work_links = 0
     findings = 0
 
     def report(path, line, message):
         nonlocal findings
         findings += 1
-        print(f'{path}:{line}: {message}')
+        print(f'{path}:{line}: {message}', file=diagnostics)
 
     for p in markdown:
         path = Path(p)
@@ -172,7 +203,10 @@ def main(*, check_work: bool = False) -> int:
         for i, line in enumerate((ROOT / p).read_text(encoding='utf-8').splitlines(), 1):
             if ABSOLUTE.search(line):
                 report(p, i, 'absolute local path (/Users/, /home/<name>/ or file://)')
+        previous = None
         for i, line in prose_lines(p):
+            if p == INDEX and line.startswith('#'):
+                previous = None
             entry_counted = False  # An index entry is its line's first report link.
             for target in targets(line):
                 if ABSOLUTE.search(target):
@@ -194,22 +228,20 @@ def main(*, check_work: bool = False) -> int:
                         and resolved in reports):
                     listed[resolved] += 1
                     entry_counted = True
-                    day = re.match(rf'^\s*[-+*]\s+({DAY})\b', line)
-                    expected = _report_date(Path(resolved).stem)
-                    if expected and (not day or day[1] != expected):
-                        report(p, i, f'index date differs from report name: {resolved}')
-                    with (ROOT / resolved).open(encoding='utf-8') as source:
-                        heading = source.readline().strip()
-                    if not heading.startswith('# ') or f'[{heading[2:]}]({target})' not in line:
-                        report(p, i, f'index title differs from report heading: {resolved}')
+                    previous = _check_entry(line, target, resolved, previous,
+                                            lambda msg: report(p, i, msg))
                 actual = ROOT / resolved
                 if not actual.exists():
                     report(p, i, f'missing link target: {target}')
-                elif resolved.startswith('docs/reports/data/') and actual.is_file():
-                    if resolved not in available:
-                        report(p, i, f'linked report data excluded from checkout: {target}')
-                    elif actual.stat().st_size == 0:
-                        report(p, i, f'empty linked report data: {target}')
+                elif resolved.startswith(EVIDENCE):
+                    if actual.is_dir():
+                        if not any(f.startswith(resolved + '/') for f in available):
+                            report(p, i, f'empty or excluded evidence directory: {target}')
+                    elif resolved not in available:
+                        report(p, i, f'linked evidence excluded from checkout: {target}')
+                    # An internal link cannot make a bundle discoverable on its own.
+                    if p != INDEX and not p.startswith(EVIDENCE):
+                        references[_bundle(resolved)].add(p)
                 if url.fragment and actual.is_file() and actual.suffix == '.md':
                     if resolved not in anchors:
                         anchors[resolved] = headings(resolved)
@@ -219,31 +251,56 @@ def main(*, check_work: bool = False) -> int:
     for p in sorted(reports):
         if listed[p] != 1:
             report(INDEX, 1, f'{p} occurs in {listed[p]} list entries (expected 1)')
-    evidence = set()
+    rows = []
+    seen = set()
+    for root, count in sorted(bundles.items()):
+        name = Path(root).name
+        stem = name.split('.')[0] if root in available else name
+        day = _report_date(stem)
+        if not day:
+            report(root, 1, 'use a subject-YYYY-MM-DD evidence filename or directory')
+        key = Path(root).parent / stem
+        if key in seen:
+            report(root, 1, f'group files with the same base name under {key}/')
+        seen.add(key)
+        owner = f'docs/reports/{stem}.md'
+        sources = references[root]
+        if owner in reports and owner not in sources:
+            report(root, 1, f'link this evidence from its report: {owner}')
+        elif not sources:
+            report(root, 1, 'link this evidence from a report, topic, guide or archive')
+        if list_evidence:
+            rows.append((day or '', root, count, ', '.join(sorted(sources))))
+
     for p in paths:
-        if re.fullmatch(r'docs/reports/[^/]+', p) and not p.endswith('.md'):
-            report(p, 1, 'report data belongs under docs/reports/data/')
-        if p.startswith(('docs/reports/data/', 'docs/reports/assets/')):
-            # Only the bundle directory or standalone file carries the date.
-            root = '/'.join(p.split('/')[:4])
-            if root not in evidence:
-                evidence.add(root)
-                name = Path(root).name
-                if not _report_date(name.split('.')[0] if root == p else name):
-                    report(root, 1, 'use a subject-YYYY-MM-DD evidence filename or directory')
-        if p.startswith('docs/reports/data/') and p.endswith(('.json', '.csv', '.txt', '.gz')):
+        if p.startswith(EVIDENCE):
+            if (ROOT / p).stat().st_size == 0:
+                report(p, 1, 'empty evidence file')
+        elif p.startswith('docs/reports/') and p != INDEX and p not in reports:
+            report(p, 1, 'keep attachments under docs/reports/data/ or docs/reports/assets/')
+        if p.startswith('docs/reports/data/') and p.endswith(('.json', '.jsonl', '.csv', '.txt', '.gz')):
             opener = gzip.open if p.endswith('.gz') else open
-            with opener(ROOT / p, 'rt', encoding='utf-8') as data:
-                line_number = _data_path_line(data)
-                if line_number is not None:
-                    report(p, line_number, 'absolute local path in report data')
+            try:
+                with opener(ROOT / p, 'rt', encoding='utf-8') as data:
+                    line_number = _data_path_line(data)
+                    if line_number is not None:
+                        report(p, line_number, 'absolute local path in report data')
+            except (OSError, EOFError, UnicodeError, zlib.error) as exc:
+                report(p, 1, f'cannot read report data: {exc}')
+    if list_evidence:
+        print('date\tpath\tfiles\tlinked_from')
+        for row in sorted(rows, key=lambda row: row[0], reverse=True):
+            print(*row, sep='\t')
     scope = 'checked' if check_work else 'not validated'
-    print(f'Checked {len(markdown)} Markdown files, {len(reports)} reports; '
-          f'{work_links} local .work/ links ({scope}); {findings} findings.')
+    print(f'Checked {len(markdown)} Markdown files, {len(reports)} reports, '
+          f'{sum(bundles.values())} attachments in {len(bundles)} groups; '
+          f'{work_links} local .work/ links ({scope}); {findings} findings.', file=diagnostics)
     return int(bool(findings))
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-work", action="store_true", help="also check local .work targets")
-    raise SystemExit(main(check_work=parser.parse_args().check_work))
+    parser.add_argument("--list-evidence", action="store_true",
+                        help="print a tab-separated inventory with links back to the documents")
+    raise SystemExit(main(**vars(parser.parse_args())))

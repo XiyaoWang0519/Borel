@@ -129,7 +129,7 @@ PY=python ./scripts/check.sh --full   # optional full suite and longer fuzz runs
 
 The [C++20 engine](docs/RULES.md) is checked against an independent [Python implementation](oracle/gd_reference.py). Use the [test map](tests/README.md) to find the rules, privacy and model checks. For new comparisons, keep both legs of each deal together when estimating uncertainty.
 
-[Training](train/README.md) · [Evaluation](eval/README.md) · [Benchmarks](bench/README.md) · [Experiment reports](docs/reports/README.md)
+[Training](train/README.md) · [Evaluation](eval/README.md) · [Benchmarks](bench/README.md) · [Experiment reports](docs/reports/README.md) · [Documentation map](docs/README.md) · [Filing rules](docs/README.md#keeping-this-tree-usable)
 
 ## Citation
 

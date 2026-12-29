@@ -162,11 +162,12 @@ def test_retention_protects_recovery_best_pending_and_nearest_milestones():
 
 def test_local_evidence_check_is_opt_in(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(check_docs, "ROOT", tmp_path)
-    report = "docs/reports/example.md"
+    report = "docs/reports/example-2026-12-26.md"
     monkeypatch.setattr(check_docs, "files", lambda: [check_docs.INDEX, report])
     (tmp_path / "docs/reports").mkdir(parents=True)
-    (tmp_path / check_docs.INDEX).write_text("- [trial](example.md)")
-    (tmp_path / report).write_text("[receipt](../../.work/test.log)")
+    (tmp_path / check_docs.INDEX).write_text(
+        "- 2026-12-26 · [试验](example-2026-12-26.md) · 〔历史〕 — 运行回执。")
+    (tmp_path / report).write_text("# 试验\n\n[receipt](../../.work/test.log)")
     assert check_docs.main() == 0
     assert check_docs.main(check_work=True) == 1
     assert "missing local evidence: .work/test.log" in capsys.readouterr().out

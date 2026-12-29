@@ -2,7 +2,7 @@
 
 Shared instructions for Codex, Antigravity, and Claude Code. Codex and
 Antigravity read this file directly; Claude Code imports it from `CLAUDE.md`.
-Maintain project instructions here, not in separate copies. Updated December 27,
+Maintain project instructions here, not in separate copies. Updated December 29,
 2026.
 
 ## Start here
@@ -259,10 +259,11 @@ standard: if the engine and that document disagree, one of them has a bug.
    with their scope and uncertainty. Explain what you infer and why it matters.
    A short test supports a claim about that test. Proposals, implemented
    features and verified behavior are distinct.
-4. **Keep one home for each answer.** Follow the [documentation map](docs/README.md)
-   and [naming rules](docs/README.md#document-names).
-   Update the owning guide when behavior changes. Link evidence, keep historical
-   reports intact and publish dated corrections where readers will find them.
+4. **Keep one home for each answer.** Follow the [filing rules](docs/README.md#keeping-this-tree-usable),
+   [names](docs/README.md#document-names) and [report checklist](docs/reports/README.md#怎样维护这份索引).
+   Update the owning guide or topic. File each report, its single index entry
+   and its linked data and figures together. Reuse shared evidence by linking
+   to it. Preserve original records and link dated corrections from the index.
 5. **Respect the owner's intent in context.** Apply instructions to the task,
    run or longer period they concern. Only record a new standing restriction
    with clear owner authorization. A passing remark, preference, earlier
@@ -273,8 +274,10 @@ standard: if the engine and that document disagree, one of them has a bug.
    change. Explain the reason for a change. Past failures inform the next
    experiment without ruling it out.
 
-Run `scripts/check_docs.py`. Keep secrets, credentials, host and account
-names and access-bearing URLs out of commits.
+Run `scripts/check_docs.py`. Use `--list-evidence` to find the documents
+behind a dataset and `--check-work` to check local evidence links on the
+relevant machine. Keep secrets, credentials, host and account names and
+access-bearing URLs out of commits.
 
 ## Style
 

@@ -131,7 +131,7 @@ PY=python ./scripts/check.sh --full   # 需要时运行全量测试和更长的�
 
 我们用[独立的 Python 实现](oracle/gd_reference.py)核对 [C++20 规则引擎](docs/RULES.md)。规则、暗牌隔离和模型测试见[测试目录](tests/README.md)。评测时，同一副牌换座打出的两局放在一起估计误差。
 
-[训练](train/README.md) · [评测](eval/README.md) · [性能测试](bench/README.md) · [实验报告](docs/reports/README.md)
+[训练](train/README.md) · [评测](eval/README.md) · [性能测试](bench/README.md) · [实验报告](docs/reports/README.md) · [文档地图](docs/README.md) · [归档规定](docs/reports/README.md#怎样维护这份索引)
 
 ## 引用
 
