@@ -92,8 +92,7 @@ def _greedy_history_choices(policy: HistoryPolicy, inputs, encoded, streams) -> 
             cand=inputs.cand[begin:end], offsets=inputs.offsets[index:index + 2] - begin,
             round_index=inputs.round_index[row],
         )
-        choice, _ = actor.act(scalar, greedy=True)
-        choices[row] = choice
+        choices[index] = int(policy.act(scalar)[0])
     return choices.cpu().numpy()
 
 

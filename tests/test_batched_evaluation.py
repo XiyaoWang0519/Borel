@@ -160,3 +160,23 @@ def test_tied_logits_preserve_first_candidate(single_thread):
     deals = generate_deals(1, 12) + generate_tribute_deals(1, 12)
     expected = [play_duplicate_teams(d, team, opponents) for d in deals]
     assert play_duplicate_batch(deals, team, opponents) == expected
+
+
+def test_tied_batch_checks_scalar_replay_probabilities(single_thread, monkeypatch):
+    policy = HistoryPolicy(tiny_actor(private_hidden=16, trunk_hidden=32, private_decoder_layers=1))
+    env = gd.VecEnv(2, num_threads=1)
+    env.reset(generate_deals(2, 13))
+    batch = env.pending()
+    player = BatchActor(policy, 42, HistoryStreamStore(2), kv_cache=True)
+
+    def scores(inputs, encoded=None):
+        # A finite tie goes through the uncached scalar forward. Only that
+        # forward has a bad logit, so its log-probability check must still run.
+        logits = inputs.obs.new_zeros(len(inputs.cand))
+        if inputs.decisions == 1:
+            logits[0] = torch.inf
+        return logits, inputs.rows
+
+    monkeypatch.setattr(policy.actor, "score_candidates", scores)
+    with pytest.raises(ValueError, match="finite log-probabilities"):
+        player.act(batch, np.arange(2))
