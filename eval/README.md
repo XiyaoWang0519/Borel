@@ -155,6 +155,15 @@ zero-based choices within the legal list. Invalid indices leave the replay uncha
 Older points can only verify the fields
 they recorded and the candidate list.
 
+The Linux DanLM arena (`eval.danlm.pure_arena duplicate`) runs one leg at a
+time by default. For greedy CPU Borel checkpoints, `--batch-size 8` groups up
+to eight duplicate deals (sixteen legs) **per worker**. Each leg has a
+separate public history, incremental cache and DanLM player state. Only
+Borel play decisions are batched. Exchanges and DanLM still run one at a
+time. Memory grows with the group size and worker count. The report records
+the batch size and cache setting under `evaluator`. Use the same settings
+on every shard. As with the ladder, near ties can change with batch shape.
+
 The gd-refereed DanLM and V1T arenas pass their full legal list directly
 to the opponent for scoring. Standalone callers can still use `decide(state)`.
 Workers return the identity of the policy they played with each chunk.

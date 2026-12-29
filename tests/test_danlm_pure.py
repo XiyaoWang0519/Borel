@@ -275,3 +275,94 @@ def test_anti_tribute_holders_follow_the_lockstep_arena():
             jokers = list(state.hand(seat)).count(pure.BIG_JOKER)
             assert jokers == (2 if len(set(holders)) == 1 else jokers) and jokers >= 1
     assert seen                                    # the deal set has anti-tribute rounds
+
+
+@pytest.mark.parametrize("learned", [False, True])
+def test_borel_batch_keeps_separate_histories_and_exact_play(learned, single_thread, monkeypatch):
+    from eval.batched import BatchActor
+    from eval.danlm import pure_arena, rounds
+    from eval.history_policy import HistoryPolicy
+    from tests.helpers import tiny_actor
+
+    policy = HistoryPolicy(tiny_actor(private_hidden=16, trunk_hidden=32, private_decoder_layers=1,
+                                      round_summary_tokens=4, round_summary_layers=1),
+                           heuristic_tribute=not learned)
+    cases = [(rounds.deal_from_json(game["deal"]), seats, 7 + i)
+             for i, game in enumerate(ROUNDS) for _, seats in pure_arena.SEATINGS]
+    model = ZeroModel()
+    # Capture every public token, including forced passes and exchanges. Round
+    # outcomes alone miss a wrong action followed by an identical finishing order.
+    events = []
+    original_start, original_apply = pure.DanLMPlayer.start_match, rounds.apply_and_observe
+
+    def start(self, *args, **kwargs):
+        self.trace = []
+        events.append(self.trace)
+        original_start(self, *args, **kwargs)
+
+    def observe(engine, state, move, listeners):
+        seat = int(state.to_move)
+        stream = listeners[1].stream
+        before = stream.prefix
+        original_apply(engine, state, move, listeners)
+        added = tuple(row[before:].tobytes() for row in stream.arrays())
+        listeners[0].trace.append((seat, enc.action_identity(move), state.hash(), stream.prefix, added))
+
+    monkeypatch.setattr(pure.DanLMPlayer, "start_match", start)
+    monkeypatch.setattr(rounds, "apply_and_observe", observe)
+    expected = [rounds.play_round(deal, seats, policy, pure.DanLMPlayer(model), random.Random(seed))
+                for deal, seats, seed in cases]
+    traces = events.copy()
+    events.clear()
+    previous = policy.stream.tokens.copy()
+    sizes = []
+    select = BatchActor.act_history
+
+    def record(self, ids, *args):
+        sizes.append(len(ids))
+        return select(self, ids, *args)
+
+    monkeypatch.setattr(BatchActor, "act_history", record)
+    assert pure_arena._play_batch(cases, policy, model) == expected
+    assert events == traces and len(events) == 8
+    assert max(sizes) == len(cases) and min(sizes) < len(cases)
+    np.testing.assert_array_equal(policy.stream.tokens, previous)
+
+
+def test_borel_batch_reports_chunks_and_refuses_incompatible_shards(tmp_path, monkeypatch, single_thread):
+    from eval import policies
+    from eval.danlm import pure_arena
+    from eval.history_policy import HistoryPolicy
+    from tests.helpers import tiny_actor
+
+    policy = HistoryPolicy(tiny_actor())
+    checkpoint, weights = tmp_path / "model.pt", tmp_path / "weights"
+    checkpoint.write_bytes(b"test")
+    weights.write_bytes(b"test")
+    monkeypatch.setattr(pure_arena, "_WORKER", {})
+    monkeypatch.setattr(policies, "load_policy", lambda spec: policy)
+    monkeypatch.setattr(pure_arena, "PureDanLM", lambda _: ZeroModel())
+
+    def run(n, offset=0, batch=None):
+        return pure_arena.run_duplicate(str(checkpoint), n, 19, deal_offset=offset, weights=str(weights),
+                                        batch_size=batch, bootstrap_samples=20)
+
+    scalar = run(3)
+    whole = run(3, batch=2)
+    first, last = run(2, batch=2), run(1, offset=2, batch=2)
+    merged = pure_arena.merge([last, first], bootstrap_samples=20)
+    assert merged["per_deal"] == whole["per_deal"] == scalar["per_deal"]
+    assert whole["decisions"] == scalar["decisions"]
+    assert merged["evaluator"]["batch_size"] == 2 and merged["evaluator"]["kv_cache"]
+    assert "batch_size" not in scalar["evaluator"]
+    for incompatible in (scalar, dict(last, evaluator=dict(last["evaluator"], batch_size=1))):
+        with pytest.raises(ValueError, match="batch_size"):
+            pure_arena.merge([first, dict(last, evaluator=incompatible["evaluator"])])
+    with pytest.raises(ValueError, match="positive"):
+        run(1, batch=0)
+    policy.sample = True
+    with pytest.raises(ValueError, match="greedy CPU history"):
+        run(1, batch=1)
+    policy = policies.RandomPolicy()
+    with pytest.raises(ValueError, match="greedy CPU history"):
+        run(1, batch=1)

@@ -145,34 +145,35 @@ class BatchActor:
         # shows a newer match_id here and gets a fresh stream.
         env_ids = np.asarray(batch.env_id)[rows]
         self.streams.sync(env_ids, np.asarray(batch.match_id)[rows])
+        config = policy.actor.config
+        rounds = (np.asarray(batch.round_index)[rows]
+                  if config.private_hidden or config.round_summary_tokens else None)
+        out[positions] = self.act_history(env_ids, np.asarray(batch.seat)[rows], obs, cand, off, rounds)
+        return out
+
+    def act_history(self, env_ids: np.ndarray, seats: np.ndarray, obs: np.ndarray,
+                    cand: np.ndarray, offsets: np.ndarray, round_index: np.ndarray | None) -> np.ndarray:
+        """Score already selected rows against the public streams populated by the referee."""
+        policy = self.policy
         streams, match_index = self.streams.select_streams(env_ids)
         encoded = stream_batch = None
-        decision_trunk = policy.actor.config.private_hidden > 0
-        # A round-summary actor reads the decision's round, never inferred from the stream.
-        summary = policy.actor.config.round_summary_tokens > 0
-        round_index = (np.asarray(batch.round_index)[rows]
-                       if decision_trunk or summary else None)
         if self.cache is not None:
             unique_envs = np.unique(env_ids)
             keys = [(int(e), s.match_id) for e, s in zip(unique_envs, streams)]
             # Entries of finished matches go; slots not deciding now keep theirs.
             self.cache.prune({(e, s.match_id) for e, s in enumerate(self.streams.streams)})
             extra = {}
-            if summary:
+            if policy.actor.config.round_summary_tokens:
                 env_round = dict(zip(env_ids.tolist(), round_index.tolist()))
                 extra["decision_rounds"] = [env_round[int(e)] for e in unique_envs]
             stream_batch, encoded = self.cache.encode(keys, streams, **extra)
-        inputs = policy.batch_inputs(streams, match_index, np.asarray(batch.seat)[rows],
-                                     obs, cand, off, stream_batch=stream_batch,
-                                     round_index=round_index)
-        if decision_trunk and not policy.sample and policy.device.type == "cpu":
+        inputs = policy.batch_inputs(streams, match_index, seats, obs, cand, offsets,
+                                     stream_batch=stream_batch, round_index=round_index)
+        if policy.actor.config.private_hidden and not policy.sample and policy.device.type == "cpu":
             import torch
             with torch.inference_mode():
-                out[positions] = _greedy_history_choices(policy, inputs, encoded, streams)
-        else:
-            out[positions] = policy.act(inputs, self.generator if policy.sample else None,
-                                        encoded=encoded)
-        return out
+                return _greedy_history_choices(policy, inputs, encoded, streams)
+        return policy.act(inputs, self.generator if policy.sample else None, encoded=encoded)
 
 
 def _waves(items: Iterable, size: int):

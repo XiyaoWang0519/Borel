@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import random
+from collections.abc import Generator
 from typing import TYPE_CHECKING
 
 import gd
@@ -58,6 +59,20 @@ def tribute_kind(deal: gd.DealSpec, state: gd.MatchState) -> str:
 def play_round(deal: gd.DealSpec, seats: tuple[str, str, str, str], policy,
                opponent: FullModePlayer, rng: random.Random, max_decisions: int = 2000) -> dict:
     """Play one house-rules round with canonical policy seats and a full-mode opponent."""
+    turns = play_turns(deal, seats, policy, opponent, rng, max_decisions)
+    choice = None
+    while True:
+        try:
+            engine, state, actions = turns.send(choice)
+        except StopIteration as finished:
+            return finished.value
+        choice = policy.select(engine, state, actions, rng)
+
+
+def play_turns(deal: gd.DealSpec, seats: tuple[str, str, str, str], policy,
+               opponent: FullModePlayer, rng: random.Random, max_decisions: int = 2000,
+               ) -> Generator[tuple[gd.Engine, gd.MatchState, list[gd.Action]], int | None, dict]:
+    """Run until a play choice is needed. Send its local index to resume."""
     rules = gd.RuleConfig.house()
     engine_full = gd.Engine(rules, gd.ActionConfig.full())
     engine_canon = gd.Engine(rules, gd.ActionConfig())
@@ -86,6 +101,9 @@ def play_round(deal: gd.DealSpec, seats: tuple[str, str, str, str], policy,
             actions = engine_canon.legal_actions(state)
             if len(actions) == 1:
                 action = actions[0]
+            elif state.phase == gd.Phase.Play:
+                choice = yield engine_canon, state, actions
+                action = actions[choice]
             else:
                 action = actions[policy.select(engine_canon, state, actions, rng)]
         else:

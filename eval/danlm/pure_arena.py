@@ -18,12 +18,17 @@ plays have no DanLM row, so a round can run differently. Both engines honor
 the declared rank of a pure wild single or pair. ``compare``
 counts the legs that differ between two reports of the same deals.
 
+``--batch-size N`` groups up to N duplicate deals per worker. It batches only
+greedy CPU Borel play and caches each leg's public history independently.
+
 ``--deal-offset`` and ``merge`` split one evaluation over several machines:
 shard k plays deals ``offset..offset+deals-1`` of the seed's sequence.
 """
 from __future__ import annotations
 
 import argparse
+from copy import copy
+from functools import partial
 import json
 from pathlib import Path
 import random
@@ -34,7 +39,8 @@ import numpy as np
 
 from eval.danlm.pure import DanLMPlayer, PureDanLM, default_weights_path
 from eval.danlm.results import checked_rows, collect_chunks, score_duplicate, summarize
-from eval.danlm.rounds import deal_from_json, deal_to_json, generate_deals, play_leg as play_leg, play_round
+from eval.danlm.rounds import (deal_from_json, deal_to_json, generate_deals, play_leg as play_leg,
+                               play_round, play_turns)
 from eval.duplicate import bootstrap_interval, deal_set_sha256
 
 _WORKER: dict[str, Any] = {}
@@ -51,19 +57,70 @@ def _init_worker(checkpoint: str, weights: str | None, torch_threads: int) -> No
     _WORKER["danlm"] = DanLMPlayer(PureDanLM(weights))
 
 
-def _run_deals(job: list[dict]) -> tuple[dict, list[dict]]:
+def _play_batch(cases: list[tuple], policy, model: PureDanLM) -> list[dict]:
+    """Batch Borel play only. Each leg owns its referee, streams and DanLM state."""
+    from eval.batched import BatchActor
+    from eval.history_events import HistoryStreamStore
+    from eval.history_policy import HistoryPolicy
+
+    if type(policy) is not HistoryPolicy or policy.sample or policy.device.type != "cpu":
+        raise ValueError("--batch-size needs a greedy CPU history policy")
+    streams = HistoryStreamStore(len(cases))
+    actor = BatchActor(policy, 0, streams, kv_cache=True)
+    players, games = [], {}
+    for slot, (deal, seats, seed) in enumerate(cases):
+        player = copy(policy)
+        player.stream = streams.streams[slot]
+        players.append(player)
+        games[slot] = play_turns(deal, seats, player, DanLMPlayer(model), random.Random(seed))
+    answers = [None] * len(cases)
+    results = [None] * len(cases)
+    with actor.cache.frozen_weights():
+        while games:
+            slots, seats, rounds, obs, moves = [], [], [], [], []
+            for slot in list(games):
+                try:
+                    engine, state, actions = games[slot].send(answers[slot])
+                except StopIteration as finished:
+                    results[slot] = finished.value
+                    del games[slot]
+                    continue
+                players[slot].verify_stream(state)
+                seat = int(state.to_move)
+                slots.append(slot)
+                seats.append(seat)
+                rounds.append(state.round_index)
+                obs.append(state.observation(seat))
+                moves.append([engine.encode_action(a, state, seat) for a in actions])
+            if slots:
+                offsets = np.cumsum([0] + [len(row) for row in moves])
+                choices = actor.act_history(np.asarray(slots), np.asarray(seats), np.stack(obs),
+                                            np.concatenate(moves), offsets, np.asarray(rounds))
+                for slot, choice in zip(slots, choices, strict=True):
+                    answers[slot] = int(choice)
+    return results
+
+
+def _run_deals(job: list[dict], *, batched: bool = False) -> tuple[dict, list[dict]]:
     """Both legs of each deal, as ``eval.danlm.arena`` leg records."""
     policy, danlm = _WORKER["policy"], _WORKER["danlm"]
-    out = []
+    cases, labels = [], []
     for item in job:
         deal = deal_from_json(item["deal"])
         for leg, seats in SEATINGS:
-            r = play_round(deal, seats, policy, danlm, random.Random(item["seed"]))
-            out.append({"id": f"deal-{item['index']}/{leg}", "status": "ok", "seats": list(seats),
-                        "finish_order": r["order"], "rewards": r["returns"],
-                        "decisions": r["decisions"], "tribute": r["tribute"], "failure": None,
-                        "danlm_declared_wild": r["declared_wild"],
-                        "divergences": {"counts": {}, "samples": {}}})
+            cases.append((deal, seats, item["seed"]))
+            labels.append((f"deal-{item['index']}/{leg}", seats))
+    if batched:
+        results = _play_batch(cases, policy, danlm.model)
+    else:
+        results = [play_round(deal, seats, policy, danlm, random.Random(seed))
+                   for deal, seats, seed in cases]
+    out = [{"id": name, "status": "ok", "seats": list(seats),
+            "finish_order": r["order"], "rewards": r["returns"],
+            "decisions": r["decisions"], "tribute": r["tribute"], "failure": None,
+            "danlm_declared_wild": r["declared_wild"],
+            "divergences": {"counts": {}, "samples": {}}}
+           for (name, seats), r in zip(labels, results, strict=True)]
     return {"checkpoint_name": policy.name, "checkpoint_id": getattr(policy, "checkpoint_id", None),
             "policy_id": getattr(policy, "policy_id", None)}, out
 
@@ -71,12 +128,17 @@ def _run_deals(job: list[dict]) -> tuple[dict, list[dict]]:
 def run_duplicate(checkpoint: str, deals: int, seed: int, workers: int = 1,
                   tribute_fraction: float = 0.5, *, weights: str | None = None,
                   deal_offset: int = 0, torch_threads: int = 1, chunk: int = 4,
-                  bootstrap_samples: int = 2000) -> dict:
+                  bootstrap_samples: int = 2000, batch_size: int | None = None) -> dict:
     from eval.inputs import danlm_inputs
     from infra.history_artifacts import engine_digest, source_identity
 
     if deals < 1 or deal_offset < 0:
         raise ValueError("positive deal count and nonnegative offset required")
+    if batch_size is not None:
+        if type(batch_size) is not int or batch_size < 1:
+            raise ValueError("batch size must be a positive number of duplicate deals")
+        chunk = batch_size
+    run = partial(_run_deals, batched=batch_size is not None)
     files = danlm_inputs(checkpoint, Path(weights) if weights else default_weights_path())
     deal_specs = generate_deals(deal_offset + deals, seed, tribute_fraction)[deal_offset:]
     items = [{"index": j, "deal": deal_to_json(deal), "seed": seed + deal_offset + j}
@@ -85,7 +147,7 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, workers: int = 1,
     started = time.monotonic()
     if workers <= 1:
         _init_worker(checkpoint, weights, torch_threads)
-        identity, records = collect_chunks(map(_run_deals, jobs))
+        identity, records = collect_chunks(map(run, jobs))
     else:
         from concurrent.futures import ProcessPoolExecutor
         import multiprocessing
@@ -93,7 +155,7 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, workers: int = 1,
         context = multiprocessing.get_context("spawn")
         with ProcessPoolExecutor(workers, mp_context=context, initializer=_init_worker,
                                  initargs=(checkpoint, weights, torch_threads)) as pool:
-            identity, records = collect_chunks(pool.map(_run_deals, jobs))
+            identity, records = collect_chunks(pool.map(run, jobs))
     elapsed = time.monotonic() - started
     summary = {"mode": "duplicate", "checkpoint": checkpoint, **identity,
                "engine_digest": engine_digest(),
@@ -116,6 +178,8 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, workers: int = 1,
                           "danlm_declared_wild did not count engine-provided declarations.",
                "evaluator": {"backend": "eval.danlm.pure_arena", "device": "cpu",
                              "workers": workers, "torch_threads": torch_threads}}
+    if batch_size is not None:
+        summary["evaluator"].update(batch_size=batch_size, kv_cache=True)
     if deal_offset:
         summary["deal_set_note"] = (f"deals {deal_offset}..{deal_offset + deals - 1} of the "
                                     "seed's sequence; per_deal 'deal' indices are relative")
@@ -146,6 +210,9 @@ def merge(reports: list[dict], bootstrap_samples: int = 2000, *,
     has_counts = "danlm_declared_wild" in shards[0][0]["legs"][0]
     has_order = "finish_order" in shards[0][0]["legs"][0]
     for report, rows in zip(reports, shards):
+        for key in ("batch_size", "kv_cache"):
+            if report.get("evaluator", {}).get(key) != first.get("evaluator", {}).get(key):
+                raise ValueError(f"shards differ in evaluator {key}")
         for key in _SAME:
             if report.get(key) != first.get(key):
                 raise ValueError(f"shards differ in {key}: {report.get(key)!r} vs {first.get(key)!r}")
@@ -224,6 +291,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--seed", type=int, default=2026111001)
     p.add_argument("--tribute-fraction", type=float, default=0.5)
     p.add_argument("--workers", type=int, default=1)
+    p.add_argument("--batch-size", type=int,
+                   help="group this many duplicate deals per worker for greedy Borel play")
     p.add_argument("--threads", type=int, default=1, help="torch threads per worker")
     p.add_argument("--deal-offset", type=int, default=0,
                    help="first deal of the seed's sequence to play (for shards)")
@@ -253,7 +322,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         report = run_duplicate(args.checkpoint, args.deals, args.seed, args.workers,
                                args.tribute_fraction, weights=args.weights,
-                               deal_offset=args.deal_offset, torch_threads=args.threads)
+                               deal_offset=args.deal_offset, torch_threads=args.threads,
+                               batch_size=args.batch_size)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     ci = report["levels_per_round_ci95"] or [float("nan")] * 2
