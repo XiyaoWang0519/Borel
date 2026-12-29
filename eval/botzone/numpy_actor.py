@@ -11,6 +11,8 @@ The Lemma/Theorem structure adds the 15-rank private frontend and the
 candidate rank readout (``train.history_rank_encoder``) and per-round
 summaries (``train.history_round_summary``): the decoder then reads
 ``[BOS, summaries of the finished rounds, the current round's events]``.
+Borel 2 uses that same memory for its private belief grid and seat reviews
+(``train.history_grid``). Only the acting seat's decision carries the grid.
 The auxiliary heads and the response head never enter the policy's scores at
 inference and are not exported. ``eval/botzone/export.py`` writes the
 weights (FP32, or FP16 storage that is widened to FP32 at each use);
@@ -20,7 +22,7 @@ NumPy only, Python 3.6 compatible.
 """
 import json
 import math
-from typing import Mapping, Sequence
+from typing import Mapping, NamedTuple, Sequence, Union
 
 import numpy as np
 
@@ -39,6 +41,24 @@ def _softmax(x: np.ndarray) -> np.ndarray:
     x = x - x.max(-1, keepdims=True)
     e = np.exp(x)
     return e / e.sum(-1, keepdims=True)
+
+
+def _gelu(x: np.ndarray) -> np.ndarray:
+    """The grid uses the erf form of torch.nn.GELU. NumPy has no erf ufunc."""
+    scaled = (x * np.float32(1.0 / math.sqrt(2))).ravel()
+    erf = np.fromiter(map(math.erf, scaled), dtype=np.float32, count=x.size)
+    return (0.5 * x) * (1.0 + erf.reshape(x.shape))
+
+
+class _GridContext(NamedTuple):
+    """Decision-local slots and the same public memory used by the decoder."""
+    slots: np.ndarray
+    keys: np.ndarray
+    values: np.ndarray
+    seat_bias: np.ndarray
+
+
+RankInput = Union[np.ndarray, _GridContext]
 
 
 def sinusoidal(length: int, width: int) -> np.ndarray:
@@ -78,6 +98,7 @@ OBS_DIM = 1849
 OBS_LEVELS = 748
 RANK_SLOTS = 15
 RANK_TOKENS = 16
+GRID_CELLS = SEATS * RANK_SLOTS
 CARD_PLANE_STARTS = (0, 54, 108, 162, 216, 270, 324, 378, 432, 486, 540, 594,
                      805, 859, 968, 1022, 1122, 1176, 1276, 1330,
                      1439, 1501, 1563, 1625, 1687, 1741, 1795)
@@ -128,13 +149,26 @@ def validate_architecture(config: dict) -> None:
     trunk, optional leaky units, hidden norms, observation masking, candidate
     afterstate and candidate context). The decoder actor may also have the
     Lemma/Theorem parts: the candidate router with independent rounds, the
-    15-rank private frontend, the candidate rank readout and round summaries."""
+    15-rank private frontend, the candidate rank readout and round summaries,
+    plus the Borel 2 grid with four router rounds and eight board slots."""
     if config.get("architecture") == "borel3":
         raise ValueError("the NumPy player does not implement Borel 3")
-    if config.get("grid_layers"):
-        raise ValueError("the NumPy player does not implement the belief grid")
     hidden = int(config.get("private_hidden", 0))
     router = int(config.get("candidate_router_rounds", 0))
+    grid = int(config.get("grid_layers", 0))
+    if grid:
+        if (grid < 0 or int(config.get("grid_width", 128)) < 1 or not hidden
+                or not config.get("candidate_rank_readout") or not config.get("round_summary_tokens")
+                or not config.get("candidate_afterstate") or router != 4
+                or int(config.get("candidate_router_slots", 8)) != 8):
+            raise ValueError("the belief grid needs positive dimensions, rank readout, round "
+                             "summaries, afterstates and four router rounds with eight slots")
+        spec = config.get("grid_reviews", "1,3")
+        if not isinstance(spec, str):
+            raise ValueError("grid_reviews must be a comma-separated string")
+        reviews = spec.split(",") if spec else []
+        if not set(reviews) <= {"1", "2", "3"} or len(reviews) != len(set(reviews)):
+            raise ValueError("grid_reviews must list unique rounds from 1,2,3 or be empty")
     if router > 0:
         if not hidden:
             raise ValueError("the NumPy actor implements candidate_router only on the decoder "
@@ -289,6 +323,10 @@ class NumpyHistoryActor(object):
         self.rank_readout = bool(config.get("candidate_rank_readout"))
         self.summary_tokens = int(config.get("round_summary_tokens", 0))
         self.summary_layers = int(config.get("round_summary_layers", 2))
+        self.grid_layers = int(config.get("grid_layers", 0))
+        if self.grid_layers:
+            self.grid_width = int(config.get("grid_width", 128))
+            self.grid_reviews = frozenset(int(i) for i in config.get("grid_reviews", "1,3").split(",") if i)
         prob = self.w.get("obs_mask_prob")
         if prob is not None and float(prob) != 1.0:
             raise ValueError("weights saved during the removed observation-mask warmup "
@@ -411,8 +449,8 @@ class NumpyHistoryActor(object):
 
     def _sdpa(self, q: np.ndarray, k: np.ndarray, v: np.ndarray, bias: np.ndarray
               ) -> np.ndarray:
-        """``softmax(q k^T / sqrt(depth) + bias) v`` per head: ``[heads, Q, depth]``."""
-        scores = np.matmul(q, k.transpose(0, 2, 1)) / np.float32(math.sqrt(q.shape[-1]))
+        """``softmax(q k^T / sqrt(depth) + bias) v`` on the last two axes."""
+        scores = np.matmul(q, k.swapaxes(-1, -2)) / np.float32(math.sqrt(q.shape[-1]))
         return np.matmul(_softmax(scores + bias), v)
 
     # -- round summaries (``train.history_round_summary``) ----------------------------
@@ -545,6 +583,57 @@ class NumpyHistoryActor(object):
                                   e + ".out_ln"), self.slope)
         return private, tokens[:RANK_SLOTS]
 
+    # -- Borel 2 belief grid (train.history_grid) ------------------------------------
+
+    def _grid_axis(self, cells: np.ndarray, name: str) -> np.ndarray:
+        """Mix the last slot axis of [seats, ranks, D] or [ranks, seats, D]."""
+        flat = cells.reshape(-1, self.grid_width)
+        qkv = self._linear(self._norm(flat, name + ".qkv.0"), name + ".qkv.1")
+        q, k, v = np.split(qkv.reshape(cells.shape[:2] + (-1,)), 3, axis=-1)
+        mixed = self._sdpa(q, k, v, 0.0).reshape(flat.shape)
+        return cells + self._linear(mixed, name + ".out").reshape(cells.shape)
+
+    def _grid(self, state: np.ndarray, ranks: np.ndarray, memory: np.ndarray,
+              pos_seat: np.ndarray, seat: int):
+        """The first four readers see BOS and their own events. The rest see all."""
+        keys, values = np.split(self._linear(memory, "grid.history_kv"), 2, axis=-1)
+        relative = (pos_seat - 1 - seat) % SEATS
+        allowed = np.arange(SEATS)[:, None] == relative[None]
+        allowed[:, 0] = True
+        bias = np.where(allowed, np.float32(0.0), np.float32(-np.inf))
+        queries = self._linear(state, "grid.readers").reshape(8, self.grid_width)
+        readers = queries + self._sdpa(queries, keys, values,
+                                       np.concatenate([bias, np.zeros_like(bias)]))
+        cells = (self._linear(ranks, "grid.rank")[None] + readers[:SEATS, None]
+                 + readers[SEATS:].mean(0))
+        for i in range(self.grid_layers):
+            p = "grid.layers.%d" % i
+            cells = self._grid_axis(cells, p + ".row")
+            cells = self._grid_axis(cells.transpose(1, 0, 2), p + ".column")
+            flat = cells.reshape(-1, self.grid_width)
+            hidden = _gelu(self._linear(self._norm(flat, p + ".ff.0"), p + ".ff.1"))
+            cells = (flat + self._linear(hidden, p + ".ff.3")).reshape(cells.shape).transpose(1, 0, 2)
+        slots = self._norm(np.concatenate([cells.reshape(-1, self.grid_width), readers]), "grid.norm")
+        readers = slots[GRID_CELLS:]
+        players = readers[:SEATS] + slots[:GRID_CELLS].reshape(SEATS, RANK_SLOTS, -1).mean(1)
+        summary = np.concatenate([players, readers[SEATS:]]).reshape(-1)
+        return state + self._linear(summary, "grid.to_state"), _GridContext(slots, keys, values, bias)
+
+    def _grid_exchange(self, index: int, board: np.ndarray, slots: np.ndarray,
+                       context: _GridContext):
+        """Review history by relative seat, write back between rounds, then read."""
+        if index in self.grid_reviews:
+            p = "grid.review_query.%d" % index
+            query = self._linear(self._norm(board, p + ".0"), p + ".1")
+            reviews = self._sdpa(query[:, None], context.keys, context.values, context.seat_bias)
+            board = board + self._linear(reviews.reshape(len(board), -1), "grid.review_out")
+        if index:
+            kv = self._linear(self._norm(board, "grid.write_kv.0"), "grid.write_kv.1")
+            keys, values = np.split(kv, 2, axis=-1)
+            slots = slots + self.w["grid.write_gate"] * self._sdpa(slots, keys, values, 0.0)
+        query = self._linear(self._norm(board, "grid.read_query.0"), "grid.read_query.1")
+        return board + self._linear(self._sdpa(query, slots, slots, 0.0), "grid.read_out"), slots
+
     # -- the decision state ---------------------------------------------------------
 
     def decision(self, encoded: np.ndarray, obs: np.ndarray, seat: int, round_index: int = 0,
@@ -556,8 +645,8 @@ class NumpyHistoryActor(object):
         single-reader actor reads neither positions nor ``round_index``.
         ``public_prefix`` is the number of public events seen; it defaults to
         ``len(encoded) - 1``, which is that number unless the memory holds round
-        summaries. ``rank_tokens`` is None
-        unless the actor has the rank field frontend."""
+        summaries. ``rank_tokens`` is None without a rank frontend. For Borel 2
+        it carries a private grid context into this decision's scorer."""
         w = self.w
         width, heads = self.width, self.heads
         depth = width // heads
@@ -582,7 +671,10 @@ class NumpyHistoryActor(object):
             readout = self._norm(base + hidden, "output_norm")
             combined = self._norm(np.concatenate([private, readout], 1), "trunk_norm")
             trunk = self._linear(_act(self._linear(combined, "trunk.0"), self.slope), "trunk.2")
-            return self._norm(private + trunk, "state_norm")[0], rank_tokens
+            state = self._norm(private + trunk, "state_norm")[0]
+            if self.grid_layers:
+                return self._grid(state, rank_tokens, encoded, positions[0], seat)
+            return state, rank_tokens
         query = (self._mlp(self.private_input(obs, seat, public_prefix)[None], "private", 2)
                  + w["seat.weight"][seat][None])
         kv = self._linear(encoded, "kv_proj")
@@ -622,7 +714,7 @@ class NumpyHistoryActor(object):
         return (self.w["cand_rank_gate"] * self._norm(share.dot(proj), "cand_rank_norm")
                 * (total > 0).astype(np.float32))
 
-    def _router(self, state: np.ndarray, x: np.ndarray) -> np.ndarray:
+    def _router(self, state: np.ndarray, x: np.ndarray, grid: _GridContext = None) -> np.ndarray:
         """``CandidateBoardRouter`` (independent rounds) for one decision's candidates.
 
         Every per-candidate step is row-wise except the report attention, which only
@@ -655,7 +747,11 @@ class NumpyHistoryActor(object):
 
         b = lin(state[None], r + ".board_in_proj").reshape(slots, width)
         g_b, g_x = w[r + ".g_b"], w[r + ".g_x"]
+        if grid is not None:
+            grid_slots = grid.slots
         for t in range(self.router_rounds):
+            if grid is not None:
+                b, grid_slots = self._grid_exchange(t, b, grid_slots, grid)
             p = "%s.rounds.%d" % (r, t)
             # Candidates report to the board slots: softmax across the candidates.
             k_proj, v_proj = dense(p + ".k_proj_x"), dense(p + ".v_proj_x")
@@ -702,10 +798,17 @@ class NumpyHistoryActor(object):
 
     def candidate_logits(self, state: np.ndarray, cand: np.ndarray,
                          obs: np.ndarray = None, chunk: int = 512,
-                         rank_tokens: np.ndarray = None) -> np.ndarray:
+                         rank_tokens: RankInput = None) -> np.ndarray:
         """One logit per candidate of one decision. ``obs`` (unmasked) is needed
         with ``candidate_afterstate``, ``rank_tokens`` (``decision``) with
         ``candidate_rank_readout``."""
+        grid = None
+        if self.grid_layers:
+            if not isinstance(rank_tokens, _GridContext):
+                raise ValueError("belief grid requires this decision's grid context")
+            grid = rank_tokens
+            cells = grid.slots[:GRID_CELLS].reshape(SEATS, RANK_SLOTS, self.grid_width)
+            rank_tokens = self._linear(cells.transpose(1, 0, 2).reshape(RANK_SLOTS, -1), "grid.to_rank")
         if self.rank_readout and rank_tokens is None:
             raise ValueError("candidate_rank_readout requires rank_tokens")
         cand = np.asarray(cand, dtype=np.float32)
@@ -726,7 +829,7 @@ class NumpyHistoryActor(object):
             x += self._linear(state[None], "candidate_router.state_to_cand")
             if self.rank_readout:
                 x += self.rank_addon(rank_tokens, cand)
-            return self._router(state, x)
+            return self._router(state, x, grid)
         if self.context:
             context = actions.max(0)[None]
         logits = np.empty(len(actions), dtype=np.float32)
@@ -741,7 +844,7 @@ class NumpyHistoryActor(object):
         return logits
 
     def score_actions(self, context: np.ndarray, actions: Sequence, state,
-                      obs: np.ndarray = None, rank_tokens: np.ndarray = None) -> np.ndarray:
+                      obs: np.ndarray = None, rank_tokens: RankInput = None) -> np.ndarray:
         """Score every legal action of ``state`` (pyengine) for the seat to move."""
         from . import pyengine as pe
         cand = np.stack([pe.encode_action(a, state, state.to_move) for a in actions])

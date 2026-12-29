@@ -437,7 +437,7 @@ Steps, in order:
    | `history_paged_attention.py`, `history_paged_attention_kernel.py` | Only if the encoder's **attention** itself changes: they recompute it straight from the cache pages (FP32, head depths in `DEPTHS`). `require_triton` refuses what they do not support |
    | Round summaries, `round_summary_tokens > 0` (all of the above) | Implemented in the reference forward, `BatchedHistoryCache`, `PagedHistoryCache` (page span, decoder K/V pages), learner prefill, the merged snapshot encoder and its decoder K/V, the collector and the learner. The DanLM `SlabHistoryCache` serves round 0 only. The NumPy player requires a decoder actor. The forked search cache rejects round summaries |
    | Rank field frontend, `private_rank_layers > 0` | The reference model and the merged snapshot head (`rk.*` / `rr.*` stacked tensors, each layer's two attention bias tables pre-assembled per round level when a slot is written; `rank_field_stacked`). NumPy Botzone supports the rank frontend on decoder actors, including candidate rank readout with the router. `tests/test_history_rank_encoder.py` checks export |
-   | `eval/botzone/numpy_actor.py` | Pure NumPy actor for Botzone. `validate_architecture` rejects the Borel 2 belief grid and Borel 3 at export and load. For a supported extension, check `POLICY_PREFIXES` in `eval/botzone/export.py` and add parity coverage in `tests/test_botzone.py` |
+   | `eval/botzone/numpy_actor.py` | Pure NumPy actor for Botzone, including the Borel 2 grid and seat reviews. `validate_architecture` rejects Borel 3 at export and load. For a supported extension, check `POLICY_PREFIXES` in `eval/botzone/export.py` and add parity coverage in `tests/test_botzone.py` |
 
 6. **Callers of the scorer.** Check these when `candidate_logits` / `candidate_outputs`
    gain an argument (verify with `grep -rn "candidate_" train eval play`):
@@ -563,8 +563,8 @@ IEEE FP32 by default and TF32 with `--tf32` on NVIDIA Ampere or newer. For
 grid depths above 64, the seat-review K/V backward kernel uses four warps on
 GPUs with less than 80 KiB of opt-in shared memory per block (including T4)
 and eight elsewhere. This keeps the original FP32 arithmetic and tile sizes.
-Learner graphs cover the existing encoders. NumPy Botzone export still
-rejects grid actors.
+Learner graphs cover the existing encoders. The [NumPy Botzone player](../eval/README.md#deployment-not-evaluation-botzone)
+recomputes the private grid for each decision without the teaching head.
 
 The optional teaching head reads the grid entering round 4. It predicts the
 16 normalized, detached critic slots before flattening. PPO logs `teaching_loss`

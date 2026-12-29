@@ -947,7 +947,10 @@ therefore still needs that setup or new code. Background: [play-support review](
   against torch on Lemma u7688 and Theorem u5828 (1,000 decisions each, all argmaxes equal). Export with
   `python -m eval.botzone.export CHECKPOINT OUT.npz` and package with
   `python -m eval.botzone.pack --single-file`. The earlier Theorem u36456 played with full FP32
-  precision. The NumPy player rejects Borel 2 grid models. See
+  precision. The NumPy player also runs the Borel 2 grid and seat reviews.
+  Build the weights and player together. Before any submission, compare locally
+  with `python -m eval.botzone.judge --weights OUT.npz --reference CHECKPOINT --games 60`.
+  Check the agreement counts, illegal responses and fallback notes. See
   [action-set-and-botzone](topics/action-set-and-botzone.md).
 - **Play server.** [play/README.md](../play/README.md). Normal play defaults to `0.0.0.0` and a local Sketch u36000 file.
   Pass `--host 127.0.0.1` for local play and `--checkpoint` to select a downloaded model.

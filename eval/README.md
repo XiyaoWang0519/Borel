@@ -125,8 +125,8 @@ actor files. For trusted training files the adapter maps the checkpoint on CPU
 and builds only the actor. `checkpoint_id` identifies tensors for calibration.
 `policy_id` also binds the model config, token schema, tribute and sampling mode.
 For Borel 2, the policy loader removes the training-only critic prediction
-head before computing the inference digest and exporting. NumPy Botzone
-export rejects the grid.
+head before computing the inference digest and exporting. The Botzone
+export includes the grid and omits all training heads.
 Track the file digest separately. A matching ID does not authenticate a file.
 
 `rerun` reads both training checkpoints and verified `.actor.pt` files. New exports
@@ -208,14 +208,17 @@ git archive 95e8bd1 | tar -x -C "$old"
 A player for the Botzone platform, which has NumPy but cannot load the native engine or
 a usable PyTorch. `pyengine.py` is therefore an **intentional duplicate** of parts of
 the C++ rules, move generator and encoders, checked against `gd` by tests.
-`numpy_actor.py` implements three architectures: the earlier single-reader actor, the
-decoder actor of the Nov 30, 2026 run (Sketch: private trunk, multi-slot private decoder,
-leaky units, hidden norms, masked observation, candidate afterstate and context), and,
-since Dec 8, 2026, the Lemma/Theorem structure on top of it (candidate router, rank
-frontend with the candidate rank readout, round summaries). `validate_architecture`
-rejects anything else (a decoder without the private trunk or the reverse, a router or
-rank frontend without the private trunk) both at export and at load; `tests/test_botzone.py` checks all three against the torch
-actor, across several rounds for summary actors. `export.py --dtype float16` stores the
+`numpy_actor.py` supports the earlier single-reader actor, Sketch's private trunk and
+decoder, the Lemma/Theorem router, rank frontend and round summaries, and the Borel 2
+belief grid. The grid reads the same public memory as the decoder. Its 60 seat/rank
+cells and eight readers belong to one decision. Pass the context returned by
+`decision` directly to `candidate_logits` as `rank_tokens`. The four router rounds
+read the grid, review seat histories as configured and write back between rounds.
+Use the matching player and weights together. Older players reject grid exports.
+
+`validate_architecture` checks dependencies at export and load. Borel 3 is unsupported.
+`tests/test_botzone.py` checks the NumPy and torch scores, including multiple rounds
+for summary actors and repeated use of one grid context. `export.py --dtype float16` stores the
 weights at half size; the actor widens each one to float32 when it is used. Search and
 `IncrementalStream` refuse round-summary actors. A Botzone game is one deal, so a summary
 actor sees an empty past (and, on a deal that opens with tribute, one empty summarized

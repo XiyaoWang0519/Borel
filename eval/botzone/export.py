@@ -21,7 +21,7 @@ POLICY_PREFIXES = ("bos", "public.", "round_embedding.", "phase_embedding.", "st
                    "fusion.", "private_decoder.", "query_proj.", "trunk.", "trunk_norm.",
                    "state_norm.", "obs_mask_prob", "candidate_router.", "rank_encoder.",
                    "cand_rank_proj.", "cand_rank_norm.", "cand_rank_gate",
-                   "round_summarizer.")
+                   "round_summarizer.", "grid.")
 WEIGHT_DTYPES = ("float32", "float16")
 
 

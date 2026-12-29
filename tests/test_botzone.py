@@ -27,6 +27,7 @@ from eval.botzone.protocol import (
     physical_claim,
     reading_ranks,
 )
+from tests.support.grid import grid_match as grid_match
 from train.history_model import (
     DecisionInputs,
     HistoryPolicyConfig,
@@ -68,10 +69,14 @@ LEMMA = HistoryPolicyConfig(width=32, layers=2, heads=4, action_width=24, fusion
                             round_summary_layers=2, private_rank_layers=2,
                             private_rank_width=24, private_rank_heads=4,
                             candidate_rank_readout=True)
+BOREL2 = replace(LEMMA, candidate_router_rounds=4, candidate_router_slots=8,
+                 round_summary_tokens=4, grid_layers=2, grid_width=16,
+                 critic_rank_layers=1, critic_rank_width=32, critic_rank_heads=4,
+                 critic_teaching=True)
 # The rank frontend alone feeds the private state; no router, no candidate readout.
 RANK_FIELD = replace(DECODER, private_obs_mode="full", private_rank_layers=2,
                      private_rank_width=24, private_rank_heads=4)
-CONFIGS = {"single_reader": SMALL, "decoder": DECODER, "lemma": LEMMA,
+CONFIGS = {"single_reader": SMALL, "decoder": DECODER, "lemma": LEMMA, "borel2": BOREL2,
            "rank_field": RANK_FIELD}
 
 # Exercise process startup and packaging once with the full feature set.
@@ -264,17 +269,54 @@ def test_numpy_actor_matches_torch(player, rounds=1):
     assert all(compared.get(r, 0) >= 20 for r in range(rounds)), compared
 
 
-def test_round_summaries_match_torch_across_rounds(tmp_path):
+@pytest.mark.parametrize("model", [LEMMA, BOREL2], ids=["lemma", "borel2"])
+def test_round_summaries_match_torch_across_rounds(tmp_path, model):
     """Rounds 1.. read the summaries of the finished rounds; also with fewer kept rounds
     (``max_rounds``) than finished ones."""
     torch.set_num_threads(1)
     for max_rounds in (16, 2):
-        actor, critic = fresh_player(replace(LEMMA, max_rounds=max_rounds), seed=11)
+        actor, critic = fresh_player(replace(model, max_rounds=max_rounds), seed=11)
         spread(actor)
         path, weights = tmp_path / f"r{max_rounds}.pt", tmp_path / f"r{max_rounds}.npz"
         save_history_checkpoint(path, checkpoint_payload(actor, critic, lineage="test", seed=11))
         export(path, weights)
         test_numpy_actor_matches_torch((actor, path, weights), rounds=4)
+
+
+@pytest.mark.parametrize("reviews", ["", "2", "1,3"])
+def test_grid_context_is_private_and_reusable(match, tmp_path, reviews):
+    """Interleave two decisions and score the first again, including pass."""
+    from tests.support.grid import grid_streams
+
+    torch.set_num_threads(1)
+    actor, critic = fresh_player(replace(BOREL2, grid_reviews=reviews), seed=19)
+    spread(actor)
+    path, archive = tmp_path / "grid.pt", tmp_path / "grid.npz"
+    save_history_checkpoint(path, checkpoint_payload(actor, critic, lineage="grid", seed=19))
+    export(path, archive)
+    with np.load(archive, allow_pickle=False) as weights:
+        keys = {k for k in actor.state_dict() if k.startswith("grid.")}
+        assert keys and keys.issubset(weights.files)
+        assert not any(k.startswith(("teaching_head.", "critic.", "response_head.")) for k in weights)
+    player = NumpyHistoryActor.load(archive)
+    history, records = match
+    rnd, prefix, seat, obs, cand = records[-1]
+    stream, = grid_streams(history, [prefix])
+    encoded, positions = player.memory(*stream.arrays(), rnd)
+    public = encoded.copy()
+    state, context = player.decision(encoded, obs, seat, rnd, positions)
+    original = context.slots.copy()
+    expected = torch_logits(actor, stream, obs, seat, cand, rnd)
+    with pytest.raises(ValueError, match="grid context"):
+        player.candidate_logits(state, cand, obs, rank_tokens=original)
+    first = player.candidate_logits(state, cand, obs, rank_tokens=context)
+    np.testing.assert_allclose(first, expected, atol=2e-5, rtol=1e-4)
+    _, _, other_seat, other_obs, _ = records[0]
+    player.decision(encoded, other_obs, other_seat, rnd, positions)
+    again = player.candidate_logits(state, cand, obs, rank_tokens=context)
+    np.testing.assert_array_equal(again, first, strict=True)
+    np.testing.assert_array_equal(context.slots, original)
+    np.testing.assert_array_equal(encoded, public)
 
 
 def test_botzone_tribute_deal_reads_an_empty_past(player):

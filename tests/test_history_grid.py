@@ -33,8 +33,15 @@ def test_grid_config_and_rejections():
         with pytest.raises(ValueError):
             config(**changes)
     model = config().policy_config()
-    with pytest.raises(ValueError, match="grid"):
-        validate_architecture(config_record(model))
+    record = config_record(model)
+    validate_architecture(record)
+    for change in (dict(grid_reviews="3,3"), dict(grid_reviews="4"), dict(grid_reviews=None),
+                   dict(grid_width=0), dict(grid_layers=-1),
+                   dict(candidate_rank_readout=False), dict(round_summary_tokens=0),
+                   dict(candidate_afterstate=False), dict(candidate_router_rounds=3),
+                   dict(candidate_router_slots=4)):
+        with pytest.raises(ValueError, match="grid"):
+            validate_architecture({**record, **change})
 
 
 @torch.no_grad()
