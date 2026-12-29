@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 
 from eval.danlm.results import checked_rows
-from eval.pair_stats import bootstrap_interval, ladder_points
+from eval.pair_stats import bootstrap_interval, duplicate_return, ladder_points
 
 # A leg's net level gain is within [-3, 3], so a deal score is too and a
 # difference of two deal scores is within [-6, 6].
@@ -50,12 +50,8 @@ def _recorded(value: object) -> bool:
 def _team_zero_return(leg: dict) -> int:
     """Both evaluators use ownerless rounds, including lineage deals at A."""
     order = leg.get("order") if isinstance(leg, dict) else None
-    if (not isinstance(order, (list, tuple)) or len(order) != 4
-            or any(type(s) is not int for s in order) or sorted(order) != [0, 1, 2, 3]):
-        raise ValueError("invalid duplicate finishing order")
-    team = order[0] % 2
-    gain = 4 - order.index((order[0] + 2) % 4)
-    net = gain if team == 0 else -gain
+    net = duplicate_return(order)
+    team, gain = int(net < 0), abs(net)
     returns = leg.get("seat_return")
     if (type(leg.get("winning_team")) is not int or leg["winning_team"] != team
             or type(leg.get("gain")) is not int or leg["gain"] != gain

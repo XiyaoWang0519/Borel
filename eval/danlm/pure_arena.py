@@ -104,7 +104,7 @@ def run_duplicate(checkpoint: str, deals: int, seed: int, workers: int = 1,
                "deal_offset": deal_offset, "deal_set_sha256": deal_set_sha256(deal_specs),
                "source_sha256": source_identity()["source_sha256"],
                "elapsed_seconds": elapsed,
-               **score_duplicate(records, len(deal_specs), seed, bootstrap_samples),
+               **score_duplicate(records, len(deal_specs), seed, bootstrap_samples, include_order=True),
                "decisions": sum(r["decisions"] for r in records),
                "danlm_declared_wild_choices": sum(r["danlm_declared_wild"] for r in records),
                "reading": "levels_per_round is our team's mean net level gain per round over "
@@ -144,6 +144,7 @@ def merge(reports: list[dict], bootstrap_samples: int = 2000, *,
     deal_specs = generate_deals(total, first["seed"], first["tribute_fraction"])
     per_deal, expected = [], 0
     has_counts = "danlm_declared_wild" in shards[0][0]["legs"][0]
+    has_order = "finish_order" in shards[0][0]["legs"][0]
     for report, rows in zip(reports, shards):
         for key in _SAME:
             if report.get(key) != first.get(key):
@@ -156,6 +157,8 @@ def merge(reports: list[dict], bootstrap_samples: int = 2000, *,
         shard = deal_specs[expected:expected + report["deals"]]
         if report["deal_set_sha256"] != deal_set_sha256(shard):
             raise ValueError(f"wrong deal set for shard at offset {expected}")
+        if any(("finish_order" in leg) != has_order for row in rows for leg in row["legs"]):
+            raise ValueError("mixed duplicate finishing order records across shards")
         counts = [leg["danlm_declared_wild"] for row in rows for leg in row["legs"]
                   if "danlm_declared_wild" in leg]
         if len(counts) != (2 * len(rows) if has_counts else 0):

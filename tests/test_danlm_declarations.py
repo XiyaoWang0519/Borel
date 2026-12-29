@@ -120,6 +120,14 @@ def test_pure_arena_counts_shards_and_cancelling_leg_differences(tmp_path, monke
     legs = [leg for row in report["per_deal"] for leg in row["legs"]]
     assert sum(leg["danlm_declared_wild"] for leg in legs) == report["danlm_declared_wild_choices"] > 0
     assert all(leg["divergences"] == {} for leg in legs)
+    assert all(sorted(leg["finish_order"]) == [0, 1, 2, 3] for leg in legs)
+    legacy = copy.deepcopy(parts)
+    for part in legacy:
+        for leg in part["per_deal"][0]["legs"]:
+            del leg["finish_order"]
+    assert pure_arena.merge(legacy)["levels_per_round"] == report["levels_per_round"]
+    with pytest.raises(ValueError, match="mixed.*finishing order"):
+        pure_arena.merge([legacy[0], parts[1]])
     with pytest.raises(ValueError, match="declaration count"):
         pure_arena.merge([dict(parts[0], danlm_declared_wild_choices=99)])
     old = copy.deepcopy(parts)
@@ -130,12 +138,14 @@ def test_pure_arena_counts_shards_and_cancelling_leg_differences(tmp_path, monke
     assert pure_arena.merge(old)["levels_per_round"] == report["levels_per_round"]
     with pytest.raises(ValueError, match="mixed"):
         pure_arena.merge([old[0], parts[1]])
+    # Construct two different results where both swapped legs cancel.
     a, b = copy.deepcopy(report), copy.deepcopy(report)
     for result, scores in ((a, [1, -1]), (b, [-2, 2])):
         row = result["per_deal"][0]
         row.update(score=0, round_wins=1)
         for leg, score in zip(row["legs"], scores):
-            leg.update(reward=score, round_win=score > 0)
+            order = [0, 1, 3, 2] if abs(score) == 1 else [1, 0, 3, 2]
+            leg.update(reward=score, round_win=score > 0, finish_order=order)
     diff = pure_arena.compare(a, b)
     assert diff["legs_with_a_different_reward"] == 2
     assert diff["deals_with_a_different_leg_reward"] == 1

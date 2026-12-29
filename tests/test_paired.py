@@ -69,6 +69,25 @@ def test_score_duplicate_keeps_every_deal_and_its_failures():
     assert rows[0]["legs"][0]["divergences"] == {"our_candidate_unmatched": 2}
 
 
+def test_duplicate_finishing_order_checks_both_seatings_and_missing_data():
+    a, b = leg(0, "a", 2), leg(0, "b", 3, first=1)
+    b["finish_order"] = [1, 3, 2, 0]
+    report = score_duplicate([a, b], 1, 11, include_order=True)
+    report.update(checkpoint="fixture", deals=1, seed=11, danlm="test")
+    assert paired._danlm_scores(report).scores[0] == 2.5
+    second = report["per_deal"][0]["legs"][1]
+    for order in ([1, 2, 3, 0], [0, 2, 3, 1], [1, 3, 2, 2], [True, 3, 2, 0], [1, 3], None):
+        second["finish_order"] = order
+        with pytest.raises(ValueError, match="finishing order"):
+            paired._danlm_scores(report)
+    del second["finish_order"]
+    with pytest.raises(ValueError, match="mixed.*finishing order"):
+        paired._danlm_scores(report)
+    b["finish_order"] = [1, 2, 3, 0]
+    with pytest.raises(ValueError, match="finishing order"):
+        score_duplicate([a, b], 1, 11, include_order=True)
+
+
 def test_failure_record_names_the_reading_earlier_in_the_trick():
     lockstep = LockstepRound.__new__(LockstepRound)
     lockstep.div, lockstep.round_id, lockstep.decisions = Divergences(), "r", 12

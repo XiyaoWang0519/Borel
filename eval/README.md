@@ -82,9 +82,10 @@ before play. Scores rotate back only after settlement. Batched and scalar
 floating point can differ on close choices. Use the default scalar backend
 for `random`, DanLM or guandan-rl. Both backends support `--same-hands`.
 
-The paired reader checks both legs against finishing order for lineage
-and ladder reports. It checks the sign of each completed DanLM leg against
-its recorded winner. Keep the full report, including the deal hash,
+The paired reader checks both legs against finishing order for lineage,
+ladder and current pure DanLM reports. Older DanLM and lockstep reports
+retain only the winner and reward, so it checks that their signs agree.
+Keep the full report, including the deal hash,
 opponent identifiers and engine digest. Older lineage reports that predate
 engine and policy identifiers need matching evaluator source hashes and
 baseline file hashes. Pure DanLM reports need the opponent weight digest.
@@ -163,7 +164,8 @@ The coordinator rejects inconsistent identities and needs no extra policy copy.
 A pure wild single or pair declared below the level rank keeps its declared
 power. New DanLM reports count those choices per leg under `danlm_declared_wild`
 separately from rule disagreements. Old aggregate zeroes could miss such plays.
-Keep old and new counting formats in separate shard sets.
+New pure DanLM reports also retain all four seats in each leg's `finish_order`.
+Use a consistent format for both fields across shards.
 For a split run, pass `merge --expected-deals N` with the planned total so a
 missing last shard fails too. `pure_arena compare` may compare referees on the
 same deals. Use `eval.paired` for strength differences with one referee, opponent,

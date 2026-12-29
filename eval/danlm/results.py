@@ -5,7 +5,7 @@ from collections.abc import Iterable
 
 import numpy as np
 
-from eval.pair_stats import bootstrap_interval
+from eval.pair_stats import bootstrap_interval, duplicate_return
 
 
 def collect_chunks(chunks: Iterable[tuple[dict, list[dict]]]) -> tuple[dict, list[dict]]:
@@ -28,6 +28,7 @@ def checked_rows(report: dict) -> list[dict]:
     if type(count) is not int or count < 1 or len(rows) != count:
         raise ValueError("expected one row per deal")
     ordered = sorted(rows, key=lambda row: row["deal"])
+    has_order = None
     for i, row in enumerate(ordered):
         if type(row["deal"]) is not int or row["deal"] != i:
             raise ValueError("missing, duplicate or out-of-range deal index")
@@ -35,13 +36,19 @@ def checked_rows(report: dict) -> list[dict]:
         if len(legs) != 2:
             raise ValueError(f"deal {i} needs two legs")
         ok = all(leg["status"] == "ok" for leg in legs)
-        for leg in legs:
+        for seat, leg in enumerate(legs):
             if leg["status"] == "ok":
                 # Independent deals have no owner, so even at A a win is worth 1 to 3 levels.
                 reward = leg["reward"]
                 if (type(reward) is not int or not 1 <= abs(reward) <= 3
                         or leg["round_win"] is not (reward > 0)):
                     raise ValueError(f"invalid leg result for deal {i}")
+                if has_order is None:
+                    has_order = "finish_order" in leg
+                if has_order != ("finish_order" in leg):
+                    raise ValueError("mixed duplicate finishing order records")
+                if has_order:
+                    _check_order(leg, seat)
             elif leg["status"] != "mirror_failed" or leg["reward"] is not None or leg["round_win"] is not None:
                 raise ValueError(f"invalid failed leg for deal {i}")
         score = sum(leg["reward"] for leg in legs) / 2 if ok else None
@@ -51,24 +58,34 @@ def checked_rows(report: dict) -> list[dict]:
     return ordered
 
 
-def _leg_record(record: dict, team_seat: int) -> dict:
+def _check_order(leg: dict, team_seat: int) -> None:
+    net = duplicate_return(leg["finish_order"])
+    if leg["reward"] != (net if team_seat == 0 else -net):
+        raise ValueError("duplicate reward disagrees with finishing order")
+
+
+def _leg_record(record: dict, team_seat: int, include_order: bool) -> dict:
     ok = record["status"] == "ok"
     leg = {"status": record["status"],
            "reward": record["rewards"][team_seat] if ok else None,
            "round_win": record["finish_order"][0] % 2 == team_seat if ok else None,
            "decisions": record["decisions"], "failure": record.get("failure"),
            "divergences": dict(sorted(record["divergences"]["counts"].items()))}
+    if ok and include_order:
+        leg["finish_order"] = list(record["finish_order"])
+        _check_order(leg, team_seat)
     if "danlm_declared_wild" in record:
         leg["danlm_declared_wild"] = record["danlm_declared_wild"]
     return leg
 
 
 def score_duplicate(records: list[dict], deals: int, seed: int,
-                    bootstrap_samples: int = 2000) -> dict:
+                    bootstrap_samples: int = 2000, *, include_order: bool = False) -> dict:
     """Scores and per-deal records of ``deals`` duplicate deals from their leg records.
 
     Leg ``a`` seats our team at 0/2 and leg ``b`` at 1/3. A deal is scored only
     when both legs completed; an excluded deal keeps its legs and failures.
+    Only gd supplies a complete order with ownerless level scoring for every win.
     """
     by_id = {r["id"]: r for r in records}
     if deals < 1 or len(by_id) != len(records) or set(by_id) != {
@@ -77,7 +94,7 @@ def score_duplicate(records: list[dict], deals: int, seed: int,
     per_deal = []
     for i in range(deals):
         a, b = by_id[f"deal-{i}/a"], by_id[f"deal-{i}/b"]
-        legs = [_leg_record(a, 0), _leg_record(b, 1)]
+        legs = [_leg_record(a, 0, include_order), _leg_record(b, 1, include_order)]
         ok = all(leg["status"] == "ok" for leg in legs)
         score = (legs[0]["reward"] + legs[1]["reward"]) / 2 if ok else None
         per_deal.append({"deal": i, "tribute": a["tribute"], "scored": ok, "score": score,

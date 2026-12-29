@@ -7,6 +7,16 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 
+def duplicate_return(order: object) -> int:
+    """Team 0/2's signed level gain in an ownerless duplicate round, even at A."""
+    if (not isinstance(order, (list, tuple)) or len(order) != 4
+            or any(type(s) is not int for s in order) or sorted(order) != [0, 1, 2, 3]):
+        raise ValueError("invalid duplicate finishing order")
+    team = order[0] % 2
+    gain = 4 - order.index((order[0] + 2) % 4)
+    return gain if team == 0 else -gain
+
+
 def ladder_points(levels: Sequence[float]) -> NDArray[np.float64]:
     """One point per won pair, half for a draw, zero for a loss."""
     return (np.sign(levels) + 1) / 2
