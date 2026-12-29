@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+import warnings
 
 import torch
 
@@ -155,11 +156,34 @@ def _restore_population(trainer: HistoryTrainer, state: ResumeState) -> None:
         raise ValueError("population-enabled resume requires saved population state")
 
 
+def _check_snapshot_coverage(progress: dict, source_changes: list[dict]) -> None:
+    """Old writers can copy global counts unchanged while advancing the update."""
+    fields = ("global_snapshot_counts_since_update", "global_snapshot_decisions",
+              "global_snapshot_seat_matches", "global_snapshot_counts_through_update")
+    if not any(key in progress for key in fields):
+        return
+    update = progress["updates"]
+    if all(type(progress.get(k)) is int and progress[k] >= 0 for k in fields[:3]):
+        start = progress["global_snapshot_counts_since_update"]
+        through = progress.get("global_snapshot_counts_through_update")
+        # Unmarked totals can be trusted within one uninterrupted source.
+        if "global_snapshot_counts_through_update" not in progress:
+            if not any(start < change["at_update"] < update for change in source_changes):
+                through = update
+        if start <= update and type(through) is int and through == update:
+            return
+    for key in fields:
+        progress.pop(key, None)
+    warnings.warn(f"Snapshot totals may be incomplete. Restarting global snapshot counts after update {update}.",
+                  RuntimeWarning, stacklevel=2)
+
+
 def restore_training_state(trainer: HistoryTrainer, state: ResumeState) -> None:
     """Restore moments, counters and population before resetting both RNGs."""
     payload, config = state.payload, state.config
     restore_optimizers(trainer, payload, extended=state.extended)
     trainer.progress.update(payload["progress"])
+    _check_snapshot_coverage(trainer.progress, payload.get("source_changes", []))
     if state.extended or (config.aux_heads and "aux_start_update" not in trainer.progress):
         trainer.progress["aux_start_update"] = int(trainer.progress["updates"])
     # Retired observation-mask warmup bookkeeping (masked actors always mask).

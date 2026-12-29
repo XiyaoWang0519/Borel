@@ -9,6 +9,7 @@ import torch.multiprocessing as mp
 
 from tests.helpers import tiny_actor
 from tests.support.models import small_config
+from train.ckpt import save_checkpoint
 from train.history_ddp import HistoryDDPTrainer, rank_output
 from train.history_population import HistoryPopulation
 from train.history_ppo import HistoryTrainer
@@ -135,8 +136,54 @@ def test_old_writer_only_checkpoint_then_two_ranks_then_single_rank(tmp_path):
             assert pop["decisions"][str(identity)] == pop["snapshot_decisions"]
 
     resumed = HistoryTrainer(cfg, tmp_path / "single", resume=tmp_path / "latest.pt")
+    assert resumed.progress["global_snapshot_counts_through_update"] == 12
     line = resumed.update()
     assert line["global_snapshot_counts_since_update"] == 10
+    assert resumed.payload()["progress"]["global_snapshot_counts_through_update"] == 13
     for key, total in totals.items():
         assert line[f"global_{key}"] == total + line[f"step_{key}"]
         assert line[f"global_{key}"] == resumed.progress[f"global_{key}"]
+
+
+@pytest.mark.parametrize("gap", ["missing_count", "stale_marker", "unmarked_change"])
+def test_snapshot_totals_restart_on_gaps_without_resetting_local_population(tmp_path, gap):
+    cfg = small_config(num_envs=2, steps_per_update=8, snapshot_probability=1, torch_threads=1)
+    first = HistoryTrainer(cfg, tmp_path / "first")
+    first.population.snapshot(0)
+    first.update()
+    saved = first.payload()
+    # A trainer without global counters still copies unknown progress fields.
+    saved["progress"]["updates"] = 2
+    if gap == "missing_count":
+        del saved["progress"]["global_snapshot_decisions"]
+        saved["progress"]["global_snapshot_counts_through_update"] = 2
+    elif gap == "unmarked_change":
+        del saved["progress"]["global_snapshot_counts_through_update"]
+        saved["source_changes"] = [dict(at_update=1)]
+    save_checkpoint(tmp_path / "gap.pt", saved)
+    with pytest.warns(RuntimeWarning, match="Restarting global snapshot counts after update 2"):
+        trainer = HistoryTrainer(cfg, tmp_path / "resume", resume=tmp_path / "gap.pt")
+    assert trainer.population.seat_matches == first.population.seat_matches
+    assert trainer.population.decisions == first.population.decisions
+    assert trainer.progress["decisions"] == first.progress["decisions"]
+    line = trainer.update()
+    assert line["global_snapshot_counts_since_update"] == 2
+    for name in ("snapshot_decisions", "snapshot_seat_matches"):
+        assert line[f"global_{name}"] == line[f"step_{name}"] > 0
+
+
+def test_unmarked_totals_survive_source_change_at_the_start_of_coverage(tmp_path):
+    cfg = small_config(num_envs=2, steps_per_update=8, snapshot_probability=1, torch_threads=1)
+    first = HistoryTrainer(cfg, tmp_path / "first")
+    first.progress["updates"] = first.session_first_update = 10
+    first.population.snapshot(10)
+    first.update()
+    saved = first.payload()
+    del saved["progress"]["global_snapshot_counts_through_update"]
+    saved["source_changes"] = [dict(at_update=10)]
+    save_checkpoint(tmp_path / "old.pt", saved)
+    trainer = HistoryTrainer(cfg, tmp_path / "resume", resume=tmp_path / "old.pt")
+    line = trainer.update()
+    assert line["global_snapshot_counts_since_update"] == 10
+    for name in ("snapshot_decisions", "snapshot_seat_matches"):
+        assert line[f"global_{name}"] == first.progress[f"global_{name}"] + line[f"step_{name}"]

@@ -429,6 +429,7 @@ class HistoryTrainer(HistoryLearner):
             step = line.setdefault(f"global_step_{name}", line[f"step_{name}"])
             key = f"global_{name}"
             self.progress[key] = line[key] = self.progress.get(key, 0) + step
+        self.progress["global_snapshot_counts_through_update"] = self.progress["updates"]
         with self.metrics_path.open("a") as stream:
             stream.write(json.dumps(line) + "\n")
         return line

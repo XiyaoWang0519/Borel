@@ -81,6 +81,15 @@ both partners and opponents. The totals in checkpoint `progress` cover updates
 resume point for a legacy checkpoint). `step_snapshot_*` gives local increments
 and `global_step_snapshot_*` their sum across ranks.
 
+Check `global_snapshot_counts_through_update` against the checkpoint update.
+Some older trainers preserved unknown counters without incrementing them.
+When coverage is incomplete, resume warns and starts a new global count
+window. Unmarked totals are accepted if the saved source history shows no
+change inside the counted window. This affects reporting only. The original
+checkpoints, local population counters, optimizer and sampling state are
+preserved. For the formal run use the [offline audit](../docs/TRAINING.md#formal-run-handoff)
+to recover counts from local logs across these releases.
+
 The counters inside `population` are local. Only rank zero restores its own
 per-identity counts. Other ranks start at zero on resume. In distributed logs
 `population.counts_since_update` marks that boundary. Archive replacements,
