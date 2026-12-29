@@ -225,6 +225,13 @@ FP8 are off. The engine, seed, eight ranks, pass counts and four-match limit
 below carry over. Verify the actual settings and any fallbacks on all ranks
 once the job starts. Check the [handoff](#formal-run-handoff) before intervening.
 
+With eligible snapshots, one seat always uses the learner. Each other seat,
+including its partner, draws a past policy independently with probability
+0.25 under this recipe. That gives an expected 18.75% of all newly assigned
+seats. Neither the realized seat share nor the fraction of decisions by past
+policies is fixed. This frozen release predates the global step counters
+described above.
+
 **Verified through u16824.** All eight manifests for job 27769
 (u12507–u16824, release `204c8b1a`) recorded the previous recipe.
 
@@ -511,6 +518,15 @@ reviewed continuation after u13 it also requires the two-card TF32 preset,
 MPS, 128 tables per rank, consistent manifests, and finite training metrics
 with positive gradient norms. See [the recorded flags](reports/data/recheck-2026-12-26/receipt/flags.csv).
 This offline check does not monitor a live job or change its stop conditions.
+
+For the [December 27 release](#3-the-live-recipe), the audit checks the exact
+`l40s-tf32-fast` switches, snapshot probability, pass counts and four-match
+limit. For reviewed segments, `fast_runtime` sums each rank's Adam and clipping
+steps across updates. Both run eagerly on at least the first step of each
+update. Rollout counters are cumulative. Short replays count toward grouped
+replays. Read `summary_page_writes` separately from `summary_graph_replays`,
+which include checks against eager execution. The frozen trainer logs the
+compilation request but omits call counts, so `compiled_calls` is null.
 
 **Offline check for the u16824 handoff.** Job 27769 failed during final sync.
 The audit rejects this by default. Supply the SHA-256 of the independently

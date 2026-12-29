@@ -6,7 +6,8 @@ import pytest
 
 from scripts import check_docs
 from scripts.borel2_live import DEALS, SEED, STEP, WEIGHTS
-from scripts.velocity.borel2_audit import FORMAL_TF32, _chain, _check_health, _logs, audit, protected_updates
+from scripts.velocity.borel2_audit import (FAST_RUNTIME, FAST_SOURCE, FORMAL_TF32, _chain,
+                                          _check_health, _logs, audit, protected_updates)
 
 
 def write(path, value):
@@ -56,17 +57,17 @@ def test_preset_checks_both_intent_and_manifest(tmp_path):
         _logs(tmp_path, 13, 14, {})
 
 
-def _handoff(root, timed):
+def _handoff(root, timed, *, start=13):
     chain = root / "chain"
-    end = 14
+    end = start + 1
     digest = "a" * 64
-    write(root / "verified26377.json", dict(job=1, actual=13, seed=3, expected_latest_sha256="old"))
+    write(root / "verified26377.json", dict(job=1, actual=start, seed=3, expected_latest_sha256="old"))
     write(chain / "state.json", dict(job=3, parent=2, start=end, digest=digest))
     job = chain / "borel2-2"
     train = job / "train"
-    write(train / "start.json", dict(update=13, seed=3, checkpoint_sha256="old", mps=True))
-    write(train / "segment.json", dict(started_update=13, complete=not timed, interrupted=timed,
-                                       stop=13 + 10**9 if timed else end, returncode=0,
+    write(train / "start.json", dict(update=start, seed=3, checkpoint_sha256="old", mps=True))
+    write(train / "segment.json", dict(started_update=start, complete=not timed, interrupted=timed,
+                                       stop=start + 10**9 if timed else end, returncode=0,
                                        preset="l40s-tf32", runtime=dict.fromkeys(FORMAL_TF32, True),
                                        marks=[[end, 1]], source="src"))
     if timed:
@@ -80,6 +81,100 @@ def _handoff(root, timed):
                                     samples=8, done=end))
     (job / "verified.sha256").write_text(f"{digest}  train/latest.pt\n")
     return job
+
+
+@pytest.fixture
+def fast_train(tmp_path):
+    train = _handoff(tmp_path, timed=True, start=16824) / "train"
+    segment = train / "segment.json"
+    write(segment, json.loads(segment.read_text()) | dict(
+        source=FAST_SOURCE, preset="l40s-tf32-fast", runtime=FAST_RUNTIME))
+    write(tmp_path / "live/public.json", dict(evaluating=None))
+    write(tmp_path / "live/u1488/merged.json", dict(deal_set_sha256="same"))
+    for rank in range(8):
+        folder = train / f"rank-{rank}" if rank else train
+        manifest = _manifest(rank, FAST_SOURCE)
+        manifest["config"].update({k: v for k, v in FAST_RUNTIME.items() if v is not False},
+                                  snapshot_probability=.25, actor_epochs=1, critic_epochs=2,
+                                  minibatch_matches=8, microbatch_matches=4, microbatch_candidates=22000,
+                                  balance_candidates=False)
+        write(folder / "manifest.json", manifest)
+        rows = [_formal_row(16824 + i) | dict(
+            minibatches=3, critic_only_steps=3, clip_graph_counts=dict(eager=1, replay=2),
+            adam_graph_counts=dict(eager=3, replay=0) if rank == 7 else dict(eager=2, replay=1),
+            snapshot_heads=dict(graph_attempts=64 * i, graph_replays=60 * i,
+                                rank_graph_attempts=64 * i, rank_graph_replays=0,
+                                short_graph_replays=20 * i, summary_page_attempts=10 * i,
+                                summary_page_writes=3 * i, summary_page_checks=6 * i)) for i in (1, 2)]
+        (folder / "metrics.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+    return train
+
+
+def test_fast_preset_reports_replays_and_eager_steps_through_review(tmp_path, fast_train):
+    # Independent fingerprint of the preflight runtime, including false and null switches.
+    raw = json.dumps(FAST_RUNTIME, sort_keys=True, separators=(",", ":")).encode()
+    assert hashlib.sha256(raw).hexdigest() == "37f1e721533be8272055f696066c18730b7a475fcc06278ca3f4dee3e18b5766"
+    observed = audit(tmp_path)["fast_runtime"][2]
+    assert observed["compile_learner_requested"] and observed["compiled_calls"] is None
+    assert observed["snapshot_probability"] == .25 and observed["float32_precision"] == "tf32"
+    assert len(observed["ranks"]) == 8
+    assert observed["ranks"][7]["adam_graph_counts"] == {"eager": 3, "replay": 0}
+    assert observed["ranks"][0]["snapshot_heads"]["graph_attempts"] == 64  # only u16825 reviewed
+    identity = dict(source=FAST_SOURCE, lineage="formal", engine="engine")
+    samples, ranks = _logs(fast_train, 16824, 16826, identity)
+    assert samples == 16
+    assert ranks[0]["clip_graph_counts"] == {"eager": 2, "replay": 4}
+    assert ranks[0]["snapshot_heads"]["graph_attempts"] == 128  # cumulative, not 64 + 128
+    assert ranks[0]["snapshot_heads"]["rank_graph_replays"] == 0
+    assert ranks[0]["snapshot_heads"]["summary_page_writes"] == 6
+    assert ranks[0]["snapshot_heads"]["short_graph_replays"] == 40
+    with pytest.raises(ValueError, match="preset"):
+        _logs(fast_train, 16824, 16825, dict(identity, source="other"))
+    with pytest.raises(ValueError, match="preset"):
+        _logs(fast_train, 13, 14, identity)
+
+
+@pytest.mark.parametrize("file,key,value,error", [
+    ("segment.json", "preset", "l40s-tf32", "preset"),
+    ("segment.json", "runtime", FAST_RUNTIME | {"amp_bf16": True}, "amp_bf16"),
+    ("manifest.json", "config.snapshot_probability", .5, "snapshot_probability"),
+    ("manifest.json", "config.compile_learner", False, "compile_learner"),
+    ("manifest.json", "config.solo_learner_share", .5, "solo tables"),
+    ("manifest.json", "config.critic_replay_updates", 1, "critic replay"),
+    ("rank-7/metrics.jsonl", "critic_only_steps", 2, "critic pass"),
+    ("rank-7/metrics.jsonl", "clip_graph_counts", {"eager": 0, "replay": 3}, "clip_graph_counts"),
+    ("rank-7/metrics.jsonl", "adam_graph_counts", {"eager": 2, "replay": 2}, "adam_graph_counts"),
+    ("rank-7/metrics.jsonl", "snapshot_heads.graph_replays", 65, "graph counters"),
+    ("rank-7/metrics.jsonl", "snapshot_heads.summary_graph_checks", 1, "summary"),
+    ("rank-7/metrics.jsonl", "snapshot_heads.summary_page_writes", 7, "paged graph counters"),
+])
+def test_fast_preset_rejects_inconsistent_receipts(tmp_path, fast_train, file, key, value, error):
+    path = fast_train / file
+    data = json.loads(path.read_text().splitlines()[0])
+    if "." in key:
+        group, field = key.split(".")
+        data[group][field] = value
+    else:
+        data[key] = value
+    write(path, data)
+    with pytest.raises(ValueError, match=error):
+        audit(tmp_path)
+
+
+def test_fast_counters_are_checked_per_update(tmp_path, fast_train):
+    path = fast_train / "rank-7/metrics.jsonl"
+    first, last = [json.loads(s) for s in path.read_text().splitlines()]
+    # Per-row 128 <= 128, but this would add 68 replays from only 64 attempts.
+    last["snapshot_heads"]["graph_replays"] = 128
+    path.write_text(json.dumps(first) + "\n" + json.dumps(last) + "\n")
+    with pytest.raises(ValueError, match="graph counters"):
+        _logs(fast_train, 16824, 16826, dict(source=FAST_SOURCE, lineage="formal", engine="engine"))
+    # Internally consistent optimizer counts can still disagree with the other ranks.
+    first.update(minibatches=2, critic_only_steps=2, adam_graph_counts=dict(eager=2, replay=0),
+                 clip_graph_counts=dict(eager=1, replay=1))
+    write(path, first)
+    with pytest.raises(ValueError, match="step count differs"):
+        audit(tmp_path)
 
 
 @pytest.mark.parametrize("timed", [False, True])

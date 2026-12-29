@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import re
+from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -25,6 +26,29 @@ FORMAL_TF32 = frozenset({
     "learner_reuse_labels", "learner_review_partials", "rollout_adaptive_trim",
     "rollout_compact_context", "rollout_host_bytes",
 })
+# Frozen December 27 preflight. The same preset name also supports other
+# combinations, so pin this release and every switch, including disabled ones.
+FAST_SOURCE = "f81adbe56e490d7e80cc874f3cec80efa15a0ebaff2b2374372510ab36d35d7e"
+FAST_RUNTIME = {
+    **dict.fromkeys(FORMAL_TF32 | {
+        "candidate_split_report", "candidate_tiled_feedback", "compile_learner",
+        "ddp_overlap_router", "ddp_shared_snapshots", "learner_adam_graph",
+        "learner_candidate_partials", "learner_clip_graph", "microbatch_adaptive",
+        "rollout_append_graph", "rollout_decoder_graph", "rollout_fused_readout",
+        "rollout_grouped_graph", "rollout_rank_graph", "rollout_reserve_slots",
+        "rollout_router_columns", "rollout_short_graph", "rollout_summary_graph",
+        "rollout_summary_pages",
+    }, True),
+    **dict.fromkeys({
+        "amp_bf16", "ddp_coordinated_trim", "ddp_shared_adam", "ddp_shared_router",
+        "fast_masked_attention", "fp8_ffn", "fused_layer_norm", "grid_review_four_warps",
+        "learner_candidate_gate", "learner_cuda_graphs", "learner_head_grad",
+        "learner_head_stats", "learner_hidden_forward", "learner_hidden_grad",
+        "learner_parallel_norm", "learner_small_attention", "rollout_early_ranks",
+        "rollout_fused_residual", "rollout_grouped_tiles", "rollout_live_norm",
+    }, False),
+    "rollout_trim_cuda_cache": None,
+}
 HEALTH = ("entropy", "approx_kl", "value_loss", "policy_loss", "actor_grad_norm",
           "critic_grad_norm", "encoder_grad_norm")
 
@@ -48,14 +72,56 @@ def _check_health(row: dict, path: Path) -> None:
     _require(not bad, f"invalid metrics {bad} in {path} at {row['update']}")
 
 
-def _logs(train: Path, start: int, end: int, identity: dict) -> int:
+def _graph_counts(row: dict, counts: dict, path: Path) -> None:
+    """Optimizer counters reset each update. Rollout counters span the segment."""
+    at = f"{path} at {row['update']}"
+    _require(type(row.get("critic_only_steps")) is int and row["critic_only_steps"] == row["minibatches"],
+             f"wrong critic pass in {at}")
+    # Both graph objects start cold on each update and take their first step eagerly.
+    for key in ("adam_graph_counts", "clip_graph_counts"):
+        steps = row.get(key)
+        _require(isinstance(steps, dict) and steps.keys() == {"eager", "replay"}
+                 and all(type(n) is int and n >= 0 for n in steps.values())
+                 and steps["eager"] >= 1 and sum(steps.values()) == row["minibatches"],
+                 f"invalid {key} in {at}")
+        counts[key].update(steps)
+
+    heads = row.get("snapshot_heads")
+    _require(isinstance(heads, dict), f"missing snapshot_heads in {at}")
+    current = {k: v for k, v in heads.items()
+               if "graph_" in k or k.startswith(("summary_page_", "readout_"))}
+    previous = counts["snapshot_heads"]
+    _require(previous.keys() <= current.keys()
+             and all(type(v) is int and v >= previous.get(k, 0) for k, v in current.items()),
+             f"invalid cumulative rollout counters in {at}")
+    delta = Counter(current)
+    delta.subtract(previous)
+    for name in ("graph", "rank_graph", "decoder_graph", "append_graph", "summary_graph"):
+        attempts, replays = f"{name}_attempts", f"{name}_replays"
+        _require((attempts in heads) == (replays in heads) and delta[replays] <= delta[attempts],
+                 f"invalid {name} counters in {at}")
+    _require(delta["short_graph_replays"] <= delta["graph_replays"]
+             and delta["summary_graph_rejected"] <= delta["summary_graph_checks"] <= delta["summary_graph_replays"]
+             and delta["summary_page_checks"] + delta["summary_page_writes"] <= delta["summary_page_attempts"],
+             f"invalid short, summary or paged graph counters in {at}")
+    counts["snapshot_heads"] = current
+
+
+def _logs(train: Path, start: int, end: int, identity: dict) -> tuple[int, list[dict]]:
     # The recovered segment has extra metrics after the last durable update.
     segment = _read(train / "segment.json")
     flags = segment["runtime"]
-    enabled = {k for k, v in flags.items() if v}
-    _require(segment["preset"] == "l40s-tf32" and enabled == FORMAL_TF32
-             and _read(train / "start.json")["mps"] is True,
-             f"unexpected MPS or runtime preset in {train}, changed flags {sorted(enabled ^ FORMAL_TF32)}")
+    fast = identity.get("source") == FAST_SOURCE
+    if fast:
+        changed = FAST_RUNTIME.keys() ^ flags.keys()
+        changed.update(k for k, v in FAST_RUNTIME.items() if flags.get(k) is not v)
+        _require(start >= 16824 and segment["preset"] == "l40s-tf32-fast" and not changed,
+                 f"unexpected fast runtime preset in {train}, changed flags {sorted(changed)}")
+    else:
+        enabled = {k for k, v in flags.items() if v}
+        _require(segment["preset"] == "l40s-tf32" and enabled == FORMAL_TF32,
+                 f"unexpected runtime preset in {train}, changed flags {sorted(enabled ^ FORMAL_TF32)}")
+    _require(_read(train / "start.json")["mps"] is True, f"expected MPS in {train}")
     baseline = _read(train / "manifest.json")
     config = baseline["config"]
     _require(config["num_envs"] == 128 and config["steps_per_update"] == 64
@@ -63,8 +129,20 @@ def _logs(train: Path, start: int, end: int, identity: dict) -> int:
              f"unexpected table count, rollout or precision in {train}")
     mismatch = [k for k, v in flags.items() if config.get(k, False) is not v]
     _require(not mismatch, f"runtime settings differ from manifest in {train}: {mismatch}")
+    if fast:
+        expected = dict(snapshot_probability=.25, actor_epochs=1, critic_epochs=2,
+                        minibatch_matches=8, microbatch_matches=4, microbatch_candidates=22000,
+                        balance_candidates=False)
+        for key, value in expected.items():
+            _require(type(config.get(key)) is type(value) and config[key] == value,
+                     f"unexpected {key} in {train}")
+        # The frozen release omits these options from manifests at their defaults.
+        _require(config.get("solo_learner_share", 0.) == 0. and config.get("critic_replay_updates", 0) == 0,
+                 f"unexpected solo tables or critic replay in {train}")
+    graphs = []
     totals = [0] * (end - start)
     global_samples = []
+    optimizer_steps = []
     for rank in range(8):
         path = (train if not rank else train / f"rank-{rank}") / "metrics.jsonl"
         manifest = _read(path.with_name("manifest.json"))
@@ -75,29 +153,39 @@ def _logs(train: Path, start: int, end: int, identity: dict) -> int:
         _require(manifest["config"] == config
                  and manifest["float32_precision"] == baseline["float32_precision"]
                  and manifest["distributed"]["world_size"] == 8, f"rank settings differ in {path}")
+        if fast:
+            counts = dict(rank=rank, adam_graph_counts=Counter(), clip_graph_counts=Counter(),
+                          snapshot_heads={})
+            graphs.append(counts)
         with path.open("rb") as stream:
             for i in range(len(totals)):
                 row = json.loads(next(stream, b"null"))
                 _require(row is not None and row["update"] == start + i + 1
-                         and row["minibatches"] > 0 and row["update_samples"] > 0,
+                         and all(type(row.get(k)) is int and row[k] > 0
+                                 for k in ("minibatches", "update_samples", "global_update_samples")),
                          f"missing learning step in {path} at {start + i + 1}")
                 _check_health(row, path)
+                if fast:
+                    _graph_counts(row, counts, path)
                 _require(row["float32_precision"] == "tf32" and row["step_decisions"] == 8192
                          and row["global_decisions"] == row["update"] * 65536
                          and row["critic_seat_lookup_misses"] == 0,
                          f"unexpected training layout or seat lookup in {path} at {row['update']}")
                 if not rank:
                     global_samples.append(row["global_update_samples"])
+                    optimizer_steps.append(row["minibatches"])
                 else:
+                    _require(row["minibatches"] == optimizer_steps[i],
+                             f"optimizer step count differs across ranks in {path} at {row['update']}")
                     _require(row["global_update_samples"] == global_samples[i],
                              f"wrong global sample count in {path} at {row['update']}")
                 totals[i] += row["update_samples"]
     _require(totals == global_samples, f"rank totals differ in {train}")
-    return sum(totals)
+    return sum(totals), graphs
 
 
 def _chain(root: Path, state: dict, *,
-           sync_reviews: Sequence[str] = ()) -> tuple[dict, dict[int, set[str]], set[int]]:
+           sync_reviews: Sequence[str] = ()) -> tuple[dict, dict[int, set[str]], set[int], dict]:
     unused = list(sync_reviews)
     _require(all(re.fullmatch("[0-9a-f]{64}", pin) for pin in unused), "invalid sync review SHA-256")
     chain = root / "chain"
@@ -106,6 +194,7 @@ def _chain(root: Path, state: dict, *,
     identity = {}
     copies: dict[int, set[str]] = {}
     recovered = set()
+    runtime = {}
     parent = initial["job"]
     reviews = sorted(chain.glob("borel2-*/review.json"), key=lambda p: _read(p)["done"])
     for path in reviews:
@@ -168,7 +257,14 @@ def _chain(root: Path, state: dict, *,
             _require(segment["complete"] is not timed and segment["interrupted"] is timed
                      and segment["returncode"] == 0
                      and segment["marks"][-1][0] == end, f"incomplete job {job}")
-        _require(_logs(train, start, end, current) == review["samples"], f"sample total at {job}")
+        samples, graphs = _logs(train, start, end, current)
+        _require(samples == review["samples"], f"sample total at {job}")
+        if graphs:
+            runtime[job] = dict(start=start, reviewed_through=end, ranks=graphs,
+                                float32_precision=manifest["float32_precision"]["effective"],
+                                snapshot_probability=manifest["config"]["snapshot_probability"],
+                                compile_learner_requested=manifest["config"]["compile_learner"],
+                                compiled_calls=None)
         expected = {f"train/update-{u:06d}.pt": u
                     for u in range(start + 1, end + 1) if u % PERIOD == 0}
         rows = [line.split() for line in verified.decode().splitlines()]
@@ -191,7 +287,7 @@ def _chain(root: Path, state: dict, *,
     _require(not unused, "unused sync review SHA-256")
     _require(bool(identity) and (parent, start, digest) ==
              (state["parent"], state["start"], state["digest"]), "unverified handoff")
-    return identity, copies, recovered
+    return identity, copies, recovered, runtime
 
 
 def _score(folder: Path, identity: dict, deal_set: str, copies: dict[int, set[str]]) -> float:
@@ -229,7 +325,7 @@ def audit(root: Path, *, sync_reviews: Sequence[str] = ()) -> dict:
     """Accept a timed final-sync failure only with its independently approved review digest."""
     chain, live = root / "chain", root / "live"
     state = _read(chain / "state.json")
-    identity, copies, recovered = _chain(root, state, sync_reviews=sync_reviews)
+    identity, copies, recovered, runtime = _chain(root, state, sync_reviews=sync_reviews)
     public = _read(live / "public.json")
     pending = {public["evaluating"]} - {None}
     scores = {}
@@ -251,6 +347,8 @@ def audit(root: Path, *, sync_reviews: Sequence[str] = ()) -> dict:
                    **protected_updates(set(copies), recovered, scores, pending))
     if sync_reviews:
         summary["sync_review_sha256"] = list(sync_reviews)
+    if runtime:
+        summary["fast_runtime"] = runtime
     return summary
 
 
