@@ -1,0 +1,9 @@
+{"float32_precision": {"requested": false, "effective": "ieee", "tf32_matmul": false, "tf32_cudnn": false, "float32_matmul_precision": "highest", "nvidia_tf32_override": null}}
+{"float32_precision": {"requested": false, "effective": "ieee", "tf32_matmul": false, "tf32_cudnn": false, "float32_matmul_precision": "highest", "nvidia_tf32_override": null}}
+{"name": "grid", "arrays": 2588, "bytes": 5863335, "samples": [152, 189]}
+{"float32_precision": {"requested": false, "effective": "ieee", "tf32_matmul": false, "tf32_cudnn": false, "float32_matmul_precision": "highest", "nvidia_tf32_override": null}}
+{"float32_precision": {"requested": false, "effective": "ieee", "tf32_matmul": false, "tf32_cudnn": false, "float32_matmul_precision": "highest", "nvidia_tf32_override": null}}
+{"name": "exchange", "arrays": 1781, "bytes": 3434017, "samples": [321, 574]}
+{"float32_precision": {"requested": false, "effective": "ieee", "tf32_matmul": false, "tf32_cudnn": false, "float32_matmul_precision": "highest", "nvidia_tf32_override": null}}
+{"float32_precision": {"requested": false, "effective": "ieee", "tf32_matmul": false, "tf32_cudnn": false, "float32_matmul_precision": "highest", "nvidia_tf32_override": null}}
+{"name": "vrpo", "arrays": 457, "bytes": 11579112, "samples": [293, 317]}
