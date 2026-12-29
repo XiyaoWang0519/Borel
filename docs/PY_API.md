@@ -15,7 +15,7 @@ JokerBomb Pass`. A key is an `int`, except for `Bomb` where it is the tuple
 
 ```python
 gd.card_id("HT") -> int                      # -1 when unparsable
-gd.card_str(8) -> "ST"
+gd.card_str(32) -> "ST"
 gd.cards("S3 D3 H7") -> list[int]
 gd.power(rank: int, level: int) -> int
 gd.interpret(cards: Sequence[int], level: int) -> set[tuple[str, int | tuple]]
@@ -35,6 +35,12 @@ gd.end_of_round(levels, fails, owner, round_level, order,
                 rules=gd.RuleConfig.house())
     -> (levels, fails, next_owner, match_winner)     # owner and winner may be None
 ```
+
+Card IDs are 0 to 53 and levels are 0 to 12. `card_id` returns -1 for an
+invalid token and `cards` skips invalid space-separated tokens. `card_str`
+raises `ValueError` for an out-of-range ID. The round helpers require a full
+permutation of seats 0 to 3, two team levels and two failure counts (0 to
+127). Use `None` or -1 for an unset owner.
 
 Pass a `gd.Action` to `abstract_id` whenever available. A full-house tuple
 needs all five cards and the round level, as in

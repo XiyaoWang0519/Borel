@@ -6,6 +6,7 @@ import random
 
 import gd
 import gd_reference as g
+import pytest
 
 N_MATCHES = 70
 
@@ -138,6 +139,28 @@ def test_level_gain_matches_oracle():
     for order in ([0, 2, 1, 3], [0, 1, 2, 3], [0, 1, 3, 2], [1, 0, 3, 2],
                   [2, 3, 0, 1], [3, 1, 2, 0]):
         assert gd.level_gain(order) == g.level_gain(order)
+
+
+@pytest.mark.parametrize("order", [
+    [], [0, 2, 1], [0, 1, 2, 3, 0], [-1, 0, 1, 2], [0, 0, 2, 3], [0, 1, 2, 259],
+])
+def test_round_helpers_require_four_distinct_seats(order):
+    with pytest.raises(ValueError, match="order"):
+        gd.level_gain(order)
+    with pytest.raises(ValueError, match="order"):
+        gd.end_of_round([0, 0], [0, 0], None, 0, order)
+
+
+@pytest.mark.parametrize("change", [
+    {"levels": []}, {"levels": [0, 0, 0]}, {"levels": [13, 0]}, {"levels": [0, -1]},
+    {"fails": [0]}, {"fails": [0, 128]}, {"fails": [-1, 0]}, {"owner": 2},
+    {"owner": -2}, {"round_level": 13}, {"round_level": -1},
+])
+def test_round_helpers_validate_team_fields(change):
+    fields = dict(levels=[0, 0], fails=[0, 0], owner=None, round_level=0, order=[0, 1, 2, 3])
+    with pytest.raises(ValueError):
+        gd.end_of_round(**(fields | change))
+    assert gd.end_of_round(**fields) == gd.end_of_round(**(fields | {"owner": -1}))
 
 
 def test_end_of_round_matches_oracle():

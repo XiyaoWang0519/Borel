@@ -33,6 +33,64 @@ def test_card_text_round_trip():
         assert s == g.cstr(c)
         assert gd.card_id(s) == c
     assert gd.card_id("zz") == -1
+    assert gd.card_str(32) == "ST"
+    assert gd.cards(" ".join(g.cstr(c) for c in range(54))) == list(range(54))
+    for suit in "SHCD":
+        assert gd.card_id(suit + "\0") == -1
+        assert gd.cards(f"S3 {suit}\0 D7") == [4, 23]
+
+
+@pytest.mark.parametrize("card", [-256, -1, 54, 255, 256, 309])
+def test_card_str_rejects_out_of_range_ids_before_narrowing(card):
+    with pytest.raises(ValueError, match="card id"):
+        gd.card_str(card)
+
+
+@pytest.mark.parametrize("level", [-1, 13, 256])
+def test_free_functions_reject_invalid_level(level):
+    for fn in (gd.interpret, gd.best_readings, gd.tribute_choices, gd.back_tribute_choices):
+        with pytest.raises(ValueError, match="level"):
+            fn([0], level)
+    with pytest.raises(ValueError, match="level"):
+        gd.legal_actions([0], level, None)
+    with pytest.raises(ValueError, match="level"):
+        gd.is_legal([0], level, None, (g.SINGLE, 0, (0,)))
+    with pytest.raises(ValueError, match="level"):
+        gd.power(0, level)
+    with pytest.raises(ValueError, match="level"):
+        gd.promote(level, 1)
+
+
+@pytest.mark.parametrize("reading", [
+    (), ("typo", 0), (g.SINGLE,), (g.PAIR, 256), (g.PAIR, -1), (g.TRIPLE, 13),
+    (g.STRAIGHT, 10), (g.TUBE, 12), (g.PLATE, 13), (g.JOKER_BOMB, 1),
+    (g.BOMB, (4,)), (g.BOMB, (3, 0)), (g.BOMB, (11, 0)), (g.BOMB, (4, 13)),
+])
+def test_malformed_reading_cannot_alias_another_action(reading):
+    with pytest.raises(ValueError):
+        gd.abstract_id(reading)
+    with pytest.raises(ValueError):
+        gd.beats(reading, None)
+    with pytest.raises(ValueError):
+        gd.legal_actions([0], 0, reading)
+
+
+def test_is_legal_checks_action_cards_like_the_hand():
+    for cards in ((-1,), (54,), (256,), (0, 0, 0)):
+        with pytest.raises(ValueError):
+            gd.is_legal([0], 0, None, (g.SINGLE, 12, cards))
+    assert gd.is_legal([0], 0, None, (g.SINGLE, 12, (0,)))
+
+
+def test_rank_and_promotion_bounds():
+    for rank in (-1, 15):
+        with pytest.raises(ValueError, match="rank"):
+            gd.power(rank, 5)
+    with pytest.raises(ValueError, match="gain"):
+        gd.promote(5, -1)
+    for level in range(13):
+        for gain in (0, 1, 2, 3, 2**31 - 1):
+            assert gd.promote(level, gain) == g.promote(level, gain)
 
 
 def test_abstract_action_count():

@@ -66,6 +66,26 @@ void require_size(size_t actual, size_t expected, const char* field) {
     throw py::value_error(std::string(field) + " has incorrect length");
 }
 
+std::array<int8_t, 2> team_values(const std::vector<int>& v, int high, const char* field) {
+  require_size(v.size(), 2, field);
+  for (int x : v) require_range(x, 0, high, field);
+  return {int8_t(v[0]), int8_t(v[1])};
+}
+
+std::array<int8_t, 4> seat_order(const std::vector<int>& v, const char* field) {
+  require_size(v.size(), 4, field);
+  if (std::set<int>(v.begin(), v.end()) != std::set<int>{0, 1, 2, 3})
+    throw py::value_error(std::string(field) + " must be a permutation of seats 0..3");
+  return {int8_t(v[0]), int8_t(v[1]), int8_t(v[2]), int8_t(v[3])};
+}
+
+// The native rank lookup uses strchr, where NUL would match the terminator.
+// Keep malformed tokens invalid without splitting or joining adjacent cards.
+std::string card_text(std::string text) {
+  std::replace(text.begin(), text.end(), '\0', '?');
+  return text;
+}
+
 Hand hand_from(const std::vector<int>& cs) {
   Hand h;
   for (int c : cs) {
@@ -102,16 +122,36 @@ Action action_from_reading(const py::object& obj) {
   Action a;
   if (obj.is_none()) return a;   // leading
   const auto t = obj.cast<py::tuple>();
+  if (t.size() != 2 && t.size() != 3)
+    throw py::value_error("expected (type, key) or (type, key, cards)");
   const std::string name = t[0].cast<std::string>();
   for (int i = 0; i < static_cast<int>(Type::kNumTypes); ++i) {
     if (name == type_name(static_cast<Type>(i))) { a.type = static_cast<Type>(i); break; }
   }
+  if (name != type_name(a.type)) throw py::value_error("unknown action type");
   if (a.type == Type::Bomb) {
     const auto k = t[1].cast<py::tuple>();
-    a.bomb_size = static_cast<int8_t>(k[0].cast<int>());
-    a.key = static_cast<int8_t>(k[1].cast<int>());
+    require_size(k.size(), 2, "bomb key");
+    const int size = k[0].cast<int>(), power = k[1].cast<int>();
+    require_range(size, 4, 10, "bomb size");
+    require_range(power, 0, kNumRanks - 1, "bomb power");
+    a.bomb_size = static_cast<int8_t>(size);
+    a.key = static_cast<int8_t>(power);
   } else if (a.type != Type::Pass) {
-    a.key = static_cast<int8_t>(t[1].cast<int>());
+    const int key = t[1].cast<int>();
+    int width = kNumPowers;
+    switch (a.type) {
+      case Type::FullHouse:
+      case Type::Triple: width = kNumRanks; break;
+      case Type::Straight:
+      case Type::StraightFlush: width = kNumStraightWindows; break;
+      case Type::Tube: width = kNumTubeWindows; break;
+      case Type::Plate: width = kNumPlateWindows; break;
+      case Type::JokerBomb: width = 1; break;
+      default: break;
+    }
+    require_range(key, 0, width - 1, "action key");
+    a.key = static_cast<int8_t>(key);
   }
   return a;
 }
@@ -296,16 +336,12 @@ PYBIND11_MODULE(_gd_core, m) {
       .def_property("team_levels",
           [](const DealSpec& d) { return ints(d.team_levels); },
           [](DealSpec& d, const std::vector<int>& v) {
-            require_size(v.size(), 2, "team_levels");
-            for (int x : v) require_range(x, 0, 12, "team level");
-            d.team_levels = {int8_t(v[0]), int8_t(v[1])};
+            d.team_levels = team_values(v, kNumRanks - 1, "team_levels");
           })
       .def_property("fails",
           [](const DealSpec& d) { return ints(d.fails); },
           [](DealSpec& d, const std::vector<int>& v) {
-            require_size(v.size(), 2, "fails");
-            for (int x : v) require_range(x, 0, 127, "fails");
-            d.fails = {int8_t(v[0]), int8_t(v[1])};
+            d.fails = team_values(v, 127, "fails");
           })
       .def_property("owner", [](const DealSpec& d) { return int(d.owner); },
                     [](DealSpec& d, int v) { require_range(v, -1, 1, "owner"); d.owner = int8_t(v); })
@@ -314,10 +350,7 @@ PYBIND11_MODULE(_gd_core, m) {
       .def_property("prev_order",
           [](const DealSpec& d) { return ints(d.prev_order); },
           [](DealSpec& d, const std::vector<int>& v) {
-            require_size(v.size(), 4, "prev_order");
-            if (std::set<int>(v.begin(), v.end()) != std::set<int>{0, 1, 2, 3})
-              throw py::value_error("prev_order must be a permutation of seats 0..3");
-            for (int i = 0; i < 4; ++i) d.prev_order[i] = int8_t(v[i]);
+            d.prev_order = seat_order(v, "prev_order");
             d.has_prev = true;
           });
 
@@ -436,17 +469,26 @@ PYBIND11_MODULE(_gd_core, m) {
       }, py::arg("state"), py::arg("seed") = 0);
 
   // ---- cards and orderings ------------------------------------------------
-  m.def("card_id", &card_from_string, py::arg("text"));
-  m.def("card_str", [](int c) { return card_to_string(static_cast<CardId>(c)); }, py::arg("card"));
-  m.def("cards", [](const std::string& s) { return ints(cards_from_string(s)); }, py::arg("text"));
-  m.def("power", &power, py::arg("rank"), py::arg("level"));
+  m.def("card_id", [](const std::string& s) { return card_from_string(card_text(s)); }, py::arg("text"));
+  m.def("card_str", [](int c) {
+    require_range(c, 0, kNumCardIds - 1, "card id");
+    return card_to_string(static_cast<CardId>(c));
+  }, py::arg("card"));
+  m.def("cards", [](const std::string& s) { return ints(cards_from_string(card_text(s))); }, py::arg("text"));
+  m.def("power", [](int rank, int level) {
+    require_range(rank, 0, kNumPowers - 1, "rank");
+    require_range(level, 0, kNumRanks - 1, "level");
+    return power(rank, level);
+  }, py::arg("rank"), py::arg("level"));
   m.def("abstract_action_count", [] { return kNumAbstract; });
 
   // ---- readings -----------------------------------------------------------
   m.def("interpret", [](const std::vector<int>& cs, int level) {
+    require_range(level, 0, kNumRanks - 1, "level");
     return readings_to_set(interpret(hand_from(cs), level));
   }, py::arg("cards"), py::arg("level"));
   m.def("best_readings", [](const std::vector<int>& cs, int level) {
+    require_range(level, 0, kNumRanks - 1, "level");
     return readings_to_set(best_readings(hand_from(cs), level));
   }, py::arg("cards"), py::arg("level"));
   m.def("beats", [](const py::object& cand, const py::object& top) {
@@ -458,9 +500,7 @@ PYBIND11_MODULE(_gd_core, m) {
   m.def("abstract_id", [](const py::object& obj, std::optional<int> level) {
     if (py::isinstance<Action>(obj)) return abstract_id(obj.cast<const Action&>());
     const auto t = obj.cast<py::tuple>();
-    if (t.size() != 2 && t.size() != 3)
-      throw py::value_error("expected (type, key) or (type, key, cards)");
-    Action a = action_from_reading(py::make_tuple(t[0], t[1]));
+    Action a = action_from_reading(t);
     if (t.size() == 3) a.cards = hand_from(t[2].cast<std::vector<int>>());
     if (a.type == Type::FullHouse) {
       // The tuple drops the pair's power. Even a natural pair can be the
@@ -530,6 +570,7 @@ PYBIND11_MODULE(_gd_core, m) {
      "empties the hand.");
 
   m.def("legal_actions", [](const std::vector<int>& hand, int level, const py::object& top) {
+    require_range(level, 0, kNumRanks - 1, "level");
     std::vector<Action> out;
     generate_moves(hand_from(hand), level, action_from_reading(top), ActionConfig{},
                    RuleConfig::house(), out);
@@ -540,21 +581,21 @@ PYBIND11_MODULE(_gd_core, m) {
 
   m.def("is_legal", [](const std::vector<int>& hand, int level,
                        const py::object& top, const py::object& action) {
+    require_range(level, 0, kNumRanks - 1, "level");
     Action a;
     if (py::isinstance<Action>(action)) {
       a = action.cast<Action>();
     } else {
       const auto t = action.cast<py::tuple>();
-      a = action_from_reading(py::make_tuple(t[0], t[1]));
-      if (t.size() > 2)
-        for (const auto& c : t[2].cast<py::tuple>())
-          a.cards.add(static_cast<CardId>(c.cast<int>()));
+      a = action_from_reading(t);
+      if (t.size() == 3) a.cards = hand_from(t[2].cast<std::vector<int>>());
     }
     return is_legal(hand_from(hand), level, action_from_reading(top), a,
                     RuleConfig::house());
   }, py::arg("hand"), py::arg("level"), py::arg("top"), py::arg("action"));
 
   m.def("tribute_choices", [](const std::vector<int>& hand, int level) {
+    require_range(level, 0, kNumRanks - 1, "level");
     std::vector<Action> out;
     generate_tribute(hand_from(hand), level, RuleConfig::house(), out);
     std::set<int> ids;
@@ -562,6 +603,7 @@ PYBIND11_MODULE(_gd_core, m) {
     return ids;
   }, py::arg("hand"), py::arg("level"));
   m.def("back_tribute_choices", [](const std::vector<int>& hand, int level) {
+    require_range(level, 0, kNumRanks - 1, "level");
     std::vector<Action> out;
     generate_back_tribute(hand_from(hand), level, RuleConfig::house(), out);
     std::set<int> ids;
@@ -598,21 +640,23 @@ PYBIND11_MODULE(_gd_core, m) {
 
   // ---- round bookkeeping --------------------------------------------------
   m.def("level_gain", [](const std::vector<int>& order) {
-    std::array<int8_t, 4> o{};
-    for (int i = 0; i < 4; ++i) o[i] = static_cast<int8_t>(order[i]);
-    const LevelGain g = level_gain(o);
+    const LevelGain g = level_gain(seat_order(order, "order"));
     return py::make_tuple(g.team, g.gain);
   }, py::arg("order"));
-  m.def("promote", &promote, py::arg("level"), py::arg("gain"));
+  m.def("promote", [](int level, int gain) {
+    require_range(level, 0, kNumRanks - 1, "level");
+    if (gain < 0) throw py::value_error("gain must be nonnegative");
+    return promote(level, std::min(gain, kNumRanks - 1));
+  }, py::arg("level"), py::arg("gain"));
   m.def("end_of_round", [](const std::vector<int>& levels, const std::vector<int>& fails,
                            const py::object& owner, int round_level,
                            const std::vector<int>& order, const RuleConfig& rules) {
-    std::array<int8_t, 2> lv{int8_t(levels[0]), int8_t(levels[1])};
-    std::array<int8_t, 2> fl{int8_t(fails[0]), int8_t(fails[1])};
-    std::array<int8_t, 4> o{};
-    for (int i = 0; i < 4; ++i) o[i] = static_cast<int8_t>(order[i]);
-    const EndOfRound r = end_of_round(lv, fl, owner.is_none() ? -1 : owner.cast<int>(),
-                                      round_level, o, rules);
+    const auto lv = team_values(levels, kNumRanks - 1, "levels");
+    const auto fl = team_values(fails, 127, "fails");
+    const int team = owner.is_none() ? -1 : owner.cast<int>();
+    require_range(team, -1, 1, "owner");
+    require_range(round_level, 0, kNumRanks - 1, "round level");
+    const EndOfRound r = end_of_round(lv, fl, team, round_level, seat_order(order, "order"), rules);
     py::object winner = r.match_winner < 0 ? py::none()
                                            : py::object(py::int_(int(r.match_winner)));
     return py::make_tuple(ints(r.levels), ints(r.fails), int(r.next_owner), winner);
