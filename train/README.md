@@ -414,6 +414,9 @@ others, such as `wild_usage`, `snapshot_updates` or `snapshot_greedy`, change tr
 - `history_actor_from_payload` reconstructs the CPU actor from either a validated
   training checkpoint or a Borel inference file. The latter has a separate
   `borel.actor.v1` marker, no optimizer or critic, and cannot resume training.
+  Rebuilding a saved actor or critic, including a change of activation slope,
+  preserves the caller's CPU random state. Training restores its saved random
+  state separately after loading the optimizer and population.
   Keep default-off fields out of `config_record` to preserve the exported policy
   identity. See [export and verification](../eval/README.md#inference-and-result-files).
 - Contents are tensors, NumPy arrays and primitive values. No project class is pickled:

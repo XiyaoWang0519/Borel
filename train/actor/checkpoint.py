@@ -71,7 +71,8 @@ def load_history_checkpoint_payload(payload: dict[str, Any], device: str | torch
     """Reconstruct the same actor and critic from a loaded checkpoint."""
     validate_checkpoint_payload(payload)
     actor = history_actor_from_payload(payload)
-    critic = HistoryCritic(actor.config)
+    with torch.random.fork_rng(devices=[]):
+        critic = HistoryCritic(actor.config)
     critic.load_state_dict(payload["critic"])
     return actor.to(device), critic.to(device), payload
 
@@ -87,7 +88,10 @@ def history_actor_from_payload(payload: dict[str, Any]) -> HistoryActor:
     if payload.get("token_schema") != TOKEN_SCHEMA_VERSION:
         raise ValueError("token schema mismatch")
     config = HistoryPolicyConfig.from_record(payload["model_config"])
-    actor = HistoryActor(config)
+    # Loading replaces every initial weight. Leave the caller's CPU draws
+    # unchanged, even when a later state-dict check fails.
+    with torch.random.fork_rng(devices=[]):
+        actor = HistoryActor(config)
     actor.load_state_dict(payload["model"])
     if actor.obs_mask_prob is not None and float(actor.obs_mask_prob) != 1.0:
         raise ValueError("checkpoint saved during the removed observation-mask warmup "
@@ -105,7 +109,8 @@ def with_negative_slope(actor: HistoryActor, critic: HistoryCritic, negative_slo
     from train.history_model import HistoryActor
 
     config = replace(actor.config, negative_slope=negative_slope)
-    new_actor, new_critic = HistoryActor(config), HistoryCritic(config)
+    with torch.random.fork_rng(devices=[]):
+        new_actor, new_critic = HistoryActor(config), HistoryCritic(config)
     new_actor.load_state_dict(actor.state_dict())
     new_critic.load_state_dict(critic.state_dict())
     device = next(actor.parameters()).device

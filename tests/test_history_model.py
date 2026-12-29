@@ -467,7 +467,9 @@ def test_history_checkpoint_round_trips_exactly(tmp_path):
     assert payload["config"]["stage"] == "history_ppo"
     path = tmp_path / "history.pt"
     save_history_checkpoint(path, payload)
+    state = torch.get_rng_state()
     actor2, critic2, loaded = load_history_checkpoint(path)
+    assert torch.equal(torch.get_rng_state(), state)
     assert actor2.config == config and critic2.config == config
     for fresh, back in ((actor, actor2), (critic, critic2)):
         s1, s2 = fresh.state_dict(), back.state_dict()
@@ -476,6 +478,26 @@ def test_history_checkpoint_round_trips_exactly(tmp_path):
             assert torch.equal(s1[key], s2[key]), key
     assert loaded["progress"] == {"step": 3} and loaded["seed"] == 5
     assert set(loaded) >= {"model_config", "model", "optimizer", "config", "progress", "rng"}
+
+
+@pytest.mark.parametrize("key", ["model", "critic"])
+def test_failed_history_load_preserves_cpu_rng(tmp_path, key):
+    actor, critic = fresh_player(small_config(), 5)
+    payload = checkpoint_payload(actor, critic, lineage="test", seed=5)
+    del payload[key][next(iter(payload[key]))]
+    path = tmp_path / "broken.pt"
+    save_history_checkpoint(path, payload)
+    state = torch.get_rng_state()
+    with pytest.raises(RuntimeError, match="Missing key"):
+        load_history_checkpoint(path)
+    assert torch.equal(torch.get_rng_state(), state)
+
+
+def test_changing_slope_preserves_cpu_rng():
+    actor, critic = fresh_player(small_config(), 5)
+    state = torch.get_rng_state()
+    hm.with_negative_slope(actor, critic, 0.2)
+    assert torch.equal(torch.get_rng_state(), state)
 
 
 def old_style_payload(stage: str | None) -> dict:

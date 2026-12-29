@@ -23,6 +23,16 @@ def checkpoint(tmp_path):
     return path
 
 
+def test_export_and_inference_load_preserve_cpu_rng(checkpoint, tmp_path):
+    output = tmp_path / "test.actor.pt"
+    state = torch.get_rng_state()
+    export_actor(checkpoint, output)
+    assert torch.equal(torch.get_rng_state(), state)
+    for path in (checkpoint, output):
+        load_history_policy(path)
+        assert torch.equal(torch.get_rng_state(), state)
+
+
 def test_export_and_load_without_constructing_critic(checkpoint, tmp_path, monkeypatch):
     output = tmp_path / "test.actor.pt"
     def forbidden(*args):
