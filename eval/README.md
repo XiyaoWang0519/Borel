@@ -304,6 +304,25 @@ public events in each branch. For actors with [round summaries](../train/README.
 the branches share the root's completed-round summaries. As with other batched
 evaluations, FP32 rounding can change close choices. Both flags default off.
 
+For history policies, `--top-actions 3` keeps the policy's move and up to two
+alternatives with the highest probabilities. The default (`0`) uses
+`--max-actions` to cap the list, sampling alternatives at random. The policy
+choice, ranking and optional belief share a single forward pass. The search
+timer starts after that pass. Only deals where every candidate finished count
+toward `--min-worlds`. If too few finish, the policy's move stands.
+
+To compare up to three moves on four shared redeals with a belief head:
+
+```sh
+python -m eval.search --checkpoint actor.pt --unseen-threshold 8 \
+    --top-actions 3 --sampler conditional --min-worlds 4 --max-worlds 4 \
+    --rollout-batch-size 12 --rollout-kv-cache --max-rollout-steps 0 \
+    --selection mean --value-margin 0 --output search.json
+```
+
+This probe searches every eligible turn for the wrapped policy. A benchmark
+that changes only one move per round answers a different question.
+
 ## Historical evaluations
 
 Use commit `95e8bd1` to reproduce the old MLP experiments (DMC, Stage A2 and Stage B),

@@ -151,19 +151,31 @@ class SearchPolicy:
                 return None
             return float(engine.end_round(branch).seat_return[seat])
 
-    def _root_log_probs(self, engine, state, actions):
-        """The history blueprint's log-probability of every root candidate; with the
-        belief sampler, also this decision's per-card seat weights (one actor pass)."""
+    def _root_decision(self, engine, state, actions, rng):
+        """Share one actor pass between the blueprint choice, ranking and optional belief."""
         import torch
         from train.common.segments import segment_log_softmax
-        actor = self.blueprint.actor
+        base = self.blueprint
+        base.begin_decision(state)
+        actor = base.actor
         with torch.inference_mode():
-            inputs = self.blueprint.decision_inputs(engine, state, actions)
+            inputs = base.decision_inputs(engine, state, actions)
             rank_out = actor.rank_out()
             decision = actor.decision_states(None, inputs, rank_out=rank_out)
             logits = actor.candidate_logits(decision, inputs.cand, inputs.offsets, rows=inputs.rows,
                                             obs=inputs.obs, rank_tokens=actor.rank_tokens(rank_out))
             log_probs = segment_log_softmax(logits, inputs.rows, inputs.decisions)
+            if not torch.isfinite(log_probs).all():
+                raise ValueError(f"{base.name}: policy must produce finite log-probabilities")
+            if base.sample:
+                chosen, _ = actor.act(inputs, base.sampling_generator(rng),
+                                      inference_log_probs=log_probs)
+                choice = int(chosen[0])
+            else:
+                # Match HistoryActor.act even if FP32 normalization rounds two
+                # distinct logits to the same log-probability.
+                scores = logits if actor.config.greedy_from_logits else log_probs
+                choice = int(scores.argmax())
             if self.config.sampler != "uniform":
                 # [54, 3] per-card probabilities over relative seats +1, +2, +3.
                 probs = torch.softmax(actor.belief_logits(decision)[0].float(), dim=-1)
@@ -171,7 +183,7 @@ class SearchPolicy:
                 probs = (1.0 - floor) * probs + floor / 3.0
                 # determinize_weighted wants relative-seat-major: [(r - 1) * 54 + card].
                 self._world_weights = probs.transpose(0, 1).reshape(-1).cpu().tolist()
-        return log_probs.float().cpu().numpy()
+        return choice, log_probs.float().cpu().numpy()
 
     def sample_world(self, state: gd.MatchState, seat: int, rng: random.Random) -> gd.MatchState:
         """One legal hidden-hand world for the root decision: uniform, or weighted by
@@ -189,45 +201,40 @@ class SearchPolicy:
                actions: Sequence[gd.Action], rng: random.Random) -> int:
         self.calls += 1
         self._world_weights = None
-        baseline = self.blueprint.select(engine, state, actions, rng)
         if state.phase != gd.Phase.Play or len(actions) < 2:
-            return baseline
+            return self.blueprint.select(engine, state, actions, rng)
         seat = state.to_move
         # Card counts are public (every play token carries the actor's count).
         counts = [state.hand_size(s) for s in range(4)]
         unseen = sum(counts) - counts[seat]
-        log_probs = None
+        if ((self.config.trigger == "unseen" and unseen > self.config.unseen_threshold)
+                or (self.config.trigger == "hand" and min(counts) > self.config.hand_threshold)):
+            return self.blueprint.select(engine, state, actions, rng)
+
+        if self.needs_history:
+            baseline, log_probs = self._root_decision(engine, state, actions, rng)
+        else:
+            baseline = self.blueprint.select(engine, state, actions, rng)
+            log_probs = None
         if self.config.trigger in ("unsure", "hand_or_unsure"):
-            if not self.needs_history:
+            if log_probs is None:
                 raise TypeError("the unsure trigger needs a history blueprint")
-            log_probs = self._root_log_probs(engine, state, actions)
             sure = math.exp(log_probs[baseline]) >= self.config.confidence_threshold
             late = (self.config.trigger == "hand_or_unsure"
                     and min(counts) <= self.config.hand_threshold)
             if sure and not late:
                 return baseline
-        elif self.config.trigger == "hand":
-            if min(counts) > self.config.hand_threshold:
-                return baseline
-        elif unseen > self.config.unseen_threshold:
-            return baseline
 
         self.triggered += 1
         start = time.perf_counter()
         deadline = start + self.config.time_ms / 1000.0
         others = [i for i in range(len(actions)) if i != baseline]
         baseline_probability = None
-        if self.needs_history:
-            # The blueprint's own distribution over the root candidates: recorded for
-            # every search, the ranking behind ``top_actions`` and, with the belief
-            # sampler, this decision's hidden-hand weights.
-            if log_probs is None:
-                log_probs = self._root_log_probs(engine, state, actions)
+        if log_probs is not None:
             baseline_probability = float(math.exp(log_probs[baseline]))
-            if self.config.top_actions:
-                others = sorted(others, key=lambda i: -log_probs[i])[:self.config.top_actions - 1]
-        if self.config.top_actions and self.needs_history:
-            candidates = [baseline] + others
+        if self.config.top_actions and log_probs is not None:
+            others.sort(key=lambda i: -log_probs[i])
+            candidates = [baseline] + others[:self.config.top_actions - 1]
         else:
             candidates = [baseline] + (others if self.config.max_actions == 0 else
                                       rng.sample(others, min(len(others), self.config.max_actions - 1)))
@@ -299,6 +306,8 @@ def main() -> None:
     parser.add_argument("--time-ms", type=float, default=500.0)
     parser.add_argument("--unseen-threshold", type=int, default=12)
     parser.add_argument("--max-actions", type=int, default=4)
+    parser.add_argument("--top-actions", type=int, default=0,
+                        help="rank history candidates by probability instead of sampling alternatives")
     parser.add_argument("--sampler", choices=("uniform", "belief", "conditional"), default="uniform")
     parser.add_argument("--belief-floor", type=float, default=0.0)
     parser.add_argument("--max-worlds", type=int, default=4)
@@ -319,7 +328,8 @@ def main() -> None:
 
     torch.set_num_threads(args.threads)
     config = SearchConfig(unseen_threshold=args.unseen_threshold, time_ms=args.time_ms,
-                          max_actions=args.max_actions, max_worlds=args.max_worlds,
+                          max_actions=args.max_actions, top_actions=args.top_actions,
+                          max_worlds=args.max_worlds,
                           min_worlds=args.min_worlds, max_rollout_steps=args.max_rollout_steps,
                           rollout_batch_size=args.rollout_batch_size,
                           rollout_kv_cache=args.rollout_kv_cache, selection=args.selection,
@@ -340,7 +350,7 @@ def main() -> None:
         return latencies[math.ceil(p * len(latencies)) - 1]
 
     report = {
-        "status": "bounded_uniform_search_probe_not_G9",
+        "status": f"bounded_{config.sampler}_search_probe_not_G9",
         "checkpoint_id": policy.checkpoint_id,
         "config": asdict(config),
         "device": args.device,

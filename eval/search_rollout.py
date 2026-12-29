@@ -16,6 +16,10 @@ def rollout_values(search, engine, sample, actions, candidates, seat, deadline, 
     base = search.blueprint
     if type(base) is not HistoryPolicy or base.sample:
         raise TypeError("batched search requires a greedy HistoryPolicy")
+    # This memo spans the waves of one immutable root. Its public prefix
+    # is identical for every branch. Keep only the events after the fork.
+    prefix = base.stream.prefix
+    root = (base.stream, base.stream.generation, prefix)
     branches, policies = [], []
     for state, candidate in zip(sample, candidates):
         branch = gd.MatchState.deserialize(state.serialize())
@@ -62,7 +66,8 @@ def rollout_values(search, engine, sample, actions, candidates, seat, deadline, 
                 acting = int(branch.to_move)
                 obs = np.asarray(branch.observation(acting), dtype=np.float32)
                 cand = engine.encode_actions(legal, branch, acting)
-                key = (tuple(a.tobytes() for a in policy.stream.arrays()), obs.tobytes(), cand.tobytes())
+                suffix = tuple(a[prefix:].tobytes() for a in policy.stream.arrays())
+                key = (root, acting, suffix, obs.tobytes(), cand.tobytes())
                 if key in memo:
                     apply_and_observe(engine, branch, legal[memo[key]], [policy])
                     steps[i] += 1

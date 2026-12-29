@@ -313,7 +313,7 @@ def test_weighted_search_needs_a_current_root_and_uses_the_requested_law(sampler
     seat = state.to_move
     with pytest.raises(RuntimeError, match="root"):
         policy.sample_world(state, seat, random.Random(3))
-    policy._root_log_probs(engine, state, actions)
+    policy._root_decision(engine, state, actions, random.Random(7))
     weights = np.array(policy._world_weights).reshape(3, 54)
     np.testing.assert_allclose(weights.sum(axis=0), 1., atol=2e-7)
     assert (weights >= 0.06 - 1e-7).all()
@@ -437,3 +437,80 @@ def test_summary_search_matches_scalar_across_rounds_and_hidden_hands(single_thr
             for before, after in zip(original, base.stream.arrays(), strict=True):
                 np.testing.assert_array_equal(before, after)
     assert all(result == results[0] for result in results[1:])
+
+
+@pytest.mark.parametrize("logits,sample", [(True, False), (False, False), (True, True), (False, True)])
+def test_scored_root_runs_once_and_preserves_blueprint_choice_and_rng(monkeypatch, logits, sample):
+    import torch
+
+    wide = dict(private_hidden=16, trunk_hidden=16, private_decoder_layers=1) if logits else {}
+    base, engine, state, actions, _ = history_late_root(layers=1, seed=3, aux_heads="belief", **wide)
+    assert base.actor.config.greedy_from_logits == logits
+    base.sample = sample
+    calls = []
+    full = base.actor.decision_states
+
+    def count(*args, **kwargs):
+        calls.append(1)
+        return full(*args, **kwargs)
+
+    def close(*args, **kwargs):
+        # A unique best logit becomes tied with the first after subtracting log(n).
+        values = torch.zeros(len(actions))
+        values[1] = 1e-8
+        return values
+
+    monkeypatch.setattr(base.actor, "candidate_logits", close)
+    reference = random.Random(51)
+    expected = base.select(engine, state, actions, reference)
+    if not sample:
+        assert expected == int(logits)
+    monkeypatch.setattr(base.actor, "decision_states", count)
+    for trigger in ("unseen", "hand", "unsure", "hand_or_unsure"):
+        cfg = SearchConfig(sampler="conditional", trigger=trigger, top_actions=3,
+                           hand_threshold=27, confidence_threshold=1, time_ms=1e-9)
+        search = SearchPolicy(base, cfg)
+        rng = random.Random(51)
+        before = base.decisions
+        calls.clear()
+        assert search.select(engine, state, actions, rng) == expected
+        assert calls == [1] and base.decisions == before + 1
+        assert rng.getstate() == reference.getstate()
+        assert search.fallbacks == 1 and search.decisions[0]["candidates"] == 3
+        assert search.decisions[0]["baseline"] == expected and len(search._world_weights) == 162
+
+
+def test_scored_root_enforces_lifecycle_and_finite_distribution(monkeypatch):
+    import torch
+
+    base, engine, state, actions, _ = history_late_root(layers=1, seed=3, aux_heads="belief")
+    policy = SearchPolicy(base, SearchConfig(sampler="conditional", trigger="unsure"))
+    base.started = False
+    with pytest.raises(RuntimeError, match="start_match"):
+        policy.select(engine, state, actions, random.Random(8))
+    base.started = True
+    monkeypatch.setattr(base.actor, "candidate_logits",
+                        lambda *a, **kw: torch.full((len(actions),), float("nan")))
+    with pytest.raises(ValueError, match="finite"):
+        policy.select(engine, state, actions, random.Random(8))
+    assert policy._world_weights is None and not policy.decisions
+
+
+def test_search_cli_records_sampler_and_top_actions(tmp_path, monkeypatch, single_thread):
+    import json
+    from eval.search import main
+    from tests.support.models import make_checkpoint
+
+    ckpt, _ = make_checkpoint(tmp_path, aux_heads="belief")
+    out = tmp_path / "result.json"
+    monkeypatch.setattr("sys.argv", ["eval.search", "--checkpoint", str(ckpt), "--deals", "1",
+                        "--unseen-threshold", "108", "--sampler", "conditional", "--threads", "1",
+                        "--top-actions", "3", "--max-actions", "2", "--time-ms", "0.000001",
+                        "--output", str(out)])
+    main()
+    report = json.loads(out.read_text())
+    assert report["status"] == "bounded_conditional_search_probe_not_G9"
+    assert report["config"]["top_actions"] == 3
+    decisions = report["search"]["decisions"]
+    assert any(row["legal_actions"] > 3 for row in decisions)
+    assert all(row["candidates"] == min(row["legal_actions"], 3) for row in decisions)

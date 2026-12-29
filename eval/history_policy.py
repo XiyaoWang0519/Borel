@@ -204,24 +204,31 @@ class HistoryPolicy:
             raise ValueError(f"{self.name}: policy must produce finite log-probabilities")
         return choice.cpu().numpy()
 
-    def select(self, engine: gd.Engine, state: gd.MatchState,
-               actions: Sequence[gd.Action], rng: random.Random) -> int:
+    def begin_decision(self, state: gd.MatchState) -> None:
+        """Validate the live stream once for either scalar choice or scored search."""
         if not self.started:
             raise RuntimeError(f"{self.name}: select() before start_match(); the evaluator "
                                "did not open a match for this history policy")
         self.verify_stream(state)
         self.decisions += 1
+
+    def sampling_generator(self, rng: random.Random) -> Any:
+        """Draw one seed per sampled decision. Greedy choices leave the RNG alone."""
+        if not self.sample:
+            return None
+        import torch
+
+        return torch.Generator(device=self.device).manual_seed(rng.getrandbits(63))
+
+    def select(self, engine: gd.Engine, state: gd.MatchState,
+               actions: Sequence[gd.Action], rng: random.Random) -> int:
+        self.begin_decision(state)
         if int(state.phase) != PLAY:
             if self.heuristic_tribute:
                 return engine.greedy(state)
             if len(actions) == 1:
                 return 0
-        generator = None
-        if self.sample:
-            import torch
-
-            generator = torch.Generator(device=self.device)
-            generator.manual_seed(rng.getrandbits(63))
+        generator = self.sampling_generator(rng)
         choice = self.act(self.decision_inputs(engine, state, actions), generator)
         return int(choice[0])
 
