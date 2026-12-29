@@ -107,7 +107,7 @@ python -m eval.paired "$D/u16120/merged.json" "$D/u12028/merged.json" --seed 202
 
 2026-12-12，多伦多 20:57 至 21:14，本机 CPU。Theorem u29636 对 [DanLM 仓库的原版 DanZero v3](https://github.com/dashidhy/DanLM/tree/16ace5ada4db39086bb4c8ebb372ed16cb82fab1/ckpts/DanZero_v3)（第 7000 轮 INT8 ONNX，文件 SHA-256 前缀 `44042658d6d6f0c9`）。沿用同日评测的 4,000 副牌，种子 2026111001，随机级牌，进贡比例参数 0.5，每副交换双方座位。**Theorem 5,602 胜 2,398 负，单局胜率 70.03% [69.15%, 70.88%]，每局净赢 1.391 级 [1.357, 1.425]**。双方双上次数分别为 3,771 和 331。区间按副重抽 5,000 次。两局都赢 1,727 副、各赢一局 2,148 副、两局都输 125 副。此处统计独立单局，不能直接和打到过 A 的整场胜率比较。
 
-使用项目 `eval.danlm.arena.LockstepRound`，DanLM 裁判，GuanZero 同步核对，双方各按自己的策略换牌。8,000 局全部计分，重放 670,727 步，双方裁判得分一致。103 局中有 292 个 Theorem 候选未被 DanLM 收录，选牌前排除。在这些局面重放 Theorem 的 3,556 个多选出牌决策，恢复全部候选后没有改变选择。[逐副结果和版本哈希](../reports/data/theorem-danzero-2026-12-12.json.gz) · [原机逐步记录及核查程序](../../.work/arena/danzero-4000.zip)（2026-12-29 核对，本机缺少这份压缩包，随库仍有逐副结果）
+使用项目 `eval.danlm.arena.LockstepRound`，DanLM 裁判，GuanZero 同步核对，双方各按自己的策略换牌。8,000 局全部计分，重放 670,727 步，双方裁判得分一致。103 局中有 292 个 Theorem 候选未被 DanLM 收录，选牌前排除。在这些局面重放 Theorem 的 3,556 个多选出牌决策，恢复全部候选后没有改变选择。[逐副结果和版本哈希](../reports/data/theorem-danzero-2026-12-12.json.gz) · [原机逐步记录及核查程序](../../.work/arena/danzero-4000.zip)（2026-12-29 初查时本机缺包，同日从原机隔离工作树补回，包内结果 JSON 与随库数据一致）
 
 ## 同一批牌对两位公开对手
 

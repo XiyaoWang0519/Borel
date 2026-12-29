@@ -63,22 +63,22 @@ The ignored `.work/` tree differs by machine. On the original checkout,
 Markdown links. It cannot find paths mentioned only in prose or verify the
 contents of an archive. Some early runs have no surviving local originals.
 
-On December 29, the operator checkout and its migration copy lacked seven
-linked targets. Keep their recorded paths so another checkout can check them.
-The [local inventory](../.work/docs-inventory-20261229/README.md#原件路径核对)
-also lists historical paths written as inline code. These include directories
-and command examples. A path absent here can still exist on the original machine.
+On December 29, 2026 (Toronto), the operator checkout lacked seven linked
+files. All seven were recovered from the original Mac checkout and an isolated
+worktree that day. SHA-256 matched on both machines. The three test logs also
+matched their migration records. These files remain local to the operator checkout.
 
-| Study | Missing here | Still available |
+| Study | Recovered files | Independent check |
 |---|---|---|
-| [Return trial](reports/back-return-trial-2026-11-29.md) | `raw-evidence.tar.gz`, `tests.log` | [Positions, summary and raw rounds](reports/data/back-return-trial-2026-11-29/) |
-| [Table checks](reports/play-information-2026-11-29.md) | `native.log`, `fuzz.log` | Report and its locally linked round records |
-| [Public opponents](reports/theorem-public-opponents-2026-12-12.md) | `arena/README.md`, `replay-4000.zip` | [Scores by deal and summary](reports/data/theorem-public-opponents-2026-12-12/) |
-| [DanZero](topics/deal-luck-and-strength.md#theorem-对原版-danzero) | `danzero-4000.zip` | [Scores and version identifiers](reports/data/theorem-danzero-2026-12-12.json.gz) |
+| [Return trial](reports/back-return-trial-2026-11-29.md) | `raw-evidence.tar.gz`, `tests.log` | All 127 records in the [raw rounds](reports/data/back-return-trial-2026-11-29/) match the archive, including eight pilot cases. |
+| [Table checks](reports/play-information-2026-11-29.md) | `native.log`, `fuzz.log` | Both lengths and hashes match the migration manifest. |
+| [Public opponents](reports/theorem-public-opponents-2026-12-12.md) | `arena/README.md`, `replay-4000.zip` | The replay hash matches the original report. |
+| [DanZero](topics/deal-luck-and-strength.md#theorem-对原版-danzero) | `danzero-4000.zip` | The archived JSON matches the [scores and version identifiers](reports/data/theorem-danzero-2026-12-12.json.gz). |
 
-The migration manifest records SHA-256 digests and lengths for the three
-missing test logs. Use them to check any recovered originals. Keep output
-from a new test run separate from the historical records.
+The [local inventory](../.work/docs-inventory-20261229/README.md#原件路径核对)
+preserves the original scan. See `mac/recovery.tsv` beside it for the follow-up,
+including directories and paths quoted in historical commands. The link check
+does not cover these inline references.
 
 ## README artwork
 
