@@ -183,3 +183,21 @@ def test_critic_replay_reuses_live_weights_and_clears_grads():
             torch.testing.assert_close(p.grad, g, atol=1e-5, rtol=5e-4)
         with torch.no_grad():
             critic.weight.add_(0.25)
+
+
+def test_fast_learner_skips_unused_independent_layers():
+    trainer = Trainer(replace(SMALL, shared=False), TrainConfig(
+        fast=True, fast_learner=True, depth=1, epochs=1, branch_points=0))
+    # Give one deep projection momentum. A zero gradient would still move it.
+    idle = trainer.actor.reason[-1].kv.weight
+    idle.grad = torch.ones_like(idle)
+    trainer.optimizer.step()
+    before = idle.detach().clone()
+    trainer.update()
+    assert trainer.actor.reason[1].kv.weight.grad.abs().sum() > 0
+    assert torch.equal(before, idle) and trainer.optimizer.state[idle]["step"] == 1
+    for layer in trainer.actor.reason[2:]:
+        for param in layer.parameters():
+            assert param.grad is None
+            if param is not idle:
+                assert param not in trainer.optimizer.state

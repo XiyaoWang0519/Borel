@@ -13,8 +13,10 @@ For [Borel 3](borel3.py), `python -m eval.borel3 CHECKPOINT --deals N --seed SEE
 compares 1 and 4 cycles by default. Set `--shallow` and `--deep` to change
 the comparison. Only one seat changes depth. Its partner and both opponents
 keep the shallow setting. Both assignments play the same deals and the
-interval resamples complete deals. The separate `review` helper locks both
-choices before replaying disagreements with a common continuation depth.
+interval resamples complete deals. The separate `review` helper compares
+play decisions only. It checks both exits for finite policy scores and
+locks both choices before replaying disagreements with a common continuation
+depth. Finish any simultaneous tribute or return before copying the table.
 
 | Command | Use it to |
 |---|---|

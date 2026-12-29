@@ -130,7 +130,12 @@ def learner_groups(rollout: Rollout, encoder: PublicHistory,
                 observers[chosen] = len(views)
                 views.append(RoundView.current(stream, int(seat), rnd, int(data["prefix"][chosen].max())))
         group = np.concatenate([rows for _, rows in matches])
-        yield group, LearnerHistory(encoder, views, observers, data["prefix"], reason=reason)
+        # Projecting unused independent layers gives them zero gradients
+        # through the stack, so Adam would advance even on a shallow batch.
+        active = reason
+        if len(reason) > 2:
+            active = reason[:2 * max(rollout.depths[row] for row in group)]
+        yield group, LearnerHistory(encoder, views, observers, data["prefix"], reason=active)
 
 
 def _read(path: Path | str) -> dict:

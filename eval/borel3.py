@@ -17,7 +17,7 @@ from infra.model_identity import model_digest
 from train.borel3 import DEPTHS
 from train.borel3.history import PublicCache
 from train.borel3.model import Borel3Actor
-from train.borel3.play import Table, continuation, decision_inputs, make_engine
+from train.borel3.play import Table, continuation, depth_choices, make_engine
 from train.borel3.ppo import load_actor
 from train.common.inputs import DecisionInputs
 
@@ -48,11 +48,10 @@ class Borel3Policy(HistoryPolicy):
 def review(table: Table, actor: Borel3Actor, shallow: int = 1, deep: int = 4,
            continuation_depth: int = 1) -> dict:
     """Lock both choices before replaying the actual deal under a common policy."""
+    if continuation_depth not in DEPTHS:
+        raise ValueError("invalid continuation depth")
     engine = make_engine()
-    legal = engine.legal_actions(table.state)
-    inputs = decision_inputs(engine, [table], [legal], actor.history.bos.device)
-    exits = actor.exits(inputs, (shallow, deep))
-    a, b = (int(exits[k].logits.argmax()) for k in (shallow, deep))
+    legal, a, b = depth_choices(engine, actor, table, shallow, deep)
     record = dict(seat=table.state.to_move, prefix=table.stream.prefix, shallow=a, deep=b,
                   shallow_move=legal[a].as_tuple(), deep_move=legal[b].as_tuple(), difference=0)
     if a != b:

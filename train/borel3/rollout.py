@@ -12,7 +12,7 @@ from train.borel3.attention import Candidates
 from train.borel3.auxiliary import Pair
 from train.borel3.batched import RoundView, encode_rounds, prior_rounds
 from train.borel3.model import Borel3Actor, choose
-from train.borel3.play import PlayRows, Table, continuation, decision_inputs, play_rows
+from train.borel3.play import PlayRows, Table, continuation, decision_inputs, depth_choices, play_rows
 from train.common.buffer import MatchEventStore, SequenceRolloutBuffer
 from train.history_transfers import download_tensors, upload_arrays
 from train.rollout_targets import hidden_counts
@@ -45,10 +45,7 @@ def _prefer_disagreements(engine: gd.Engine, actor: Borel3Actor, roots: list[Roo
     fallback = []
     for root in roots[uniform:]:
         table = Table.restore(root.record)
-        legal = engine.legal_actions(table.state)
-        inputs = decision_inputs(engine, [table], [legal], actor.history.bos.device)
-        exits = actor.exits(inputs, (1, 4))
-        a, b = (int(exits[k].logits.argmax()) for k in (1, 4))
+        _, a, b = depth_choices(engine, actor, table, 1, 4)
         if a == b:
             fallback.append(root)
             continue

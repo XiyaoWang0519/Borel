@@ -10,8 +10,9 @@ import numpy as np
 import pytest
 import torch
 
-from eval.borel3 import Borel3Policy
+from eval.borel3 import Borel3Policy, review
 from eval.botzone.numpy_actor import validate_architecture
+from eval.duplicate import generate_deals
 from train import ckpt
 from train.borel3.auxiliary import (AllocationHead, ENDED, Future, FutureHead, Pair,
                                    RankCountHead, rank_count_targets)
@@ -238,6 +239,17 @@ def test_rank_count_disabled_and_early_59_checkpoint(tmp_path):
         Trainer.resume(legacy)
 
 
+def test_planning_preserves_common_initialization():
+    cfg = TrainConfig(seed=17, branch_points=0)
+    plain = Trainer(SMALL, cfg).aux.state_dict()
+    rng = torch.get_rng_state()
+    planned = Trainer(SMALL, replace(cfg, plan_branches=True)).aux.state_dict()
+    assert "future.first.weight" in planned
+    for name, tensor in plain.items():
+        assert torch.equal(planned[name], tensor), name
+    assert torch.equal(torch.get_rng_state(), rng)
+
+
 def test_public_bounds_and_missing_branch_targets():
     _, _, inputs = position()
     obs = inputs.obs.clone()
@@ -281,6 +293,43 @@ def endgame():
             return engine, table, rng
         table.play(engine, legal[int(rng.integers(len(legal)))])
     raise AssertionError("expected an endgame decision")
+
+
+def test_review_only_compares_valid_play_decisions():
+    _, table, _ = endgame()
+    actor = Borel3Actor(replace(SMALL, shared=False))
+    with torch.no_grad():
+        actor.readout.score.weight.zero_()  # guaranteed agreement
+    result = review(table, actor)
+    assert result["shallow"] == result["deep"] == result["difference"] == 0
+    with pytest.raises(ValueError, match="deep must exceed shallow"):
+        review(table, actor, shallow=4, deep=1)
+    with pytest.raises(ValueError, match="continuation depth"):
+        review(table, actor, continuation_depth=0)
+    # A failed deep exit must not look like agreement on the first legal play.
+    with torch.no_grad():
+        actor.reason[-1].out.weight.fill_(torch.nan)
+    with pytest.raises(FloatingPointError, match="non-finite"):
+        review(table, actor)
+
+
+def test_double_exchange_record_and_review():
+    engine = make_engine()
+    table = Table.new(engine, 17)
+    deal = generate_deals(1, seed=17)[0]
+    deal.prev_order = [0, 2, 1, 3]
+    engine.set_deal(table.state, deal)
+    actor = Borel3Actor(SMALL)
+    for phase in (gd.Phase.Tribute, gd.Phase.BackTribute):
+        assert table.state.phase == phase
+        with pytest.raises(ValueError, match="play phase"):
+            review(table, actor)
+        table.play(engine, engine.legal_actions(table.state)[0])
+        with pytest.raises(ValueError, match="exchange"):
+            table.record()
+        table.play(engine, engine.legal_actions(table.state)[0])
+        table = Table.restore(table.record())
+    assert table.state.phase == gd.Phase.Play and table.stream.prefix == 4
 
 
 def test_extend_only_unresolved_endgames_to_first():

@@ -8,11 +8,12 @@ import gd
 import numpy as np
 import torch
 
+from train.borel3 import DEPTHS
 from train.borel3.auxiliary import ENDED, HORIZON, Future
 from train.borel3.history import PublicCache
-from train.borel3.model import Borel3Actor
+from train.borel3.model import Borel3Actor, choose
 from train.common.inputs import DecisionInputs, StreamBatch
-from train.history_events import apply_and_observe
+from train.history_events import apply_and_observe, held_exchange_count
 from train.public_history import PublicStream
 from train.rollout_targets import team_return
 
@@ -58,6 +59,9 @@ class Table:
         return []
 
     def record(self) -> dict:
+        # The pending public event is held outside the serialized engine state.
+        if held_exchange_count(self.state):
+            raise ValueError("cannot copy a simultaneous exchange before both choices are public")
         return dict(state=self.state.serialize(), match=self.stream.match_id,
                     events=tuple(a.copy() for a in self.stream.arrays()))
 
@@ -105,11 +109,28 @@ def decision_inputs(engine: gd.Engine, tables: list[Table], actions: list[list[g
 
 
 @torch.no_grad()
+def depth_choices(engine: gd.Engine, actor: Borel3Actor, table: Table,
+                  shallow: int, deep: int) -> tuple[list[gd.Action], int, int]:
+    """Lock two greedy choices on one legal list before either continuation."""
+    if table.state.phase != gd.Phase.Play:
+        raise ValueError("compare decisions only in the play phase")
+    if shallow >= deep:
+        raise ValueError("deep must exceed shallow")
+    legal = engine.legal_actions(table.state)
+    inputs = decision_inputs(engine, [table], [legal], actor.history.bos.device)
+    exits = actor.exits(inputs, (shallow, deep))
+    a, b = (choose(exits[k], inputs.offsets, greedy=True)[0].item() for k in (shallow, deep))
+    return legal, a, b
+
+
+@torch.no_grad()
 def continuation(engine: gd.Engine, actor: Borel3Actor, root: dict, action: int, *,
                  depth: int, to_end: bool, plan_branches: bool = False) -> Future:
     """Force once, then play greedily at one fixed depth. All state is branch-local."""
     if engine.auto_pass:
         raise ValueError("a continuation requires explicit public passes")
+    if depth not in DEPTHS:
+        raise ValueError("invalid continuation depth")
     table = Table.restore(root)
     state = table.state
     observer = int(state.to_move)

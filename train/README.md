@@ -134,7 +134,9 @@ recipe, engine, public event schema and historical checkpoints are unchanged.
   boards return to their initial order for one common readout, preserving
   the per-depth RNG calls. Fixed-depth play and PPO replay are unchanged.
 - With `--fast --fast-learner`, each public token's attention keys and values
-  are projected once per distinct layer for the current learner group. Reads
+  are projected once per distinct layer used by the current learner group.
+  With independent cycles, unused layers keep their gradients unset so Adam
+  leaves their weights and moments unchanged on a shallow update. Reads
   still use the decision's own prefix. Single-block chunks reuse the move
   vectors and mask, with explicit FP32 attention. Oversized lists retain
   blockwise normalization. The two board losses are batched across exits.
@@ -158,6 +160,8 @@ recipe, engine, public event schema and historical checkpoints are unchanged.
   where the greedy choices after one and four cycles differ. Both choices
   are fixed before play. The future head also learns the relative seat of
   the first finisher from unresolved endgames and preselected full rounds.
+  Its optional classifier has a separate seed so that enabling planning
+  preserves the initial weights of the other heads.
   Only those full pairs teach the margin. All branch work stays in training.
 - Checkpoints use `borel3_ppo_v1`. The [scalar evaluator](../eval/borel3.py)
   loads only the actor for play. Legacy caches, merged snapshots, actor CUDA graphs

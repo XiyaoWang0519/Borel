@@ -161,7 +161,12 @@ class FutureHead(nn.Module):
         self.lead = nn.Linear(config.move_width, HORIZON * 5)
         self.count = nn.Linear(config.move_width, HORIZON * 4 * 28)
         self.value = nn.Linear(config.move_width, 1, bias=False)
-        self.first = nn.Linear(config.move_width, 4) if plan_branches else None
+        self.first = None
+        if plan_branches:
+            # Keep the following rank-count head identical in paired runs.
+            with torch.random.fork_rng(devices=[]):
+                torch.random.default_generator.manual_seed(torch.initial_seed() ^ 0x42334649)
+                self.first = nn.Linear(config.move_width, 4)
 
     def forward(self, z: Tensor) -> tuple[Tensor, Tensor, Tensor]:
         return (self.lead(z).unflatten(-1, (HORIZON, 5)),
