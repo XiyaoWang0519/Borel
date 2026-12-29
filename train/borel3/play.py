@@ -110,7 +110,8 @@ def decision_inputs(engine: gd.Engine, tables: list[Table], actions: list[list[g
 
 @torch.no_grad()
 def depth_choices(engine: gd.Engine, actor: Borel3Actor, table: Table,
-                  shallow: int, deep: int) -> tuple[list[gd.Action], int, int]:
+                  shallow: int, deep: int, *, summaries: PublicCache | None = None
+                  ) -> tuple[list[gd.Action], int, int]:
     """Lock two greedy choices on one legal list before either continuation."""
     if table.state.phase != gd.Phase.Play:
         raise ValueError("compare decisions only in the play phase")
@@ -118,20 +119,26 @@ def depth_choices(engine: gd.Engine, actor: Borel3Actor, table: Table,
         raise ValueError("deep must exceed shallow")
     legal = engine.legal_actions(table.state)
     inputs = decision_inputs(engine, [table], [legal], actor.history.bos.device)
-    exits = actor.exits(inputs, (shallow, deep))
+    caches = [summaries] if summaries is not None else None
+    exits = actor.exits(inputs, (shallow, deep), caches=caches)
+    if summaries is not None:
+        summaries.keep_summaries()
     a, b = (choose(exits[k], inputs.offsets, greedy=True)[0].item() for k in (shallow, deep))
     return legal, a, b
 
 
 @torch.no_grad()
 def continuation(engine: gd.Engine, actor: Borel3Actor, root: dict, action: int, *,
-                 depth: int, to_end: bool, plan_branches: bool = False) -> Future:
-    """Force once, then play greedily at one fixed depth. All state is branch-local."""
+                 depth: int, to_end: bool, plan_branches: bool = False,
+                 summaries: PublicCache | None = None) -> Future:
+    """Force once and play greedily. Only completed public rounds may be reused."""
     if engine.auto_pass:
         raise ValueError("a continuation requires explicit public passes")
     if depth not in DEPTHS:
         raise ValueError("invalid continuation depth")
     table = Table.restore(root)
+    if summaries is not None:
+        table.cache = summaries
     state = table.state
     observer = int(state.to_move)
     legal = engine.legal_actions(state)
@@ -162,4 +169,6 @@ def continuation(engine: gd.Engine, actor: Borel3Actor, root: dict, action: int,
     if state.phase == gd.Phase.RoundEnd:
         gain = team_return(engine.end_round(state).seat_return, observer)
         leaders.extend([ENDED] * (HORIZON - len(leaders)))
+    if summaries is not None:
+        summaries.keep_summaries()
     return Future(tuple(leaders), tuple(counts), gain, first)

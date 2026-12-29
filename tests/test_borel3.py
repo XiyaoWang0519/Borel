@@ -353,6 +353,46 @@ def test_extend_only_unresolved_endgames_to_first():
     assert continuation(engine, actor, table.record(), 0, depth=1, to_end=True, plan_branches=True).first is None
 
 
+def test_branches_reuse_only_completed_public_rounds(monkeypatch):
+    engine, table, rng = endgame()
+    while legal := table.pending(engine):
+        table.play(engine, legal[int(rng.integers(len(legal)))])
+    engine.end_round(table.state)
+    engine.begin_round(table.state)
+    while legal := table.pending(engine):
+        if sum(len(table.state.hand(i)) for i in range(4)) <= 40:
+            break
+        table.play(engine, legal[int(rng.integers(len(legal)))])
+    assert legal
+    torch.manual_seed(1)
+    actor = Borel3Actor(replace(SMALL, feedback=True))
+    root = table.record()
+
+    def run():
+        copy = Table.restore(root)
+        result = collect(engine, actor, [copy], version=0, depth=0, fast=True,
+                         sampler=torch.Generator().manual_seed(11), rng=np.random.default_rng(2),
+                         branch_rng=np.random.default_rng(3), branch_points=2,
+                         branch_depth=1, finish_share=0., plan_branches=True)
+        assert not copy.cache.entries
+        return result.pairs
+
+    seen = {}
+    keep = PublicCache.keep_summaries
+
+    def check(cache):
+        keep(cache)
+        for key, entry in cache.entries.items():
+            assert key[1] == 0 and entry.summary is not None and not entry.layers
+            assert seen.setdefault(key, entry) is entry
+
+    monkeypatch.setattr(PublicCache, "keep_summaries", check)
+    cached = run()
+    assert len(cached) == 2 and seen
+    monkeypatch.setattr(PublicCache, "keep_summaries", lambda cache: cache.entries.clear())
+    assert list(cached.items()) == list(run().items())
+
+
 def test_disagreement_quota_fallback_and_main_trajectory(monkeypatch):
     engine, table, _ = endgame()
     torch.manual_seed(1)

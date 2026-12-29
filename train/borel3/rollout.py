@@ -11,6 +11,7 @@ from train.borel3 import DEPTHS
 from train.borel3.attention import Candidates
 from train.borel3.auxiliary import Pair
 from train.borel3.batched import RoundView, encode_rounds, prior_rounds
+from train.borel3.history import PublicCache
 from train.borel3.model import Borel3Actor, choose
 from train.borel3.play import PlayRows, Table, continuation, decision_inputs, depth_choices, play_rows
 from train.common.buffer import MatchEventStore, SequenceRolloutBuffer
@@ -33,6 +34,7 @@ class Root:
     row: int
     record: dict
     logits: np.ndarray
+    summaries: PublicCache | None
     disagreement: tuple[int, int] | None = None
 
 
@@ -45,7 +47,7 @@ def _prefer_disagreements(engine: gd.Engine, actor: Borel3Actor, roots: list[Roo
     fallback = []
     for root in roots[uniform:]:
         table = Table.restore(root.record)
-        _, a, b = depth_choices(engine, actor, table, 1, 4)
+        _, a, b = depth_choices(engine, actor, table, 1, 4, summaries=root.summaries)
         if a == b:
             fallback.append(root)
             continue
@@ -122,6 +124,9 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
     """One complete round per table. Depth zero selects an independent uniform draw."""
     result = Rollout()
     roots: list[Root] = []
+    # One round per table. Probes and continuations can reuse earlier public
+    # rounds, never the main trajectory's current round or its inference cache.
+    summaries = [PublicCache() if branch_points and t.state.round_index else None for t in tables]
     # Randomize the odd slot so even one pair per update mixes both kinds.
     quota = (branch_points + int(branch_rng.integers(2))) // 2 if plan_branches else 0
     capacity = branch_points + 3 * quota  # at most four probes per requested disagreement
@@ -194,7 +199,7 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
                         scores = logits[offsets[j]:offsets[j + 1]]
                         if isinstance(scores, torch.Tensor):
                             scores = scores.cpu().numpy()
-                        root = Root(first + j, table.record(), scores.copy())
+                        root = Root(first + j, table.record(), scores.copy(), summaries[ids[j]])
                         if slot == len(roots):
                             roots.append(root)
                         else:
@@ -214,7 +219,8 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
             probability = None
         to_end = bool(branch_rng.random() < finish_share)
         left, right = (continuation(engine, actor, root.record, action, depth=branch_depth,
-                                    to_end=to_end, plan_branches=plan_branches)
+                                    to_end=to_end, plan_branches=plan_branches,
+                                    summaries=root.summaries)
                        for action in (a, b))
         result.pairs[root.row] = Pair((a, b), probability, (left, right), to_end)
     return result

@@ -26,6 +26,11 @@ class PublicCache:
     entries: dict[tuple[int, int], _Round] = field(default_factory=dict)
     signature: tuple = ()
 
+    def keep_summaries(self) -> None:
+        """Discard current-round events and layers before another branch starts."""
+        self.entries = {key: entry for key, entry in self.entries.items()
+                        if entry.summary is not None}
+
     def check(self, encoder: nn.Module) -> None:
         if torch.is_grad_enabled():
             raise ValueError("a public cache is only valid for frozen inference")

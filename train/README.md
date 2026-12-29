@@ -153,6 +153,9 @@ recipe, engine, public event schema and historical checkpoints are unchanged.
   unseen totals, known holdings and remaining hand sizes. Other hands supply
   training labels only for these heads. [Continuations](borel3/play.py)
   use independent copies of the same deal, greedy play and a fixed depth.
+  Within one collection, probes and continuations on the same table reuse
+  only completed rounds' public summaries, separately for each observer.
+  The current round's cache is discarded after each probe or continuation.
   At each new lead the labels use the original mover's perspective. Missing
   targets are masked. Branches never change PPO rewards or add PPO rows.
 - The planning experiment uses `--depth 0 --feedback --plan-branches`.
