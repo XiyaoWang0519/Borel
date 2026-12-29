@@ -147,7 +147,7 @@ def choose(snapshot: dict, policy: HistoryPolicy, *, top_k: int = 0, with_next_s
             raise ContradictedReading(f"event {i} has {len(matches)} legal readings; verify cards/type/key")
         apply_and_observe(engine, state, matches[0], [policy])
         if not matches[0].is_pass:
-            finished_holder=seat if not state.hand(seat) else None
+            finished_holder = seat if state.hand_size(seat) == 0 else None
         if state.top_is_open:
             finished_holder=None
     if state.phase != gd.Phase.Play or state.to_move != 0 or sorted(state.hand(0)) != hand:

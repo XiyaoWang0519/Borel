@@ -138,7 +138,7 @@ class HistoryPolicy:
                 continue
             seen.add(seat)
             recorded = int(tokens[i][CARDS_LEFT_OFFSET:].argmax())
-            actual = len(state.hand(seat))
+            actual = state.hand_size(seat)
             if recorded != actual:
                 raise RuntimeError(f"{self.name}: seat {seat} holds {actual} cards but its last "
                                    f"observed play left {recorded}; a public event was not "

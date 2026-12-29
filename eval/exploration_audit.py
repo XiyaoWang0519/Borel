@@ -178,10 +178,10 @@ def decision_row(state: gd.MatchState, candidates: Sequence[tuple], probs: np.nd
     """The grouping fields and statistics of one model decision."""
     mover = int(state.to_move)
     finished = {int(s) for s in state.order if s >= 0}
-    others = [len(state.hand(s)) for s in range(4) if s != mover and s not in finished]
+    others = [state.hand_size(s) for s in range(4) if s != mover and s not in finished]
     keys = variant_keys(candidates, int(state.level))
     chosen = choice if sampled else None
-    return DecisionRow(deal, bool(state.top_is_open), len(candidates), len(state.hand(mover)),
+    return DecisionRow(deal, bool(state.top_is_open), len(candidates), state.hand_size(mover),
                        bool(others) and min(others) <= near, sampled,
                        probability_stats(probs, chosen), merged_stats(probs, keys, chosen))
 
@@ -685,7 +685,7 @@ def critic_rows(runner: SeatRerunner, critic, seats, matches: int, seed: int, ma
         state = branch.state
         seat = int(state.to_move)
         row = {"branch": branch, "round": len(branch.rounds), "deal": deal,
-               "seat": seat, "cards_left": len(state.hand(seat)),
+               "seat": seat, "cards_left": state.hand_size(seat),
                "obs": np.asarray(state.observation(seat), np.uint8),
                "hidden": hidden_counts(state, seat).reshape(-1)}
         if critic.config.vrpo:

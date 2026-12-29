@@ -327,13 +327,18 @@ def test_weighted_search_needs_a_current_root_and_uses_the_requested_law(sampler
         policy.sample_world(state, seat, random.Random(3))
 
 
-def test_conditional_search_keeps_hidden_truth_out_of_scalar_and_batched_branches():
+def test_conditional_search_keeps_hidden_truth_out_of_scalar_and_batched_branches(monkeypatch):
     import numpy as np
 
     base, engine, state, actions, original = history_late_root(layers=2, seed=5, aux_heads="belief")
     seat = state.to_move
     alternate = state.determinize_uniform(seat, 991)
     assert any(alternate.hand(s) != state.hand(s) for s in range(4))
+
+    def forbid_hand(self, seat):
+        raise AssertionError("search should use seat observations and public counts")
+
+    monkeypatch.setattr(gd.MatchState, "hand", forbid_hand)
     results = []
     for batch in (0, 5):
         policy = SearchPolicy(base, SearchConfig(sampler="conditional", time_ms=60000, max_actions=0,
@@ -343,6 +348,9 @@ def test_conditional_search_keeps_hidden_truth_out_of_scalar_and_batched_branche
             choice = policy.select(engine, root, engine.legal_actions(root), random.Random(765))
             record = policy.decisions[-1]
             assert record["worlds"] == 4 and record["sampler"] == "conditional"
+            counts = [root.hand_size(s) for s in range(4)]
+            assert record["unseen"] == sum(counts) - counts[seat]
+            assert record["own_cards"] == counts[seat] and record["min_cards"] == min(counts)
             results.append((choice, record["means"], policy._world_weights))
             for before, after in zip(original, base.stream.arrays(), strict=True):
                 np.testing.assert_array_equal(before, after)

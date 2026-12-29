@@ -179,7 +179,7 @@ class Game:
             "phase": phase,
             "to_move": int(st.to_move) if phase in (PLAY, TRIBUTE, BACK) else -1,
             "hand": sorted(st.hand(HUMAN), key=lambda c: (-card_power(c, level), c)),
-            "counts": [len(st.hand(s)) for s in range(4)],
+            "counts": [st.hand_size(s) for s in range(4)],
             "finished": list(self.finished),
             "trick": {str(s): v for s, v in self.trick.items()},
             "played": [self.played[c] for c in range(54)],
@@ -217,13 +217,13 @@ class Game:
             event = {"kind": "play", "seat": seat, "pass": bool(action.is_pass),
                      "cards": cards, "new_trick": new_trick,
                      "type": None if action.is_pass else reading_label(action, level),
-                     "left": len(st.hand(seat))}
+                     "left": st.hand_size(seat)}
             # An opponent cannot tell a voluntary pass from a forced pass.
             if seat == HUMAN and forced:
                 event["forced"] = True
             self.trick[seat] = event
             self.played.update(cards)
-            if not action.is_pass and len(st.hand(seat)) == 0:
+            if not action.is_pass and event["left"] == 0:
                 self.finished.append(seat)
                 event["out"] = len(self.finished)
             self.events.append(event)

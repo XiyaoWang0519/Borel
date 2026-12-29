@@ -145,7 +145,7 @@ class Continuation:
         # Decide at the common root, before either move can change the cutoff.
         self.to_end = to_end
         self.need_first = (plan_branches and state.order[0] < 0
-                           and (to_end or sum(len(state.hand(s)) for s in range(4)) <= ENDGAME_CARDS))
+                           and (to_end or sum(state.hand_size(s) for s in range(4)) <= ENDGAME_CARDS))
         self.leaders: list[int] = []
         self.counts: list[tuple[int, ...]] = []
         self.table.play(engine, legal[action])
@@ -156,7 +156,7 @@ class Continuation:
         while state.phase != gd.Phase.RoundEnd:
             if state.top_is_open and len(self.leaders) < HORIZON:
                 self.leaders.append((int(state.to_move) - self.observer) % 4)
-                self.counts.append(tuple(len(state.hand((self.observer + i) % 4)) for i in range(4)))
+                self.counts.append(tuple(state.hand_size((self.observer + i) % 4) for i in range(4)))
             if (not self.to_end and len(self.leaders) == HORIZON
                     and (not self.need_first or state.order[0] >= 0)):
                 break

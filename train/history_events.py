@@ -59,7 +59,7 @@ def _publish(engine: gd.Engine, state: gd.MatchState, seat: int, phase: int, rou
              action: gd.Action, forced: bool, listeners: Sequence[Any]) -> PublicEvent:
     encoded = np.array(engine.encode_action(action, state, seat), dtype=np.float32)
     encoded[int(gd.ACT_TRIBUTE_FLAGS):] = 0.0
-    event = PublicEvent(seat, phase, round_index, encoded, len(state.hand(seat)), forced, action)
+    event = PublicEvent(seat, phase, round_index, encoded, state.hand_size(seat), forced, action)
     for listener in listeners:
         listener.observe(event)
     return event
@@ -88,7 +88,7 @@ def apply_and_observe(engine: gd.Engine, state: gd.MatchState, action: gd.Action
         encoded = np.array(engine.encode_action(action, state, seat), dtype=np.float32)
         encoded[int(gd.ACT_TRIBUTE_FLAGS):] = 0.0
         engine.apply(state, action)
-        event = PublicEvent(seat, phase, round_index, encoded, len(state.hand(seat)), forced, action)
+        event = PublicEvent(seat, phase, round_index, encoded, state.hand_size(seat), forced, action)
         for listener in listeners:
             listener.observe(event)
         return event

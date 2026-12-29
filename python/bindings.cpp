@@ -389,6 +389,10 @@ PYBIND11_MODULE(_gd_core, m) {
                r.steps == 0 && r.tribute_step == 0 && r.num_tribute_moves == 0;
       })
       .def_property_readonly("order", [](const MatchState& s) { return ints(s.round.order); })
+      .def("hand_size", [](const MatchState& s, int seat) {
+        require_range(seat, 0, 3, "seat");
+        return s.round.hands[seat].size();
+      }, py::arg("seat"))
       .def("hand", [](const MatchState& s, int seat) {
         require_range(seat, 0, 3, "seat");
         return ints(s.round.hands[seat].to_vector());

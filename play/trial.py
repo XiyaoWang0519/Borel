@@ -98,7 +98,7 @@ def _replay(record: dict, events: list[int] | None) -> list[dict]:
                 model = record["models"][0 if seat == 2 else record["arm"] + 1] if seat else None
                 views[index] = dict(event=index, seat=seat, model=model,
                                     round=len(rounds) + 1, level=RANKS[state.level],
-                                    counts=[len(state.hand(s)) for s in range(4)], trick=trick.copy(),
+                                    counts=[state.hand_size(s) for s in range(4)], trick=trick.copy(),
                                     hand=[gd.card_str(c) for c in state.hand(seat)],
                                     play=action.type, key=action.key, cards=cards)
                 pending.remove(index)

@@ -201,7 +201,7 @@ class Rerunner:
         actions = self.engine.legal_actions(state)
         row = {"seat": seat, "greedy": b.greedy[seat], "probs": probs.astype(np.float32),
                "followed": followed.astype(np.float32), "chosen": choice, "uniform": uniform,
-               "cards_left": len(state.hand(seat)),
+               "cards_left": state.hand_size(seat),
                "obs": np.asarray(state.observation(seat), np.uint8),
                "hidden": hidden_counts(state, seat).reshape(-1),
                "cand": self.engine.encode_actions(actions, state, seat).astype(np.uint8)}

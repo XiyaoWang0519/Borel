@@ -426,7 +426,7 @@ class LockstepRound:
                 self.finish_snapshots.append(
                     {"seat": int(rnd.finish_order[len(self.finish_snapshots)]),
                      "decision": self.decisions,
-                     "cards_left": [len(self.state.hand(s)) for s in range(4)]})
+                     "cards_left": [self.state.hand_size(s) for s in range(4)]})
         finish = list(rnd.finish_order)
         rewards = [int(self.game.compute_reward(finish, p)) for p in range(4)] if rnd.done else [0] * 4
         our_order = our_returns = None

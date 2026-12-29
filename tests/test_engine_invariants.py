@@ -14,11 +14,19 @@ N_MATCHES = 70
 def _conservation(m):
     counts = [0] * 54
     for seat in range(4):
-        for c in m.hand(seat):
+        hand = m.hand(seat)
+        assert m.hand_size(seat) == len(hand)
+        for c in hand:
             counts[c] += 1
         for c in m.played(seat):
             counts[c] += 1
     assert counts == [2] * 54
+
+
+@pytest.mark.parametrize("seat", [-1, 4, 256])
+def test_hand_size_checks_seat_before_indexing(seat):
+    with pytest.raises(ValueError, match="seat"):
+        gd.MatchState().hand_size(seat)
 
 
 def _play_match(engine, m, rng):
@@ -87,6 +95,8 @@ def test_determinism_and_serialization_round_trip():
                 blob = m.serialize()
                 restored = gd.MatchState.deserialize(blob)
                 assert not m.at_deal_start and not restored.at_deal_start
+                for seat in range(4):
+                    assert restored.hand_size(seat) == len(m.hand(seat))
                 assert restored.hash() == m.hash() and restored.serialize() == blob
                 trace.append((m.hash(), blob))
                 # Continue one run from the restored state, including later deals.

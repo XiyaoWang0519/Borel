@@ -90,7 +90,8 @@ candidate list is in [MOVEGEN_SPEC.md](MOVEGEN_SPEC.md).
 | `phase`, `level`, `to_move`, `order` | Round phase, round level, seat to act, seats by finish position (-1 padded) |
 | `top_is_open` | True when the seat to move leads |
 | `at_deal_start` | True after dealing, before any tribute choice or play. Includes anti-tribute. The first, still private choice of a double tribute ends this state. |
-| `hand(seat)`, `played(seat)` | Card ids, full information |
+| `hand_size(seat)` | Number of cards held, including duplicates. Use this for public counts without copying card ids. |
+| `hand(seat)`, `played(seat)` | Card ids in hand (private) and already played (public) |
 | `observation(seat, rules=house)` | float32 `[OBS_DIM]`; pass the rules the match uses |
 | `hash()` | Platform-independent state hash ([coverage](STATE_SPEC.md#hashing-and-serialization)) |
 | `serialize()`, `MatchState.deserialize(blob)` | Native layout with zeroed padding on write. Only the length is checked on read ([contract](STATE_SPEC.md#hashing-and-serialization)) |

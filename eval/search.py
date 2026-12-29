@@ -192,11 +192,10 @@ class SearchPolicy:
         baseline = self.blueprint.select(engine, state, actions, rng)
         if state.phase != gd.Phase.Play or len(actions) < 2:
             return baseline
-        # Played cards and own cards are public/private-to-actor respectively.
         seat = state.to_move
-        unseen = 108 - len(state.hand(seat)) - sum(len(state.played(s)) for s in range(4))
         # Card counts are public (every play token carries the actor's count).
-        counts = [len(state.hand(s)) for s in range(4)]
+        counts = [state.hand_size(s) for s in range(4)]
+        unseen = sum(counts) - counts[seat]
         log_probs = None
         if self.config.trigger in ("unsure", "hand_or_unsure"):
             if not self.needs_history:
