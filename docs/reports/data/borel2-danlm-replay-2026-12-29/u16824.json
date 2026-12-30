@@ -1,0 +1,17 @@
+{
+  "file": "../u16824.actor.pt",
+  "bytes": 145157273,
+  "checkpoint_id": "d1d1f7df36240cd2c18450aa10e13cbbe1440448e112ea93cf0ecc207cddea95",
+  "policy_id": "4f3b9d84c6fc218042dc55fd002aca1b4c5bd321bd578e2d927f58563d439c83",
+  "tribute_policy": "heuristic",
+  "progress": {
+    "updates": 16824,
+    "decisions": 1102577664
+  },
+  "full_sha256": "dd2e6fcb94beb836a0469cd7620639928cfc471e6e6a310c0f1fc3638b2ec590",
+  "sha256": "ff30b4479b46061a69dbcb7a67df75084195fe4c3572aaac873c882254dd9631",
+  "engine_digest": "2dc636ab06cbb36f47fd16d96b9301d89baa2b7ad8233354c494113b72473da6",
+  "evaluation_source": "680b6437e834b78130b7eb61491ef9f25ec74ad8ee872c7d083522c50f6b610e",
+  "lineage": "history_ppo-2026122193-b4d574d1",
+  "training_source": "b2c3a13e35710742ea2e7a3c0042343edbda3e1c0f3be09dc3a02f264b944ee5"
+}

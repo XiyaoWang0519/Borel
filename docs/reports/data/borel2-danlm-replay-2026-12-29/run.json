@@ -1,0 +1,122 @@
+{
+  "environment": {
+    "os": "Linux x86_64",
+    "python": "3.12.3",
+    "numpy": "2.5.5",
+    "torch": "2.16.0+cpu",
+    "OMP_NUM_THREADS": 1,
+    "MKL_NUM_THREADS": 1,
+    "OPENBLAS_NUM_THREADS": 1,
+    "PYTHONPATH": "python:oracle:."
+  },
+  "engine_sha256": "2dc636ab06cbb36f47fd16d96b9301d89baa2b7ad8233354c494113b72473da6",
+  "opponent_sha256": "5341d7316bac1ead4098c796ea03f7e38fb47f001cc647a52be3ed0d15cd7244",
+  "shard_ids": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ],
+  "serial": {
+    "source": "461a32647fe6e84d9e3730530911b0ffc1ba2bce",
+    "source_sha256": "680b6437e834b78130b7eb61491ef9f25ec74ad8ee872c7d083522c50f6b610e",
+    "average_inputs": {
+      "stage": "history_ppo",
+      "sha256": "8256a0147efc1c6cccfefdf34d3e03cb84f749222523d9f8cc86cce079b0e655",
+      "lineage": "history_ppo-2026122193-b4d574d1",
+      "engine_digest": "2dc636ab06cbb36f47fd16d96b9301d89baa2b7ad8233354c494113b72473da6",
+      "token_schema": 1,
+      "model_digest": "2ac0b97462ac2bc8a57fe637a48231de0667d52e6622d025d8a68df013a3ad14",
+      "include_critic": false,
+      "method": "uniform",
+      "averaged_from": [
+        {
+          "sha256": "a1844c3e5f605527bac4af0d7c59e98125d31c6f7564017b5fc77e12e8693e20",
+          "model_digest": "146616a128408489ad491ca941b7657782a21f454e5b273e05db1a02a832f624",
+          "updates": 14632,
+          "decisions": 958922752,
+          "lineage": "history_ppo-2026122193-b4d574d1",
+          "weight": 0.5
+        },
+        {
+          "sha256": "2b3e2d2914307efe383a0dcb8cacf394d941f0562c6406396140a293e34622d2",
+          "model_digest": "af8497d186054e30907b1168cdfc723186e533d5bd6a4a54c96698b32ee1fd13",
+          "updates": 16120,
+          "decisions": 1056440320,
+          "lineage": "history_ppo-2026122193-b4d574d1",
+          "weight": 0.5
+        }
+      ]
+    },
+    "create_average": "python scripts/average_checkpoints.py --auto-recent 2 --live-dir {live_through_u16120} --no-include-critic --output {two.pt}",
+    "export": "python -m eval.export_actor {checkpoint} {name}.actor.pt",
+    "DANLM_V1_WEIGHTS": "{opponent}",
+    "actors": {
+      "u16824": {
+        "sha256": "ff30b4479b46061a69dbcb7a67df75084195fe4c3572aaac873c882254dd9631",
+        "policy_id": "4f3b9d84c6fc218042dc55fd002aca1b4c5bd321bd578e2d927f58563d439c83"
+      },
+      "average": {
+        "sha256": "17824ad09f6b3cde743ea1d4d25e01c780c4858d41751336ddffb2923d393633",
+        "policy_id": "c4d46ce3e982458560c8fedaba4bdc12a8c0dcc8e71a8e265277572245b46f05"
+      },
+      "replay": {
+        "sha256": "af70d7e0ec43bb11e9c4ea36f79a34b3b02a57b248d96687a671e157693c80a6",
+        "policy_id": "e14a42d1fbba47a662ffc8cce957a56eb1f91e39e459cbba317db75661099a9f"
+      }
+    },
+    "duplicate": "python -m eval.danlm.pure_arena duplicate --checkpoint {actor} --seed 2026111001 --tribute-fraction 0.5 --workers 4 --threads 1 --deal-offset {200*i} --deals 200 --output {target}/shard-{i:02}.json"
+  },
+  "batched": {
+    "source": "8567b773776cbd46545fa720946c586728ee6920",
+    "source_sha256": "6f4eaa03376c5ff4f079add7154a7d2de27d85a386a68bcae4fae091b1510c57",
+    "actors": {
+      "Theorem": {
+        "sha256": "4e80cc9e16134f0d9840b499d8f745ac2446a047f19296bd43a0a3cbc4b54a9f",
+        "policy_id": "1746b28dbdb7198b6d3f26c71291d9f276c913ee89f41f1c4dd2c23519ebc48d"
+      },
+      "Lemma": {
+        "sha256": "e3f49fa3418a6d4a1a9f37290f218ae0672142db1d7ea3b9ec90fe6edbec2aaa",
+        "policy_id": "832e7b61ff94e10349716e1024807dcd87a693a9e4ee240092485e4c51e29a16"
+      },
+      "u16824": {
+        "sha256": "ff30b4479b46061a69dbcb7a67df75084195fe4c3572aaac873c882254dd9631",
+        "policy_id": "4f3b9d84c6fc218042dc55fd002aca1b4c5bd321bd578e2d927f58563d439c83"
+      }
+    },
+    "duplicate": "python -m eval.danlm.pure_arena duplicate --checkpoint {actor} --weights {opponent} --batch-size 8 --danlm-cache --seed 2026111001 --tribute-fraction 0.5 --workers 4 --threads 1 --deal-offset {200*i} --deals 200 --output {target}/shard-{i:02}.json"
+  },
+  "merge": "python -m eval.danlm.pure_arena merge {target}/shard-??.json --expected-deals 4000 --output {target}/merged.json",
+  "case_1059": {
+    "source": "3fe506bdd757c24c7b3713af270addf2daebdbd8",
+    "torch_cpu": [
+      "2.14.0",
+      "2.16.0"
+    ],
+    "policy_sha256": "2b3e2d2914307efe383a0dcb8cacf394d941f0562c6406396140a293e34622d2",
+    "workers": 1,
+    "threads": 1,
+    "env": "DANLM_V1_WEIGHTS={opponent}",
+    "commands": [
+      "python {script_dir}/trace.py {actor} default.json",
+      "python {script_dir}/trace.py {actor} flip.json --flip 5",
+      "MKL_CBWR=COMPATIBLE python {script_dir}/trace.py {actor} compatible.json"
+    ]
+  }
+}
