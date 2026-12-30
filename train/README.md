@@ -191,6 +191,12 @@ recipe, engine, public event schema and historical checkpoints are unchanged.
   It keeps up to 32 positions per requested disagreement and still checks
   at most four per slot in total. The ordinary slots remain uniform. This
   selects different auxiliary targets and can change subsequent updates.
+- `--prioritize-endgame` requires `--plan-branches` and ranks the extra
+  positions by a [public decision profile](borel3/screening.py): endgame
+  (minimum hand `<= 9`), following an opponent on the non-owner team, and
+  play-versus-pass among the top two logits, then the top-two gap. It uses
+  the same 32-position reservoir and four-probe cap, leaves uniform slots
+  untouched and falls back to the ordinary order. It is off by default.
 - Checkpoints use `borel3_ppo_v1`. Save and resume require each table to be
   at a fresh deal, before any exchange or play. Public round numbers must span
   the previous rounds of that match in order. The checkpoint omits unfinished

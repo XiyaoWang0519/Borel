@@ -75,6 +75,18 @@ reproduce the original branch recipe.
   reserved slot in total. Both modes fill any shortfall with ordinary
   pairs from the original random order, skipping already selected roots.
   The larger pool costs host memory. The option is off by default.
+- Optionally add `--prioritize-endgame` (requires `--plan-branches`) instead.
+  It uses the same larger pool, quota and four-probe cap, leaves the ordinary
+  slots uniform and fills shortfalls from the original random order. Probes
+  rank endgame follow-opponent play-versus-pass decisions first, then the
+  remaining endgame or follow-opponent play-versus-pass cases, then
+  follow-opponent cases, with smaller top-two gaps first inside each group.
+  Endgame means a minimum hand of at most 9 cards. Following means the top
+  play is not open and the mover's team differs from the public round owner
+  team (`state.owner`, unset in round 0; the binding does not expose the top
+  play's holder). Play-versus-pass means the top two logits pick one pass and
+  one play. Only public hand sizes, these public state fields and the logits
+  enter the profile. The option is off by default.
 - Keep the three lead and count targets. When nobody has finished and at
   most 40 cards remain at the root, extend either line still unresolved
   after the third lead until someone goes out. Predict that seat relative

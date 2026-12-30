@@ -61,10 +61,13 @@ class TrainConfig:
     plan_branches: bool = False
     batch_branches: bool = False
     prioritize_close: bool = False
+    prioritize_endgame: bool = False
 
     def __post_init__(self) -> None:
         if self.prioritize_close and not self.plan_branches:
             raise ValueError("--prioritize-close requires --plan-branches")
+        if self.prioritize_endgame and not self.plan_branches:
+            raise ValueError("--prioritize-endgame requires --plan-branches")
         if self.batch_branches and not self.fast:
             raise ValueError("--batch-branches requires --fast")
         if self.early_exit and not self.fast:
@@ -227,7 +230,8 @@ class Trainer:
                           branch_points=cfg.branch_points, branch_depth=cfg.branch_depth,
                           finish_share=cfg.finish_share, fast=cfg.fast, early_exit=cfg.early_exit,
                           plan_branches=cfg.plan_branches, batch_branches=cfg.batch_branches,
-                          prioritize_close=cfg.prioritize_close)
+                          prioritize_close=cfg.prioritize_close,
+                          prioritize_endgame=cfg.prioritize_endgame)
         # Batch the critic once after play, still with the collection weights.
         # Keep these values even when subsequent epochs refresh GAE.
         rollout.buffer.compact()["old_value"] = self._values(rollout)

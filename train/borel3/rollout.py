@@ -16,6 +16,7 @@ from train.borel3.branch_history import BranchHistory
 from train.borel3.model import Borel3Actor, choose
 from train.borel3.play import (Continuation, PlayRows, Table, continuation, decision_inputs,
                                depth_choices, play_rows)
+from train.borel3.screening import DecisionProfile, classify_decision, screening_key
 from train.common.buffer import MatchEventStore, SequenceRolloutBuffer
 from train.history_transfers import download_tensors, upload_arrays
 from train.rollout_targets import hidden_counts
@@ -42,6 +43,7 @@ class Root:
     logits: np.ndarray
     summaries: PublicCache | None
     disagreement: tuple[int, int] | None = None
+    profile: DecisionProfile | None = None
 
     def gap(self) -> float:
         """Top-two gap in this row's already sampled depth, before sampling noise."""
@@ -51,7 +53,8 @@ class Root:
 
 def _prefer_disagreements(engine: gd.Engine, actor: Borel3Actor, roots: list[Root],
                           limit: int, quota: int, rng: np.random.Generator, *,
-                          prioritize_close: bool = False) -> list[Root]:
+                          prioritize_close: bool = False,
+                          prioritize_endgame: bool = False) -> list[Root]:
     """Keep uniform slots untouched. Screen only the rest of the reservoir."""
     rng.shuffle(roots)
     uniform = max(0, min(limit, len(roots)) - quota)
@@ -59,7 +62,17 @@ def _prefer_disagreements(engine: gd.Engine, actor: Borel3Actor, roots: list[Roo
     pool = roots[uniform:]
     # Order only the extra probes. A missed quota falls back to the
     # original shuffled order, without favoring ties for ordinary pairs.
-    probes = sorted(pool, key=Root.gap)[:4 * quota] if prioritize_close else pool
+    if prioritize_endgame:
+        def screen_key(root: Root) -> tuple[int, float]:
+            if root.profile is None:
+                raise ValueError("endgame screening requires decision profiles")
+            return screening_key(root.profile)
+
+        probes = sorted(pool, key=screen_key)[:4 * quota]
+    elif prioritize_close:
+        probes = sorted(pool, key=Root.gap)[:4 * quota]
+    else:
+        probes = pool
     for root in probes:
         table = Table.restore(root.record)
         _, a, b = depth_choices(engine, actor, table, 1, 4, summaries=root.summaries)
@@ -216,12 +229,15 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
             branch_rng: np.random.Generator, branch_points: int,
             branch_depth: int, finish_share: float, fast: bool = False,
             early_exit: bool = False, plan_branches: bool = False,
-            batch_branches: bool = False, prioritize_close: bool = False) -> Rollout:
+            batch_branches: bool = False, prioritize_close: bool = False,
+            prioritize_endgame: bool = False) -> Rollout:
     """One complete round per table. Depth zero selects an independent uniform draw."""
     if batch_branches and not fast:
         raise ValueError("batched continuations require fast collection")
     if prioritize_close and not plan_branches:
         raise ValueError("prioritizing close decisions requires planning branches")
+    if prioritize_endgame and not plan_branches:
+        raise ValueError("prioritizing endgame decisions requires planning branches")
     result = Rollout()
     roots: list[Root] = []
     # One round per table. Probes and continuations can reuse earlier public
@@ -231,7 +247,8 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
     quota = (branch_points + int(branch_rng.integers(2))) // 2 if plan_branches else 0
     # Draw a larger uniform reservoir for cheap gap ranking. The expensive
     # one- and four-cycle checks still cost at most four probes per slot.
-    capacity = branch_points + (31 if prioritize_close else 3) * quota
+    capacity = branch_points + (
+        31 if (prioritize_close or prioritize_endgame) else 3) * quota
     device = actor.history.bos.device
     for i, table in enumerate(tables):
         result.store.streams[i, table.stream.match_id] = table.stream
@@ -301,7 +318,10 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
                         scores = logits[offsets[j]:offsets[j + 1]]
                         if isinstance(scores, torch.Tensor):
                             scores = scores.cpu().numpy()
-                        root = Root(first + j, ids[j], table.record(), scores.copy(), summaries[ids[j]])
+                        profile = (classify_decision(table.state, legal[j], scores)
+                                   if prioritize_endgame else None)
+                        root = Root(first + j, ids[j], table.record(), scores.copy(),
+                                    summaries[ids[j]], profile=profile)
                         if slot == len(roots):
                             roots.append(root)
                         else:
@@ -313,7 +333,8 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
     # to the main buffer or public history, or consumes its random draws.
     if quota:
         roots = _prefer_disagreements(engine, actor, roots, branch_points, quota, branch_rng,
-                                      prioritize_close=prioritize_close)
+                                      prioritize_close=prioritize_close,
+                                      prioritize_endgame=prioritize_endgame)
     selected = []
     for root in roots:
         if root.disagreement is None:
