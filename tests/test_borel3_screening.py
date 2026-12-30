@@ -33,10 +33,12 @@ def test_engine_public_fields_used_by_screening():
     engine = make_engine()
     table = Table.new(engine, 17)
     rng = np.random.default_rng(2)
-    owners = {}
-    followed_opp = set()
-    followed_mate = set()
+    followed_opp = 0
+    followed_mate = 0
+    round0_opp = 0
+    round0_mate = 0
     for rnd in range(2):
+        holder = -1
         while legal := table.pending(engine):
             state = table.state
             assert state.phase == gd.Phase.Play
@@ -44,29 +46,36 @@ def test_engine_public_fields_used_by_screening():
             passes = [i for i, action in enumerate(legal) if action.is_pass]
             if state.top_is_open:
                 assert passes == []
+                holder = -1
             else:
                 assert passes == [0]
-            owners.setdefault(rnd, set()).add(int(state.owner))
             if len(legal) >= 2:
-                profile = classify_decision(
-                    state, legal,
-                    np.linspace(1.0, 0.0, len(legal), dtype=np.float32))
-                expected = ((not state.top_is_open) and int(state.owner) >= 0
-                            and int(state.owner) % 2 != int(state.to_move) % 2)
+                logits = np.linspace(1.0, 0.0, len(legal), dtype=np.float32)
+                profile = classify_decision(state, legal, logits)
+                obs_profile = classify_decision(
+                    state, legal, logits, obs=state.observation(int(state.to_move)))
+                assert profile == obs_profile
+                expected = ((not state.top_is_open) and holder >= 0
+                            and holder % 2 != int(state.to_move) % 2)
                 assert profile.is_follow_opp is expected
                 if not state.top_is_open:
-                    (followed_opp if expected else followed_mate).add(
-                        int(state.to_move))
-            table.play(engine, legal[int(rng.integers(len(legal)))])
+                    if expected:
+                        followed_opp += 1
+                        round0_opp += int(rnd == 0)
+                    else:
+                        followed_mate += 1
+                        round0_mate += int(rnd == 0)
+            pick = legal[int(rng.integers(len(legal)))]
+            if not pick.is_pass:
+                holder = int(state.to_move)
+            table.play(engine, pick)
         result = engine.end_round(table.state)
         engine.begin_round(table.state)
         assert table.state.owner == result.next_owner
-    # MatchState.owner is the level team, not the top play's holder: unset in
-    # round 0 and a team index afterwards, so both parities are "following"
-    # only once an owner exists.
-    assert owners[0] == {-1}
-    assert owners[1] <= {0, 1}
-    assert followed_opp and followed_mate
+    # Trick holder works in round 0 (where state.owner == -1) as well as later
+    # rounds, accurately distinguishing opponent-held vs partner-held tops.
+    assert round0_opp > 0 and round0_mate > 0
+    assert followed_opp > 0 and followed_mate > 0
 
 
 def test_classify_decision_logits_drive_play_vs_pass_and_gap():

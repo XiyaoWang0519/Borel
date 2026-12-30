@@ -106,6 +106,37 @@ def test_export_and_load_deploy_bundle_round_trip(tmp_path, tiny_trainer):
     assert_state_dict_equal(from_full.actor.state_dict(), from_deploy.actor.state_dict())
     assert_state_dict_equal(from_full.critic.state_dict(), from_deploy.critic.state_dict())
 
+    # Deploy bundles must reject mismatched engine digests just like full checkpoints.
+    stale = tmp_path / "stale_deploy.pt"
+    bad_raw = ckpt.load_cpu(deploy)
+    bad_raw["run_identity"] = {**bad_raw["run_identity"], "engine_digest": "0" * 12}
+    ckpt.save_checkpoint(stale, bad_raw)
+    with pytest.raises(ValueError, match="engine digest mismatch"):
+        load_borel3_search_bundle(stale)
+
+
+def test_combined_train_screening_critic_distill_and_deploy_search(tmp_path):
+    cfg = TrainConfig(
+        seed=29, tables=2, epochs=1, depth=0, branch_points=2,
+        plan_branches=True, prioritize_endgame=True,
+        critic_distill_coef=0.1, critic_distill_points=4, critic_distill_deep_only=True,
+        fast=True, fast_learner=True, early_exit=True, batch_branches=True,
+    )
+    trainer = Trainer(SMALL, cfg)
+    metrics = trainer.update()
+    assert np.isfinite(metrics["policy"]) and np.isfinite(metrics["critic_distill"])
+    full = tmp_path / "combined.pt"
+    trainer.save(full)
+    deploy = export_deploy_bundle(full, tmp_path / "combined_deploy.pt")
+    bundle = load_borel3_search_bundle(deploy)
+    audit = verify_borel3_hidden_hand_invariance(
+        bundle,
+        Borel3SearchConfig(depth=4, max_worlds=2, top_actions=2,
+                           sampler="allocation_rank", trigger="all"),
+        deals=1, checks=2, seed=20261230,
+    )
+    assert audit["mismatches"] == 0 and audit["max_score_diff"] == 0.0
+
 
 def test_export_load_without_rank_count_head(tmp_path):
     state = torch.get_rng_state()
@@ -164,6 +195,22 @@ def test_allocation_to_card_weights_layout_and_determinize_weighted():
             assert weights[seat * 54 + face] == pytest.approx(1.0 / 3.0, abs=1e-7)
     assert allocation_to_card_weights(logits[None], active[None], obs[None],
                                       belief_floor=floor) == weights
+
+    # Face 8: two unseen copies, one already publicly known at partner (rel seat 2).
+    # Allocation (1, 1, 0) puts the single remaining free copy at next (rel seat 1).
+    obs_known = obs.clone()
+    active_known = active.clone()
+    logits_known = logits.clone()
+    obs_known[108 + 8] = 1.0
+    obs_known[108 + 54 + 8] = 1.0
+    obs_known[1687 + 1 * 54 + 8] = 1.0  # partner holds 1 known copy
+    active_known[8] = True
+    logits_known[8] = -torch.inf
+    logits_known[8, 6] = 0.0  # (1, 1, 0)
+    w_known = allocation_to_card_weights(logits_known, active_known, obs_known, belief_floor=floor)
+    assert w_known[0 * 54 + 8] == pytest.approx((1.0 - floor) + floor / 3.0, abs=1e-6)
+    assert w_known[1 * 54 + 8] == pytest.approx(floor / 3.0, abs=1e-6)
+    assert w_known[2 * 54 + 8] == pytest.approx(floor / 3.0, abs=1e-6)
 
     engine, table, legal = midgame(seed=25)
     actor = Borel3Actor(SMALL)

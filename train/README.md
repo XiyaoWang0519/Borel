@@ -193,10 +193,16 @@ recipe, engine, public event schema and historical checkpoints are unchanged.
   selects different auxiliary targets and can change subsequent updates.
 - `--prioritize-endgame` requires `--plan-branches` and ranks the extra
   positions by a [public decision profile](borel3/screening.py): endgame
-  (minimum hand `<= 9`), following an opponent on the non-owner team, and
-  play-versus-pass among the top two logits, then the top-two gap. It uses
-  the same 32-position reservoir and four-probe cap, leaves uniform slots
-  untouched and falls back to the ordinary order. It is off by default.
+  (minimum hand `<= 9`), following an opponent (public trick holder in
+  `obs[959:963]`), and play-versus-pass among the top two logits, then the
+  top-two gap. It uses the same 32-position reservoir and four-probe cap,
+  leaves uniform slots untouched and falls back to the ordinary order. It is
+  off by default.
+- `--critic-distill-coef` (with `--critic-distill-points`, `--critic-distill-top-k`,
+  `--critic-distill-beta`, `--critic-distill-deep-only`) adds training-only
+  online 1-ply privileged [critic counterfactual supervision](borel3/critic_teacher.py)
+  over top-K candidates (`softmax(log_pi + beta * V)`) for the deepest executed
+  exit, using an independent reservoir and leaving default runs unchanged.
 - Checkpoints use `borel3_ppo_v1`. Save and resume require each table to be
   at a fresh deal, before any exchange or play. Public round numbers must span
   the previous rounds of that match in order. The checkpoint omits unfinished

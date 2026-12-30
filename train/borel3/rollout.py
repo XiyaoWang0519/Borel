@@ -330,7 +330,8 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
                         scores = logits[offsets[j]:offsets[j + 1]]
                         if isinstance(scores, torch.Tensor):
                             scores = scores.cpu().numpy()
-                        profile = (classify_decision(table.state, legal[j], scores)
+                        profile = (classify_decision(table.state, legal[j], scores,
+                                                     obs=host.obs[j])
                                    if prioritize_endgame else None)
                         record = table.record()
                         root = Root(first + j, ids[j], record, scores.copy(),

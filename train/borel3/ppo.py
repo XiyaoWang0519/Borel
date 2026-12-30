@@ -235,8 +235,9 @@ class Trainer:
         cfg = self.config
         if any(t.state.phase in (gd.Phase.RoundEnd, gd.Phase.MatchEnd) for t in self.tables):
             raise ValueError("this round has already been collected")
+        use_critic_distill = cfg.critic_distill_coef > 0 and cfg.critic_distill_points > 0
         critic_rng = (np.random.default_rng([cfg.seed, self.version, 0x4352])
-                      if cfg.critic_distill_points else None)
+                      if use_critic_distill else None)
         rollout = collect(self.engine, self.actor, self.tables, version=self.version,
                           depth=cfg.depth, sampler=self.sampler, rng=self.rng,
                           branch_rng=np.random.default_rng([cfg.seed, self.version, 0x4233]),
@@ -245,11 +246,10 @@ class Trainer:
                           plan_branches=cfg.plan_branches, batch_branches=cfg.batch_branches,
                           prioritize_close=cfg.prioritize_close,
                           prioritize_endgame=cfg.prioritize_endgame,
-                          critic_distill_points=cfg.critic_distill_points,
+                          critic_distill_points=(cfg.critic_distill_points if use_critic_distill else 0),
                           critic_distill_deep_only=cfg.critic_distill_deep_only,
                           critic_rng=critic_rng)
-        if (cfg.critic_distill_coef > 0 and cfg.critic_distill_points > 0
-                and rollout.critic_roots):
+        if use_critic_distill and rollout.critic_roots:
             rollout.critic_targets = evaluate_critic_targets(
                 self.engine, self.critic, rollout.critic_roots,
                 top_k=cfg.critic_distill_top_k, beta=cfg.critic_distill_beta)

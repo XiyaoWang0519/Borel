@@ -50,10 +50,19 @@ The early-exit check compares every move score and the sampler state.
 The CUDA-only critic
 replay test checks changed parameters, gradient reset and incomplete chunks.
 [`test_borel3_screening.py`](test_borel3_screening.py) checks the public
-decision profile against hidden-hand reshuffles, bucket and gap ordering,
-probe ranking that keeps uniform slots, profile attachment during
-collection, and an endgame-screened fast update with feedback gradients and
-resume. It also checks resuming an older checkpoint without the new flag.
+decision profile against hidden-hand reshuffles, true trick-holder parity in
+round 0 and later rounds, bucket and gap ordering, probe ranking that keeps
+uniform slots, profile attachment during collection, and an endgame-screened
+fast update with feedback gradients and resume. It also checks resuming an
+older checkpoint without the new flag.
+[`test_borel3_critic_teacher.py`](test_borel3_critic_teacher.py) checks
+1-ply forced-move advancement, exact terminal returns, seat-perspective sign
+flips, KL-regularized target probabilities, fast/scalar parity, feedback
+gradients, and backward-compatible resume for `--critic-distill-*`.
+[`test_borel3_search.py`](test_borel3_search.py) checks Borel 3 deploy-bundle
+export/reload (including `engine_digest` validation and `known`-card weights),
+bit-exact hidden-hand invariance for `uniform`, `conditional` and
+`allocation_rank` samplers, duplicate smoke runs, and zero legacy imports.
 
 `pyproject.toml` (`pythonpath`) and `conftest.py` both put the repo root, `oracle/` and
 `python/` on the path, so `PYTHONPATH` is not needed; `GD_PACKAGE_DIR` selects another

@@ -97,6 +97,8 @@ def _validate_payload(raw: dict[str, Any]) -> dict[str, Any]:
                 or raw.get("init") != "random" or raw.get("teacher") is not None
                 or not raw.get("lineage")):
             raise ValueError("expected a Borel 3 deploy bundle from random self-play")
+        if raw["run_identity"]["engine_digest"] != engine_digest():
+            raise ValueError("engine digest mismatch")
         return raw
     payload = ckpt.validate_checkpoint_payload(raw)
     if (payload.get("stage") != STAGE or payload.get("token_schema") != TOKEN_SCHEMA_VERSION
@@ -208,17 +210,22 @@ def allocation_to_card_weights(alloc_logits: Tensor, active: Tensor, obs: Tensor
         raise ValueError(f"expected one observation [1849], got {tuple(observation.shape)}")
     device = logits.device
     mask = mask.to(device=device, dtype=torch.bool)
-    unseen = observation.to(device=device, dtype=torch.float32)[108:216].reshape(2, 54).sum(0)
+    obs_f = observation.to(device=device, dtype=torch.float32)
+    unseen = obs_f[108:216].reshape(2, 54).sum(0)
+    known = obs_f[1687:].reshape(3, 54).transpose(0, 1)  # [54, 3]
+    free_unseen = (unseen - known.sum(dim=1)).clamp_min(0.0)
     classes = torch.tensor(ALLOCATIONS, device=device, dtype=torch.float32)
     probs = torch.softmax(logits.to(dtype=torch.float32), dim=-1)
     valid_mask = mask & (unseen > 0)
     if not torch.isfinite(probs[valid_mask]).all():
         raise ValueError("active allocation face has no valid class")
     expected = probs @ classes
-    shares = (expected / unseen.clamp_min(1.0)[:, None]).clamp(0.0, 1.0)
+    free_expected = (expected - known).clamp_min(0.0)
+    free_mask = valid_mask & (free_unseen > 0)
+    shares = (free_expected / free_unseen.clamp_min(1.0)[:, None]).clamp(0.0, 1.0)
     blended = (1.0 - belief_floor) * shares + belief_floor / 3.0
     uniform = torch.full_like(blended, 1.0 / 3.0)
-    weights = torch.where(valid_mask[:, None], blended, uniform)
+    weights = torch.where(free_mask[:, None], blended, uniform)
     # Layout: relative-seat major (next, partner, previous), then face.
     return weights.transpose(0, 1).reshape(-1).detach().cpu().tolist()
 
@@ -230,11 +237,14 @@ def _world_rank_totals(counts: np.ndarray) -> np.ndarray:
 
 def _pair_correction(world_counts: np.ndarray, card_weights: Sequence[float],
                      alloc_log_probs: np.ndarray, active: np.ndarray,
-                     unseen: np.ndarray) -> np.ndarray:
+                     unseen: np.ndarray, known_sum: np.ndarray | None = None) -> np.ndarray:
     """Joint allocation log probability minus independent marginal log probability."""
     worlds = len(world_counts)
     correction = np.zeros(worlds, dtype=np.float64)
-    faces = np.flatnonzero(active & (unseen == 2))
+    free_pair = active & (unseen == 2)
+    if known_sum is not None:
+        free_pair = free_pair & (known_sum == 0)
+    faces = np.flatnonzero(free_pair)
     for face in faces:
         counts = world_counts[:, :, face].astype(np.int64)
         class_index = np.empty(worlds, dtype=np.int64)
@@ -417,9 +427,10 @@ class Borel3SearchPolicy(HistoryPolicy):
             assert alloc_log_probs is not None and active_np is not None
             obs_np = inputs.obs[0].detach().float().cpu().numpy()
             unseen_np = obs_np[108:216].reshape(2, 54).sum(axis=0)
+            known_sum_np = obs_np[1687:].reshape(3, 54).sum(axis=0)
             counts_all = np.stack([hidden_counts(world, seat) for world in worlds], axis=0)
             log_weights = _pair_correction(
-                counts_all, card_weights, alloc_log_probs, active_np, unseen_np)
+                counts_all, card_weights, alloc_log_probs, active_np, unseen_np, known_sum_np)
             if rank_log_probs is not None and cfg.rank_weight:
                 log_weights += _rank_correction(counts_all, rank_log_probs, cfg.rank_weight)
             shifted = log_weights - float(np.max(log_weights))

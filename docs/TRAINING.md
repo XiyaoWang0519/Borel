@@ -81,12 +81,21 @@ reproduce the original branch recipe.
   rank endgame follow-opponent play-versus-pass decisions first, then the
   remaining endgame or follow-opponent play-versus-pass cases, then
   follow-opponent cases, with smaller top-two gaps first inside each group.
-  Endgame means a minimum hand of at most 9 cards. Following means the top
-  play is not open and the mover's team differs from the public round owner
-  team (`state.owner`, unset in round 0; the binding does not expose the top
-  play's holder). Play-versus-pass means the top two logits pick one pass and
-  one play. Only public hand sizes, these public state fields and the logits
-  enter the profile. The option is off by default.
+  Endgame means a minimum hand of at most 9 cards. Following an opponent means
+  the top play is not open and the public trick-holder one-hot in
+  `obs[959:963]` marks the next or previous seat (works in round 0 as well as
+  later rounds, distinguishing opponent-held from partner-held top plays).
+  Play-versus-pass means the top two logits pick one pass and one play. Only
+  public hand sizes, these public state fields and the logits enter the
+  profile. The option is off by default.
+- Optionally add `--critic-distill-coef > 0` with `--critic-distill-points > 0`
+  (plus `--critic-distill-top-k`, `--critic-distill-beta`, and
+  `--critic-distill-deep-only`) for online 1-ply counterfactual supervision
+  from the live 16-slot privileged critic. Training-only teacher targets score
+  each selected root's top-K candidates after advancing forced single-action
+  moves (using exact `team_return` on `RoundEnd`) and form KL-regularized
+  targets `softmax(log_pi + beta * V)` to supervise the deepest executed exit.
+  Off by default (`--critic-distill-coef 0.0`).
 - Keep the three lead and count targets. When nobody has finished and at
   most 40 cards remain at the root, extend either line still unresolved
   after the third lead until someone goes out. Predict that seat relative

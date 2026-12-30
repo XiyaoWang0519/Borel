@@ -13,6 +13,10 @@ import gd
 import numpy as np
 
 ENDGAME_MIN_CARDS = 9
+# Public trick-holder one-hot indices in state.observation(seat) (kObsTrickHolder=959):
+# 959 = self/none, 960 = next (opponent), 961 = partner, 962 = previous (opponent).
+_OBS_HOLDER_NEXT = 960
+_OBS_HOLDER_PREV = 962
 
 
 @dataclass(frozen=True)
@@ -25,14 +29,16 @@ class DecisionProfile:
 
 
 def classify_decision(state: gd.MatchState, legal: list[gd.Action],
-                      logits: np.ndarray) -> DecisionProfile:
+                      logits: np.ndarray, *,
+                      obs: np.ndarray | None = None) -> DecisionProfile:
     """Classify one decision using only public state and this row's logits.
 
-    Reads public hand sizes, ``top_is_open``, ``owner`` and ``to_move`` from
-    ``state``, each legal action's ``is_pass`` flag and the logits. No seat's
-    private cards are inspected, so reshuffling hidden hands leaves the
-    profile unchanged. ``gap`` matches ``Root.gap()``: top logit minus the
-    second-best logit at the sampled depth, before sampling noise.
+    Reads public hand sizes, ``top_is_open``, the public trick-holder one-hot
+    in ``state.observation(seat)[959:963]`` (or a precomputed ``obs`` row),
+    each legal action's ``is_pass`` flag and the logits. No seat's private
+    cards are inspected, so reshuffling hidden hands leaves the profile
+    unchanged. ``gap`` matches ``Root.gap()``: top logit minus the second-best
+    logit at the sampled depth, before sampling noise.
     """
     if len(legal) < 2:
         raise ValueError("decision screening requires at least two legal actions")
@@ -40,12 +46,15 @@ def classify_decision(state: gd.MatchState, legal: list[gd.Action],
     if scores.shape != (len(legal),):
         raise ValueError("one logit per legal action required")
     min_cards = min(int(state.hand_size(seat)) for seat in range(4))
-    to_move = int(state.to_move)
-    owner = int(state.owner)
-    # MatchState.owner is the team whose level this round is played at (-1
-    # before the first round closes), not the current top play's holder.
-    is_follow_opp = (not bool(state.top_is_open) and owner >= 0
-                     and owner % 2 != to_move % 2)
+    if obs is None:
+        obs_arr = np.asarray(state.observation(int(state.to_move)))
+    else:
+        obs_arr = np.asarray(obs)
+    if obs_arr.ndim != 1 or obs_arr.shape[0] <= _OBS_HOLDER_PREV:
+        raise ValueError("expected a 1D engine observation vector")
+    is_follow_opp = (not bool(state.top_is_open)
+                     and (float(obs_arr[_OBS_HOLDER_NEXT]) > 0.5
+                          or float(obs_arr[_OBS_HOLDER_PREV]) > 0.5))
     order = np.argsort(-scores, kind="stable")
     best, second = int(order[0]), int(order[1])
     is_play_vs_pass = bool(legal[best].is_pass) != bool(legal[second].is_pass)
