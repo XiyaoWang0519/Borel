@@ -21,6 +21,7 @@ from train.borel3.auxiliary import AllocationHead, FutureHead, RankCountHead
 from train.borel3.attention import Candidates, Layer
 from train.borel3.batched import LearnerHistory, RoundView
 from train.borel3.critic_replay import CriticReplay
+from train.borel3.critic_teacher import critic_distill_loss, evaluate_critic_targets
 from train.borel3.history import PublicHistory
 from train.borel3.model import Borel3Actor, Borel3Config
 from train.borel3.play import Table, make_engine
@@ -54,6 +55,11 @@ class TrainConfig:
     batch_moves: int = 4096
     batch_history: int = 4096
     rank_count_coef: float = 0.05
+    critic_distill_coef: float = 0.0
+    critic_distill_points: int = 0
+    critic_distill_top_k: int = 4
+    critic_distill_beta: float = 5.0
+    critic_distill_deep_only: bool = False
     fast: bool = False
     tf32: bool = False
     fast_learner: bool = False
@@ -82,9 +88,14 @@ class TrainConfig:
         if not 0 <= self.finish_share <= 1 or not 0 <= self.gae_lambda <= 1:
             raise ValueError("finish_share and gae_lambda must be probabilities")
         if (not all(math.isfinite(x) for x in asdict(self).values())
-                or min(self.allocation_coef, self.future_coef, self.rank_count_coef, self.entropy) < 0
+                or min(self.allocation_coef, self.future_coef, self.rank_count_coef,
+                       self.critic_distill_coef, self.critic_distill_beta, self.entropy) < 0
                 or min(self.lr, self.clip, self.grad_clip) <= 0):
             raise ValueError("invalid PPO coefficient")
+        if self.critic_distill_points < 0 or self.critic_distill_top_k < 2:
+            raise ValueError("invalid critic_distill sampling configuration")
+        if self.critic_distill_coef > 0 and self.critic_distill_points == 0:
+            raise ValueError("critic_distill requires critic_distill_points > 0")
 
 
 def chunks(rollout: Rollout, config: TrainConfig,
@@ -224,6 +235,8 @@ class Trainer:
         cfg = self.config
         if any(t.state.phase in (gd.Phase.RoundEnd, gd.Phase.MatchEnd) for t in self.tables):
             raise ValueError("this round has already been collected")
+        critic_rng = (np.random.default_rng([cfg.seed, self.version, 0x4352])
+                      if cfg.critic_distill_points else None)
         rollout = collect(self.engine, self.actor, self.tables, version=self.version,
                           depth=cfg.depth, sampler=self.sampler, rng=self.rng,
                           branch_rng=np.random.default_rng([cfg.seed, self.version, 0x4233]),
@@ -231,7 +244,16 @@ class Trainer:
                           finish_share=cfg.finish_share, fast=cfg.fast, early_exit=cfg.early_exit,
                           plan_branches=cfg.plan_branches, batch_branches=cfg.batch_branches,
                           prioritize_close=cfg.prioritize_close,
-                          prioritize_endgame=cfg.prioritize_endgame)
+                          prioritize_endgame=cfg.prioritize_endgame,
+                          critic_distill_points=cfg.critic_distill_points,
+                          critic_distill_deep_only=cfg.critic_distill_deep_only,
+                          critic_rng=critic_rng)
+        if (cfg.critic_distill_coef > 0 and cfg.critic_distill_points > 0
+                and rollout.critic_roots):
+            rollout.critic_targets = evaluate_critic_targets(
+                self.engine, self.critic, rollout.critic_roots,
+                top_k=cfg.critic_distill_top_k, beta=cfg.critic_distill_beta)
+            rollout.critic_roots.clear()
         # Batch the critic once after play, still with the collection weights.
         # Keep these values even when subsequent epochs refresh GAE.
         rollout.buffer.compact()["old_value"] = self._values(rollout)
@@ -382,6 +404,13 @@ class Trainer:
             flat = offsets[local, None] + torch.tensor([p.actions for p in pairs], device=self.device)
             futures = [self.aux["future"].loss(o.features[flat], pairs) for o in outputs.values()]
             loss["future"] = torch.stack(futures).mean(0).sum() / len(rollout.pairs)
+        if cfg.critic_distill_coef > 0 and rollout.critic_targets:
+            local_cd = [i for i, row in enumerate(rows) if int(row) in rollout.critic_targets]
+            if local_cd:
+                targets = [rollout.critic_targets[int(rows[i])] for i in local_cd]
+                loss["critic_distill"] = critic_distill_loss(
+                    outputs[max(outputs)].logits, offsets, local_cd, targets
+                ).sum() / len(rollout.critic_targets)
         loss["replay_error"] = difference.detach().abs().max()
         return loss
 
@@ -394,7 +423,8 @@ class Trainer:
                 total = (losses["policy"] - cfg.entropy * losses["entropy"] + losses.get("value", 0)
                          + cfg.allocation_coef * losses.get("allocation", 0)
                          + cfg.rank_count_coef * losses.get("rank_count", 0)
-                         + cfg.future_coef * losses.get("future", 0))
+                         + cfg.future_coef * losses.get("future", 0)
+                         + cfg.critic_distill_coef * losses.get("critic_distill", 0))
                 if not torch.isfinite(total):
                     raise FloatingPointError("non-finite Borel 3 loss")
                 total.backward()
@@ -427,6 +457,9 @@ class Trainer:
             metrics.update(disagreement_pairs=sum(p.probability is None for p in pairs),
                            first_pairs=sum(all(f.first is not None for f in p.futures) for p in pairs),
                            margin_pairs=sum(p.to_end for p in pairs))
+        if cfg.critic_distill_coef > 0:
+            metrics.setdefault("critic_distill", 0.0)
+            metrics["critic_distill_pairs"] = len(rollout.critic_targets)
         # The checkpoint boundary is the next deal, before any exchange.
         for i, table in enumerate(self.tables):
             if table.state.winner >= 0:
@@ -460,7 +493,10 @@ class Trainer:
         if p["rng"]["sampler_device"] != torch.device(device).type:
             raise ValueError("resume with the original sampler device type")
         # Early v1 checkpoints have no rank head or matching optimizer parameters.
-        config = TrainConfig(**{"rank_count_coef": 0.0, **p["config"]})
+        config = TrainConfig(**{"rank_count_coef": 0.0, "critic_distill_coef": 0.0,
+                                "critic_distill_points": 0, "critic_distill_top_k": 4,
+                                "critic_distill_beta": 5.0, "critic_distill_deep_only": False,
+                                **p["config"]})
         tables = [Table.restore(t) for t in p["tables"]]
         _check_deals(tables, config.tables)
         trainer = cls(Borel3Config(**p["model_config"]), config, device)

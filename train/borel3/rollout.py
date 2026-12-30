@@ -13,6 +13,7 @@ from train.borel3.auxiliary import Future, Pair
 from train.borel3.batched import RoundView, encode_rounds, prior_rounds
 from train.borel3.history import PublicCache
 from train.borel3.branch_history import BranchHistory
+from train.borel3.critic_teacher import CriticTarget
 from train.borel3.model import Borel3Actor, choose
 from train.borel3.play import (Continuation, PlayRows, Table, continuation, decision_inputs,
                                depth_choices, play_rows)
@@ -33,6 +34,8 @@ class Rollout:
     pairs: dict[int, Pair] = field(default_factory=dict)
     eligible: int = 0
     reasoning_rows: int = 0
+    critic_targets: dict[int, CriticTarget] = field(default_factory=dict)
+    critic_roots: list[tuple[int, dict, np.ndarray]] = field(default_factory=list)
 
 
 @dataclass
@@ -230,7 +233,10 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
             branch_depth: int, finish_share: float, fast: bool = False,
             early_exit: bool = False, plan_branches: bool = False,
             batch_branches: bool = False, prioritize_close: bool = False,
-            prioritize_endgame: bool = False) -> Rollout:
+            prioritize_endgame: bool = False,
+            critic_distill_points: int = 0,
+            critic_distill_deep_only: bool = False,
+            critic_rng: np.random.Generator | None = None) -> Rollout:
     """One complete round per table. Depth zero selects an independent uniform draw."""
     if batch_branches and not fast:
         raise ValueError("batched continuations require fast collection")
@@ -238,7 +244,12 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
         raise ValueError("prioritizing close decisions requires planning branches")
     if prioritize_endgame and not plan_branches:
         raise ValueError("prioritizing endgame decisions requires planning branches")
+    if critic_distill_points < 0:
+        raise ValueError("critic distill points must be nonnegative")
+    if critic_distill_points and critic_rng is None:
+        raise ValueError("critic distill sampling requires critic_rng")
     result = Rollout()
+    critic_eligible = 0
     roots: list[Root] = []
     # One round per table. Probes and continuations can reuse earlier public
     # rounds, never the main trajectory's current round or its inference cache.
@@ -311,6 +322,7 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
             for j, table in enumerate(batch):
                 # Uniform reservoir over every decision with a real choice.
                 result.eligible += 1
+                record = None
                 if branch_points:
                     slot = (len(roots) if len(roots) < capacity
                             else int(branch_rng.integers(result.eligible)))
@@ -320,12 +332,31 @@ def collect(engine: gd.Engine, actor: Borel3Actor, tables: list[Table], *, versi
                             scores = scores.cpu().numpy()
                         profile = (classify_decision(table.state, legal[j], scores)
                                    if prioritize_endgame else None)
-                        root = Root(first + j, ids[j], table.record(), scores.copy(),
+                        record = table.record()
+                        root = Root(first + j, ids[j], record, scores.copy(),
                                     summaries[ids[j]], profile=profile)
                         if slot == len(roots):
                             roots.append(root)
                         else:
                             roots[slot] = root
+                if critic_distill_points and (
+                        not critic_distill_deep_only or int(depths[j]) == max(DEPTHS)):
+                    # Independent reservoir; never consumes the main or branch RNG.
+                    critic_eligible += 1
+                    slot = (len(result.critic_roots)
+                            if len(result.critic_roots) < critic_distill_points
+                            else int(critic_rng.integers(critic_eligible)))
+                    if slot < critic_distill_points:
+                        if record is None:
+                            record = table.record()
+                        row_logits = logits[offsets[j]:offsets[j + 1]]
+                        if isinstance(row_logits, torch.Tensor):
+                            row_logits = row_logits.cpu().numpy()
+                        entry = (first + j, record, row_logits.copy())
+                        if slot == len(result.critic_roots):
+                            result.critic_roots.append(entry)
+                        else:
+                            result.critic_roots[slot] = entry
                 table.play(engine, legal[j][int(picks[j])])
             active.extend(ids)
 
