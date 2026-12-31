@@ -1,0 +1,83 @@
+{
+  "hard-3101": {
+    "n": 1099,
+    "informative": 906,
+    "mistakes": 134,
+    "learned": 48,
+    "swaps": 140,
+    "teacher_gain": 0.03912762447040253,
+    "learned_gain": 0.01873571692332162
+  },
+  "soft-3101": {
+    "n": 1099,
+    "informative": 906,
+    "mistakes": 134,
+    "learned": 43,
+    "swaps": 214,
+    "teacher_gain": 0.03912762447040253,
+    "learned_gain": 0.01612664453554355
+  },
+  "pair-3101": {
+    "n": 1099,
+    "informative": 906,
+    "mistakes": 134,
+    "learned": 32,
+    "swaps": 138,
+    "teacher_gain": 0.03912762447040253,
+    "learned_gain": 0.017071077630699327
+  },
+  "hard-3102": {
+    "n": 1099,
+    "informative": 906,
+    "mistakes": 134,
+    "learned": 48,
+    "swaps": 144,
+    "teacher_gain": 0.03912762447040253,
+    "learned_gain": 0.018735174053883058
+  },
+  "soft-3102": {
+    "n": 1099,
+    "informative": 906,
+    "mistakes": 134,
+    "learned": 43,
+    "swaps": 210,
+    "teacher_gain": 0.03912762447040253,
+    "learned_gain": 0.01505337765657992
+  },
+  "pair-3102": {
+    "n": 1099,
+    "informative": 906,
+    "mistakes": 134,
+    "learned": 31,
+    "swaps": 130,
+    "teacher_gain": 0.03912762447040253,
+    "learned_gain": 0.01742054022967556
+  },
+  "hard-3103": {
+    "n": 1099,
+    "informative": 906,
+    "mistakes": 134,
+    "learned": 45,
+    "swaps": 136,
+    "teacher_gain": 0.03912762447040253,
+    "learned_gain": 0.01872807324781622
+  },
+  "soft-3103": {
+    "n": 1099,
+    "informative": 906,
+    "mistakes": 134,
+    "learned": 41,
+    "swaps": 215,
+    "teacher_gain": 0.03912762447040253,
+    "learned_gain": 0.015456362692018754
+  },
+  "pair-3103": {
+    "n": 1099,
+    "informative": 906,
+    "mistakes": 134,
+    "learned": 34,
+    "swaps": 136,
+    "teacher_gain": 0.03912762447040253,
+    "learned_gain": 0.019633271856794903
+  }
+}
